@@ -3678,7 +3678,7 @@ void main() {
     float x = 0.0;
     if (T >= T00) x = pow(T00 / T, 2.0 / 3.0) - 1.0;
     else if (T < T1) x = 2.5 * T1 * (T1 - T) / (T * (1.0 - pow(abs(lam), 5.0) * sign(lam))) + 1.0;
-    else x = pow(T / T00, log(T1 / T00) / log(2.0)) - 1.0;
+    else x = pow(T / T00, log(2.0) / log(T1 / T00)) - 1.0;   // Izzo Eq. (30): 0 at T00, 1 at T1 (0.97.3: the exponent was inverted, as in lambert.cpp)
     for (int it = 0; it < 24; it++) {
         vec4 f = tofCurve(lam, x);
         float d = f.x - T;

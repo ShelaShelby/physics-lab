@@ -79,16 +79,21 @@ DriftResult driftCheckSteps(Integrator integrator, bool gr, long n, std::atomic<
     DriftResult R;
     R.integrator = integrator; R.relativity = gr; R.years = double(n) * kNBodyStep / (365.25 * 86400.0);
     NBodyState s = nbodyStartState();
-    const auto energy = [&](const NBodyState& st) { return gr ? nbodyEnergyGR(st) : nbodyEnergy(st); };
+    // 0.97.3: each step's own constants. The accurate step with gr pulls with IERS 2010 eq. 10.12: its constants are the 1PN energy and angular momentum (nbody.h; a test body
+    // around the Sun, the planets' coupling left at (GM_planet / GM_sun) (v/c)^2). The Wisdom-Holman map with gr uses the Nobili-Roxburgh potential: nbodyEnergyGR and the
+    // Newtonian angular momentum (a central, velocity-free pull). Until 0.97.2 the accurate step was measured with the Wisdom-Holman map's constants: a false 3e-9.
+    const bool pn = gr && integrator == Integrator::Accurate;
+    const auto energy = [&](const NBodyState& st) { return pn ? nbodyEnergy1PN(st) : gr ? nbodyEnergyGR(st) : nbodyEnergy(st); };
+    const auto angular = [&](const NBodyState& st) { return pn ? nbodyAngularMomentum1PN(st) : nbodyAngularMomentum(st); };
     const double e0 = energy(s);
-    const Vec3 l0 = nbodyAngularMomentum(s);
+    const Vec3 l0 = angular(s);
     R.steps = n;
     for (long i = 1; i <= n; i++) {
         if (integrator == Integrator::Accurate) nbodyStepAccurateN(kNBodies, kRealGM, s.x, s.v, kNBodyStep, gr);
         else nbodyStep(s, kNBodyStep, gr);
         if (i % 50 == 0 || i == n) {
             R.endRelEnergy = energy(s) / e0 - 1;
-            R.endRelAngular = length(nbodyAngularMomentum(s) - l0) / length(l0);
+            R.endRelAngular = length(angular(s) - l0) / length(l0);
             R.maxRelEnergy = std::max(R.maxRelEnergy, std::fabs(R.endRelEnergy));
             R.maxRelAngular = std::max(R.maxRelAngular, R.endRelAngular);
             if (progress) progress->store(i);

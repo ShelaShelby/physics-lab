@@ -4578,6 +4578,7 @@ int main() {
     testAlkaliJumps();
     testValencePlace();
     testGrasp0472();
+    testGrasp0973();
     testLevels0473();
     testLevels0474();
     testManyDots();

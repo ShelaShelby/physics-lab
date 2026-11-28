@@ -5,7 +5,7 @@
 //    function of one subshell is F(r) = 1 - T(r) / T(|off|), T(r) = planeTail(subshell, r), and of several subshells the occupation-weighted mixture
 //    sum q_i (T_i(off) - T_i(r)) / sum q_i T_i(off). Drawn round (the free atom: every direction alike) so the shape does not weigh the radii.
 //    Statistic: the Kolmogorov-Smirnov distance of N dots below 1.63 / sqrt(N) (99 %; a fixed seed), as the HF cloud tests (test_hf.inc);
-//  - with the choice off, the dots are the old build's: a hash of every dot's float bits after 400 steps, from 0.90.0 (ccea312) built on the build machine
+//  - with the choice off, the dots are the old build's: a hash of every dot's float bits after 400 steps, from 0.90.0 (ccea312) built on the build machine (0.97.3: from 0.97.3's, the GRASP radii fixed)
 //    (Na with its outer electron in 3d, then Mg in its level 1, in one fresh program; the cut 0.1, Vertical).
 static std::uint64_t dotsHash0910(const AtomLab& L) {
     std::uint64_t h = 1469598103934665603ull;
@@ -29,10 +29,12 @@ static void testSliceAlone0910() {
         L.setParam("view", std::string("Slice")); L.setParam("Z", double(Z)); L.setParam("elec", std::string("All")); L.setParam("cut", 0.1); L.setParam("cutAxis", std::string("Vertical"));
         const bool ok = Z == 11 ? L.placeValence(3, 2) : L.placeLevel(1);
         for (int i = 0; i < 400; i++) L.step(1.0 / 240);
-        const std::uint64_t want = Z == 11 ? 11471494278846976663ull : 3861988307822462633ull;
+        // 0.97.3: the hashes of 0.97.3's build. These GRASP2018 clouds' radii changed on purpose (until 0.97.2 the stored P and Q were used as if they were P/r and Q/r, an extra r^2 in
+        // every density: test_atom0472.inc testGrasp0973). 0.90.0's hashes were 11471494278846976663 (Na 3d) and 3861988307822462633 (Mg level 1).
+        const std::uint64_t want = Z == 11 ? 14949517572887258205ull : 11775713774511636090ull;
         const std::uint64_t got = dotsHash0910(L);
-        std::printf("  0.91.0 Slice %s, True share: dots hash %llu (0.90.0: %llu)\n", Z == 11 ? "Na 3d" : "Mg level 1", (unsigned long long)got, (unsigned long long)want);
-        checkTrue(std::string("0.91.0 Slice ") + (Z == 11 ? "Na 3d" : "Mg level 1") + ": the choice applies, True share is the default, and its dots are 0.90.0's exactly",
+        std::printf("  0.91.0 Slice %s, True share: dots hash %llu (0.97.3: %llu)\n", Z == 11 ? "Na 3d" : "Mg level 1", (unsigned long long)got, (unsigned long long)want);
+        checkTrue(std::string("0.91.0 Slice ") + (Z == 11 ? "Na 3d" : "Mg level 1") + ": the choice applies, True share is the default, and its dots are 0.97.3's exactly",
                   ok && L.sliceAloneChoice() && L.p.sdots == "True share" && !L.sliceAlone() && got == want);
     }
     // (2) choice on: every dot is the outer electron's; its radii follow its plane distribution

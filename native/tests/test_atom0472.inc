@@ -149,3 +149,76 @@ static void testGrasp0472() {
         L.setParam("mrel", std::string("Non-relativistic"));
         checkTrue("0.47.2: francium in the non-relativistic model: no valence jumps (its clouds are relativistic only)", !L.valenceOn()); }
 }
+
+// 0.97.3 (review of 28 Nov): the GRASP2018 natural orbitals are stored as P(r) and Q(r) themselves (tools/grasp/multipoles.py: its own check integrates P^2 + Q^2 dr to 1).
+// The old evalPart returned them as if they were P/r and Q/r, so the subshell density got an extra r^2. References, independent of hf.cpp's tables:
+//  - the density of a subshell is sum over its parts of occ / N (P^2 + Q^2), from the stored orbitals directly (partDensity: tabValue, no prep tables), normalised by
+//    its own quadrature; <r> = integral r D dr / integral D dr by the same quadrature;
+//  - R(r)^2 r^2 is that density (hf.h radialR), also for a natural orbital under half an electron (its rounded occ is 0);
+//  - a density rho(r, theta) = sum D_k(r) P_k(cos theta) >= 0 has |D_k| <= (2k + 1) D_0 (D_k = (2k+1)/2 integral rho P_k dcos, |P_k| <= 1): the shape's terms D_k / D_0 stay
+//    within 2k + 1 at every r, small r included, when D_0 is the true total density.
+//  - <r> by the same quadrature out to 400 bohr, the stored grid's end (tools/grasp/multipoles.py RMAX).
+static void testGrasp0973() {
+    using namespace atom;
+    int levels = 0, densBad = 0, meanBad = 0, rBad = 0, small = 0, shapeBad = 0, shapeLevels = 0;
+    double worstD = 0, worstM = 0, worstR = 0, worstShape = 0;
+    std::string worstShapeName;
+    for (int Z = 2; Z <= 100; Z++) {
+        if (!graspHas(Z)) continue;
+        for (const GraspLevel& g : graspAll(Z)) {
+            levels++;
+            for (const hf::Subshell& sh : g.atom.sub) {
+                const double N = hf::electronsIn(sh);
+                if (!(N > 0)) continue;
+                if (N < 0.5) small++;
+                const auto ref = [&](double r) { double d = 0; for (const hf::Part& pt : sh.parts) if (pt.occ > 0) d += pt.occ / N * partDensity(pt, sh.l, r); return d; };
+                const int M = 20000; const double t0 = std::log(1e-6), t1 = std::log(400.0), dt = (t1 - t0) / M;
+                double s0 = 0, s1 = 0, top = 0;
+                for (int i = 0; i <= M; i++) { const double r = std::exp(t0 + dt * i), w = (i == 0 || i == M ? 0.5 : 1.0) * r * dt, d = ref(r); s0 += w * d; s1 += w * r * d; top = std::max(top, d); }
+                top /= s0;
+                double wd = 0, wr = 0;
+                for (int i = 0; i < 300; i++) {
+                    const double r = 1e-4 * std::pow(10.0, 6.0 * i / 299), want = ref(r) / s0;
+                    wd = std::max(wd, std::fabs(hf::radialDensity(sh, r) - want) / top);
+                    const double R = hf::radialR(sh, r);
+                    if (!std::isfinite(R)) { wr = 1e300; continue; }
+                    wr = std::max(wr, std::fabs(R * R * r * r - hf::radialDensity(sh, r)) / top);
+                }
+                const double wm = std::fabs(hf::meanRadius(sh) / (s1 / s0) - 1);
+                worstD = std::max(worstD, wd); worstM = std::max(worstM, wm); worstR = std::max(worstR, wr);
+                if (!(wd <= 1e-3)) densBad++;
+                if (!(wm <= 1e-4)) meanBad++;
+                if (!(wr <= 1e-9)) rBad++;
+            }
+            if (g.ks.empty()) continue;
+            shapeLevels++;
+            // (where the level's density, summed directly from the stored orbitals, is at least 1e-4 of its top: in the far tails the 300-point stored grid is up to 3 bohr apart
+            //  and D_k and the orbitals are interpolated separately, so their tiny ratios there say nothing about the shape)
+            double ws = 0, top = 0;
+            std::vector<double> rs(400), dd(400);
+            for (int i = 0; i < 400; i++) {
+                rs[std::size_t(i)] = g.r0 * std::pow(100.0 / g.r0, i / 399.0);
+                double d = 0;
+                for (const hf::Subshell& sh : g.atom.sub) for (const hf::Part& pt : sh.parts) d += pt.occ * partDensity(pt, sh.l, rs[std::size_t(i)]);
+                dd[std::size_t(i)] = d; top = std::max(top, d);
+            }
+            for (int i = 0; i < 400; i++) {
+                const double r = rs[std::size_t(i)], d0 = hf::totalRadial(g.atom, r);
+                for (double c : {-1.0, -0.5, 0.0, 0.5, 1.0}) { double b = 0; const double w = graspShape(g, r, c, b); if (!(w >= 0) || !(w <= b) || !std::isfinite(b)) ws = 1e300; }
+                if (dd[std::size_t(i)] < 1e-4 * top) continue;
+                for (std::size_t k = 0; k < g.ks.size(); k++) ws = std::max(ws, d0 > 0 ? std::fabs(graspDk(g, k, r)) / d0 / (2 * g.ks[k] + 1) : 1e300);
+            }
+            if (ws > worstShape) { worstShape = ws; worstShapeName = std::to_string(Z) + " " + std::to_string(g.n) + "spdf"[g.l] + std::to_string(g.j2) + "/2"; }
+            if (!(ws <= 1.02)) shapeBad++;
+        }
+    }
+    std::printf("  0.97.3 GRASP clouds: %d levels; density worst %.2e of the top, <r> worst %.2e, R^2 r^2 worst %.2e, |D_k| / ((2k+1) D_0) worst %.4g (%s)\n", levels, worstD, worstM, worstR,
+                worstShape, worstShapeName.c_str());
+    checkTrue("0.97.3: GRASP clouds are there (" + std::to_string(levels) + " levels)", levels > 0);
+    checkTrue("0.97.3: every GRASP subshell's density is the stored P^2 + Q^2 (within 1e-3 of its top; worst " + fmt::fixed(worstD, 6) + ")", levels > 0 && densBad == 0);
+    checkTrue("0.97.3: every GRASP subshell's <r> is the quadrature of r (P^2 + Q^2) (within 1e-4; worst " + fmt::fixed(worstM, 6) + ")", levels > 0 && meanBad == 0);
+    checkTrue("0.97.3: natural orbitals under half an electron exist in the data (" + std::to_string(small) + ")", small > 0);
+    checkTrue("0.97.3: R(r) is finite and R^2 r^2 is the density, natural orbitals under half an electron included", levels > 0 && rBad == 0);
+    checkTrue("0.97.3: every GRASP shape keeps |D_k| <= (2k+1) D_0 from the grid's start to 100 bohr, where the density is over 1e-4 of its top (2 %; worst " + fmt::fixed(worstShape, 4) + ", " + worstShapeName + ")",
+              shapeLevels > 0 && shapeBad == 0);
+}

@@ -407,6 +407,66 @@ static void testLambertParabola() {
     }
 }
 
+// 0.97.3 (review of 28 Nov): the parabola and its neighbours. References: Izzo (2015) Eq. (30) (the starter is 1 at T = T1 and 0 at T = T00: the line through (x, T) = (0, T00)
+// and (1, T1) in log(x + 1), log T), Eq. (21) (T1 = 2/3 (1 - lam^3)), Eq. (22) (the derivatives, good away from x = 1) and Eq. (23) (dT/dx = 2/5 (lam^5 - 1) at x = 1);
+// the boundary conditions themselves: the conic from r1 with v1 reaches r2 after the time of flight (transferArc, a separate Kepler propagator with its own parabola branch).
+static void testLambertNearParabola() {
+    double worstStart = 0, worstIn = 0;
+    for (double lam : {-0.9, -0.5, 0.0, 0.4, 0.8, 0.99}) {
+        const double T00 = std::acos(lam) + lam * std::sqrt(1 - lam * lam), T1 = 2.0 / 3.0 * (1 - lam * lam * lam);
+        worstStart = std::max({worstStart, std::fabs(lambert::startX(lam, T1) - 1), std::fabs(lambert::startX(lam, T00))});
+        for (int k = 0; k <= 20; k++) {
+            const double T = T1 + (T00 - T1) * k / 20.0, x = lambert::startX(lam, T);
+            if (!(x >= -1e-12 && x <= 1 + 1e-12)) worstIn = std::max(worstIn, std::fabs(x - 0.5));
+        }
+    }
+    check("Izzo Eq. (30): the starter is 1 at T = T1 and 0 at T = T00 (worst " + std::to_string(worstStart) + ")", worstStart <= 1e-12);
+    check("Izzo Eq. (30): for T1 <= T < T00 the starter stays in [0, 1]", worstIn == 0);
+    // the derivatives near x = 1 (the solver's form) against Eq. (22) where Eq. (22) is well conditioned, and Eq. (23) at x = 1
+    double w1 = 0, w2 = 0, w3 = 0, wp = 0;
+    bool finite = true;
+    for (double lam : {-0.8, -0.3, 0.0, 0.5, 0.9}) {
+        for (double x : {0.95, 0.97, 1.03, 1.05}) {
+            double a[3], b[3];
+            lambert::timeOfFlightDerivs(lam, x, 2, a[0], a[1], a[2]);
+            lambert::timeOfFlightDerivs(lam, x, 1, b[0], b[1], b[2]);
+            w1 = std::max(w1, std::fabs(a[0] - b[0]) / std::fabs(b[0])); w2 = std::max(w2, std::fabs(a[1] - b[1]) / std::fabs(b[1])); w3 = std::max(w3, std::fabs(a[2] - b[2]) / std::fabs(b[2]));
+        }
+        for (double x : {1.0, 1 - 1e-5, 1 + 1e-5, 1 - 1e-9, 1 + 1e-12}) {
+            double d1, d2, d3;
+            lambert::timeOfFlightDerivs(lam, x, 0, d1, d2, d3);
+            finite = finite && std::isfinite(d1) && std::isfinite(d2) && std::isfinite(d3);
+            if (x == 1.0) wp = std::max(wp, std::fabs(d1 - 0.4 * (std::pow(lam, 5) - 1)));
+        }
+    }
+    std::printf("Lambert near x = 1: derivatives against Eq. (22): %.2e %.2e %.2e; dT/dx(1) against Eq. (23): %.2e\n", w1, w2, w3, wp);
+    check("near x = 1: dT/dx, d2T/dx2, d3T/dx3 equal Eq. (22) at |x - 1| = 0.03 .. 0.05 (1e-8, 1e-7, 1e-6)", w1 <= 1e-8 && w2 <= 1e-7 && w3 <= 1e-6);
+    check("near x = 1: dT/dx at x = 1 is Eq. (23)'s 2/5 (lam^5 - 1) (1e-13)", wp <= 1e-13);
+    check("near x = 1: the derivatives are finite at x = 1 and within 1e-5 of it", finite);
+    // the exact parabola (T = T1) and its neighbours (x = 1 -+ 1e-5): solved, the time of flight met, the arc ends at r2
+    const double mu = units::kGMSun, au = units::kAU;
+    int bad = 0, n = 0;
+    double worstT = 0, worstEnd = 0, worstX = 0;
+    for (double th : {0.4, 1.5, 2.6, 3.7, 5.2}) {
+        const Vec3 r1{au, 0, 0}, r2{1.7 * au * std::cos(th), 1.7 * au * std::sin(th), 0.1 * au};
+        const double c = length(r2 - r1), s = (length(r1) + length(r2) + c) / 2;
+        double lam = std::sqrt(1 - c / s);
+        if (r1.x * r2.y - r1.y * r2.x < 0) lam = -lam;
+        for (double x : {1.0, 1 - 1e-5, 1 + 1e-5}) {
+            const double T = lambert::timeOfFlightT(lam, x, 2), tof = T / std::sqrt(2 * mu / (s * s * s));
+            const lambert::Solution S = lambert::solve(r1, r2, tof, mu);
+            n++;
+            if (!S.ok) { bad++; continue; }
+            const std::vector<Vec3> arc = lambert::transferArc(r1, S.v1, mu, tof, 50);
+            const double e = arc.empty() ? 1e300 : length(arc.back() - r2) / au;
+            worstT = std::max(worstT, std::fabs(S.T - T) / T); worstEnd = std::max(worstEnd, e); worstX = std::max(worstX, std::fabs(S.x - x));
+            if (!(std::fabs(S.T - T) <= 1e-12 * T) || !(e <= 1e-8)) bad++;
+        }
+    }
+    std::printf("Lambert at and near the parabola: %d of %d failed; worst T %.2e, arc end %.2e AU, x %.2e\n", bad, n, worstT, worstEnd, worstX);
+    check("Lambert at T = T1 (x = 1) and at x = 1 -+ 1e-5: solved, T met to 1e-12, the arc ends at r2 within 1e-8 AU", bad == 0);
+}
+
 static void testLambertPublished() {
     // (mu = 398600.4418: the page does not print it; at this value the lab's solver reproduces the page's printed 8-digit v2 of both cases to 2e-7 km/s, which fixes mu to about 5e-8 of itself)
     // The worked examples listed in the poliastro documentation page "Revisiting Lambert's problem in Python", Part 4, Single revolution (saved in the sources repo as
@@ -609,6 +669,7 @@ int main() {
     testLambertGeometry();
     testLambertSeries();
     testLambertParabola();
+    testLambertNearParabola();
     testTransferArc();
     testLambertPublished();
     testPorkchopCpu();

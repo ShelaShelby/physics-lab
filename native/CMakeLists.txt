@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.97.2 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.97.3 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -659,7 +659,7 @@ if(PL_BUILD_APP)
       set_tests_properties(ui_molecule PROPERTIES TIMEOUT 900 COST 207)
       # ui_molecule_card: the Molecule Lab's Density cloud and surface on the card against the processor's pictures; 0.90.0: the exposure grid of the frame before
       add_test(NAME ui_molecule_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_molecule_card
-               check_molecule.py:cardpic check_molecule.py:cardsurface check_molecule.py:gridlate)
+               check_molecule.py:cardpic check_molecule.py:cardpicbenzene check_molecule.py:cardsurface check_molecule.py:gridlate)
       set_tests_properties(ui_molecule_card PROPERTIES TIMEOUT 900 COST 288)
       # ui_blackhole: the Black Hole Lab: its tab, presets, distances against Synge, bending and sky, Most realistic, the Orbit Lab's card, settings, the disc, spin, all light; the card's bent sky against the double-precision reference
       add_test(NAME ui_blackhole COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_blackhole

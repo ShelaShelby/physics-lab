@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.97.3", "Physics fixes: GRASP clouds, Lambert near the parabola, the relativity drift check",
+     "Atom Lab: the many-electron clouds computed with GRASP2018 (the jump atoms) now have their true size and shape. Their stored orbitals were read with an extra "
+     "factor r squared, which pushed every cloud outward and made its mean radius too large. Orbit Lab: transfers whose flight time is at or near a parabola's are "
+     "now solved (the solver's start follows Izzo's Eq. (30), and its slopes no longer divide by zero at x = 1); a transfer counts only when the flight time is met. "
+     "The Data panel's drift check with relativity on measures the accurate step by the energy and angular momentum its 1PN pull really keeps. "
+     "Black Hole Lab: the hot flow's flux sums the whole screen (it is still not drawn: no reading passes both measured fluxes)."},
     {"0.97.2", "Benchmark, threading, memory and faster build/test fixes",
      "Benchmark: ui.data_plot now draws the Data panel during the benchmark instead of measuring behind a hidden panel. Orbit Lab: Real planets prefetch now "
      "uses a single background worker thread with a queue instead of chaining up to eight async threads. Black Hole Lab: returning-radiation tables are now "

@@ -291,6 +291,25 @@ Vec3 nbodyAngularMomentum(const NBodyState& s) {
     for (int i = 0; i < kNBodies; i++) l = l + cross(s.x[i], s.v[i]) * kRealGM[i];
     return l;
 }
+double nbodyEnergy1PN(const NBodyState& s) {               // 0.97.3 (nbody.h)
+    double e = nbodyEnergy(s);
+    const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
+    for (int i = 1; i < kNBodies; i++) {
+        const Vec3 r = s.x[i] - s.x[0], w = s.v[i] - s.v[0];
+        const double rr = length(r), w2 = dot(w, w);
+        e += kRealGM[i] * (0.375 * w2 * w2 + 1.5 * mu * w2 / rr + 0.5 * mu * mu / (rr * rr)) / c2;
+    }
+    return e;
+}
+Vec3 nbodyAngularMomentum1PN(const NBodyState& s) {        // 0.97.3 (nbody.h)
+    Vec3 l = nbodyAngularMomentum(s);
+    const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
+    for (int i = 1; i < kNBodies; i++) {
+        const Vec3 r = s.x[i] - s.x[0], w = s.v[i] - s.v[0];
+        l = l + cross(r, w) * (kRealGM[i] * (0.5 * dot(w, w) + 3 * mu / length(r)) / c2);
+    }
+    return l;
+}
 Vec3 nbodyMomentum(const NBodyState& s) {
     Vec3 p;
     for (int i = 0; i < kNBodies; i++) p = p + s.v[i] * kRealGM[i];

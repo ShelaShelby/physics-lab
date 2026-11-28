@@ -58,7 +58,8 @@ struct DriftResult {
     bool done = false;
 };
 // The eight planets from the lab's start (nbodyStartState), one-day steps, for `years` Julian years. Accurate: the app's step (nbodyStepAccurateN without the Earth-Moon split, whose
-// Moon is moved by time and not by the planets, so the energy is only conserved without it: tests/test_nbody.cpp testAccurateEightPlanets). Energy: nbodyEnergy, or nbodyEnergyGR when relativity is on.
+// Moon is moved by time and not by the planets, so the energy is only conserved without it: tests/test_nbody.cpp testAccurateEightPlanets). Energy and angular momentum: Newtonian without relativity. With relativity
+// (0.97.3) each step's own constants: Accurate (IERS eq. 10.12) nbodyEnergy1PN and nbodyAngularMomentum1PN; Wisdom-Holman (Nobili-Roxburgh) nbodyEnergyGR and the Newtonian L.
 // progress (may be null) gets the steps done; stop (may be null) ends the run early (the result then has done = false).
 DriftResult driftCheck(Integrator integrator, bool relativity, double years, std::atomic<long>* progress = nullptr, const std::atomic<bool>* stop = nullptr);
 // the same for a whole number of one-day steps (the tests)

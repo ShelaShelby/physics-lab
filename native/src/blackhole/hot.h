@@ -57,9 +57,9 @@ constexpr BReading kReading = BReading::Energy;           // the default of the 
 // distance and view (kBl06*, 45 degrees), passes both:
 //   1.3 mm: Broderick et al. 2011 sect. 2: "typical 1.3 mm flux of ~3 Jy"; sect. 3.1: "Sgr A*'s flux varied by roughly 30%": 3 Jy x (1 +- 0.3).
 //   2.2 um: GRAVITY Collaboration, A&A 638, A2 (2020), Table 1 (2017-2019 average, dereddened): from the 5 % percentile 0.28 to the 95 % percentile 6.9 mJy.
-// 0.80.0 (REPORT): no sourced reading passes both, so the lab draws no flow (kDrawn). Lengths in M (BL06 (4) as printed): energy 4.54 Jy, 0.155 mJy;
-//   field 2.13 Jy, 0.040 mJy. Lengths in r_S = 2M (Broderick et al. 2011 (2)-(5); Yuan et al. 2003 Fig. 2's profiles): energy 19.8 Jy, 2.77 mJy;
-//   field 13.4 Jy, 0.70 mJy.
+// 0.80.0 (REPORT): no sourced reading passes both, so the lab draws no flow (kDrawn). 0.97.3 (the flux over the whole screen, farFluxJy): still none.
+//   Lengths in M (BL06 (4) as printed): energy 4.74 Jy, 0.161 mJy; field 2.23 Jy, 0.0416 mJy. Lengths in r_S = 2M (Broderick et al. 2011 (2)-(5);
+//   Yuan et al. 2003 Fig. 2's profiles): energy 21.7 Jy, 2.88 mJy; field 14.3 Jy, 0.733 mJy.
 constexpr double k13mmJy = 3, k13mmShare = 0.3, k22LowMJy = 0.28, k22HighMJy = 6.9;
 constexpr double kNu13mm = cC / 0.13, kNu22um = cC / 2.2e-4;
 constexpr bool kDrawn = false;
@@ -94,9 +94,10 @@ struct RayIn { double rO = 50, psi = 3.14159265358979, A = 0, B = 0, Lz = 0; };
 struct Light { double I = 0, tau = 0; };                  // I_nu at nu_obs (cgs), tau the optical depth along the whole ray
 struct Parts { bool thermal = true, power = true, absorb = true, cut = true; };   // cut: the power law with its gamma_min cut (else (26), (27))
 Light rayLight(const Model& m, double massSun, double nuObs, const RayIn& in, double eps = 0.01, Parts parts = {}, BReading rd = kReading);
-// The flux at Earth (Jy) for a far observer at inclination incl (degrees from the spin axis), D in parsec. Impact parameters 0..bMax (M).
+// The flux at Earth (Jy) for a far observer at inclination incl (degrees from the spin axis), D in parsec. Impact parameters 0..bMax (M) in nb rows; the screen
+// azimuth chi over the whole [0, 2 pi) in nchi columns (0.97.3; until 0.97.2 nchi columns over [0, pi], doubled).
 double farFluxJy(const Model& m, double massSun, double distPc, double nu, double inclDeg, BReading rd = kReading, Parts parts = {},
-                 int nb = 240, int nchi = 32, double bMax = 40, double eps = 0.01);
+                 int nb = 240, int nchi = 64, double bMax = 40, double eps = 0.01);
 
 // The colour of I_nu ~ nu^-alpha under the CIE 1931 2-degree observer (render/cie1931_data.inc, 360-830 nm): chromaticity x, y
 void powerLawColour(double alpha, double& x, double& y);

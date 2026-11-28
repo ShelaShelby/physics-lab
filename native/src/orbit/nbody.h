@@ -125,6 +125,15 @@ double nbodyEnergy(const NBodyState& s);
 // The same plus the general-relativity potential energy sum_i GM_i * (-3 GM_sun^2 / (c^2 r_i^2)); this is the quantity that stays constant when gr is on.
 double nbodyEnergyGR(const NBodyState& s);
 Vec3 nbodyAngularMomentum(const NBodyState& s);  // sum GM_i x_i cross v_i
+// 0.97.3: the constants of the ACCURATE step with gr (IERS 2010 eq. 10.12, the Sun's 1PN Schwarzschild field, beta = gamma = 1). That pull is the Euler-Lagrange equation,
+// to order 1/c^2, of the 1PN test-body Lagrangian L = v^2/2 + mu/r + (v^4/8 + 3 mu v^2 / (2 r) - mu^2 / (2 r^2)) / c^2 (r, v the planet's place and velocity relative to the
+// Sun, mu = GM_sun; checked symbolically in 0.97.3). Its energy and angular momentum per unit mass: v^2/2 - mu/r + (3 v^4/8 + 3 mu v^2 / (2 r) + mu^2 / (2 r^2)) / c^2 and
+// (r x v) (1 + (v^2/2 + 3 mu / r) / c^2). Here: the Newtonian sums (nbodyEnergy, nbodyAngularMomentum) plus each planet's 1PN terms, weighted by its GM.
+// LIMITS: exact for one test body around the Sun. The planets' pulls on each other and the Sun's recoil (it takes the opposite pull) leave terms of order
+// (GM_planet / GM_sun) (v / c)^2, about 2e-12 for Jupiter (tests/test_nbody.cpp testAccurateGRConstants). nbodyEnergyGR above is the constant of the Wisdom-Holman map's
+// Nobili-Roxburgh potential instead, not of this pull.
+double nbodyEnergy1PN(const NBodyState& s);
+Vec3 nbodyAngularMomentum1PN(const NBodyState& s);
 Vec3 nbodyMomentum(const NBodyState& s);         // sum GM_i v_i
 Vec3 nbodyCentreOfMass(const NBodyState& s);     // sum GM_i x_i / sum GM_i
 

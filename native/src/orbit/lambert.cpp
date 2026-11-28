@@ -34,19 +34,75 @@ double tofDirect(double lam, double x) {                           // Eq. (18) w
     else psi = std::acosh(std::max(1.0, x * y - lam * (x * x - 1)));                                   // hyperbolic
     return (psi / std::sqrt(std::fabs(1 - x * x)) - x + lam * y) / (1 - x * x);
 }
-Tof timeOfFlight(double lam, double x) {
+// 0.97.3: T and its first three derivatives from Battin's series (Eq. (20)), exactly, as Taylor coefficients in h at x + h (a truncated power series carried through each step).
+// Eq. (22) divides by 1 - x^2: at x = 1 it is 0 / 0 and near it the numerators cancel. The series has no such division, so near x = 1 its derivatives are finite and full
+// precision (tests: Eq. (22) where that is well conditioned, Eq. (23) at x = 1).
+struct Jet { double c[4] = {0, 0, 0, 0}; };
+Jet mul(const Jet& a, const Jet& b) {
+    Jet r;
+    for (int n = 0; n < 4; n++) for (int i = 0; i <= n; i++) r.c[n] += a.c[i] * b.c[n - i];
+    return r;
+}
+Tof seriesDerivs(double lam, double x) {
+    const double lam2 = lam * lam;
+    // y = sqrt(1 - lam^2 + lam^2 (x + h)^2)
+    const double u0 = 1 - lam2 + lam2 * x * x, u1 = 2 * lam2 * x, u2 = lam2;
+    Jet y;
+    y.c[0] = std::sqrt(u0); y.c[1] = u1 / (2 * y.c[0]); y.c[2] = (u2 - y.c[1] * y.c[1]) / (2 * y.c[0]); y.c[3] = -2 * y.c[1] * y.c[2] / (2 * y.c[0]);
+    Jet eta = y;                                                    // eta = y - lam (x + h)
+    eta.c[0] -= lam * x; eta.c[1] -= lam;
+    Jet S;                                                          // S1 = (1 - lam - (x + h) eta) / 2
+    S.c[0] = 0.5 * (1 - lam - x * eta.c[0]);
+    for (int n = 1; n < 4; n++) S.c[n] = -0.5 * (x * eta.c[n] + eta.c[n - 1]);
+    // F = 2F1(3, 1; 5/2; S) = sum a_k S^k, a_k = (3)_k / (5/2)_k, and its derivatives in S, term by term (p[j] = S^(k - j), 0 below k = j)
+    double F0 = 0, F1 = 0, F2 = 0, F3 = 0, a = 1, p0 = 1, p1 = 0, p2 = 0, p3 = 0;
+    const double sa = std::fabs(S.c[0]);
+    for (int k = 0; k < 400; k++) {
+        const double dk = double(k);
+        F0 += a * p0; F1 += dk * a * p1; F2 += dk * (dk - 1) * a * p2; F3 += dk * (dk - 1) * (dk - 2) * a * p3;
+        if (k > 3 && (sa == 0 || dk * dk * dk * a * std::fabs(p3) < 1e-17 * std::fabs(F3) + 1e-300)) break;
+        p3 = p2; p2 = p1; p1 = p0; p0 *= S.c[0];
+        a *= (3.0 + dk) / (2.5 + dk);
+    }
+    Jet Q;                                                          // Q = 4/3 F(S(x + h)) (Faa di Bruno to third order)
+    Q.c[0] = F0; Q.c[1] = F1 * S.c[1]; Q.c[2] = F1 * S.c[2] + 0.5 * F2 * S.c[1] * S.c[1];
+    Q.c[3] = F1 * S.c[3] + F2 * S.c[1] * S.c[2] + F3 / 6 * S.c[1] * S.c[1] * S.c[1];
+    for (double& c : Q.c) c *= 4.0 / 3.0;
+    const Jet e3 = mul(mul(eta, eta), eta), eq = mul(e3, Q);
+    Tof r;                                                          // 2T = eta^3 Q + 4 lam eta
+    const double t0 = 0.5 * (eq.c[0] + 4 * lam * eta.c[0]), t1 = 0.5 * (eq.c[1] + 4 * lam * eta.c[1]);
+    const double t2 = 0.5 * (eq.c[2] + 4 * lam * eta.c[2]), t3 = 0.5 * (eq.c[3] + 4 * lam * eta.c[3]);
+    r.T = t0; r.d1 = t1; r.d2 = 2 * t2; r.d3 = 6 * t3;
+    return r;
+}
+Tof directDerivs(double lam, double x) {                           // Eq. (18) and Eq. (22): not at x = 1
     const double lam2 = lam * lam, lam3 = lam2 * lam;
     const double y = std::sqrt(1 - lam2 * (1 - x * x));
-    const double T = std::fabs(x - 1) < 1e-2 ? tofSeries(lam, x) : tofDirect(lam, x);
     const double om = 1 - x * x;
     Tof r;
-    r.T = T;
-    r.d1 = (3 * T * x - 2 + 2 * lam3 * x / y) / om;
-    r.d2 = (3 * T + 5 * x * r.d1 + 2 * (1 - lam2) * lam3 / (y * y * y)) / om;
+    r.T = tofDirect(lam, x);
+    r.d1 = (3 * r.T * x - 2 + 2 * lam3 * x / y) / om;
+    r.d2 = (3 * r.T + 5 * x * r.d1 + 2 * (1 - lam2) * lam3 / (y * y * y)) / om;
     r.d3 = (7 * x * r.d2 + 8 * r.d1 - 6 * (1 - lam2) * lam2 * lam3 * x / (y * y * y * y * y)) / om;
     return r;
 }
+Tof timeOfFlight(double lam, double x) { return std::fabs(x - 1) < 1e-2 ? seriesDerivs(lam, x) : directDerivs(lam, x); }
 }  // namespace
+
+void timeOfFlightDerivs(double lam, double x, int mode, double& d1, double& d2, double& d3) {
+    const Tof f = mode == 2 ? seriesDerivs(lam, x) : mode == 1 ? directDerivs(lam, x) : timeOfFlight(lam, x);
+    d1 = f.d1; d2 = f.d2; d3 = f.d3;
+}
+
+double startX(double lam, double T) {
+    // Eq. (30) as improved after it: the parabola's T1 = 2/3 (1 - lam^3), the minimum-energy ellipse's T00 = acos(lam) + lam sqrt(1 - lam^2). Between them the line through
+    // (log 1, log T00) and (log 2, log T1) in (log(x + 1), log T): x0 = (T / T00)^(log 2 / log(T1 / T00)) - 1, which is 0 at T00 and 1 at T1. (Until 0.97.2 the exponent was
+    // inverted, log(T1 / T00) / log 2: the start was off the line, 0.88 at T1 for lam = 0.)
+    const double T00 = std::acos(lam) + lam * std::sqrt(1 - lam * lam), T1 = 2.0 / 3.0 * (1 - lam * lam * lam);
+    if (T >= T00) return std::pow(T00 / T, 2.0 / 3.0) - 1;
+    if (T < T1) return 2.5 * T1 * (T1 - T) / (T * (1 - std::pow(lam, 5))) + 1;
+    return std::pow(T / T00, std::log(2.0) / std::log(T1 / T00)) - 1;
+}
 
 double timeOfFlightT(double lam, double x, int mode) { return mode == 2 ? tofSeries(lam, x) : mode == 1 ? tofDirect(lam, x) : (std::fabs(x - 1) < 1e-2 ? tofSeries(lam, x) : tofDirect(lam, x)); }
 
@@ -66,12 +122,7 @@ Solution solve(const Vec3& r1, const Vec3& r2, double tof, double mu) {
     if (r1.x * r2.y - r1.y * r2.x < 0) { lam = -lam; it1 = cross(i1, ih); it2 = cross(i2, ih); }
     else { it1 = cross(ih, i1); it2 = cross(ih, i2); }
     const double T = std::sqrt(2 * mu / (s * s * s)) * tof;
-    // the start, Eq. (30) as improved after it: the parabola's T1 = 2/3 (1 - lam^3), the minimum-energy ellipse's T00 = acos(lam) + lam sqrt(1 - lam^2)
-    const double T00 = std::acos(lam) + lam * std::sqrt(1 - lam * lam), T1 = 2.0 / 3.0 * (1 - lam * lam * lam);
-    double x;
-    if (T >= T00) x = std::pow(T00 / T, 2.0 / 3.0) - 1;
-    else if (T < T1) x = 2.5 * T1 * (T1 - T) / (T * (1 - std::pow(lam, 5))) + 1;
-    else x = std::pow(T / T00, std::log(T1 / T00) / std::log(2.0)) - 1;
+    double x = startX(lam, T);
     int it = 0;
     for (; it < 40; it++) {
         const Tof f = timeOfFlight(lam, x);
@@ -95,7 +146,8 @@ Solution solve(const Vec3& r1, const Vec3& r2, double tof, double mu) {
     const double Vt1 = gam * sig * (y + lam * x) / n1, Vt2 = gam * sig * (y + lam * x) / n2;
     S.v1 = i1 * Vr1 + it1 * Vt1;
     S.v2 = i2 * Vr2 + it2 * Vt2;
-    S.ok = std::isfinite(S.v1.x + S.v1.y + S.v1.z + S.v2.x + S.v2.y + S.v2.z);
+    // 0.97.3: a solution only when Householder's method met the time of flight (until 0.97.2 any finite end of the 40 steps counted)
+    S.ok = std::isfinite(S.v1.x + S.v1.y + S.v1.z + S.v2.x + S.v2.y + S.v2.z) && std::fabs(S.T - T) <= 1e-10 * T;
     return S;
 }
 

@@ -265,7 +265,9 @@ double farFluxJy(const Model& m, double massSun, double distPc, double nu, doubl
         const double b = (k + 0.5) * bMax / nb;
         double s = 0;
         for (int c = 0; c < nchi; c++) {
-            const double chi = (c + 0.5) * kPi / nchi;           // [0, pi]; -chi gives the same light (the flow's mirror symmetry in its plane)
+            // 0.97.3: chi over the whole [0, 2 pi). Until 0.97.2 only [0, pi], doubled: chi -> -chi flips B at the same A (viewGeometry), which swaps the tilted flow's
+            // near and far sides. It is not the flow's mirror z -> -z, so the two halves differ (absorption, the horizon, the infall; tests/test_blackhole.cpp).
+            const double chi = (c + 0.5) * 2 * kPi / nchi;
             RayIn in;
             in.rO = rO; in.psi = kPi - std::asin(b * std::sqrt(1 - 2 / rO) / rO);
             double lz;
@@ -273,7 +275,7 @@ double farFluxJy(const Model& m, double massSun, double distPc, double nu, doubl
             in.Lz = b * lz;
             s += rayLight(m, massSun, nu, in, eps, parts, rd).I;
         }
-        rowSum[static_cast<std::size_t>(k)] = s * 2 * (kPi / nchi) * b * (bMax / nb);
+        rowSum[static_cast<std::size_t>(k)] = s * (2 * kPi / nchi) * b * (bMax / nb);
     });
     double F = 0;
     for (double v : rowSum) F += v;

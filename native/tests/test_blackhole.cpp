@@ -4000,9 +4000,38 @@ static void testHotTransfer() {
     H::Model m;
     H::modelFor(0, m);
     for (double nu : {H::kNu13mm, H::kNu22um}) {
-        const double F1 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, nu, 45, H::BReading::Energy, {}, 240, 24, 40, 0.01);
-        const double F2 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, nu, 45, H::BReading::Energy, {}, 480, 48, 60, 0.005);
+        const double F1 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, nu, 45, H::BReading::Energy, {}, 240, 48, 40, 0.01);
+        const double F2 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, nu, 45, H::BReading::Energy, {}, 480, 96, 60, 0.005);
         check(std::fabs(F1 / F2 - 1) < 0.005, "hot flow transfer: the far flux's grid (the spectrum test's against twice as fine) at " + f(nu) + " Hz: " + f(F1) + " against " + f(F2) + " Jy");
+    }
+    // 0.97.3 (review of 28 Nov): the screen azimuth chi -> -chi flips B -> -B at the same A (viewGeometry): at a tilted view that swaps the flow's near and far sides, it is
+    // not the flow's mirror z -> -z (which needs A -> -A as well). So a ray at -chi does not give the light of the ray at +chi: the far flux needs chi over the whole [0, 2 pi).
+    // The reference: the flux as its definition, F = (r_g / D)^2 sum I b db dchi, on a midpoint grid of b in (0, bMax) and chi in (0, 2 pi), with rayLight per ray.
+    {
+        const double incl = 45, nu = H::kNu13mm, rO = 1e5;
+        const auto ray = [&](double b, double chi) {
+            H::RayIn in;
+            in.rO = rO; in.psi = kPi - std::asin(b * std::sqrt(1 - 2 / rO) / rO);
+            double lz;
+            H::viewGeometry(incl, chi, in.A, in.B, lz);
+            in.Lz = b * lz;
+            return H::rayLight(m, H::kBl06MassSun, nu, in, 0.01).I;
+        };
+        double worstAsym = 0;
+        for (double b : {3.0, 5.0, 8.0}) for (double chi : {0.6, 1.2, 2.2}) {
+            const double p = ray(b, chi), q = ray(b, -chi);
+            worstAsym = std::max(worstAsym, std::fabs(p - q) / std::max(p, q));
+        }
+        check(worstAsym > 0.05, "hot flow transfer: at 45 degrees a ray at -chi is not the ray at +chi (the near and far sides; largest difference " + f(worstAsym) + ")");
+        const int nb = 24, nchi = 16;
+        const double bMax = 40, rg = blackhole::gravRadiusM(H::kBl06MassSun) * 100, D = H::kBl06DistPc * blackhole::parsecM() * 100;
+        double sum = 0;
+        for (int k = 0; k < nb; k++) {
+            const double b = (k + 0.5) * bMax / nb;
+            for (int c = 0; c < nchi; c++) sum += ray(b, (c + 0.5) * 2 * kPi / nchi) * b * (bMax / nb) * (2 * kPi / nchi);
+        }
+        const double ref = sum * rg * rg / (D * D) / 1e-23, got = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, nu, incl, H::BReading::Energy, {}, nb, nchi, bMax, 0.01);
+        check(std::fabs(got / ref - 1) < 1e-12, "hot flow transfer: farFluxJy is the flux summed over chi in [0, 2 pi) (" + f(got) + " against " + f(ref) + " Jy)");
     }
 }
 
@@ -4016,21 +4045,22 @@ static void testHotSpectrum() {
     check(pc.size() == 10 && pc[0] == H::k22LowMJy && pc[8] == H::k22HighMJy, "hot flow: GRAVITY 2020 Table 1: 5 % 0.28 mJy, 95 % 6.9 mJy");
     check(gr.find("dereddened") != std::string::npos, "hot flow: GRAVITY's fluxes are dereddened (the model has no dust)");
     // the readings: lengths in M (BL06 as printed) or r_S (Broderick et al. 2011, Yuan et al. 2003 Fig. 2), 0.3 of the energy or of the field
-    struct Try { double unit; H::BReading rd; const char* name; double f13, f22; };   // f13 (Jy), f22 (mJy): REPORT 0.80.0's numbers
-    const Try tries[4] = {{1, H::BReading::Energy, "M, energy", 4.54, 0.155}, {1, H::BReading::Field, "M, field", 2.13, 0.040},
-                          {2, H::BReading::Energy, "r_S, energy", 19.8, 2.77}, {2, H::BReading::Field, "r_S, field", 13.4, 0.70}};
+    // f13 (Jy), f22 (mJy): REPORT 0.97.3's numbers (chi over [0, 2 pi)). REPORT 0.80.0's, from the doubled half [0, pi]: 4.54, 0.155; 2.13, 0.040; 19.8, 2.77; 13.4, 0.70
+    struct Try { double unit; H::BReading rd; const char* name; double f13, f22; };
+    const Try tries[4] = {{1, H::BReading::Energy, "M, energy", 4.74, 0.161}, {1, H::BReading::Field, "M, field", 2.23, 0.0416},
+                          {2, H::BReading::Energy, "r_S, energy", 21.7, 2.88}, {2, H::BReading::Field, "r_S, field", 14.3, 0.733}};
     bool any = false;
     for (const Try& t : tries) {
         H::Model m;
         H::modelFor(0, m);
         m.unit = t.unit;
-        const double f13 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, H::kNu13mm, 45, t.rd, {}, 240, 24, 40, 0.01);
-        const double f22 = 1e3 * H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, H::kNu22um, 45, t.rd, {}, 240, 24, 40, 0.01);
+        const double f13 = H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, H::kNu13mm, 45, t.rd, {}, 240, 48, 40, 0.01);
+        const double f22 = 1e3 * H::farFluxJy(m, H::kBl06MassSun, H::kBl06DistPc, H::kNu22um, 45, t.rd, {}, 240, 48, 40, 0.01);
         const bool p13 = std::fabs(f13 / H::k13mmJy - 1) <= H::k13mmShare, p22 = f22 >= H::k22LowMJy && f22 <= H::k22HighMJy;
         any = any || (p13 && p22);
         std::printf("  hot flow, lengths in %s: 1.3 mm %.4g Jy (%s), 2.2 um %.4g mJy (%s)\n", t.name, f13, p13 ? "passes" : "fails", f22, p22 ? "passes" : "fails");
         check(std::fabs(f13 / t.f13 - 1) < 0.02 && std::fabs(f22 / t.f22 - 1) < 0.02,
-              std::string("hot flow: the reading ") + t.name + " gives REPORT 0.80.0's numbers: " + f(f13) + " Jy, " + f(f22) + " mJy");
+              std::string("hot flow: the reading ") + t.name + " gives REPORT 0.97.3's numbers: " + f(f13) + " Jy, " + f(f22) + " mJy");
     }
     // the gate: the flow is drawn only when a sourced reading passes both measurements (0.80.0: none does)
     check(H::kDrawn == any, std::string("hot flow: drawn (") + (H::kDrawn ? "yes" : "no") + ") only if a reading passes both the 1.3 mm and the 2.2 um checks");

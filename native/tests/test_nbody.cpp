@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "au_legacy.h"
+#include "orbit/ephem_table.h"
 #include "orbit/nbody.h"
 #include "orbit/solar_system.h"
 #include "orbit/units.h"
@@ -642,6 +643,87 @@ static void testAccurateEightPlanets() {
     check("accurate step: 100 years forward then back returns to the start within twice the step's own 100-year error (" + std::to_string(back) + " m, limit " + std::to_string(2 * conv) + " m)", back <= 2 * conv);
 }
 
+// 0.97.3 (review of 28 Nov): what the accurate step with gr really conserves. Its pull is IERS 2010 eq. 10.12 (beta = gamma = 1, Schwarzschild term), not the Nobili-Roxburgh
+// potential of the Wisdom-Holman map. That pull is the Euler-Lagrange equation, to order 1/c^2, of the 1PN test-body Lagrangian of the Sun's field
+// L = v^2/2 + mu/r + (v^4/8 + 3 mu v^2 / (2 r) - mu^2 / (2 r^2)) / c^2 (r, v relative to the Sun). Its constants (written out here, independent of nbody.cpp):
+// energy v^2/2 - mu/r + (3 v^4/8 + 3 mu v^2 / (2 r) + mu^2 / (2 r^2)) / c^2, angular momentum (r x v) (1 + (v^2/2 + 3 mu / r) / c^2). For the nine bodies: the Newtonian
+// sums (barycentric) plus each planet's 1PN terms, weighted by its GM. Exact for one test body; with the planets' pulls and the Sun's recoil (the Sun takes the opposite pull)
+// left over at order (GM_planet / GM_sun) / c^2. The Nobili-Roxburgh energy (nbodyEnergyGR) is not a constant of this pull: it swings at order v^2 / c^2 of the planets' energy.
+static double test1pnEnergy(int n, const double* gm, const Vec3* x, const Vec3* v) {
+    double e = 0;
+    for (int i = 0; i < n; i++) {
+        e += 0.5 * gm[i] * dot(v[i], v[i]);
+        for (int j = i + 1; j < n; j++) e -= gm[i] * gm[j] / length(x[j] - x[i]);
+    }
+    const double mu = gm[0];
+    for (int i = 1; i < n; i++) {
+        const Vec3 r = x[i] - x[0], w = v[i] - v[0];
+        const double rr = length(r), w2 = dot(w, w);
+        e += gm[i] * (0.375 * w2 * w2 + 1.5 * mu * w2 / rr + 0.5 * mu * mu / (rr * rr)) / (kC * kC);
+    }
+    return e;
+}
+static Vec3 test1pnAngular(int n, const double* gm, const Vec3* x, const Vec3* v, bool pn = true) {
+    Vec3 l;
+    for (int i = 0; i < n; i++) l = l + cross(x[i], v[i]) * gm[i];
+    const double mu = gm[0];
+    for (int i = 1; i < n && pn; i++) {
+        const Vec3 r = x[i] - x[0], w = v[i] - v[0];
+        l = l + cross(r, w) * (gm[i] * (0.5 * dot(w, w) + 3 * mu / length(r)) / (kC * kC));
+    }
+    return l;
+}
+static double testNREnergy(int n, const double* gm, const Vec3* x, const Vec3* v) {   // nbody.h: the Newtonian energy and -3 GM_sun^2 / (c^2 r^2) per unit GM
+    double e = 0;
+    for (int i = 0; i < n; i++) {
+        e += 0.5 * gm[i] * dot(v[i], v[i]);
+        for (int j = i + 1; j < n; j++) e -= gm[i] * gm[j] / length(x[j] - x[i]);
+    }
+    for (int i = 1; i < n; i++) { const Vec3 d = x[i] - x[0]; e -= gm[i] * 3 * gm[0] * gm[0] / (kC * kC * dot(d, d)); }
+    return e;
+}
+struct GRConst { double e = 0, l = 0, nr = 0, ln = 0; };
+static GRConst runGRConstants(int n, const double* gm, Vec3* x, Vec3* v, long steps) {
+    GRConst m;
+    const double e0 = test1pnEnergy(n, gm, x, v), n0 = testNREnergy(n, gm, x, v);
+    const Vec3 l0 = test1pnAngular(n, gm, x, v), ln0 = test1pnAngular(n, gm, x, v, false);
+    for (long i = 1; i <= steps; i++) {
+        nbodyStepAccurateN(n, gm, x, v, 86400, true);
+        if (i % 50 == 0) {
+            m.e = std::max(m.e, std::fabs(test1pnEnergy(n, gm, x, v) / e0 - 1)); m.l = std::max(m.l, length(test1pnAngular(n, gm, x, v) - l0) / length(l0));
+            m.nr = std::max(m.nr, std::fabs(testNREnergy(n, gm, x, v) / n0 - 1)); m.ln = std::max(m.ln, length(test1pnAngular(n, gm, x, v, false) - ln0) / length(ln0));
+        }
+    }
+    return m;
+}
+static void testAccurateGRConstants() {
+    const long n = 36500;                                         // 100 years of one-day steps (the drift check's)
+    {   // the Sun and Mercury alone (the lab's GMs, Mercury's real start relative to the Sun): the left-over terms are of order GM_Mercury / GM_sun = 1.7e-7 of the 1PN terms
+        const NBodyState s = nbodyStartState();
+        const double gm[2] = {kRealGM[0], kRealGM[1]};
+        const double mt = gm[0] + gm[1];
+        const Vec3 r = s.x[1] - s.x[0], w = s.v[1] - s.v[0];
+        Vec3 x[2] = {r * (-gm[1] / mt), r * (gm[0] / mt)}, v[2] = {w * (-gm[1] / mt), w * (gm[0] / mt)};
+        const GRConst m = runGRConstants(2, gm, x, v, n);
+        std::printf("accurate step, GR on, Sun and Mercury, 100 years: 1PN energy |dE/E| %.3e, 1PN |dL|/|L| %.3e; Nobili-Roxburgh energy %.3e, Newtonian L %.3e\n", m.e, m.l, m.nr, m.ln);
+        check("accurate step, GR on, Sun and Mercury: the 1PN energy and angular momentum are constant to 1e-12 over 100 years", m.e < 1e-12 && m.l < 1e-12);
+        check("accurate step, GR on, Sun and Mercury: the 1PN energy is kept 100 times tighter than the Nobili-Roxburgh energy, the 1PN L than the Newtonian L",
+              m.e * 100 < m.nr && m.l * 100 < m.ln);
+    }
+    // the nine bodies: the planets' pulls on each other leave terms of order (GM_Jupiter / GM_sun) (v_Jupiter / c)^2 = 1e-3 x 2e-9 = 2e-12 (larger for Saturn's pull on Jupiter
+    // over a near resonance): the limits are the Newtonian step's own 1e-11 for both
+    NBodyState s = nbodyStartState();
+    const GRConst m = runGRConstants(kNBodies, kRealGM, s.x, s.v, n);
+    std::printf("accurate step, GR on, nine bodies, 100 years: 1PN energy |dE/E| %.3e, 1PN |dL|/|L| %.3e; Nobili-Roxburgh energy %.3e, Newtonian L %.3e\n", m.e, m.l, m.nr, m.ln);
+    check("accurate step, GR on, nine bodies: the 1PN energy and angular momentum are constant to 1e-11 over 100 years", m.e < 1e-11 && m.l < 1e-11);
+    check("accurate step, GR on, nine bodies: the 1PN energy is kept 100 times tighter than the Nobili-Roxburgh energy (not a constant of this pull)", m.e * 100 < m.nr);
+    // the drift check of the Data panel measures these same constants (ephem_table.cpp)
+    const orbit::ephem::DriftResult R = orbit::ephem::driftCheckSteps(orbit::ephem::Integrator::Accurate, true, n);
+    std::printf("drift check, accurate step, GR on: |dE/E| %.3e, |dL|/|L| %.3e\n", R.maxRelEnergy, R.maxRelAngular);
+    check("accurate step, GR on: the drift check reports the 1PN energy and angular momentum (this loop's numbers, 1e-3)", R.done && std::fabs(R.maxRelEnergy - m.e) <= 1e-3 * m.e + 1e-16 &&
+          std::fabs(R.maxRelAngular - m.l) <= 1e-3 * m.l + 1e-16);
+}
+
 int main() {
     testTwoBody();
     testEightPlanets();
@@ -661,6 +743,7 @@ int main() {
     testAccurateGR();
     testAccurateKepler();
     testAccurateEightPlanets();
+    testAccurateGRConstants();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

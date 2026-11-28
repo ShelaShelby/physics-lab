@@ -472,7 +472,7 @@ void drawDrift(sh::Panel& p, AppState&) {
         sh::pStat(p, "Angular momentum, at the end", num(R.endRelAngular, 4));
         sh::pStat(p, "Steps", commas(double(R.steps)));
     }
-    sh::pCaption(p, "The eight planets and the Sun as point masses from the lab's JPL start, a one-day step; energy, angular momentum and momentum are sampled every 50 steps. With relativity on the energy includes the 1PN potential energy. "
+    sh::pCaption(p, "The eight planets and the Sun as point masses from the lab's JPL start, a one-day step; energy, angular momentum and momentum are sampled every 50 steps. With relativity on, each step is measured by what its own pull keeps: the accurate step (the Sun's 1PN field, IERS Conventions 2010 eq. 10.12) by the 1PN energy and angular momentum of a planet around the Sun (exact for one planet; the planets' pulls on each other leave about 1e-12), the Wisdom-Holman map by its 1PN potential energy. "
                     "The accurate step is the app's, without its Earth-Moon split (the Moon is moved by time, not by the planets, so energy alone is not conserved with the split). "
                     "The Wisdom-Holman map is the older step the lab's tests keep. The lab's own tests (tests/test_nbody.cpp) check the same numbers: energy 1e-11 (accurate step, 100 years) and 1e-8 (the map, 1,000 years), angular momentum 1e-12. "
                     "A small change is the integrator's own error; it says nothing about how well the model matches the real Solar System (that is the ephemeris table's errors).");

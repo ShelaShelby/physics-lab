@@ -75,7 +75,14 @@ std::vector<Atom>& atoms() {
 double tabValueIn(const std::vector<float>& f, double r0, double h, int l, double r);
 void evalPart(const Part& pt, int l, double r, double& pr, double& qr) {
     if (!pt.tabP.empty()) {                                // 0.47.2: tabulated (the same interpolation as tools/grasp/multipoles.py app_eval, whose check is in data/jumps/grasp/<X>/levels.tsv)
-        pr = tabValueIn(pt.tabP, pt.tabR0, pt.tabH, l, r); qr = tabValueIn(pt.tabQ, pt.tabR0, pt.tabH, l, r);
+        // 0.97.3: the table holds P(r) and Q(r) themselves (multipoles.py integrates P^2 + Q^2 dr to 1), so they are divided by r here like the Gaussian parts below.
+        // Until 0.97.2 they were returned undivided: every GRASP density carried an extra r^2. Below the grid's first point P = P(r0) (r / r0)^(l+1), so P/r -> P(r0) / r0 at r = 0 for l = 0.
+        if (!(r > 0)) {
+            pr = l == 0 ? double(pt.tabP.front()) / pt.tabR0 : 0.0;
+            qr = l == 0 ? double(pt.tabQ.front()) / pt.tabR0 : 0.0;
+            return;
+        }
+        pr = tabValueIn(pt.tabP, pt.tabR0, pt.tabH, l, r) / r; qr = tabValueIn(pt.tabQ, pt.tabR0, pt.tabH, l, r) / r;
         return;
     }
     const int kappa = pt.j2 == 2 * l + 1 ? -(l + 1) : l;
@@ -90,7 +97,11 @@ void evalPart(const Part& pt, int l, double r, double& pr, double& qr) {
     }
 }
 
-// Tables of one subshell on r = e^t, t from ln 1e-7 to ln 250 (4,001 points): D, its distribution function, and the same for the plane density D / r
+// the last point of a tabulated part's grid (0: not tabulated)
+double tabEnd(const Part& pt) { return pt.tabP.size() < 2 ? 0.0 : pt.tabR0 * std::exp(pt.tabH * double(pt.tabP.size() - 1)); }
+double tabEnd(const Subshell& s) { double e = 0; for (const Part& pt : s.parts) e = std::max(e, tabEnd(pt)); return e; }
+
+// Tables of one subshell on r = e^t, t from ln 1e-7 to ln 250 or (0.97.3) the end of a tabulated grid, 4,001 points: D, its distribution function, and the same for the plane density D / r
 struct Prep {
     std::vector<double> gx, gc, gd, pc, pd;
     double total = 1, ptotal = 1, mean = 0;
@@ -124,7 +135,8 @@ const Prep& prep(const Subshell& s) {
     if (it != m.end()) return *it->second;
     auto p = std::make_unique<Prep>();
     const int N = 4001;
-    const double t0 = std::log(1e-7), t1 = std::log(250.0);
+    // 0.97.3: out to the end of a tabulated part's grid when that is farther (GRASP2018's stored grid ends at 400 bohr; helium's Rydberg levels reach past 250)
+    const double t0 = std::log(1e-7), t1 = std::log(std::max(250.0, tabEnd(s)));
     std::vector<double> t(N), g(N), gp(N), gm(N);
     p->gx.resize(N); p->gd.resize(N); p->pd.resize(N);
     for (int i = 0; i < N; i++) {
@@ -190,7 +202,7 @@ double radialR(const Subshell& s, double r) {
         const Part& pt = s.parts[q];
         double pr, qr; evalPart(pt, s.l, r, pr, qr);
         if (int(q) == p.dom) sign = pr >= 0 ? 1 : -1;
-        if (pt.occ > 0) d += pt.occ / s.occ * (pr * pr + qr * qr);
+        if (pt.occ > 0) d += pt.occ / electronsIn(s) * (pr * pr + qr * qr);   // 0.97.3: electronsIn (a natural orbital's focc; under half an electron occ rounds to 0)
     }
     return sign * std::sqrt(d / p.total);
 }
@@ -199,7 +211,7 @@ double radialCdf(const Subshell& s, double r) { const Prep& p = prep(s); return 
 double totalRadial(const Atom& a, double r) { double d = 0; for (const Subshell& s : a.sub) if (electronsIn(s) > 0) d += electronsIn(s) * radialDensity(s, r); return d; }
 double partMeanRadius(const Part& pt, int l) {
     const int N = 4001;
-    const double t0 = std::log(1e-7), t1 = std::log(250.0);
+    const double t0 = std::log(1e-7), t1 = std::log(std::max(250.0, tabEnd(pt)));
     std::vector<double> t(N), g(N), gm(N);
     for (int i = 0; i < N; i++) {
         t[std::size_t(i)] = t0 + (t1 - t0) * i / (N - 1);

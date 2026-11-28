@@ -25,9 +25,15 @@ struct Solution {
 };
 // Izzo's non-dimensional time of flight T(x) for lambda = lam, zero revolutions: mode 1 Eq. (18) always, mode 2 Battin's series (Eq. (20)) always, 0 as the solver (the series within 0.01 of x = 1).
 double timeOfFlightT(double lam, double x, int mode = 0);
+// 0.97.3: dT/dx, d2T/dx2, d3T/dx3 at x: mode 1 Eq. (22) (not at x = 1), mode 2 Battin's series differentiated exactly (finite at and near x = 1), 0 as the solver (the series
+// within 0.01 of x = 1).
+void timeOfFlightDerivs(double lam, double x, int mode, double& d1, double& d2, double& d3);
+// 0.97.3: the solver's start, Izzo's Eq. (30) with the single-revolution improvement after it: 0 at T = T00, 1 at T = T1, in [0, 1] between them.
+double startX(double lam, double T);
 
 // r1, r2 in any length unit, tof in the matching time unit, mu in length^3 / time^2; the velocities come out in length / time. Counter-clockwise about +z (the short or long way as the angle
-// from r1 to r2 in that sense is below or above pi). Fails (ok = false) when tof <= 0, r1 or r2 is 0 or the two are along one line (the plane is not defined).
+// from r1 to r2 in that sense is below or above pi). Fails (ok = false) when tof <= 0, r1 or r2 is 0 or the two are along one line (the plane is not defined), and (0.97.3) when the
+// iteration did not meet the time of flight to 1e-10 of itself.
 Solution solve(const Vec3& r1, const Vec3& r2, double tof, double mu);
 
 // The transfer orbit drawn: n + 1 places along the conic from r1 (with velocity v1) over the time tof, equally spaced in the eccentric (hyperbolic) anomaly; the last one is r2. mu as for solve.

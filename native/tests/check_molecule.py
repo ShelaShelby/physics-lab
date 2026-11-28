@@ -11,8 +11,9 @@
 #            processor (every dot within its derived single-precision limit, molecule/mol_cloud.h), the benchmark's paths, and its guard: the process ended
 #            inside the first step (PL_GPU_DIE; 0.76.0: one step, git keeps the run of all five), the next start runs nothing of it and Settings, Performance
 #            names the step; a changed shader tries again; Try again works in the same run.
-#   cardpic, cardpiclight (0.76.0, split from card for the 5-minute part limit): the card's picture against the processor's (water and benzene, Dark; water, Light).
-#   check_molecule.py <PhysicsLab binary> <work folder> [rotation | anharm | card | cardpic | cardpiclight | cardsurface]   (tests/TESTS.md)
+#   cardpic, cardpicbenzene, cardpiclight (0.76.0, split from card for the 5-minute part limit; 0.97.3 benzene split from cardpic): the card's picture against the processor's
+#   (water, Dark; benzene, Dark; water, Light).
+#   check_molecule.py <PhysicsLab binary> <work folder> [rotation | anharm | card | cardpic | cardpicbenzene | cardpiclight | cardsurface]   (tests/TESTS.md)
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_lib import run_app, Bmp, inside, prefetch
@@ -377,7 +378,9 @@ if __name__ == "__main__":
     elif len(sys.argv) > 3 and sys.argv[3] == "card":
         card(binary, work)
     elif len(sys.argv) > 3 and sys.argv[3] == "cardpic":
-        cardpics(binary, work, [("H2O", "dark"), ("C6H6", "dark")])
+        cardpics(binary, work, [("H2O", "dark")])
+    elif len(sys.argv) > 3 and sys.argv[3] == "cardpicbenzene":
+        cardpics(binary, work, [("C6H6", "dark")])   # (0.97.3: split from cardpic, which reached the 5-minute part limit on GitHub)
     elif len(sys.argv) > 3 and sys.argv[3] == "cardpiclight":
         cardpics(binary, work, [("H2O", "light")])   # (the light page: the darker dot colour, drawn over instead of added)
     elif len(sys.argv) > 3 and sys.argv[3] == "gridlate":
