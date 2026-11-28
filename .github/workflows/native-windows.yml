@@ -34,8 +34,26 @@ jobs:
             native
             .github
 
-      - name: Install glslang, software Vulkan and SDL's build needs (the app's dependencies are configured)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build glslang-tools mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libxtst-dev libxrender-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdrm-dev libgbm-dev libdecor-0-dev
+      - name: Install glslang, ccache, software Vulkan and SDL's build needs (the app's dependencies are configured)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache glslang-tools mesa-vulkan-drivers libvulkan1 vulkan-validationlayers libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libxtst-dev libxrender-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdrm-dev libgbm-dev libdecor-0-dev
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+          key: linux-fc-deps-${{ hashFiles('native/CMakeLists.txt') }}
+          restore-keys: |
+            linux-fc-deps-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: linux-checks-ccache-${{ hashFiles('native/CMakeLists.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            linux-checks-ccache-${{ hashFiles('native/CMakeLists.txt') }}-
+            linux-checks-ccache-
 
       - name: Configure (CMake, Ninja, with the Vulkan card and picture test)
         run: cmake -S native -B build -G Ninja -DPL_BUILD_APP=ON -DPL_VK_TESTS=ON -DCMAKE_BUILD_TYPE=Release
@@ -51,7 +69,7 @@ jobs:
   build:
     needs: linux-checks
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,8 +77,17 @@ jobs:
             native
             .github
 
-      - name: Configure (CMake, Visual Studio, 64-bit)
-        run: cmake -S native -B build -A x64
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+          key: win-fc-deps-${{ hashFiles('native/CMakeLists.txt') }}
+          restore-keys: |
+            win-fc-deps-
+
+      - name: Configure (CMake, Visual Studio, 64-bit, with Vulkan test package)
+        run: cmake -S native -B build -A x64 -DPL_VK_TESTS=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -75,8 +102,8 @@ jobs:
           $deps | Write-Output
           if ($deps -match "(?i)opengl32") { throw "PhysicsLab.exe still imports opengl32.dll" }
 
-      - name: Physics unit tests
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Physics unit tests (parallel)
+        run: ctest --test-dir build -C Release --parallel 4 -E "^vk_cards$" --output-on-failure
 
       - name: Font coverage on Windows (printed lists, for the report)
         run: ctest --test-dir build -C Release -R font_coverage -V
@@ -137,28 +164,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           exit 0
 
-  # 0.85.1: the test package for the owner's PC (PhysicsLab-tests-windows-x64.zip, added to the "latest" release beside the app's zip, which is unchanged).
-  # The GPU-against-CPU programs (vk_compare_tests: what ctest -R "glsl_shaders|vk_cards" runs on Linux; planet_picture and blackhole_picture: the CPU twins),
-  # the UI check scripts and native/tools/pc_tests.ps1, the runner that does the real-hardware checks from one folder (CLAUDE.md "Build and test").
-  # Its own job after the release, so the app's build and release never wait for it.
-  test-package:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            native
-            .github
-
-      - name: Configure (with the Vulkan picture tests)
-        run: cmake -S native -B build -A x64 -DPL_VK_TESTS=ON
-
-      - name: Build the GPU-against-CPU programs
-        run: cmake --build build --config Release --parallel --target vk_compare_tests planet_picture blackhole_picture
-
-      - name: Collect and attach to the "latest" release
+      # 0.85.1 / 0.97.2: attach PhysicsLab-tests-windows-x64.zip from the same build directory (reuses compiled core libraries without a second Windows runner)
+      - name: Collect and attach test package to the "latest" release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

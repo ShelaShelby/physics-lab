@@ -636,7 +636,7 @@ std::string dataBenchShow(AppState& app) {
     std::string id, title;
     const int rows = dataBenchLargest(app, &id, &title);
     if (rows < 0) return "no table";
-    D.open = true; D.showTable = true;
+    D.open = true; D.benchDraw = true; D.showTable = true;
     D.tableId[std::clamp(app.lab, 0, 3)] = id;
     D.builtId.clear();
     refreshTable(app);

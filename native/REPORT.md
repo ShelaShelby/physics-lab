@@ -1,19 +1,18 @@
-# 0.97.1: outside review fixes (28 Nov 2026)
+# 0.97.2: benchmark, threading, memory and CI speedup fixes (28 Nov 2026)
 
 ## What changed
-- Vulkan: added `checkMx` in `render/vk_backend.cpp` so `failedCalls` and `lastFailure` do not race across background pipeline threads. Fixed multi-pixel `kRgba8` indexing in `VkBlackHole::upload` (`render/vk_blackhole.cpp`, alpha defaults to 255). Scoped the GPU helper's result file per PID (`app/gpu_helper.cpp`, `render/vk_helper.cpp`) so two open app instances do not overwrite each other.
-- Orbit Lab: added `HttpCancel` in `orbit/sun_photo.cpp` so closing the app or dropping memory closes the active WinHTTP request handle immediately instead of waiting 30-70 s for timeouts, and guarded `dropCacheDay` against path separators or `..`. Handled exact and near-parabolic orbits (`|energy| <= 1e-12 * mu / r`) in `lambert::transferArc` (`orbit/lambert.cpp`) via Barker's equation instead of dividing by zero.
-- Atom Lab and docs: updated `diracOnNote` (`atom/dirac.cpp`) to mention the leading relativistic recoil correction included since 0.91.0. Updated `native/README.md` version from 0.75.3 to 0.97.1.
-- CI and test hygiene: added `needs: linux-checks` to `build` in `.github/workflows/native-windows.yml` so broken shaders or `vk_cards` failures block Windows releases. Asserted `decodeMap(Map::Sky, g)` in `tests/test_orbit.cpp`, removed a dead `if (false)` block in `tests/test_calc.cpp`, and added an exact-parabola test in `tests/test_celestial.cpp`.
+- Benchmark: set `D.benchDraw = true` in `dataBenchShow` (`ui/data_panel.cpp`) so `ui.data_plot` draws the Data panel during the benchmark instead of measuring behind a hidden panel; removed the fixed line from `ROADMAP.md`.
+- Orbit Lab: replaced chained `std::async` threads in `NBodyClock::topUp` (`orbit/nbody.h`, `orbit/nbody.cpp`) with a single background `PrefetchWorker` thread and FIFO queue that cancels stale stretches cleanly on direction change or destruction.
+- Black Hole Lab: replaced the leaked 4,096-slot raw-pointer array in `returnFluxStore` (`blackhole/returning.cpp`) with a mutex-guarded `std::deque<ReturnFlux>` and `std::map<double, const ReturnFlux*>` (pointer-stable, uncapped, freed at exit).
+- Shaders: added `("kCompositeVS", "kGlareLevelFS")` and `("kCompositeVS", "kGlareSumFS")` to `PAIRS` in `tests/check_shaders.py` so both glare shaders are interface-linked.
+- CI: added FetchContent and `ccache` caching, parallel Windows `ctest --parallel 4`, merged `test-package` into `build` in `.github/workflows/native-windows.yml`, and sharded `.github/workflows/native-full-tests.yml` across 3 parallel runners (`quick`, `ui-1`, `ui-2`).
 
 ## Tests run
-- All 18 `quick` tests passed (`orbit_physics`, `atom_physics`, `molecule_logic`, `vibration_logic`, `rotation_logic`, `blackhole_physics`, `movinggas_physics`, `density_logic`, `app_settings`, `calc_logic`, `analysis_logic`, `nbody_physics`, `celestial_physics` with new parabolic `transferArc` test, `jpl_validation`, `moon_validation`, `moon_real_validation`, `glsl_shaders`, `windows_decorated`, `font_coverage`).
-- `ui_smoke` passed (125 s) and `vk_cards` passed on lavapipe (70 s).
-- Public-repo stray-source guard passed; `check_sources.py` skipped (no `PL_SOURCES_DIR` checkout here).
+- `glsl_shaders` passed (12 s, including new glare pairs), `app_settings` passed (45 s), `check_6b.py bench` passed (6/0, including `ui.data_plot`).
+- `nbody_physics` passed (113 s, down from 374 s), `blackhole_physics` passed (399 s), `ui_smoke` passed (48 s).
 
 ## Not done
-- `VkSurfaceKHR` double-destroy was ruled out after checking the pinned Dear ImGui 1.92.6 source (`ImGui_ImplVulkanH_DestroyWindow` no longer destroys `wd->Surface`).
-- Hardware: none needed.
+- None. Hardware: none needed.
 
 ## References changed on purpose
 - None.

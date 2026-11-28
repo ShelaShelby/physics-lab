@@ -33,11 +33,13 @@
 // and shape (Lense-Thirring, J2) and all higher orders.
 #pragma once
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <future>
 #include <deque>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -190,9 +192,10 @@ private:
     std::map<long, Stretch> seg_;
     std::map<long, long long> segUse_;                    // when each kept stretch was last used
     long long useClock_ = 0;
-    struct Ahead { long j = 0; std::shared_future<Stretch> f; };
+    struct Ahead { long j = 0; std::shared_future<Stretch> f; std::shared_ptr<std::atomic<bool>> cancelled; };
     std::deque<Ahead> ahead_;                             // 0.90.0: the stretches being made ahead (kAhead)
-    std::vector<std::shared_future<Stretch>> dropped_;    // ones no longer wanted (time turned back), kept until finished (std::async's future waits when it goes)
+    struct PrefetchWorker;
+    std::shared_ptr<PrefetchWorker> worker_;              // single background worker thread + FIFO queue for topUp()
     long waits_ = 0;
     void topUp(long j, int dir);
     NBodyState s0_, s1_;                                  // the states at grid steps k_ and k_ + 1

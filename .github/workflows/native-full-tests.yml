@@ -1,5 +1,6 @@
 # The full test suite of Physics Lab (native/): every unit test and every ui_* test, which start the real app headless
 # (SDL's offscreen video driver and Mesa's software Vulkan, lavapipe: no screen and no GPU needed).
+# Sharded across 3 parallel runners (quick + vk_cards + ui_smoke, ui-1, ui-2) with ccache and FetchContent caching.
 # It runs on every push to `native` that changes native/ or this file, and by hand (Actions tab, Run workflow).
 # It is separate from the Windows build: a failure here does not stop the Windows zip or the "latest" release.
 name: Native full tests
@@ -23,7 +24,11 @@ permissions:
 jobs:
   full-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [quick, ui-1, ui-2]
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +36,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build ccache libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev libxtst-dev libxrender-dev libxinerama-dev libxkbcommon-dev libwayland-dev glslang-tools libdrm-dev libgbm-dev libasound2-dev libdecor-0-dev mesa-vulkan-drivers libvulkan1 vulkan-tools vulkan-validationlayers
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+          key: linux-fc-deps-${{ hashFiles('native/CMakeLists.txt') }}
+          restore-keys: |
+            linux-fc-deps-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: linux-full-${{ matrix.shard }}-ccache-${{ hashFiles('native/CMakeLists.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            linux-full-${{ matrix.shard }}-ccache-${{ hashFiles('native/CMakeLists.txt') }}-
+            linux-full-quick-ccache-${{ hashFiles('native/CMakeLists.txt') }}-
+            linux-checks-ccache-${{ hashFiles('native/CMakeLists.txt') }}-
+            linux-full-
 
       - name: Show the software Vulkan device
         run: vulkaninfo --summary || true
@@ -41,19 +66,40 @@ jobs:
       - name: Build
         run: ninja -C build
 
-      - name: Full test suite (check.sh full, from the repository root)
+      - name: Run shard (${{ matrix.shard }})
         id: tests
         env:
           PL_REQUIRE_GLSLANG: "1"
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
-          native/tools/check.sh full build 2>&1 | tee full-tests.log
+          n=$(nproc 2>/dev/null || echo 4)
+          mkdir -p build/mesa_cache
+          export PL_JOBS=1
+          case "$SHARD" in
+            quick)
+              # Runs stray-source guard + check_sources.py + all 19 quick tests, then vk_cards and ui_smoke
+              native/tools/check.sh quick build 2>&1 | tee full-tests.log
+              ctest --test-dir build -R '^(vk_cards|ui_smoke)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee -a full-tests.log
+              ;;
+            ui-1)
+              ctest --test-dir build -R '^(ui_shell|ui_screens|ui_orbit|ui_orbit_card|ui_blackhole|ui_blackhole_sky)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ;;
+            ui-2)
+              ctest --test-dir build -R '^(ui_atom|ui_atom_card|ui_atom_classic|ui_atom_classic2|ui_molecule|ui_molecule_card)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ;;
+            *)
+              echo "Unknown shard: $SHARD"; exit 2 ;;
+          esac
 
       - name: Failing tests in the job summary
         if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           python3 - <<'EOF'
           import os, re
+          shard = os.environ.get("SHARD", "?")
           out = []
           failed = []
           p = "build/Testing/Temporary/LastTestsFailed.log"
@@ -66,11 +112,11 @@ jobs:
               for m in re.finditer(r"\d+/\d+ Testing: (\S+)\n.*?Output:\n-+\n(.*?)<end of output>", text, re.S):
                   logs[m.group(1)] = m.group(2)
           if not os.path.exists(lp):
-              out.append("## Full tests: no test log (the build or the setup failed; see the job's log)")
+              out.append("## Full tests (%s): no test log (the build or the setup failed; see the job's log)" % shard)
           elif not failed:
-              out.append("## Full tests: all passed")
+              out.append("## Full tests (%s): all passed" % shard)
           else:
-              out.append("## Full tests: %d failed" % len(failed))
+              out.append("## Full tests (%s): %d failed" % (shard, len(failed)))
               out.append("")
               out.append(", ".join("`%s`" % n for n in failed))
               for n in failed:
@@ -88,7 +134,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-full-test-logs
+          name: native-full-test-logs-${{ matrix.shard }}
           path: |
             full-tests.log
             build/Testing/Temporary/

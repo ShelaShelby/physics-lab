@@ -2,9 +2,9 @@
 #include "blackhole/returning.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <cmath>
+#include <deque>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -166,27 +166,21 @@ ReturnFlux returnFluxCpu(double a, int nodes, int nMu, int nPsi) {
 }
 
 namespace {
-constexpr int kSlots = 4096;
-std::array<std::atomic<const ReturnFlux*>, kSlots> g_slot{};
-std::atomic<int> g_used{0};
-std::mutex g_add;
+std::mutex g_storeMx;
+std::deque<ReturnFlux> g_store;
+std::map<double, const ReturnFlux*> g_bySpin;
 }  // namespace
 
 const ReturnFlux* returnFluxFor(double a) {
-    const int n = std::min(g_used.load(std::memory_order_acquire), kSlots);
-    for (int i = n - 1; i >= 0; i--) {
-        const ReturnFlux* f = g_slot[std::size_t(i)].load(std::memory_order_acquire);
-        if (f && f->a == a) return f;
-    }
-    return nullptr;
+    std::lock_guard<std::mutex> lk(g_storeMx);
+    const auto it = g_bySpin.find(a);
+    return it != g_bySpin.end() ? it->second : nullptr;
 }
 void returnFluxStore(const ReturnFlux& f) {
-    std::lock_guard<std::mutex> lk(g_add);
-    if (returnFluxFor(f.a)) return;
-    const int i = g_used.load();
-    if (i >= kSlots) return;                                                // (4,096 spins in one run: later ones are drawn without returning light)
-    g_slot[std::size_t(i)].store(new ReturnFlux(f), std::memory_order_release);   // never freed (returning.h)
-    g_used.store(i + 1, std::memory_order_release);
+    std::lock_guard<std::mutex> lk(g_storeMx);
+    if (g_bySpin.count(f.a)) return;
+    g_store.push_back(f);
+    g_bySpin[f.a] = &g_store.back();
 }
 const ReturnFlux* returnFluxNow(double a) {
     if (const ReturnFlux* f = returnFluxFor(a)) return f;

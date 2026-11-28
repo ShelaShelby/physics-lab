@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.97.2", "Benchmark, threading, memory and faster build/test fixes",
+     "Benchmark: ui.data_plot now draws the Data panel during the benchmark instead of measuring behind a hidden panel. Orbit Lab: Real planets prefetch now "
+     "uses a single background worker thread with a queue instead of chaining up to eight async threads. Black Hole Lab: returning-radiation tables are now "
+     "stored in a pointer-stable container with no 4,096-spin cap and clean shutdown release. Shaders: kGlareLevelFS and kGlareSumFS are now interface-linked "
+     "against kCompositeVS in check_shaders.py. Build and CI: parallel Windows tests, dependency and ccache caching, merged Windows test packaging, and 3-way "
+     "sharded full tests."},
     {"0.97.1", "Stability, Vulkan and physics fixes from an outside review",
      "Vulkan: made error reporting thread-safe across background pipeline threads, fixed multi-pixel 8-bit texture uploads in the Black Hole Lab, and gave each "
      "running copy of the app its own GPU-helper result file so two open windows cannot overwrite each other. Orbit Lab: closing the app no longer waits for a "

@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 #include "moon_elp.h"
 #include "solar_system.h"
@@ -484,6 +487,69 @@ bool NBodyClock::prepared() {
     return true;
 }
 
+struct NBodyClock::PrefetchWorker {
+    struct Task {
+        long j = 0;
+        int dir = 1;
+        double h = 0;
+        bool gr = false;
+        bool hasAnchor = false;
+        NBodyState anchor;
+        std::shared_future<Stretch> prev;
+        std::shared_ptr<std::atomic<bool>> cancelled;
+        std::promise<Stretch> out;
+    };
+    std::mutex mx;
+    std::condition_variable cv;
+    std::deque<Task> q;
+    bool stop = false;
+    std::thread th;
+
+    PrefetchWorker() {
+        th = std::thread([this] {
+            for (;;) {
+                Task t;
+                {
+                    std::unique_lock<std::mutex> lk(mx);
+                    cv.wait(lk, [this] { return stop || !q.empty(); });
+                    if (stop && q.empty()) return;
+                    t = std::move(q.front());
+                    q.pop_front();
+                }
+                if (t.cancelled && t.cancelled->load(std::memory_order_acquire)) {
+                    t.out.set_value(Stretch{});
+                    continue;
+                }
+                NBodyState start = t.anchor;
+                if (!t.hasAnchor) {
+                    const Stretch& p = t.prev.get();
+                    if (p.empty()) { t.out.set_value(Stretch{}); continue; }
+                    start = t.dir > 0 ? p.back().s : p.front().s;
+                }
+                t.out.set_value(makeStretch(start, t.j, NBodyClock::kEvery, t.h, t.gr));
+            }
+        });
+    }
+    ~PrefetchWorker() {
+        {
+            std::lock_guard<std::mutex> lk(mx);
+            stop = true;
+            for (Task& t : q) if (t.cancelled) t.cancelled->store(true, std::memory_order_release);
+        }
+        cv.notify_all();
+        if (th.joinable()) th.join();
+    }
+    std::shared_future<Stretch> enqueue(Task&& t) {
+        std::shared_future<Stretch> f = t.out.get_future().share();
+        {
+            std::lock_guard<std::mutex> lk(mx);
+            q.push_back(std::move(t));
+        }
+        cv.notify_one();
+        return f;
+    }
+};
+
 void NBodyClock::ensure(long k) {
     if (have_ && k == k_) return;
     const int dir = !have_ || k >= k_ ? 1 : -1;                              // the direction time is going
@@ -497,7 +563,8 @@ void NBodyClock::ensure(long k) {
             if (e->f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) waits_++;
             sg = e->f.get();
             ahead_.erase(e);
-        } else sg = makeStretch(j >= 0 ? checkpoint(j) : checkpoint(j + 1), j, kEvery, h_, gr_);
+        }
+        if (sg.empty()) sg = makeStretch(j >= 0 ? checkpoint(j) : checkpoint(j + 1), j, kEvery, h_, gr_);
         steps_ += kEvery;
         addStretch(j, std::move(sg));
         it = seg_.find(j);
@@ -511,15 +578,17 @@ void NBodyClock::ensure(long k) {
     if (prefetch_) topUp(j, dir);                                              // 0.90.0: the stretches ahead in the direction of travel
 }
 
-// 0.90.0: keeps the kAhead stretches after j in the direction dir being made: each from a kept checkpoint where there is one, else from the end of the
-// stretch before it as it comes out of its worker (after the epoch going forwards its last state, before it going backwards its first: the checkpoint
-// addStretch keeps, so the states are those of a stretch made from that checkpoint, bit for bit). Stretches no longer ahead are dropped.
+// 0.90.0: keeps the kAhead stretches after j in the direction dir being made on a single background worker thread: each from a kept checkpoint where
+// there is one, else from the end of the stretch before it in the FIFO queue (so the states are bit for bit those of making it from that checkpoint).
+// Stretches no longer ahead are cancelled so the worker skips them without spawning extra threads.
 void NBodyClock::topUp(long j, int dir) {
     for (auto e = ahead_.begin(); e != ahead_.end();) {
         const long m = (e->j - j) * dir;
-        if (m < 1 || m > kAhead) { dropped_.push_back(e->f); e = ahead_.erase(e); } else ++e;
+        if (m < 1 || m > kAhead) {
+            if (e->cancelled) e->cancelled->store(true, std::memory_order_release);
+            e = ahead_.erase(e);
+        } else ++e;
     }
-    dropped_.erase(std::remove_if(dropped_.begin(), dropped_.end(), [](const std::shared_future<Stretch>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }), dropped_.end());
     std::shared_future<Stretch> prev;                                         // the stretch before J being made ahead (none: made, or not chained)
     const double h = h_; const bool gr = gr_;
     for (int m = 1; m <= kAhead; m++) {
@@ -527,12 +596,19 @@ void NBodyClock::topUp(long j, int dir) {
         if (seg_.count(J)) { prev = {}; continue; }
         auto e = std::find_if(ahead_.begin(), ahead_.end(), [J](const Ahead& a) { return a.j == J; });
         if (e != ahead_.end()) { prev = e->f; continue; }
-        std::shared_future<Stretch> f;
-        if (const NBodyState* anchor = knownCheckpoint(J >= 0 ? J : J + 1)) f = std::async(std::launch::async, makeStretch, *anchor, J, kEvery, h, gr).share();
-        else if (prev.valid() && ((dir > 0 && J >= 0) || (dir < 0 && J < 0)))
-            f = std::async(std::launch::async, [prev, J, h, gr, dir] { const Stretch& p = prev.get(); return makeStretch(dir > 0 ? p.back().s : p.front().s, J, kEvery, h, gr); }).share();
-        else break;                                                            // (its anchor is not known yet: the rest wait for a later frame)
-        ahead_.push_back({J, f});
+        PrefetchWorker::Task task;
+        task.j = J; task.dir = dir; task.h = h; task.gr = gr;
+        task.cancelled = std::make_shared<std::atomic<bool>>(false);
+        if (const NBodyState* anchor = knownCheckpoint(J >= 0 ? J : J + 1)) {
+            task.hasAnchor = true;
+            task.anchor = *anchor;
+        } else if (prev.valid() && ((dir > 0 && J >= 0) || (dir < 0 && J < 0))) {
+            task.prev = prev;
+        } else break;                                                          // (its anchor is not known yet: the rest wait for a later frame)
+        if (!worker_) worker_ = std::make_shared<PrefetchWorker>();
+        auto c = task.cancelled;
+        std::shared_future<Stretch> f = worker_->enqueue(std::move(task));
+        ahead_.push_back({J, f, std::move(c)});
         prev = f;
     }
 }
