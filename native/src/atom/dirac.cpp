@@ -192,7 +192,7 @@ std::string diracOnNote(int Z) {
            (lamb ? "The Lamb shift (QED: self-energy and vacuum polarisation, with the finite size of the nucleus) is added to the levels n = 1 and 2 from Yerokhin & Shabaev, J. Phys. Chem. Ref. Data 44, 033103 (2015), "
                    "computed there for one isotope (" + std::to_string(lambIsotopeA(Z)) + std::string(symbol(Z)) + "): 2s lies above 2p (j = 1/2) by " + gapText(lambShiftEV(Z, 2, 0, 1) - lambShiftEV(Z, 2, 1, 1)) + ". The levels n = 3 and up have no Lamb shift here, "
                  : "No Lamb shift for Z above 110 (the source stops there): 2s and 2p (j = 1/2) have exactly the same energy, ") +
-           "so NIST's measured lines still differ slightly. The main energy keeps the reduced mass; the relativistic correction is worked out for an infinitely heavy nucleus, and further recoil effects are not included. "
+           "so NIST's measured lines still differ slightly. The main energy keeps the reduced mass, with the leading relativistic recoil correction added to the infinitely heavy nucleus Dirac shift; higher-order recoil effects are not included. "
            "The cloud is drawn by the Cloud model setting (Dirac from cobalt, Z = 27, on, by default); its photons use these lines when it is a Dirac cloud.";
 }
 

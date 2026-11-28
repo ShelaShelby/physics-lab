@@ -558,8 +558,10 @@ void VkBlackHole::upload(VkCommandBuffer cb, Tex& t, int w, int h, VkFormat f, c
     std::size_t bytes = 0;
     VkDeviceSize at = 0;
     if (f == kRgba8) {
-        std::vector<std::uint8_t> px(n * 4);
-        for (std::size_t i = 0; i < n * 4; i++) px[i] = static_cast<std::uint8_t>(std::lround(std::clamp(data[i % static_cast<std::size_t>(comps)], 0.0f, 1.0f) * 255.0f));
+        std::vector<std::uint8_t> px(n * 4, 255);
+        for (std::size_t i = 0; i < n; i++)
+            for (int k = 0; k < comps && k < 4; k++)
+                px[4 * i + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(std::lround(std::clamp(data[static_cast<std::size_t>(comps) * i + static_cast<std::size_t>(k)], 0.0f, 1.0f) * 255.0f));
         bytes = px.size();
         at = c_->stage(px.data(), bytes);
     } else if (f == kR32) {

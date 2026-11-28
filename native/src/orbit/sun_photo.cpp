@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <sstream>
 #include <thread>
 #include "render/planet_maps.h"
@@ -211,37 +212,66 @@ void photoAt(const SunPhoto& p, const double b[3], double& rel, double& weight) 
 
 // ---- the download (Windows: WinHTTP) ----
 namespace {
+struct HttpCancel {
+    std::atomic<bool> stop{false};
 #ifdef _WIN32
-bool httpGet(const std::string& path, std::string& body, std::string& why) {
+    std::mutex mx;
+    HINTERNET active = nullptr;
+    bool set(HINTERNET h) {
+        std::lock_guard<std::mutex> l(mx);
+        if (stop.load(std::memory_order_acquire)) return false;
+        active = h;
+        return true;
+    }
+    void clear(HINTERNET h) {
+        HINTERNET closeMe = nullptr;
+        { std::lock_guard<std::mutex> l(mx); if (active == h) { active = nullptr; closeMe = h; } }
+        if (closeMe) WinHttpCloseHandle(closeMe);
+    }
+    void cancel() {
+        stop.store(true, std::memory_order_release);
+        HINTERNET closeMe = nullptr;
+        { std::lock_guard<std::mutex> l(mx); closeMe = active; active = nullptr; }
+        if (closeMe) WinHttpCloseHandle(closeMe);
+    }
+#else
+    void cancel() { stop.store(true, std::memory_order_release); }
+#endif
+};
+#ifdef _WIN32
+bool httpGet(const std::string& path, std::string& body, std::string& why, HttpCancel& cancel) {
     body.clear();
+    if (cancel.stop.load(std::memory_order_acquire)) { why = "cancelled"; return false; }
     const std::wstring wpath(path.begin(), path.end());   // the path is plain ASCII (a date, a number)
     HINTERNET s = WinHttpOpen(L"PhysicsLab", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) { why = "no internet connection could be opened"; return false; }
     WinHttpSetTimeouts(s, 10000, 10000, 20000, 30000);
     HINTERNET c = WinHttpConnect(s, L"api.helioviewer.org", INTERNET_DEFAULT_HTTPS_PORT, 0);
     HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", wpath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
+    if (r && !cancel.set(r)) { WinHttpCloseHandle(r); r = nullptr; }
     bool ok = r && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(r, nullptr);
     DWORD code = 0, sz = sizeof(code);
     if (ok) ok = WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code, &sz, WINHTTP_NO_HEADER_INDEX) && code == 200;
-    if (!ok) why = code ? "Helioviewer answered " + std::to_string(code) : "Helioviewer could not be reached";
-    while (ok) {
+    if (!ok) why = cancel.stop.load(std::memory_order_acquire) ? "cancelled" : (code ? "Helioviewer answered " + std::to_string(code) : "Helioviewer could not be reached");
+    while (ok && !cancel.stop.load(std::memory_order_acquire)) {
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(r, &avail)) { ok = false; why = "the download was cut off"; break; }
+        if (!WinHttpQueryDataAvailable(r, &avail)) { ok = false; why = cancel.stop.load(std::memory_order_acquire) ? "cancelled" : "the download was cut off"; break; }
         if (avail == 0) break;
         if (body.size() + avail > (32u << 20)) { ok = false; why = "the download is too large"; break; }
         const std::size_t at = body.size();
         body.resize(at + avail);
         DWORD got = 0;
-        if (!WinHttpReadData(r, &body[at], avail, &got)) { ok = false; why = "the download was cut off"; break; }
+        if (!WinHttpReadData(r, &body[at], avail, &got)) { ok = false; why = cancel.stop.load(std::memory_order_acquire) ? "cancelled" : "the download was cut off"; break; }
         body.resize(at + got);
     }
-    if (r) WinHttpCloseHandle(r);
+    if (cancel.stop.load(std::memory_order_acquire)) { ok = false; why = "cancelled"; }
+    if (r) cancel.clear(r);
     if (c) WinHttpCloseHandle(c);
     WinHttpCloseHandle(s);
     return ok;
 }
 #else
-bool httpGet(const std::string&, std::string& body, std::string& why) { body.clear(); why = "this build does not download"; return false; }
+bool httpGet(const std::string&, std::string& body, std::string& why, HttpCancel&) { body.clear(); why = "this build does not download"; return false; }
 #endif
 }  // namespace
 
@@ -249,6 +279,7 @@ struct SunPhotoSource::Job {
     std::string day, dir;
     bool net = false;
     std::atomic<bool> done{false};
+    HttpCancel cancel;
     std::thread th;
     SunPhoto photo;
     bool fromNet = false, noPhoto = false;
@@ -272,11 +303,11 @@ struct SunPhotoSource::Job {
             why = "not downloaded";
         } else {
             fromNet = true;
-            if (!httpGet("/v2/getClosestImage/?date=" + day + "T00:00:00Z&sourceId=18", json, why)) {}
+            if (!httpGet("/v2/getClosestImage/?date=" + day + "T00:00:00Z&sourceId=18", json, why, cancel)) {}
             else if (!parseClosestReply(json, m, why)) {}
             else if (std::fabs(m.jd - want) > kPhotoMaxAwayDays) { noPhoto = true; if (!dir.empty()) writeFileAtomic(fj, json); }
-            else if (!httpGet("/v2/getJP2Header/?id=" + std::to_string(m.id), xml, why)) {}
-            else if (!httpGet("/v2/downloadImage/?id=" + std::to_string(m.id) + "&scale=" + std::to_string(kPhotoScale) + "&type=png", png, why)) {}
+            else if (!httpGet("/v2/getJP2Header/?id=" + std::to_string(m.id), xml, why, cancel)) {}
+            else if (!httpGet("/v2/downloadImage/?id=" + std::to_string(m.id) + "&scale=" + std::to_string(kPhotoScale) + "&type=png", png, why, cancel)) {}
             else {
                 photo = loadSunPhoto(std::vector<std::uint8_t>(png.begin(), png.end()), xml, json);
                 if (!photo.ok) why = "the downloaded photo cannot be read (" + photo.why + ")";
@@ -290,7 +321,7 @@ struct SunPhotoSource::Job {
 
 SunPhotoSource& SunPhotoSource::get() {
     static SunPhotoSource s;
-    static struct Joiner { ~Joiner() { auto& j = SunPhotoSource::get().job_; if (j && j->th.joinable()) j->th.join(); } } joiner;   // the worker ends before the app does
+    static struct Joiner { ~Joiner() { auto& j = SunPhotoSource::get().job_; if (j) { j->cancel.cancel(); if (j->th.joinable()) j->th.join(); } } } joiner;   // the worker ends before the app does
     return s;
 }
 void SunPhotoSource::setCacheDir(const std::string& dir) {
@@ -329,11 +360,11 @@ void SunPhotoSource::want(double jdUT, bool closeUp) {
 }
 const SunPhoto* SunPhotoSource::shown() const { return !held_ && photo_ && shownDay_ == wantDay_ && !wantDay_.empty() ? photo_.get() : nullptr; }
 void SunPhotoSource::dropMemory() {
-    if (job_ && job_->th.joinable()) job_->th.join();
+    if (job_) { job_->cancel.cancel(); if (job_->th.joinable()) job_->th.join(); }
     job_.reset(); photo_.reset(); shownDay_.clear(); noPhotoDay_.clear(); failDay_.clear(); last_ = SunPhotoLoad();
 }
 void SunPhotoSource::dropCacheDay(const std::string& day) {
-    if (dir_.empty()) return;
+    if (dir_.empty() || day.empty() || day.find('/') != std::string::npos || day.find('\\') != std::string::npos || day.find("..") != std::string::npos) return;
     namespace fs = std::filesystem;
     std::error_code ec;
     for (const char* x : {".json", ".xml", ".png"}) fs::remove(fs::u8path(dir_) / fs::u8path(day + x), ec);

@@ -34,23 +34,6 @@ static void shown(const std::string& in, double want, double tol) {
         v = u.ok ? r.q.v / u.q.v : NAN;
         check("\"" + in + "\": the shown number is the answer written with 10 digits", u.ok && r.number == calc::formatNumber(v));
     }
-    if (false) {   // (the shown number back to a double: not used)
-        std::string s = r.number;
-        const std::size_t x = s.find("×10");
-        if (x != std::string::npos) {
-            std::string e = s.substr(x + std::strlen("×10"));
-            std::string digits;
-            for (std::size_t i = 0; i < e.size();) {
-                static const char* const sup[10] = {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"};
-                if (e.compare(i, std::strlen("⁻"), "⁻") == 0) { digits += '-'; i += std::strlen("⁻"); continue; }
-                bool found = false;
-                for (int d = 0; d < 10; d++) if (e.compare(i, std::strlen(sup[d]), sup[d]) == 0) { digits += char('0' + d); i += std::strlen(sup[d]); found = true; break; }
-                if (!found) break;
-            }
-            s = s.substr(0, x) + "e" + digits;
-        }
-        v = std::strtod(s.c_str(), nullptr);
-    }
     check("\"" + in + "\" shows " + calc::formatNumber(want) + (r.ok ? " (shows " + r.number + " " + r.unit + ")" : " (error: " + r.error + ")"), r.ok && rel(v, want, tol));
 }
 static void bad(const std::string& in, const std::string& part) {

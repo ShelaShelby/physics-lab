@@ -567,7 +567,9 @@ static void testSkyMaps() {
     check(n > 1000 && bad == 0, "sky: skyDirection undoes skyScreen (" + std::to_string(n) + " star directions in 84 views)");
     check(worstM < 1e-12, "sky: the view -> galactic matrix gives the same galactic coordinates as the sky's centre and pole");
     MapImage g;
-    if (!decodeMap(Map::Sky, g)) return;
+    const bool skyOk = decodeMap(Map::Sky, g);
+    check(skyOk, "Gaia sky map decodes");
+    if (!skyOk) return;
     const auto lum = [&](int x, int y) { x = ((x % g.w) + g.w) % g.w; y = std::clamp(y, 0, g.h - 1); const uint8_t* p = &g.rgba[(static_cast<std::size_t>(y) * g.w + x) * 4]; return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; };
     const auto box = [&](int x, int y, int r) { double t = 0; int c = 0; for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) { t += lum(x + i, y + j); c++; } return t / c; };
     const auto contrast = [&](double l, double b, bool mirror) {

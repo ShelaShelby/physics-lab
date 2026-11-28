@@ -109,15 +109,21 @@ std::vector<Vec3> transferArc(const Vec3& r1, const Vec3& v1, double mu, double 
     const Vec3 ev = cross(v1, h) * (1 / mu) - r1 * (1 / rn);
     const double e = length(ev), energy = dot(v1, v1) / 2 - mu / rn;
     const Vec3 P = e > 1e-12 ? ev * (1 / e) : r1 * (1 / rn), Q = cross(hh, P);
-    if (energy < 0) {
-        const double a = -mu / (2 * energy), b = a * std::sqrt(1 - e * e), nm = std::sqrt(mu / (a * a * a));
+    if (std::fabs(energy) <= 1e-12 * (mu / rn)) {
+        const double p = hn * hn / mu, q = 0.5 * p;
+        const double D0 = dot(r1, Q) / p;
+        const double B1 = D0 + D0 * D0 * D0 / 3.0 + 2.0 * std::sqrt(mu / (p * p * p)) * tof;
+        const double W = 1.5 * B1, Y = std::cbrt(W + std::hypot(W, 1.0)), D1 = Y - 1.0 / Y;
+        for (int k = 0; k <= n; k++) { const double D = D0 + (D1 - D0) * k / n; out.push_back(P * (q * (1 - D * D)) + Q * (2 * q * D)); }
+    } else if (energy < 0) {
+        const double a = -mu / (2 * energy), b = a * std::sqrt(std::max(0.0, 1 - e * e)), nm = std::sqrt(mu / (a * a * a));
         const double E0 = std::atan2(dot(r1, Q) / b, dot(r1, P) / a + e);
         const double M1 = E0 - e * std::sin(E0) + nm * tof;
         double E1 = M1;
         for (int k = 0; k < 60; k++) { const double d = (E1 - e * std::sin(E1) - M1) / (1 - e * std::cos(E1)); E1 -= d; if (std::fabs(d) < 1e-15) break; }
         for (int k = 0; k <= n; k++) { const double E = E0 + (E1 - E0) * k / n; out.push_back(P * (a * (std::cos(E) - e)) + Q * (b * std::sin(E))); }
     } else {
-        const double A = mu / (2 * energy), b = A * std::sqrt(e * e - 1), nm = std::sqrt(mu / (A * A * A));   // energy > 0: A = |a|
+        const double A = mu / (2 * energy), b = A * std::sqrt(std::max(0.0, e * e - 1)), nm = std::sqrt(mu / (A * A * A));   // energy > 0: A = |a|
         const double H0 = std::asinh(dot(r1, Q) / b);
         const double M1 = e * std::sinh(H0) - H0 + nm * tof;
         double H1 = std::asinh(M1 / e);

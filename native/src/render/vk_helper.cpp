@@ -314,7 +314,7 @@ int gpuHelperMain(int argc, char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);          // a driver's crash ends the helper quietly (no Windows error box to wait for)
 #endif
     const std::string folder = argv[2], device = argv[3], kind = argv[4], name = argv[5];
-    g_result = folder + "gpu-helper-result.txt";
+    g_result = argc > 6 && argv[6][0] ? std::string(argv[6]) : (folder + "gpu-helper-result.txt");
     const std::vector<Step> progs = programsOf(kind, name);
     g_die = std::getenv("PL_GPU_DIE");
     if (const char* h = std::getenv("PL_GPU_HANG"))       // 0.68.1 (test switch): this helper (a variant's or a program's name, '|' between several) never answers: the app's time limit ends it

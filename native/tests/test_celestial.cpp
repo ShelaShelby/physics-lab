@@ -345,6 +345,23 @@ static void testTransferArc() {
     }
     std::printf("transfer arcs: %d cases, worst end miss %.2e AU\n", cases, worst);
     check("the arc starts at r1 and ends at r2 (1e-9 AU)", cases >= 20 && worst <= 1e-9);
+    // exact parabola (energy == 0): periapsis at r1 = (au, 0, 0) with escape speed sqrt(2 mu / au), q = au, p = 2 au
+    {
+        const Vec3 r1{au, 0, 0}, v1{0, std::sqrt(2 * mu / au), 0};
+        const double p = 2 * au, D1 = 1.2, tof = (D1 + D1 * D1 * D1 / 3.0) / (2 * std::sqrt(mu / (p * p * p)));
+        const Vec3 r2{au * (1 - D1 * D1), 2 * au * D1, 0};
+        const std::vector<Vec3> arc = lambert::transferArc(r1, v1, mu, tof, 80);
+        bool allFinite = arc.size() == 81;
+        double worstConic = 0;
+        for (const Vec3& pt : arc) {
+            if (!std::isfinite(pt.x) || !std::isfinite(pt.y) || !std::isfinite(pt.z)) { allFinite = false; break; }
+            const double r = length(pt);
+            worstConic = std::max(worstConic, std::fabs(r + pt.x - p) / au);   // r (1 + cos nu) = p
+        }
+        check("parabolic transferArc (energy == 0) is finite and lies on r (1 + cos nu) = p", allFinite && worstConic <= 1e-12);
+        check("parabolic transferArc starts at r1 and ends at r2 (1e-12 AU)",
+              allFinite && length(arc.front() - r1) / au <= 1e-12 && length(arc.back() - r2) / au <= 1e-12);
+    }
 }
 
 static void testLambertSeries() {

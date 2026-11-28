@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.97.1", "Stability, Vulkan and physics fixes from an outside review",
+     "Vulkan: made error reporting thread-safe across background pipeline threads, fixed multi-pixel 8-bit texture uploads in the Black Hole Lab, and gave each "
+     "running copy of the app its own GPU-helper result file so two open windows cannot overwrite each other. Orbit Lab: closing the app no longer waits for a "
+     "stalled NASA Sun photo download to time out, and parabolic transfer arcs (zero orbital energy) now use Barker's equation instead of dividing by zero. "
+     "Atom Lab: updated the Dirac levels note so it mentions the leading relativistic recoil correction already included. Build: Windows releases now wait for "
+     "the Linux shader and GPU-vs-CPU parity checks to pass."},
     {"0.97.0", "Molecule Lab: ortho and para hydrogen kept or in balance, newer bond energies; clearer texts on hot stars and the Stark effect",
      "Molecule Lab: H₂, N₂ and C₂H₂ have a new choice in Controls › Rotation, Ortho and para. Kept as when warm (the default, the most realistic) keeps the two "
      "spin forms as they were at room temperature, as gas cooled without a catalyst does: hydrogen stays 3 parts ortho to 1 para. In balance is the gas after a "

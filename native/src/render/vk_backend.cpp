@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -143,14 +144,20 @@ struct VkBackend::Impl {
     std::vector<BenchFrame> benchPending;
     int errors = 0, warnings = 0, failedCalls = 0, rebuilds = 0;
     std::string lastFailure;
+    mutable std::mutex checkMx;
 
     bool check(VkResult r, const char* what) {
         if (r == VK_SUCCESS) return true;
         if (r > 0) return true;                // VK_SUBOPTIMAL_KHR, VK_INCOMPLETE: not errors (handled where they matter)
-        failedCalls++;
-        lastFailure = std::string(what) + ": " + resultText(r);
-        std::fprintf(stderr, "[vulkan] %s\n", lastFailure.c_str());
-        if (guard && failedCalls <= 20) guard->log("error: " + lastFailure);
+        const std::string msg = std::string(what) + ": " + resultText(r);
+        int n = 0;
+        {
+            std::lock_guard<std::mutex> l(checkMx);
+            n = ++failedCalls;
+            lastFailure = msg;
+        }
+        std::fprintf(stderr, "[vulkan] %s\n", msg.c_str());
+        if (guard && n <= 20) guard->log("error: " + msg);
         return false;
     }
     uint32_t memoryType(uint32_t bits, VkMemoryPropertyFlags want) const {

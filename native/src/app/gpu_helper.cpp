@@ -70,12 +70,21 @@ long g_finished = 0;
 std::map<std::string, bool> g_pending;                // a program's helper not finished yet
 std::mutex g_pendMx;                                  // 0.68.0: workers ask too (a guarded step on a worker waits for its helper)
 
-std::string resultFile() { return g_folder + "gpu-helper-result.txt"; }
+unsigned long selfPid() {
+#ifdef _WIN32
+    return static_cast<unsigned long>(GetCurrentProcessId());
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+std::string resultFile() { return g_folder + "gpu-helper-result-" + std::to_string(selfPid()) + ".txt"; }
 std::string variantsFile() { return g_folder + "gpu-helper-variants.txt"; }
 std::string readAll(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
 
 void finish() {
-    const std::string text = readAll(resultFile());
+    const std::string rf = resultFile();
+    const std::string text = readAll(rf);
+    std::remove(rf.c_str());
     std::vector<std::string> lines;
     { std::istringstream is(text); std::string l; while (std::getline(is, l)) { if (!l.empty() && l.back() == '\r') l.pop_back(); lines.push_back(l); } }
     std::string open, failedStep, failedWhy, made;
@@ -154,8 +163,9 @@ bool startNext() {
     while (!g_queue.empty()) {
         g_now = g_queue.front();
         g_queue.pop_front();
-        std::remove(resultFile().c_str());
-        std::vector<std::string> args = {"--gpu-helper", g_folder, g_device, g_now.variant ? "variant" : "program", g_now.name};
+        const std::string rf = resultFile();
+        std::remove(rf.c_str());
+        std::vector<std::string> args = {"--gpu-helper", g_folder, g_device, g_now.variant ? "variant" : "program", g_now.name, rf};
         if (g_now.guard) g_now.guard->log(std::string(g_now.variant ? "the helper starts (kKerrTableCS variant " : "the helper starts (") + g_now.name + ")");
         if (gpuHelperSpawn(args)) { g_running = true; g_started = std::chrono::steady_clock::now(); return true; }
         if (g_now.guard) g_now.guard->log("the helper could not be started: the app makes it itself, guarded as before");
@@ -291,7 +301,7 @@ void gpuHelperPrefer(const std::string& name) {   // 0.68.0: a program its lab a
     for (std::size_t i = 0; i < g_queue.size(); i++)
         if (!g_queue[i].variant && g_queue[i].name == name) { const Job j = g_queue[i]; g_queue.erase(g_queue.begin() + static_cast<std::ptrdiff_t>(i)); g_queue.push_front(j); return; }
 }
-void gpuHelperStop() { g_queue.clear(); if (g_running) { gpuHelperKill(); g_running = false; }   // 0.68.1: no helper outlives the app
+void gpuHelperStop() { g_queue.clear(); if (g_running) { gpuHelperKill(); g_running = false; } if (!g_folder.empty()) std::remove(resultFile().c_str());   // 0.68.1: no helper outlives the app
     std::lock_guard<std::mutex> l(g_pendMx); for (auto& [name, on] : g_pending) on = false; }
 std::string gpuHelperCacheFile(const std::string& folder) { return folder + "vulkan-pipeline-cache-helper.bin"; }
 long gpuHelperFinishedCount() { return g_finished; }
