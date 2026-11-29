@@ -25,6 +25,7 @@ struct RingsDraw {
     std::vector<float> bands;                            // 4 floats a band, sorted: a0, a1 (planet radii), i0 * 1024 + n (its profile measurements), cover (0.75.1: not opacity and light)
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;                // the area to cover (points): the rings' box clipped to the picture
     float pp[2] = {0, 0}, zr = 0, wn = 0;                // 0.75.0: the pinhole camera (orbit/ring_draw.h RingFrame; zr 0: the flat map)
+    float split[4] = {0, 0, 1, 0};                       // 0.99.3: the back and front halves' plane n . q = c (orbit/ring_draw.h ringSplitPlane): front where n . q > c
     float pole[3] = {0, 0, 1}, mu0 = 0.5f;               // 0.75.1: the pole (screen frame) and the Sun's slant: each pixel works out its own viewing slant
     int sunlit = 1;                                      // ... and whether the face you see is the lit one
     int albIdx[4] = {0, 0, 0, 0};                        // the measurement indices where the albedo's ring region changes, and the albedos of the five regions (saturn_profile.h)
@@ -40,7 +41,7 @@ void ringsUniforms(const RingsDraw& d, F&& f, I&& i) {
     f("uCen", cen, 2, 1); f("uR", &d.r, 1, 1); f("uE1", d.e1, 3, 1); f("uE2", d.e2, 3, 1);
     f("uK0", d.K, 3, 1); f("uK1", d.K + 3, 3, 1); f("uK2", d.K + 6, 3, 1); f("uSz", &d.sz, 1, 1); f("uLb", d.Lb, 3, 1);
     i("uBack", &d.back, 1); f("uTint", d.tint, 3, 1); f("uLightK", &d.lightK, 1, 1);
-    f("uPP", d.pp, 2, 1); f("uZr", &d.zr, 1, 1); f("uWn", &d.wn, 1, 1);
+    f("uPP", d.pp, 2, 1); f("uZr", &d.zr, 1, 1); f("uWn", &d.wn, 1, 1); f("uSplit", d.split, 4, 1);
     f("uPole", d.pole, 3, 1); f("uMu0", &d.mu0, 1, 1); i("uSunlit", &d.sunlit, 1);
     i("uAlbIdx", d.albIdx, 4); f("uAlbVal", d.albVal, 4, 1); f("uAlbF", &d.albF, 1, 1);
     if (d.tau) f("uTau", d.tau, 4, kRingCardTauVec4);

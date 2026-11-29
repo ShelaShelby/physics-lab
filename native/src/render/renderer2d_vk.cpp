@@ -259,6 +259,7 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
     for (int m = 1; m < static_cast<int>(Map::Count); m++) {
         MapImage img;
         if (!decodeMap(static_cast<Map>(m), img)) { std::fprintf(stderr, "map %s missing\n", mapInfo(static_cast<Map>(m)).file); continue; }
+        albedoPrescale(static_cast<Map>(m), img);   // 0.99.3: the measured albedo's factor and clip before the GPU makes the mip levels (render/planet_maps.h)
         if (!vk_->upload(m, img.w, img.h, img.rgba, m != static_cast<int>(Map::Sky) && !mapInfo(static_cast<Map>(m)).linear, why)) return false;   // 0.88.0: a linear map (Pluto) is a UNORM texture: the card reads byte / 255, as mapDecode
         vkMap_[m] = true;
         texW_[m] = img.w;
@@ -302,8 +303,14 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
     const VkDeviceSize bb = V.put(blobs_.data(), blobs_.size() * sizeof(Blob));
     const float size[2] = {static_cast<float>(width_), static_cast<float>(height_)};
     const float space[3] = {space_.r, space_.g, space_.b};
+    // 0.99.3: the balls (kPlanetFS modes 0, 1, 4), the molecules' spheres and the rings are drawn through the picture's sRGB view, so their smooth edges blend
+    // in linear light. A run of them shares one linear pass (autoLin), ended by the next other draw.
+    bool autoLin = false;
     for (std::size_t si = 0; si < segments_.size(); si++) {
         const Segment& sg = segments_[si];
+        const bool linKind = (sg.kind == Kind::Planet && sg.mode != 2 && sg.mode != 3) || sg.kind == Kind::Rings || (sg.kind == Kind::Blobs && sg.spheres) || sg.kind == Kind::LinearBegin;
+        if (autoLin && !linKind) { V.endLinear(); autoLin = false; }
+        const auto linearOn = [&]() { if (!V.linear()) { V.beginLinear(); autoLin = V.linear(); } return V.linear(); };
         switch (sg.kind) {
         case Kind::Lens:                                                       // 0.62.0: the bent picture laid over (opaque)
             if (vkbh_ && vkbh_->picture()) {
@@ -351,7 +358,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (sg.hdr) V.beginLayer(true, fbW, fbH);                          // 0.40: the cloud's float picture, the screen's size
             else V.beginLayer(false, std::max(1, static_cast<int>(std::ceil(fbW * layerScale_))), std::max(1, static_cast<int>(std::ceil(fbH * layerScale_))));
             break;
-        case Kind::LinearBegin: V.beginLinear(); break;                       // 0.98.0: the triangles in linear light (premultiplied)
+        case Kind::LinearBegin: V.beginLinear(); autoLin = false; break;      // 0.98.0: the triangles in linear light (premultiplied); 0.99.3: kept from a run of balls
         case Kind::LinearEnd: V.endLinear(); break;
         case Kind::LayerEnd:
             V.endLayer();
@@ -372,6 +379,8 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
                 for (int k = 0; k < n; k++) { const Blob& o = blobs_[std::size_t(sg.first + k)]; sph[4 * k] = o.x; sph[4 * k + 1] = o.y; sph[4 * k + 2] = o.fy; sph[4 * k + 3] = o.r; }
                 V.setF(VkDraw2D::kBlob, "uSph", sph, 4, n);
                 V.setI(VkDraw2D::kBlob, "uSphN", &n, 1);
+                const int linOut = linearOn() ? 1 : 0;                           // 0.99.3: the spheres' edges in linear light
+                V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
             } else if (sg.glowN > 0) { V.setF(VkDraw2D::kBlob, "uSph", sg.glow, 4, sg.glowN); V.setI(VkDraw2D::kBlob, "uSphN", &sg.glowN, 1); }   // 0.66.0: kind 10's table
             else V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
             V.draw(VkDraw2D::kBlob, sg.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, 0, 0, 6, bb, sg.count, sg.first);
@@ -457,10 +466,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             const float px = fbW > 0 ? static_cast<float>(width_ / fbW) : 1.0f;
             V.setI(VkDraw2D::kRings, "uAA", &aa, 1);
             V.setF(VkDraw2D::kRings, "uPx", &px, 1);
-            const bool was = V.linear();                                         // 0.98.0: in linear light (the picture's sRGB view), premultiplied: E + (1 - alpha) I_bg
-            if (!was) V.beginLinear();
-            if (V.linear()) V.draw(VkDraw2D::kRings, VkDraw2D::kPremul, vb, sg.first, sg.count);   // (not in a layer: the rings are never drawn in one)
-            if (!was) V.endLinear();
+            if (linearOn()) V.draw(VkDraw2D::kRings, VkDraw2D::kPremul, vb, sg.first, sg.count);   // 0.98.0: in linear light (the picture's sRGB view), premultiplied: E + (1 - alpha) I_bg (not in a layer: the rings are never drawn in one)
             break;
         }
         case Kind::Planet: {
@@ -470,8 +476,9 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setMat3T(VkDraw2D::kPlanet, "uK", sg.K);
             V.setI(VkDraw2D::kPlanet, "uMode", &mode, 1);
             V.setI(VkDraw2D::kPlanet, "uLunar", &lunar, 1);
-            const float albedoK = sg.mode == 1 ? sg.albedoK : 1.0f;   // 0.77.0 (the sky, modes 2 and 3, and the Sun, mode 4, do not read it)
-            V.setF(VkDraw2D::kPlanet, "uAlbedoK", &albedoK, 1);
+            const int linOut = (sg.mode != 2 && sg.mode != 3) && linearOn() ? 1 : 0;   // 0.99.3: a ball in linear light (not in a layer)
+            V.setI(VkDraw2D::kPlanet, "uLinOut", &linOut, 1);
+            V.setF(VkDraw2D::kPlanet, "uPersp", sg.persp, 4);                    // 0.99.3: the 3D pinhole (orthographic: 0, 0, 0, 1)
             const int clouds = sg.mode == 1 && sg.map == static_cast<int>(Map::Earth) ? 1 : 0;   // 0.77.0: Earth's map carries its clouds in alpha
             V.setI(VkDraw2D::kPlanet, "uClouds", &clouds, 1);
             const float tw = static_cast<float>(std::max(texW_[sg.map], 1));
@@ -537,6 +544,8 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             const int maskOn = vkbh_ && maskValid_ && vkbh_->mask() ? 1 : 0;   // 0.62.0: the spinning hole's open-sky mask (maskedDisc)
             V.setI(VkDraw2D::kTri, "uMaskOn", maskOn ? &maskOn : &zero, 1);
             V.setI(VkDraw2D::kTri, "uMaskOrigin", origin, 2);
+            const int linOut = V.linear() ? 1 : 0;                               // 0.99.3: a lit ball's and a star's disc in linear light (Renderer2D::sphere, sunDisc)
+            V.setI(VkDraw2D::kTri, "uLinOut", &linOut, 1);
             if (maskOn) V.setExternal(0, vkbh_->mask());
             V.draw(VkDraw2D::kTri, V.linear() ? VkDraw2D::kPremul : VkDraw2D::kNormal, vb, sg.first, sg.count, 0, 0, 0, maskOn ? -3 : 0);   // (0.98.0: in linear light, premultiplied)
             break;
@@ -551,6 +560,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         }
         }
     }
+    if (autoLin) V.endLinear();
     V.endPicture(gray_);
 }
 

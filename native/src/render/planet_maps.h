@@ -54,6 +54,11 @@ struct MapImage { int w = 0, h = 0; std::vector<uint8_t> rgba; };
 // Decodes a built-in map to RGBA (4 bytes per pixel). False if it is missing or not the expected size. 0.77.0: Earth's alpha is its cloud cover
 // (NASA Earth Observatory, Blue Marble 2002 cloud layer, assets/maps/earth_clouds.jpg: byte / 255); every other map's alpha is 255 and unused.
 bool decodeMap(Map m, MapImage& out);
+// 0.99.3: the map's texels times its factor (mapAlbedo), each texel over 1 divided by its largest channel (render/shading.h albedoScaled), back to bytes in
+// the map's own code (sRGB, or linear for Pluto), the nearest byte. Done before the GPU makes the mip levels, so a coarse level is the mean of the clipped
+// texels in linear light (the clip is not linear: clipping a mean is brighter than the mean of the clipped texels). Until 0.99.2 kPlanetFS scaled and clipped
+// the sampled colour. No change for a map without a factor (the sky) or with factor 1 (Earth). The bytes kept by decodeMap stay the files' own.
+void albedoPrescale(Map m, MapImage& img);
 bool decodeGreyPng(const unsigned char* data, std::size_t size, int& w, int& h, std::vector<std::uint8_t>& grey);   // 0.94.0: a grey PNG (orbit/sun_photo.cpp)
 
 // Where a direction falls on a map, as the shader does it: (u, v) in 0..1, u from the left edge, v from the top.

@@ -5,6 +5,8 @@
 // planetUV for the map, the map's mip levels made as the GPU makes them (each level the mean of 2 x 2 texels of the one above, in linear light) and read
 // as the GPU's sampler does (bilinear in a level, linear between levels, longitude repeated, latitude clamped), the level from the pixel's footprint
 // (the uv change to the next pixel right and down), albedoScaled, Lambert or McEwen's lunar law, then sRGB over the colour of space.
+// 0.99.3: albedoScaled on the map's texels before the mip levels (render/planet_maps.h albedoPrescale, as the GPU's upload), and in 3D the pinhole's rays
+// (render/ellipsoid.h persp: PLPLANETX's fields after the Sun's angular radius, then the square's half side): cos e = n . vhat, the phase angle per pixel.
 // 0.85.0: times the sunlight factor (PLPLANET's last field; orbit/true_light.h); the eclipses with the Sun's measured edge per channel (render/sun_limb.h).
 //   planet_picture out.bin sun <the fields of a PLSUN line>: the CPU twin of kPlanetFS uMode 4, the Sun: Neckel & Labs 1994's edge per channel, the sunspots
 //   (0.94.0: filled, umbra and penumbra), the granulation and NASA's photo (render/sun_surface.h, orbit/sun_photo.h).
@@ -145,7 +147,7 @@ int main(int argc, char** argv) {
     }
     std::vector<double> f;
     for (int i = 2; i < argc; i++) f.push_back(std::atof(argv[i]));
-    if (f.size() < 28) { std::fprintf(stderr, "a PLPLANET line has 27 fields and PLPLANETX at least 1, got %zu\n", f.size()); return 2; }
+    if (f.size() < 33) { std::fprintf(stderr, "a PLPLANET line has 27 fields and PLPLANETX at least 6, got %zu\n", f.size()); return 2; }
     // map x y r lx ly lz K[9] shapeY shapeZ lunar albedoK nring nocc air spaceR spaceG spaceB lightK
     const auto map = static_cast<render::Map>(static_cast<int>(f[0]));
     const double X = f[1], Y = f[2], R = f[3];
@@ -154,10 +156,12 @@ int main(int argc, char** argv) {
     const bool lunar = f[18] != 0;
     const bool air = f[22] != 0, clouds = map == render::Map::Earth;
     const int nring = static_cast<int>(f[20]), nocc = static_cast<int>(f[21]);
-    if (f.size() != std::size_t(28 + 3 * nring + 4 * nocc)) { std::fprintf(stderr, "PLPLANETX: %zu fields, want %d\n", f.size() - 27, 1 + 3 * nring + 4 * nocc); return 2; }
+    if (f.size() != std::size_t(33 + 3 * nring + 4 * nocc)) { std::fprintf(stderr, "PLPLANETX: %zu fields, want %d\n", f.size() - 27, 6 + 3 * nring + 4 * nocc); return 2; }
     const double lightK = f[26];
     const double sunAng = f[27];
-    const double* ring = f.data() + 28;
+    const double persp[4] = {f[28], f[29], f[30], f[31]};   // 0.99.3: the pinhole (0, 0, 0, 1: orthographic), as the shader's float uniform
+    const double half = f[32];
+    const double* ring = f.data() + 33;
     const double* occ = ring + 3 * nring;
     double ringMin = 1e9, ringMax = 0;
     for (int q = 0; q < nring; q++) { ringMin = std::min(ringMin, ring[3 * q]); ringMax = std::max(ringMax, ring[3 * q + 1]); }
@@ -167,19 +171,31 @@ int main(int argc, char** argv) {
     for (double& c : L) c /= ll;
     // 0.96.0: Jupiter's and Saturn's laws, from the same L the shader gets (Renderer2D::planet: giantLight of the PLPLANET light, given as floats to the shader)
     const double lLen = std::sqrt(f[4] * f[4] + f[5] * f[5] + f[6] * f[6]);
-    const render::GiantLight giant = (map == render::Map::Jupiter || map == render::Map::Saturn) ? render::giantLight(map == render::Map::Jupiter ? 1 : 2, lLen > 0 ? f[6] / lLen : 1.0) : render::GiantLight{};
+    const double pn = std::sqrt(persp[0] * persp[0] + persp[1] * persp[1] + 1);   // 0.99.3: the phase at the middle's line of sight (Renderer2D::planet)
+    const double cph = lLen > 0 ? (-persp[0] * f[4] + persp[1] * f[5] + f[6]) / (lLen * pn) : 1.0;
+    const render::GiantLight giant = (map == render::Map::Jupiter || map == render::Map::Saturn) ? render::giantLight(map == render::Map::Jupiter ? 1 : 2, cph) : render::GiantLight{};
     render::GiantLight giantF = giant;
     for (double& p : giantF.p) p = static_cast<float>(p);
     render::MapImage im;
     if (!render::decodeMap(map, im)) { std::fprintf(stderr, "no map %d\n", static_cast<int>(map)); return 1; }
+    render::albedoPrescale(map, im);   // 0.99.3: as the GPU's upload, before the mip levels
+    (void)k;                           // (PLPLANET's factor: the one albedoPrescale takes from mapAlbedo)
     const auto lv = mips(map, im);
     const double lon0 = render::mapInfo(map).lonCentreDeg * 3.14159265358979323846 / 180;
     const float tw = static_cast<float>(im.w);
     const double uLod = std::max(0.0f, std::log2(tw / (3.14159f * std::max(2.0f * static_cast<float>(R), 1.0f))));   // renderer2d_vk.cpp's uLod
-    const int x0 = static_cast<int>(std::floor(X - R)), y0 = static_cast<int>(std::floor(Y - R)), w = static_cast<int>(std::ceil(2 * R)) + 2, h = w;
+    const double ext = std::max(R, half);   // 0.99.3: the pinhole's outline can reach past R (an ellipse off the axis)
+    int x0 = static_cast<int>(std::floor(X - ext)), y0 = static_cast<int>(std::floor(Y - ext)), w = static_cast<int>(std::ceil(2 * ext)) + 2, h = w;
+    if (const char* clip = std::getenv("PL_PICTURE_CLIP")) {   // "x0 y0 x1 y1": only these pixels of the window
+        int cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0;
+        if (std::sscanf(clip, "%d %d %d %d", &cx0, &cy0, &cx1, &cy1) == 4 && cx1 > cx0 && cy1 > cy0) {
+            const int x1 = std::min(x0 + w, cx1), y1 = std::min(y0 + h, cy1);
+            x0 = std::max(x0, cx0); y0 = std::max(y0, cy0); w = std::max(0, x1 - x0); h = std::max(0, y1 - y0);
+        }
+    }
     std::vector<unsigned char> out(std::size_t(w) * h * 4, 0);
     const auto uvAt = [&](double px, double py, double& u, double& v, render::EllipsoidHit& hit) {
-        hit = render::ellipsoidHit(K, sy, sz, (px - X) / R, (py - Y) / R);
+        hit = render::ellipsoidHit(K, sy, sz, (px - X) / R, (py - Y) / R, persp);
         u = (hit.lonRad - lon0) / (2 * 3.14159265358979323846) + 0.5;
         v = 0.5 - hit.latRad / 3.14159265358979323846;
     };
@@ -192,7 +208,7 @@ int main(int argc, char** argv) {
             if (!hit.hit || hit.d > 0.95) continue;
             if (nring > 0) {   // 0.96.0: a pixel where the rings pass in front of the ball is not compared (the rings are drawn over the ball by their own shader, not by this twin)
                 double D[3];
-                for (int q = 0; q < 3; q++) D[q] = K[3 * q + 2];   // the line of sight towards the viewer, in the body's frame (kPlanetFS: uK * (0, 0, 1))
+                for (int q = 0; q < 3; q++) D[q] = K[3 * q] * hit.vhat[0] + K[3 * q + 1] * hit.vhat[1] + K[3 * q + 2] * hit.vhat[2];   // the line of sight towards the viewer, body frame (0.99.3: the pinhole's)
                 if (std::fabs(D[2]) > 1e-9) {
                     const double t = -hit.b[2] / D[2];
                     const double rho = std::hypot(hit.b[0] + t * D[0], hit.b[1] + t * D[1]), m = 2.0 / R;   // (2 pixels of margin for the rings' smooth edges)
@@ -210,15 +226,14 @@ int main(int argc, char** argv) {
             bilinear(lv[std::size_t(l0)], u - std::floor(u), v, c0);
             bilinear(lv[std::size_t(l1)], u - std::floor(u), v, c1);
             for (int q = 0; q < 4; q++) c[q] = c0[q] + (lod - l0) * (c1[q] - c0[q]);
-            render::albedoScaled(c, k);
             if (clouds) render::cloudsOver(c, c[3]);
             double lit = render::lambertLit(hit.n, L);
             if (lunar) {
-                const double phi = std::acos(std::clamp(L[2], -1.0, 1.0)) * 180 / 3.14159265358979323846;
-                lit = render::mcewenLunar(hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.n[2], phi);
+                const double phi = std::acos(std::clamp(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2], -1.0, 1.0)) * 180 / 3.14159265358979323846;
+                lit = render::mcewenLunar(hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce, phi);
             }
             if (giant.kind == 1) for (int q = 0; q < 3; q++) c[q] *= giantF.p[q];   // 0.96.0: kPlanetFS's uGiant step (the shader's float numbers)
-            if (giant.kind == 2) lit = render::giantLit(giantF, 0, hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.n[2]);
+            if (giant.kind == 2) lit = render::giantLit(giantF, 0, hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce);
             if (nring > 0 && lit > 0) {   // the rings' shadow (kPlanetFS: the ray to the Sun through the ring plane, b.z = 0, exp(-tau / mu0))
                 double Lp[3];
                 for (int q = 0; q < 3; q++) Lp[q] = K[3 * q] * L[0] + K[3 * q + 1] * L[1] + K[3 * q + 2] * L[2];
@@ -234,8 +249,7 @@ int main(int argc, char** argv) {
             }
             double sunF[3] = {1, 1, 1};
             if (nocc > 0 && hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2] > 0) {   // eclipses: the point in the screen frame, K^T b; 0.85.0: the measured edge, per channel
-                double sp[3];
-                for (int q = 0; q < 3; q++) sp[q] = K[q] * hit.b[0] + K[3 + q] * hit.b[1] + K[6 + q] * hit.b[2];
+                const double* sp = hit.sp;   // (0.99.3: the ray's point, screen frame; K^T b before)
                 for (int q = 0; q < nocc; q++) {
                     const double oc[3] = {occ[4 * q], occ[4 * q + 1], occ[4 * q + 2]};
                     double s3[3];
@@ -245,10 +259,11 @@ int main(int argc, char** argv) {
             }
             unsigned char* o = &out[4 * (std::size_t(j) * w + i)];
             if (air) {   // kPlanetFS's air branch: earthAirLight, times the ring shadow's factor (lit / mu0) and the eclipse's
-                const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = hit.n[2];
+                const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = hit.ce;
                 const double ringF = mu0 > 0 ? lit / mu0 : 0;
+                const double cs = -(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2]);
                 for (int q = 0; q < 3; q++)
-                    o[q] = static_cast<unsigned char>(std::lround(255 * render::srgbEncode(render::srgbDecode(space[q]) + render::earthAirLight(q, c[q], mu0, mu, -L[2]) * ringF * sunF[q] * lightK)));
+                    o[q] = static_cast<unsigned char>(std::lround(255 * render::srgbEncode(render::srgbDecode(space[q]) + render::earthAirLight(q, c[q], mu0, mu, cs) * ringF * sunF[q] * lightK)));
             } else {
                 for (int q = 0; q < 3; q++) o[q] = static_cast<unsigned char>(std::lround(255 * render::srgbEncode(render::srgbDecode(space[q]) + c[q] * std::max(lit, 0.0) * sunF[q] * lightK)));
             }

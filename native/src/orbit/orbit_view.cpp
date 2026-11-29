@@ -1268,6 +1268,10 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                             if (nb < 8 && bd.tau >= 0.01 && (bd.outerKm - bd.innerKm) / ringsHere.eqKm >= 0.005) { rb[3 * nb] = float(bd.innerKm / ringsHere.eqKm); rb[3 * nb + 1] = float(bd.outerKm / ringsHere.eqKm); rb[3 * nb + 2] = float(bd.tau); nb++; }
                     render::Renderer2D::PlanetLight pl = planetLight(b);
                     pl.k = static_cast<float>(bodyLightK);
+                    if (d3) {   // 0.99.3: through the pinhole (orbit/camera.h ballPerspective), the radius the rings' zr stands for (Easy to see: the drawn ball's)
+                        const BallPersp bp = ballPerspective(cam, q, TRUE_SCALE ? b.radius : rad * q.Z / cam.F, rad);
+                        if (bp.on) { std::copy(bp.p, bp.p + 4, pl.persp); pl.half = static_cast<float>(bp.half); }
+                    }
                     R.planet(q.first, q.second, rad, ball, sun.x, sun.y, sun.z, sc.K, render::mapForBody(b.name), nb ? rb : nullptr, nb, 1.0, polarRatio(b.name.c_str()), false, &pl);   // 0.27: its real shape (orbit/shapes.h)
                     { FarBall fb; fb.x = q.first; fb.y = q.second; fb.r = rad; fb.hasK = true; std::copy(sc.K, sc.K + 9, fb.K); fb.sz = polarRatio(b.name.c_str()); farOcc.balls.push_back(fb); }   // 0.77.0
                 }
@@ -1386,6 +1390,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                     pl.sunAng = sunAngAt(b.pos);
                     pl.k = static_cast<float>(lightAt(b.pos));       // 0.85.0: the planet's distance (the moon's own differs by under 0.3 %)
                     if (realM && sys.realMoon()) addOcc(pl, scr(sys.moonGeocentric() * -1.0, m.radiusKm * kKm), b.radius / (m.radiusKm * kKm));
+                    if (d3) { const BallPersp bp = ballPerspective(cam, mp, TRUE_SCALE ? m.radiusKm * kKm : mr * mp.Z / cam.F, mr); if (bp.on) { std::copy(bp.p, bp.p + 4, pl.persp); pl.half = static_cast<float>(bp.half); } }   // 0.99.3
                     R.planet(mp.first, mp.second, mr, hexColor(marks::kMoon), sun.x, sun.y, sun.z, K, render::Map::Moon, nullptr, 0, 1.0, polarRatio("Moon"), true, &pl);   // 0.50: McEwen's lunar law
                 } else if (realS && mr > 3 && R.hasMap(render::mapForBody(m.name))) {
                     // 0.50 (review item 10): a moon with a global map (USGS mosaics, black and white: assets/maps/README.md), turned by its IAU rotation model
@@ -1399,6 +1404,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                     pl.sunAng = sunAngAt(b.pos);
                     pl.k = static_cast<float>(lightAt(b.pos));
                     addOcc(pl, scr(sp * (-kKm), m.radiusKm * kKm), b.radius / (m.radiusKm * kKm));
+                    if (d3) { const BallPersp bp = ballPerspective(cam, mp, TRUE_SCALE ? m.radiusKm * kKm : mr * mp.Z / cam.F, mr); if (bp.on) { std::copy(bp.p, bp.p + 4, pl.persp); pl.half = static_cast<float>(bp.half); } }   // 0.99.3
                     R.planet(mp.first, mp.second, mr, hexColor(marks::kMoon), sun.x, sun.y, sun.z, K, render::mapForBody(m.name), nullptr, 0, 1.0, 1.0, false, &pl);
                 } else   // no map (Titan: its haze hides the surface in visible light; Enceladus: only an airbrushed map; Titania, Oberon, Deimos: none): a grey ball, the card says "colour not measured here"
                     R.sphere(mp.first, mp.second, mr, hexColor(marks::kMoon), sun.x, sun.y, sun.z, lightAt(b.pos));

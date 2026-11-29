@@ -28,6 +28,7 @@ uniform vec3 uSpace;         // 0.50: the colour of empty space (sRGB); a lit ba
 uniform sampler2D uMask;     // 0.56.0 (mode 6)
 uniform int uMaskOn;
 uniform ivec2 uMaskOrigin;
+uniform int uLinOut;         // 0.99.3: 1 = drawn through the picture's sRGB view, premultiplied (Renderer2D::sphere and sunDisc): modes 2 and 3 give linear light
 out vec4 fragColor;
 // 0.50: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 srgbDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -50,14 +51,16 @@ void main() {
         float kL = length(Lr);
         vec3 L = Lr / max(kL, 1e-30);
         float lit = max(dot(n, L), 0.0) * kL;
-        vec3 c = srgbEncode(srgbDecode(uSpace) + srgbDecode(vColor.rgb) * lit);   // 0.50: in linear light, no ambient floor, no highlight (render/shading.h)
-        fragColor = vec4(c, vColor.a * edge);
+        vec3 cl = srgbDecode(uSpace) + srgbDecode(vColor.rgb) * lit;   // 0.50: in linear light, no ambient floor, no highlight (render/shading.h)
+        float a = vColor.a * edge;
+        fragColor = uLinOut == 1 ? vec4(clamp(cl, 0.0, 1.0) * a, a) : vec4(srgbEncode(cl), a);   // 0.99.3: the edge blended in linear light
         return;
     }
     if (mode == 3) {                                         // a star's disc (0.85.0: Alpha Centauri's stars only; the Sun is kPlanetFS uMode 4, Neckel & Labs 1994).
         float mu = sqrt(max(1.0 - d * d, 0.0));              // 0.98.0: the grey atmosphere's limb darkening, Eddington's I(mu) / I(1) = 0.4 + 0.6 mu, in linear light
-        vec3 c = srgbEncode(srgbDecode(vColor.rgb) * (0.4 + 0.6 * mu));   // (C++ twin render/shading.h starLimbEddington; 0.85.0's hot middle and red rim were the lab's own bands)
-        fragColor = vec4(c, vColor.a * edge);
+        vec3 cl = srgbDecode(vColor.rgb) * (0.4 + 0.6 * mu);   // (C++ twin render/shading.h starLimbEddington; 0.85.0's hot middle and red rim were the lab's own bands)
+        float a = vColor.a * edge;
+        fragColor = uLinOut == 1 ? vec4(clamp(cl, 0.0, 1.0) * a, a) : vec4(srgbEncode(cl), a);   // 0.99.3: the edge blended in linear light
         return;
     }
     if (mode == 5) { fragColor = vec4(vColor.rgb, vColor.a * clamp(1.0 - d, 0.0, 1.0)); return; }   // soft dot fading to nothing at the edge
@@ -155,6 +158,7 @@ flat in vec4 vC2;
 uniform float uFuzz[17];
 uniform vec4 uSph[64];                      // 0.40, kind 9: every sphere of the draw (Renderer2D::spheres): x, y (points), z (points, towards the viewer), r (points)
 uniform int uSphN;
+uniform int uLinOut;                        // 0.99.3, kind 9: 1 = drawn through the picture's sRGB view: the colour in linear light, the edge blended in linear light
 out vec4 fragColor;
 // 0.98.0: IEC 61966-2-1 (sRGB) transfer functions for kind 9; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 sphDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -190,6 +194,7 @@ void main() {
         vec3 c = sphEncode(sphDecode(vC1.rgb) * nz);
         float line = min((1.0 - d) * r, seam), w = vFocal.z;  // the outline (vC0, w points wide): along the edge and along the meeting curves
         float o = 1.0 - smoothstep(w - 0.5, w + 0.5, line);
+        if (uLinOut == 1) { fragColor = vec4(mix(sphDecode(vC1.rgb) * nz, sphDecode(vC0.rgb), o * vC0.a), edge); return; }   // 0.99.3: and the outline mixed in linear light
         fragColor = vec4(mix(c, vC0.rgb, o * vC0.a), edge);
         return;
     }
@@ -397,7 +402,6 @@ uniform vec3 uAirK;          // (k = R / H, ln m of the first row, ln m of the l
 uniform vec2 uShape;         // 0.27: the radii along the 90° E axis and the pole over the equatorial radius (1, 1: a ball)
 uniform vec3 uSpace;         // 0.50: the colour of empty space (sRGB); a lit ball's zero light (render/shading.h)
 uniform int uClouds;         // 0.77.0: 1 = the map's alpha is Earth's cloud cover (render/shading.h cloudsOver)
-uniform float uAlbedoK;      // 0.77.0: the map's brightness factor (render/planet_maps.h mapAlbedo; 1 for a plain colour)
 uniform int uLunar;          // 0.50: 1 = the Moon: McEwen's lunar photometric function instead of Lambert (render/shading.h mcewenLunar)
 uniform int uGiant;          // 0.96.0: 1 = Jupiter (lit times uGiantP per channel), 2 = Saturn (the Barkstrom law, uGiantP = A, B, scale); render/giant_photometry.h
 uniform vec3 uGiantP;
@@ -417,11 +421,15 @@ uniform vec3 uPhotoW;
 uniform vec3 uPhotoN;
 uniform vec3 uPhotoGeo;      // the disc's centre x, y and radius, in the photo's pixels (pixel centres at whole numbers, y down)
 uniform float uPhotoFit[6];  // the photo's own limb fit, grey / 255 against mu
+uniform vec4 uPersp;         // 0.99.3: the 3D pinhole (a, b, k, g: render/ellipsoid.h, orbit/camera.h ballPerspective); (0, 0, 0, 1) orthographic (2D)
+uniform int uLinOut;         // 0.99.3: 1 = drawn through the picture's sRGB view (render/vk_draw2d.h beginLinear): the colour is given in linear light and the
+                             // edge is blended in linear light; 0 = encoded here and blended in sRGB values (a layer)
 out vec4 fragColor;
 const float PI = 3.14159265358979;
 // 0.50: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 srgbDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 srgbEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+vec4 outColour(vec3 lin, float a) { return uLinOut == 1 ? vec4(clamp(lin, 0.0, 1.0), a) : vec4(srgbEncode(lin), a); }
 // 0.85.0 (R2): the eclipses with the Sun's measured edge, per channel. C++ twins render/sun_limb.h sunCoveredLimb and sunlightPastLimb (16-point
 // Gauss-Legendre over the cut circles, t from 0 to pi with r = r0 + (r1 - r0)(1 - cos t) / 2; the whole circles exactly).
 const float GLX[8] = float[8](0.0950125098, 0.2816035508, 0.4580167777, 0.6178762444, 0.7554044084, 0.8656312024, 0.9445750231, 0.9894009350);
@@ -509,8 +517,12 @@ void main() {
     // 0.27: the body is an ellipsoid with radii 1, uShape.x, uShape.y along its meridian, east and pole axes (a ball: 1, 1).
     // The pixel's line of sight, P0 + t D in the body frame, meets it where Q(t) = A t^2 + 2 B t + C = 0; the nearest point to you is the
     // larger root. d = sqrt(1 + min Q) is 1 on the outline and, for a ball, the distance from the middle. C++ twin: render/ellipsoid.h.
+    // 0.99.3: in 3D the line of sight is the pinhole's (uPersp): from P1 on the plane through the middle across the camera's axis, along Ds towards the
+    // camera, so the outline, cos e = n . vh and the visible cap are the camera's own (until 0.99.2 every pixel looked along -z, orthographic).
     vec3 S = vec3(1.0, 1.0 / (uShape.x * uShape.x), 1.0 / (uShape.y * uShape.y));
-    vec3 P0 = uK * vec3(vUV.x, -vUV.y, 0.0), D = uK * vec3(0.0, 0.0, 1.0);
+    vec3 P1 = uPersp.w * vec3(vUV.x, -vUV.y, 0.0), Ds = vec3(-(uPersp.x + uPersp.z * vUV.x), -(uPersp.y - uPersp.z * vUV.y), 1.0);
+    vec3 vh = normalize(Ds);                                      // from the point to the viewer, screen frame
+    vec3 P0 = uK * P1, D = uK * Ds;
     float qa = dot(D * S, D), qb = dot(P0 * S, D), qc = dot(P0 * S, P0) - 1.0;
     float d = sqrt(max(0.0, 1.0 + qc - qb * qb / qa));
     float aa = max(fwidth(d), 1e-4);
@@ -532,7 +544,7 @@ void main() {
     vec3 n = normalize(transpose(uK) * (b * S));                  // its surface normal on the screen: right, up, towards you
     if (uMode == 4) {   // 0.85.0 (R2, R3): the Sun. Its edge by Neckel & Labs 1994 per channel (render/sun_limb.h), mu = cos of the angle from the line of sight
         // 0.94.0: the surface (render/sun_surface.h, orbit/sun_photo.h): the record's spots filled (umbra, penumbra), the granulation, NASA's photo
-        vec3 c = uSunC * max(limbP(clamp(n.z, 0.0, 1.0)), vec3(0.0));
+        vec3 c = uSunC * max(limbP(clamp(dot(n, vh), 0.0, 1.0)), vec3(0.0));
         vec3 f = vec3(1.0);
         float cover = 0.0;
         for (int i = 0; i < 64; i++) {
@@ -568,28 +580,28 @@ void main() {
         }
         vec3 drawn = (vec3(1.0) + A * g * (1.0 - cover) * uGranC) * f;
         c *= mix(drawn, vec3(rel), wP);
-        fragColor = vec4(srgbEncode(c), vColor.a * edge);
+        fragColor = outColour(c, vColor.a * edge);
         return;
     }
     vec3 c;
     if (uMode == 1) {   // 0.50: the planet maps are GL_SRGB8_ALPHA8 textures: the GPU returns linear light
         vec4 m = textureLod(uTex, uv, lodHere);
-        c = m.rgb * uAlbedoK;   // 0.77.0: scaled to the body's measured geometric albedo; a pixel above 1 keeps its hue (render/shading.h albedoScaled)
-        c /= max(1.0, max(c.r, max(c.g, c.b)));
+        c = m.rgb;   // 0.77.0: scaled to the body's measured geometric albedo, a pixel above 1 keeping its hue (render/shading.h albedoScaled). 0.99.3: done to the map's
+                     // texels before its mip levels are made (render/planet_maps.h albedoPrescale), so a coarse level is the mean of the clipped texels
         if (uClouds == 1) c = c * (1.0 - m.a) + vec3(m.a);   // 0.77.0: Earth's clouds, white over the ground in linear light (render/shading.h cloudsOver)
     } else {
         c = srgbDecode(vColor.rgb);
     }
     vec3 L = normalize(vec3(vParam.y, -vParam.z, vParam.w));   // 0.46.7: the real 3D direction of the Sun (was the screen direction plus a fixed 0.35 towards you)
     float lit = max(dot(n, L), 0.0);
-    if (uLunar == 1) {   // 0.50: McEwen's lunar function (arXiv:2504.08252 Eq. 23); the viewer looks along -z, so cos e = n.z and the phase angle is the angle between L and +z
-        float ci = dot(n, L), ce = n.z, phi = degrees(acos(clamp(L.z, -1.0, 1.0)));
+    if (uLunar == 1) {   // 0.50: McEwen's lunar function (arXiv:2504.08252 Eq. 23); cos e = n . vh and the phase angle is the angle between L and vh (0.99.3: per pixel)
+        float ci = dot(n, L), ce = dot(n, vh), phi = degrees(acos(clamp(dot(L, vh), -1.0, 1.0)));
         float g = exp(-phi / 60.0);
         lit = (ci > 0.0 && ce > 0.0) ? (1.0 - g) * ci + g * 2.0 * ci / (ci + ce) : 0.0;
     }
     if (uGiant == 1) c *= uGiantP;   // 0.96.0: Jupiter, I/F = mu0 P_c(alpha) (Dyudina et al. 2016 Eq. 1; P_c from Mayorga et al. 2016): render/giant_photometry.h giantLit
     if (uGiant == 2) {               // 0.96.0: Saturn, the Barkstrom law (Dyudina et al. 2016 Eq. 4, Table 3 red), times (2/3) / Ag(0): giantLit
-        float mu0 = dot(n, L), mu = n.z;
+        float mu0 = dot(n, L), mu = dot(n, vh);
         lit = (mu0 > 0.0 && mu > 0.0) ? uGiantP.z * uGiantP.x * pow(mu0, uGiantP.y) * pow(mu, uGiantP.y - 1.0) / pow(mu + mu0, uGiantP.y) : 0.0;
     }
     if (uRingN > 0 && lit > 0.0) {   // the rings' shadow: the ray to the Sun crosses the ring plane (the equator, b.z = 0) through a band of optical depth tau
@@ -605,22 +617,22 @@ void main() {
     }
     vec3 sunF = vec3(1.0);   // 0.51.2: the share of the Sun's light seen from this point (eclipses; 0.85.0: per channel, the measured edge); the air above the point is taken to be in the same shadow
     if (uOccN > 0 && dot(n, L) > 0.0) {
-        vec3 sp = vec3(vUV.x, -vUV.y, t);                       // the point in the screen frame (uK * sp = b), units of the body's radius
+        vec3 sp = P1 + t * Ds;                                  // the point in the screen frame (uK * sp = b), units of the body's radius
         for (int i = 0; i < 4; i++) if (i < uOccN) sunF *= sunlightPast(sp, uOcc[i], L);
     }
     if (uAir == 1) {   // 0.51.2: Earth's air, render/shading.h earthAirLight (the ring shadow's factor and the eclipse's dim both the surface's light and the air's)
-        float mu0 = dot(n, L), mu = n.z;
+        float mu0 = dot(n, L), mu = dot(n, vh);
         vec3 airL = vec3(0.0);
         if (mu0 > 0.0 && mu > 0.0) {
-            float X0 = airMass(mu0), X = airMass(mu), cs = -L.z;
+            float X0 = airMass(mu0), X = airMass(mu), cs = -dot(L, vh);
             vec3 T = airT(X0 + X), Ts = airT(1.0 / mu0 + X);   // 0.98.0: the air's own light on the flat column's sunlight path 1/mu0, so it meets the night side at the terminator
             airL = c * mu0 * T + 0.75 * (1.0 + cs * cs) / 4.0 * (mu0 * X / (1.0 + mu0 * X)) * (vec3(1.0) - Ts);
         }
         float ringF = mu0 > 0.0 ? lit / mu0 : 0.0;
-        fragColor = vec4(srgbEncode(srgbDecode(uSpace) + airL * ringF * sunF * uLightK), vColor.a * edge);
+        fragColor = outColour(srgbDecode(uSpace) + airL * ringF * sunF * uLightK, vColor.a * edge);
         return;
     }
-    fragColor = vec4(srgbEncode(srgbDecode(uSpace) + c * lit * sunF * uLightK), vColor.a * edge);   // 0.85.0: times the sunlight factor; 0.50: Lambert in linear light, then encoded; no ambient floor, no highlight (render/shading.h)
+    fragColor = outColour(srgbDecode(uSpace) + c * lit * sunF * uLightK, vColor.a * edge);   // 0.85.0: times the sunlight factor; 0.50: Lambert in linear light, then encoded; no ambient floor, no highlight (render/shading.h)
 }
 )";
 
@@ -3341,6 +3353,8 @@ void main() {
 // light: uBands, sorted) and the planet's shadow (F < 0, as ringShadowF, at the pixel's own point of the ring plane). 0.98.0: ringAt gives the ring's own
 // light in linear light and its blocked share (orbit/ring_light.h), no light in the shadow; kRingsFS draws it premultiplied through the picture's sRGB view
 // (render/vk_draw2d.h beginLinear), kRingsProbeCS gives the same function at listed points (the start-up check and the tests: orbit/ring_check.h).
+// 0.99.3: each pixel's radius is exact (circles, not the 128 chords) and its half is set by the split plane (orbit/ring_draw.h ringSplitPlane: in 3D the
+// ball's polar plane from the camera), which the processor's triangles are cut at exactly.
 static const char* const kRingsHeadFSPart = R"(#version 330 core
 in vec2 vUV;
 in vec4 vColor;
@@ -3378,6 +3392,7 @@ uniform float uAlbF;
 uniform vec2 uPP;           // 0.75.0: the pinhole camera (orbit/ring_draw.h RingFrame): the principal point (points), zr (the radius over the middle's distance
 uniform float uZr;          // in front of the camera; 0: the flat map) and the near plane over that distance
 uniform float uWn;
+uniform vec4 uSplit;        // 0.99.3: the halves' plane (orbit/ring_draw.h ringSplitPlane): front where dot(uSplit.xyz, q) > uSplit.w; in 3D the ball's polar plane from the camera
 vec3 ringDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 float ringShadow(vec3 q) {
     vec3 qb = vec3(dot(uK0, q), dot(uK1, q), dot(uK2, q) / uSz);
@@ -3397,15 +3412,11 @@ vec4 ringAt(vec2 p) {
     float A = ((u - cu) * m11 - m01 * (v - cv)) / det;
     float B = (m00 * (v - cv) - (u - cu) * m10) / det;
     if (uZr != 0.0 && !(1.0 - uZr * (A * uE1.z + B * uE2.z) >= uWn)) return vec4(0.0);
-    float t = atan(B, A);
-    if (t < 0.0) t += 6.28318530717958648;
-    float seg = 6.28318530717958648 / 128.0;
-    int i = clamp(int(floor(t / seg)), 0, 127);
-    float tm = (float(i) + 0.5) * seg;
-    float cm = cos(tm), sm = sin(tm);
-    float zm = cm * uE1.z + sm * uE2.z;
-    if ((zm < 0.0) != (uBack != 0)) return vec4(0.0);
-    float re = (A * cm + B * sm) / cos(0.5 * seg);
+    // 0.99.3: the pixel's own radius, a true circle (until 0.99.2 measured along its 1/128 step's middle and divided by cos(half a step): the processor's
+    // straight chords, which the processor's triangles keep), and its half by the split plane through the point itself (until 0.99.2 the step's middle's z)
+    vec3 q = A * uE1 + B * uE2;
+    if ((dot(uSplit.xyz, q) > uSplit.w) == (uBack != 0)) return vec4(0.0);
+    float re = length(vec2(A, B));
     if (re < uBands[0].x) return vec4(0.0);
     int lo = 0;
     int hi = uNb - 1;
@@ -3416,7 +3427,6 @@ vec4 ringAt(vec2 p) {
     }
     vec4 b = uBands[lo];
     if (re >= b.y) return vec4(0.0);
-    vec3 q = A * uE1 + B * uE2;
     float F = ringShadow(q);
     // 0.75.1: this pixel's own slant: the camera is at one height over the plane, so mu = h / (the distance to the point) (orbit/ring_draw.h ringMu), in the middle's
     // distance as the unit; the flat map: |pole.z|

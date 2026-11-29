@@ -128,6 +128,10 @@ def part_planets(binary, work):
     # fills the window and the Controls panel and its card stand over 3 % of it. REPORT 0.96.0)
     flat = flat_settings(work)
     balls(binary, work, tool, [(sel, zoom, {"PL_SETTINGS": flat}) for sel, zoom in (("Jupiter", "3.4"), ("Mars", "4.5"), ("moon:Earth", "6"), ("moon:Jupiter:1", "7"), ("Pluto", "6"), ("Earth", "4.5"))])
+    # 0.99.3: Jupiter close up in 3D (a fresh start's view), the camera 7.7 radii from its middle: the ball through the pinhole (kPlanetFS uPersp, render/ellipsoid.h
+    # persp; 0.99.2 drew every ball orthographic), its sunlit crescent at the left of the window. The ball reaches under the card, Controls and the top bar: the twin
+    # draws only the part left of the card, between the Legend button and the 2D / 3D switch
+    balls(binary, work, tool, [("Jupiter", "4.0", {"tag": "persp3d_Jupiter", "clip": "0 92 560 740"})])
 
 def part_review085(binary, work):
     # 0.85.0 (outside review R1-R3, PLAN_REVIEW.md): the GPU against the CPU twin (tests/planet_picture.cpp), at most 1 % of the pixels over 8 levels:
@@ -234,6 +238,7 @@ def part_sun094(binary, work):
 def balls(binary, work, tool, cases):
     for sel, zoom, extra in cases:
         tag = extra.pop("tag", sel.replace(":", "_"))
+        clip = extra.pop("clip", None)   # (0.99.3: "x0 y0 x1 y1", the part of the window the twin draws: a ball under the panels)
         env = {"PL_NEWUI": "on", "PL_SELECT": sel, "PL_ZOOM": zoom, "PL_LOG_PLANET": "1", "PL_LOG_BODYPX": "1", "PL_SKYOFF": "1"}
         env.update(extra)
         r = run_app(binary, work, "planets_" + tag, env, frames=40)
@@ -248,6 +253,8 @@ def balls(binary, work, tool, cases):
             continue
         f = mine[-1][1:]
         check(float(f[3]) > 60, f"{tag}: drawn big enough to compare ({f[3]} px)")
+        if tag.startswith("persp3d_"):
+            check(float(f[30]) > 0.05 and abs(float(f[31]) - 1) > 0.005, f"{tag}: drawn through the pinhole (k {f[30]}, g {f[31]})")
         if tag.startswith("true_"):
             check(abs(float(f[26]) - 1) < 1e-5, f"{tag}: the followed body's sunlight factor is 1 (the exposure is set for it): {f[26]}")
         if tag.startswith("eclipse_"):
@@ -256,7 +263,10 @@ def balls(binary, work, tool, cases):
             import math
             l = [float(f[4]), float(f[5]), float(f[6])]
             print(f"planets {tag}: phase angle {math.degrees(math.acos(l[2] / math.sqrt(sum(x * x for x in l)))):.1f} deg")
+        if clip:
+            os.environ["PL_PICTURE_CLIP"] = clip
         compare_cpu(tool, work, r, tag, f)
+        os.environ.pop("PL_PICTURE_CLIP", None)
 
 def part_airedge(binary, work):
     # review item 2: the blue ring from 0.96 R to 1.16 R round Earth (about 1,100-1,300 km on screen, on the night side too) had no source; the air's scale height is 8.5 km

@@ -9,7 +9,12 @@
 
 namespace orbit {
 
-constexpr int kRingSegments = 128;                       // angular steps of the processor's rings (chords: the card follows the same chords)
+// the fewest angular steps of the processor's rings (straight chords). 0.99.3: the card measures each pixel's radius exactly (a circle), so the processor
+// takes more steps where a band is large on the screen (ringSegments): a chord's sagitta, r (1 - cos(pi / n)), is then at most 0.05 pixel. 128 steps
+// for every band until 0.99.2 (the card followed the same chords). The start-up check's reference (orbit/ring_check.cpp ringPictureCpu) takes 0.002
+// pixel: there a pixel centre between a chord and its arc changes band, and 0.05 pixel changed 1.2 % of one view's pixels by more than 8 levels.
+constexpr int kRingSegments = 128;
+constexpr int kRingSegmentsMax = 4096;
 
 // One ring system on the screen for one frame. Screen frame: right, up, towards you; positions in points (x right, y down, as the renderer's).
 struct RingFrame {
@@ -71,6 +76,38 @@ inline bool ringPointAtPixel(const RingFrame& f, double px, double py, double q[
     for (int k = 0; k < 3; k++) q[k] = A * f.e1[k] + B * f.e2[k];
     return !(f.zr != 0 && !(1 - f.zr * q[2] >= f.wn));
 }
+// 0.99.3: the plane that splits the rings into the half drawn before the ball (back) and the half drawn after it (front): g(q) = n . q - c, front where
+// g > 0. In 3D it is the polar plane of the ellipsoid from the camera: the plane through the outline the camera sees (the tangent points). A ring point
+// on the camera's side of it is never hidden by the ball; one beyond it is hidden exactly where the ball is drawn over it. In the frame M where the
+// body is a ball of radius 1 (M q = (K0 . q, K1 . q, K2 . q / sz)), with O the camera: M q . M O = 1, so n = M^T M O, c = 1. O = (-cu, -cv, 1 / zr), planet
+// radii from the middle (cu, cv: the middle's place over r from the principal point). The flat map (zr = 0, the camera at infinity along +z): the plane
+// through the middle conjugate to the line of sight, n = M^T M z, c = 0 (for a ring point of a ball with sy = 1 that is q . z = 0, the rule before 0.99.3,
+// which took each 1/128 step whole by its middle's z).
+inline void ringSplitPlane(const RingFrame& f, double n[3], double& c) {
+    double O[3];
+    if (f.zr == 0) { O[0] = 0; O[1] = 0; O[2] = 1; c = 0; }
+    else { O[0] = -(f.x - f.ppx) / f.r; O[1] = (f.y - f.ppy) / f.r; O[2] = 1 / f.zr; c = 1; }
+    if (!f.hasK) { for (int k = 0; k < 3; k++) n[k] = O[k]; return; }
+    double w[3];
+    for (int i = 0; i < 3; i++) w[i] = f.K[3 * i] * O[0] + f.K[3 * i + 1] * O[1] + f.K[3 * i + 2] * O[2];
+    w[2] /= f.sz * f.sz;                                 // M^T M O: the third row is divided by sz twice
+    for (int k = 0; k < 3; k++) n[k] = f.K[k] * w[0] + f.K[3 + k] * w[1] + f.K[6 + k] * w[2];
+}
+inline bool ringFront(const RingFrame& f, const double q[3]) {
+    double n[3], c;
+    ringSplitPlane(f, n, c);
+    return n[0] * q[0] + n[1] * q[1] + n[2] * q[2] > c;
+}
+
+// 0.99.3: the steps for a band whose outer edge is a planet radii: doubled from kRingSegments until the chord's sagitta is at most sagPx pixel. In 3D the
+// nearest part of the circle is drawn 1 / w times larger (w = 1 - zr qz, at least the near plane's wn, and taken as at least 0.05: nearer parts are cut).
+inline int ringSegments(const RingFrame& f, double a, double sagPx = 0.05) {
+    double rpx = f.r * a;
+    if (f.zr != 0) rpx /= std::max(1 - f.zr * a * std::hypot(f.e1[2], f.e2[2]), std::max(f.wn, 0.05));
+    int n = kRingSegments;
+    while (n < kRingSegmentsMax && rpx * (1 - std::cos(3.14159265358979323846 / n)) > sagPx) n *= 2;
+    return n;
+}
 // a drawn band: inner and outer edge in planet radii (a narrow ring widened to a pixel), its opacity (coverage folded in) and its light (0.98.0: orbit/ring_light.h; was k, light / opacity)
 // 0.75.1: a band of Saturn's profile (i0 >= 0) has no fixed opacity and light: they are the means over its measurements i0 .. i0 + n - 1 at each point's own slant
 // (orbit/saturn_profile.h saturnGroupMeans), times cover (the share of the drawn width that is the band's own); alpha and k are then the values at the middle's slant.
@@ -109,13 +146,13 @@ inline double ringShadowF(const RingFrame& f, double qx, double qy, double qz) {
     return t <= 0 ? std::max(v, 1e-3) : v;
 }
 
-// The processor's triangles of one band, the half away from you (back) or the half towards you: kRingSegments angular steps (chords) of up to 8 radial
+// The processor's triangles of one band, the half away from you (back) or the half towards you: ringSegments angular steps (chords) of up to 8 radial
 // steps (so the shadow's edge is smooth); a step the shadow's edge crosses is cut into 4 x 4 smaller quads, each triangle cut along F = 0 (linear between
 // its corners): the lit part and the shadowed part. tri(x0, y0, x1, y1, x2, y2, lit) gets each triangle. W, H: the picture (a part of a band wholly beyond
 // one side of it is not made). 0.64.0: a run of radial steps the shadow's edge does not cross, on one side of it, is ONE quad (the steps lie on the same two
 // straight lines from the middle, so their union is that quad: the same pixels as 0.63.1's separate steps).
 template <class Tri>
-void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, double H, Tri&& tri) {
+void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, double H, Tri&& tri, double sagPx = 0.05) {
     constexpr double pi = 3.14159265358979323846;
     const double drawPx = (b.a1 - b.a0) * f.r;
     const int nr = std::max(1, std::min(8, static_cast<int>(drawPx / 6)));
@@ -129,17 +166,30 @@ void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, d
         if (!ringOnScreen(f, p.q, X, Y)) { X = std::nan(""); Y = X; }
     };
     const auto mix = [](const RP& a, const RP& b, double u) { RP m; for (int k = 0; k < 3; k++) m.q[k] = a.q[k] + u * (b.q[k] - a.q[k]); m.F = a.F + u * (b.F - a.F); return m; };
-    const auto emit = [&](const RP* P, int n, bool lit) {   // a convex polygon: cut at the near plane (in 3D), then a fan of triangles on the screen
-        RP c[8]; int m = 0;
+    double sn[3], sc;
+    ringSplitPlane(f, sn, sc);
+    const auto side = [&](const RP& p) { const double g = sn[0] * p.q[0] + sn[1] * p.q[1] + sn[2] * p.q[2] - sc; return back ? -g : g; };   // >= 0: this half's side
+    bool whole = true;                                    // (set per step: all its corners on this half's side, no cut needed)
+    const auto emit = [&](const RP* P0, int n0, bool lit) {   // a convex polygon: cut at the split plane (0.99.3) and at the near plane (in 3D), then a fan of triangles on the screen
+        RP P[10]; int n = 0;
+        if (whole) { for (int k = 0; k < n0; k++) P[n++] = P0[k]; }
+        else for (int k = 0; k < n0 && n < 9; k++) {   // (the split plane is flat in the ring plane: the cut is exact, linear between corners)
+            const RP& a = P0[k]; const RP& b = P0[(k + 1) % n0];
+            const double ga = side(a), gb = side(b);
+            if (ga >= 0) P[n++] = a;
+            if ((ga >= 0) != (gb >= 0)) P[n++] = mix(a, b, ga / (ga - gb));
+        }
+        if (n < 3) return;
+        RP c[12]; int m = 0;
         if (f.zr == 0) { for (int k = 0; k < n; k++) c[m++] = P[k]; }
-        else for (int k = 0; k < n; k++) {
+        else for (int k = 0; k < n && m < 11; k++) {
             const RP& a = P[k]; const RP& b = P[(k + 1) % n];
             const double wa = 1 - f.zr * a.q[2] - f.wn, wb = 1 - f.zr * b.q[2] - f.wn;
             if (wa >= 0) c[m++] = a;
             if ((wa >= 0) != (wb >= 0)) { RP e = mix(a, b, wa / (wa - wb)); e.q[2] = (1 - f.wn) / f.zr; c[m++] = e; }
         }
         if (m < 3) return;
-        double X[8], Y[8];
+        double X[12], Y[12];
         for (int k = 0; k < m; k++) if (!ringOnScreen(f, c[k].q, X[k], Y[k])) { const double w = 1 - f.zr * c[k].q[2], s = 1 / std::max(w, f.wn);
             X[k] = f.ppx + (f.x - f.ppx + f.r * c[k].q[0]) * s; Y[k] = f.ppy + (f.y - f.ppy - f.r * c[k].q[1]) * s; }   // (a cut corner exactly at the plane)
         for (int k = 1; k + 1 < m; k++) tri(X[0], Y[0], X[k], Y[k], X[k + 1], Y[k + 1], lit, c[0].q, c[k].q, c[k + 1].q);   // (0.75.1: with each corner's place on the ring plane)
@@ -156,14 +206,19 @@ void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, d
     };
     double fe[2][9], xe[2][9], ye[2][9];
     RP pe[2][9];
-    for (int i = 0; i < kRingSegments; i++) {
-        const double t0 = 2 * pi * i / kRingSegments, t1 = 2 * pi * (i + 1) / kRingSegments;
-        const double zm = std::cos(0.5 * (t0 + t1)) * f.e1[2] + std::sin(0.5 * (t0 + t1)) * f.e2[2];
-        if ((zm < 0) != back) continue;                   // back: the half away from you
+    const int nseg = ringSegments(f, b.a1, sagPx);
+    for (int i = 0; i < nseg; i++) {
+        const double t0 = 2 * pi * i / nseg, t1 = 2 * pi * (i + 1) / nseg;
         for (int j = 0; j <= nr; j++) {
             const double rj = b.a0 + (b.a1 - b.a0) * j / nr;
             at(rj, t0, xe[0][j], ye[0][j], fe[0][j], pe[0][j]);
             at(rj, t1, xe[1][j], ye[1][j], fe[1][j], pe[1][j]);
+        }
+        {   // 0.99.3: this half's part of the step, by the split plane at its four corners (the step's chord quad is convex, the plane flat: its corners bound it)
+            int on = 0;
+            for (int e = 0; e < 2; e++) for (int j = 0; j <= nr; j += nr) on += side(pe[e][j]) >= 0;
+            if (on == 0) continue;
+            whole = on == 4;
         }
         {   // the whole step beyond one side of the picture: nothing of it is made (0.75.0: only when all four corners are in front of the near plane)
             double mnx = 1e300, mxx = -1e300, mny = 1e300, mxy = -1e300;

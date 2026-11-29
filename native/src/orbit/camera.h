@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 #include "orbit/vec3.h"
 
@@ -85,6 +86,42 @@ inline double sphereScreenRadius(const ViewCam& c, const Q& q, double R) {
     const double L2 = q.X * q.X + q.Y * q.Y + q.Z * q.Z, R2 = R * R;
     if (L2 <= R2 * (1 + 1e-12)) return 1e9;
     return c.F * R / std::sqrt(L2 - R2);
+}
+
+// 0.99.3: a ball (or ellipsoid within the sphere of radius R, m) drawn through the pinhole: the numbers kPlanetFS and render/ellipsoid.h take (uPersp:
+// a = X / Z, b = Y / Z, k = r / focal, g = k Z / R, for r the drawn radius unit in points) and the half side of the square that holds its outline. The
+// outline is where the tangent cone from the camera (half angle asin(R / L)) meets the picture: an ellipse round (x, y) off the axis, sampled at 64
+// directions on the cone. Its half side is capped at the farthest corner of the picture; a cone that reaches the camera's own plane fills the picture.
+// 2D, or the camera within 1.001 R of the middle: the orthographic numbers (0, 0, 0, 1) and r + 1.5, as before 0.99.3.
+struct BallPersp { float p[4] = {0, 0, 0, 1}; double half = 0; bool on = false; };
+inline BallPersp ballPerspective(const ViewCam& c, const Q& q, double R, double r) {
+    BallPersp o;
+    o.half = r + 1.5;
+    const double L = std::sqrt(q.X * q.X + q.Y * q.Y + q.Z * q.Z);
+    if (!c.d3 || !(r > 0) || !(R > 0) || !(q.Z > 0) || !(L > 1.001 * R)) return o;
+    o.on = true;
+    o.p[0] = static_cast<float>(q.X / q.Z); o.p[1] = static_cast<float>(q.Y / q.Z);
+    o.p[2] = static_cast<float>(r / c.F); o.p[3] = static_cast<float>(r / c.F * q.Z / R);
+    double cap = 0;
+    for (const double cx : {0.0, c.W}) for (const double cy : {0.0, c.H}) cap = std::max(cap, std::hypot(cx - q.first, cy - q.second));
+    cap += 2;
+    const double cz[3] = {q.X / L, q.Y / L, q.Z / L};
+    double e1[3] = {cz[2], 0, -cz[0]};                   // (0, 1, 0) x c, then c x e1
+    double n1 = std::hypot(e1[0], e1[2]);
+    if (n1 < 1e-9) { e1[0] = 1; e1[1] = 0; e1[2] = 0; n1 = 1; }
+    for (double& v : e1) v /= n1;
+    const double e2[3] = {cz[1] * e1[2] - cz[2] * e1[1], cz[2] * e1[0] - cz[0] * e1[2], cz[0] * e1[1] - cz[1] * e1[0]};
+    const double sa = R / L, ca = std::sqrt(1 - sa * sa);
+    double far = 0;
+    for (int i = 0; i < 64; i++) {
+        const double t = 2 * kCamPi * i / 64, ct = std::cos(t), st = std::sin(t);
+        double d[3];
+        for (int k = 0; k < 3; k++) d[k] = cz[k] * ca + sa * (e1[k] * ct + e2[k] * st);
+        if (!(d[2] > 1e-6)) { far = cap; break; }
+        far = std::max(far, std::hypot(c.ppx + c.F * d[0] / d[2] - q.first, c.ppy - c.F * d[1] / d[2] - q.second));
+    }
+    o.half = std::min(cap, far * 1.002 + 1.5);           // (64 samples of an ellipse: under 0.13 % short between them)
+    return o;
 }
 
 // the part of the segment a-b in front of the near plane, cut there in 3D (camera space, then projected): false when none of it is in front.

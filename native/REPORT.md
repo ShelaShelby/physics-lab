@@ -1,22 +1,22 @@
-# 0.99.2: Orbit Lab Saturn unlit ring NaN fix, True sunlight for the Sun and belts, celestial mechanics edge cases (29 Nov 2026)
+# 0.99.3: Orbit Lab balls through the 3D pinhole, linear-light edges, albedo before the mips, round rings (29 Nov 2026)
 
 ## What changed
-- kRingsPart, the unlit face: sh = tau imu exp(-tau m) phi(-u), m = min(imu, imu0), u = tau |imu - imu0|, phi(-u) = (1 - exp(-u)) / u. Every exp argument is <= 0. Before, exp(tau (imu - imu0)) was Inf in float at mu = 0.004 and 0 x Inf gave NaN. The CPU twin is ring_light.h ringDarkShineF.
-- True sunlight, Sun followed: the stars' screen white is the Sun's surface luminance (star_light.h starScreenWhite = 1), so no star is drawn. The planets keep the 1 au exposure. The readout says both.
-- Feasibility: belt_layer.cpp draws each belt as fixed squares in one colour (CPU and kRocksCS alike). The rocks' light is not modelled, so no honest dimming exists. The dots are markers: drawn with nothing followed and with Even lighting, hidden while True sunlight follows a body, moon or the Sun (true_light.h beltDotsDrawn). The Lighting caption says so.
-- nbody.cpp: energy, GR energy, angular momentum and both 1PN forms include the Pluto system when s.pluto (as momentum and centre of mass did). nbodyStepN's buffers are sized by n (n = 10 overran 9-element arrays).
-- lambert.cpp transferArc: bracketed bisection after Newton, ellipse [M - e, M + e], hyperbola [asinh(M/e), asinh(M/(e-1))]. solar_system.cpp: substeps from |total|.
-- Comments and constants: ring_draw.h sz is polar / equatorial. lagrange.h says bisection only. spin.cpp obliquity 84381.448" (IAU 1976, as iau_rotation.h). alphacen_view.inc 1 pc = 648000/pi au (IAU 2015 B2, as alphacen.cpp).
+- kPlanetFS (uPersp) and render/ellipsoid.h: in 3D each ball's ray comes from the camera through the pixel (orbit/camera.h ballPerspective). Outline, visible cap, cos e = n . v, the Moon's phase, Saturn's law, the air and the eclipse point follow it. 2D keeps (0, 0, 0, 1), the same numbers as 0.99.2. The square grows to hold the outline off the axis.
+- The rings' halves split at the ball's polar plane from the camera (orbit/ring_draw.h ringSplitPlane), on the GPU per pixel and on the CPU by an exact cut. A front point is never hidden by the ball. The GPU's radius is exact (length(q)). The CPU takes chords within 0.05 px (0.002 px for the start-up check's reference).
+- Balls (kPlanetFS), Renderer2D::sphere and sunDisc (kFragmentShader modes 2, 3) and the Space-filling spheres (kBlobFS kind 9) are drawn through the picture's sRGB view: their edges blend in linear light. A run of them shares one linear pass. In a layer they keep the sRGB path.
+- render/planet_maps.h albedoPrescale: the albedo factor and clip are applied to the texels at upload, before the GPU makes the mip levels. Ganymede at mip level 6: mean 0.72197, the clipped texels' mean 0.72189, 0.99.2's shader 0.76820.
+- check_blackhole.py whiteout: bh_wo_m87feed counts frames from 23, after the click on Feeding (+12 stops before it is white by design since 0.99.0), and settles from frame 87 to keep 64 counted frames.
 
 ## Tests run
-- New testRingsSunBelts0992 (orbit): 765 float32 points at mu 0.004..0.02, mu0 0.3..0.5, tau 1..3 are finite, >= 0, worst 7.6e-7 from double. 0.99.1's formula is not finite at 651 of them. Wider range (300 points) within 1e-3. No star drawn on the Sun's exposure (9 on 1 au). orbit: 3225 checks, 0 failed.
-- New testPlutoDiagnostics0992 (nbody): the ten-body sums written out in the test agree to 0 (Pluto's share of L is 1.3e-5). Accurate step with GR, ten bodies, 100 years: 1PN E 6.5e-12, L 3.5e-12 (limit 1e-11). nbodyStepN n = 10, 100 years: E 2.2e-9, L 1.9e-14 (limits 1e-8, 1e-12, as the nine-body checks). 0.99.1 aborted there (stack overrun). nbody: 70 checks, 0 failed.
-- New testNearParabolic0992 (celestial): e = 0.9999 and 1.0001, M 0.01..1, conic and time of flight back to 1e-9. 0.99.1 failed e = 0.9999, M = 0.1 (21 times off). celestial: 420 checks, 0 failed.
-- check_orbit_ui.py rings (4), ringslant (7), review085 (35): 0 failed. check_shaders.py: 47 shaders, 0 failed. `check.sh job`: 18 quick tests and ui_smoke passed.
-- Hardware: run pc_tests.ps1 on the owner's PC on the 0.99.2 release (kRingsFS changed).
+- New testPerspective0993 (orbit): outline at Zc = 2.5 R is 1.0910895 x the orthographic one (1 / sqrt(1 - 0.16)), cos e -> 0 there (1.6e-5 off the axis, turned, flattened), rays asin(R / L) from the middle (7.8e-16 rad). 0.99.2 drew the limb at 1.0, where the camera sees cos e = 0.371. Ring split: 0 of 1461 hidden points in front (0.99.2's rule: 6). Mip: as above. orbit: 3251 checks, 0 failed.
+- vk_cards (vk_compare_tests): 768 checks, 0 failed. Rings probe, five views: at most 7 of 39432 pixels over 8 levels (0.02 %). With exact circles against the 128 chords: up to 2.9 %.
+- check_orbit_ui.py planets (30 checks, new 3D Jupiter case 911 of 362880 pixels, 0.25 %), review085 (35), rings (4), ringslant (7), airedge (2): 0 failed. check_molecule.py: 19 checks, 0 failed. check_shaders.py: 47, 0 failed.
+- check_blackhole.py whiteout: 4 checks, 0 failed (bh_wo_m87feed from frame 23: no frame over 30 %). Counting from frame 23 alone left 48 frames (worst 24.1 %), under the 64 every run needs, so the run settles from frame 87. `check.sh job`: 18 quick tests and ui_smoke passed.
+- Hardware: run pc_tests.ps1 on the owner's PC on the 0.99.3 release (kPlanetFS, kRingsPart, kFragmentShader and kBlobFS changed, and balls now draw in a linear pass: the benchmark's orbit scenes).
 
 ## Not done
-- The belts are hidden, not exposed: each rock's light needs its H magnitude (ROADMAP). The hyperbolic bisection is a safety net: Newton converged at the points tested.
+- The Sun's ball (sunBall) stays orthographic in 3D: its outline is at most 0.3 degrees across from 1 au. Hit areas, far markers and the moons' backing disc keep the round outline.
+- The prescaled maps are 8-bit again: each texel moves by at most half a step of its code.
 
 ## References changed on purpose
-- None.
+- check_blackhole.py bh_wo_m87feed: frames before the click are no longer counted (reason above). planet_picture.cpp reads PLPLANETX's new fields (pinhole, half side).

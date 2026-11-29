@@ -52,7 +52,7 @@ void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int 
                         }
                         ringOver(&lin[std::size_t(3) * (std::size_t(y) * std::size_t(w) + std::size_t(x))], ringLightOf(alpha, light, isLit, 1.0));
                     }
-            });
+            }, 0.002);   // 0.99.3: chords within 0.002 pixel of the circles the card draws (orbit/ring_draw.h ringSegments)
         }
     encodeAll(lin, rgb);
 }
@@ -147,6 +147,7 @@ render::RingsDraw ringsDraw(const RingFrame& f, const std::vector<RingBand>& ban
     for (int i = 0; i < 3; i++) { d.e1[i] = float(f.e1[i]); d.e2[i] = float(f.e2[i]); d.Lb[i] = float(f.Lb[i]); d.tint[i] = float(kRingTint[i]); }
     for (int i = 0; i < 9; i++) d.K[i] = float(f.K[i]);
     d.sz = float(f.sz);
+    { double n[3], c; ringSplitPlane(f, n, c); for (int i = 0; i < 3; i++) d.split[i] = float(n[i]); d.split[3] = float(c); }   // 0.99.3
     d.back = back ? 1 : 0;
     d.bands.reserve(4 * bands.size());
     double amax = 0;

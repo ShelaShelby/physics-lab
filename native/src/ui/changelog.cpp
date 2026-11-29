@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.3", "Orbit Lab: planets close up through the 3D camera's own lens, smooth edges in true light, Saturn's rings drawn round",
+     "In the 3D view each planet and moon is now drawn as the camera really sees it: close up you see less than half of the ball, its outline is a "
+     "little larger, and its edge darkening, its air and the Moon's brightness follow the true angle to the camera at every point. Saturn's rings "
+     "now pass in front of and behind the ball exactly where the camera sees them, also close up. Until now the ball was drawn as if seen from very "
+     "far away while its rings were drawn through the camera, so the two did not quite fit close up. The smooth edges of planets, moons, stars and "
+     "the Molecule Lab's spheres are now blended in true light, without a thin dark rim. Bright moons such as Ganymede keep the same brightness when "
+     "they are drawn small: each map's brightness factor is now applied before its smaller copies are made. Saturn's rings close up are smooth "
+     "circles on the graphics card, no longer 128 straight pieces."},
     {"0.99.2", "Orbit Lab: Saturn's dark ring face edge-on, True sunlight for the Sun and the belts, Pluto in the energy",
      "Saturn's rings seen from their unlit side at a very low angle no longer show black or broken pixels: the graphics card's formula for the light "
      "that comes through the rings is now written so no number in it can overflow. With True sunlight, following the Sun now sets the stars against "

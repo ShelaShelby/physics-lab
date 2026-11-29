@@ -761,8 +761,9 @@ def part_alllight(binary, work):
     sk = bh(k)
     check(sk is not None and sk.get("light") == "all", f"a restart keeps All light ({sk and sk.get('light')})")
 
-def whites(r):
-    return [float(m) for m in re.findall(r"PLBHWHITE f=\d+ share=([\d.]+)", r.out)]
+def whites(r, after=0):
+    # (0.99.3: after: only the frames numbered from it on, PLBHWHITE's f)
+    return [float(s) for f, s in re.findall(r"PLBHWHITE f=(\d+) share=([\d.]+)", r.out) if int(f) >= after]
 
 def part_whiteout(binary, work):
     # 0.70.0: no white-outs (the owner's 0.69.0 screenshots: the whole picture white with a few stars on top). The limit, fixed before looking: no frame may
@@ -774,7 +775,8 @@ def part_whiteout(binary, work):
     view = "dist=1000;fov=48;skybeside=shown;glare=eye"
     m87 = f"preset=m87;disc=on;feed=0.11;outer=1800;{view}"
     # (exposure=-2: 0.69.0's absolute white, 10^-2 of the Sun's surface; read since 0.70.0 as an old file's choice, at 0 stops; exposurestops: 0.70.0's +12 stops)
-    runs = [("bh_wo_m87feed", dict(base, PL_BH_SET=f"{m87};exposure=-2;exposurestops=12", PL_SCRIPT="20:click=blackhole.preset.feeding"), 600),
+    # (0.99.3: it settles from frame 87, so the frames counted after the click are still at least 64)
+    runs = [("bh_wo_m87feed", dict(base, PL_BH_SET=f"{m87};exposure=-2;exposurestops=12", PL_SCRIPT="20:click=blackhole.preset.feeding", PL_BH_SETTLE="87:6"), 600),
             ("bh_wo_m87auto", dict(base, PL_BH_SET=f"{m87};exposure=auto", PL_SCRIPT="20:click=blackhole.look.film;32:click=blackhole.look.real;44:click=blackhole.glare.off;"
                                                                                   "52:click=blackhole.glare.eye;60:wheel=3"), 600),
             ("bh_wo_feedsw", dict(base, PL_BH_SET="preset=feeding;exposure=auto;skybeside=shown;glare=eye", PL_SCRIPT="16:click=blackhole.disc.off;24:click=blackhole.disc.on;"
@@ -789,9 +791,14 @@ def part_whiteout(binary, work):
         w = whites(run_app(*args, **kw))
         ref[args[2]] = w[-1] if w else 1.0
     check(all(v < 0.05 for v in ref.values()), f"the processor's settled pictures of these views are not white ({ref})")
+    # 0.99.3 (corrected on purpose, REPORT 0.99.3): bh_wo_m87feed starts on M87* at +12 stops by design, and the click on Feeding is pressed at frame 20 and
+    # released at frame 22. Since 0.99.0 the tone curve is monotonic, so +12 stops honestly turns the frames before the click white (73.9 % on GitHub). The run
+    # tests that switching to Feeding sets the exposure back to 0 stops without a white-out, so its frames are counted from frame 23, after the click
+    # (at least 64 of them, as every run).
+    after = {"bh_wo_m87feed": 23}
     for (args, kw) in calls[:len(runs)]:
         r = run_app(*args, **kw)
-        w = whites(r)
+        w = whites(r, after.get(args[2], 0))
         bad = [(i, v) for i, v in enumerate(w) if v > 0.30]
         check(len(w) >= 64 and not r.scripted_missing() and not bad, f"{args[2]}: no frame over 30 % pure white ({len(w)} frames, worst {max(w or [1]):.3f}, "
               f"over: {bad[:5]}, missing clicks: {r.scripted_missing()})")

@@ -104,7 +104,8 @@ public:
     void endLayer();                                                        // back to the picture (its pixels kept)
     void composite(bool hdr, Blend b);                                      // the layer laid over the picture (kComposite)
     // 0.98.0 (28 Nov review): draws between beginLinear and endLinear go into the picture through its R8G8B8A8_SRGB view (the same image: mutable format with
-    // a format list), so the blend decodes the picture, blends in linear light and encodes again; their colours are LINEAR. Only kTri and kRings, kPremul.
+    // a format list), so the blend decodes the picture, blends in linear light and encodes again; their colours are LINEAR. kTri and kRings, kPremul;
+    // 0.99.3: kPlanet and kBlob, kNormal (the balls' and spheres' edges).
     // In a layer they do nothing (the draws then blend as the layer's). Saturn's rings (orbit/ring_light.h): I_out = E + (1 - alpha) I_bg in linear light.
     void beginLinear();
     void endLinear();

@@ -118,7 +118,7 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
     PL_KIND(kdPlanet); if (logKinds()) { if (map != Map::None && map != Map::Sky && hasMap(map)) kinds_[kdPlanetMap]++; if (rings && nRings > 0) kinds_[kdPlanetRings]++; if (light && light->nOcc > 0) kinds_[kdPlanetEclipse]++; if (light && light->air) kinds_[kdPlanetAir]++; }
     if (r <= 0) return;
     closeTriangles();
-    const double half = r + 1.5;
+    const double half = light && light->half > 0 ? double(light->half) : r + 1.5;   // 0.99.3: the pinhole's outline off the axis (orbit/camera.h ballPerspective)
     quad(x, y, half, base, 2, static_cast<float>(lx), static_cast<float>(ly), static_cast<float>(half / r), static_cast<float>(lz));
     Segment sg{};
     const bool has = map != Map::None && map != Map::Sky && hasMap(map);
@@ -128,9 +128,12 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
     for (int i = 0; i < 3 * sg.nring; i++) sg.ring[i] = rings[i];
     sg.lunar = lunar;
     if (has) { const MapAlbedo* ma = mapAlbedo(map); sg.albedoK = ma ? static_cast<float>(ma->factor) : 1.0f; }   // 0.77.0: the map's measured brightness
+    if (light) for (int i = 0; i < 4; i++) sg.persp[i] = light->persp[i];
     if (has && (map == Map::Jupiter || map == Map::Saturn)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h), from the phase angle acos(L.z)
+        // 0.99.3: in 3D the phase angle is at the middle's own line of sight to the camera, (-a, -b, 1) in the screen frame (right, up, towards you; L's y is down)
         const double ll = std::sqrt(lx * lx + ly * ly + lz * lz);
-        const GiantLight g = giantLight(map == Map::Jupiter ? 1 : 2, ll > 0 ? lz / ll : 1.0);
+        const double pa = sg.persp[0], pb = sg.persp[1], pn = std::sqrt(pa * pa + pb * pb + 1);
+        const GiantLight g = giantLight(map == Map::Jupiter ? 1 : 2, ll > 0 ? (-pa * lx + pb * ly + lz) / (ll * pn) : 1.0);
         sg.giant = g.kind;
         for (int c = 0; c < 3; c++) sg.giantP[c] = static_cast<float>(g.p[c]);
     }
@@ -144,8 +147,8 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
         std::printf("PLPLANET %d %.4f %.4f %.4f %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g %d %.7g %d %d %d %.6f %.6f %.6f %.9g\n", static_cast<int>(map), x, y, r,
                     lx, ly, lz, K[0], K[1], K[2], K[3], K[4], K[5], K[6], K[7], K[8], shapeY, shapeZ, lunar ? 1 : 0, double(sg.albedoK), sg.nring, sg.nocc, sg.air ? 1 : 0,
                     double(space_.r), double(space_.g), double(space_.b), double(sg.lightK));   // (0.85.0: + the sunlight factor)
-    if (logPlanet && has) {   // then: the Sun's angular radius, the ring bands (3 each), the eclipsing bodies (4 each)
-        std::printf("PLPLANETX %.9g", double(sg.sunAng));
+    if (logPlanet && has) {   // then: the Sun's angular radius, (0.99.3) the pinhole (4) and the square's half side, the ring bands (3 each), the eclipsing bodies (4 each)
+        std::printf("PLPLANETX %.9g %.9g %.9g %.9g %.9g %.6f", double(sg.sunAng), double(sg.persp[0]), double(sg.persp[1]), double(sg.persp[2]), double(sg.persp[3]), half);
         for (int i = 0; i < 3 * sg.nring; i++) std::printf(" %.9g", double(sg.ring[i]));
         for (int i = 0; i < 4 * sg.nocc; i++) std::printf(" %.9g", double(sg.occ[i]));
         std::printf("\n");
@@ -429,6 +432,7 @@ void Renderer2D::beginSoftLayer(float scale) {
 
 void Renderer2D::beginLinearLight() {   // 0.98.0
     closeTriangles();
+    if (!segments_.empty() && segments_.back().kind == Kind::LinearEnd) { segments_.pop_back(); return; }   // 0.99.3: straight after an end: one pass goes on
     Segment sg{};
     sg.kind = Kind::LinearBegin;
     segments_.push_back(sg);
@@ -532,7 +536,9 @@ void Renderer2D::sphere(double x, double y, double r, Color c, double lx, double
     const double half = r + 1.5;
     // 0.85.0: the light's direction carries the sunlight factor as its length (kFragmentShader mode 2)
     const double ll = std::sqrt(lx * lx + ly * ly + lz * lz), k = ll > 0 ? lightK / ll : 0;
+    beginLinearLight();   // 0.99.3: its edge blended in linear light (kFragmentShader uLinOut)
     quad(x, y, half, c, 2, static_cast<float>(lx * k), static_cast<float>(ly * k), static_cast<float>(half / r), static_cast<float>(lz * k));
+    endLinearLight();
 }
 
 void Renderer2D::sunBall(double x, double y, double r, const float* K, const float* spots, int nSpots, const SunSurface* surf) {
@@ -584,7 +590,9 @@ void Renderer2D::sunDisc(double x, double y, double r, Color c) {
     PL_KIND(kdSunDisc);
     if (r <= 0) return;
     const double half = r + 1.5;
+    beginLinearLight();   // 0.99.3: its edge blended in linear light (kFragmentShader uLinOut)
     quad(x, y, half, c, 3, 0, 0, static_cast<float>(half / r));
+    endLinearLight();
 }
 
 void Renderer2D::fadeDisc(double x, double y, double r, Color c) {

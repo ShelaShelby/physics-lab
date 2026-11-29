@@ -453,6 +453,10 @@ bool VkDraw2D::init(const VkDevCtx& c, VkFormat windowFormat, int samples, std::
         // 0.98.0: the triangles in linear light (the processor's rings: beginLinear), premultiplied, through the picture's sRGB view
         for (const Pass ps : {kPassMsL, kPass8L})
             if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[kTri].pipe[ps][kPremul] = makePipeline(kTri, kPremul, ps, mod[pair[kTri][0]], mod[pair[kTri][1]]))) ok = false;
+        // 0.99.3: the balls (kPlanet) and the molecules' spheres (kBlob kind 9) in linear light too, blended by their alpha (their colours linear, not premultiplied)
+        for (const Pass ps : {kPassMsL, kPass8L})
+            for (const int p : {int(kPlanet), int(kBlob)})
+                if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[p].pipe[ps][kNormal] = makePipeline(p, kNormal, ps, mod[pair[p][0]], mod[pair[p][1]]))) ok = false;
         if (!ok) why = "a pipeline could not be made";
     }
     for (VkShaderModule m : mod) if (m) vkDestroyShaderModule(c_.device, m, nullptr);

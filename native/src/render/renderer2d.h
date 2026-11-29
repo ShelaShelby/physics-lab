@@ -268,7 +268,9 @@ public:
     // right, up, towards you, and radius, all in units of this body's equatorial radius; the real places, not the drawn ones) with the Sun's angular
     // radius at the body (radians); air: Earth's air (render/shading.h earthAirLight).
     // 0.85.0 (R1): k, the sunlight factor: the sunlight at the body over that at the exposure's body, (d_exposure / d)^2 (orbit/true_light.h); 1 = even lighting.
-    struct PlanetLight { float occ[16] = {}; int nOcc = 0; float sunAng = 0; bool air = false; float k = 1; };
+    // 0.99.3: persp, the 3D pinhole for this ball (orbit/camera.h ballPerspective, render/ellipsoid.h): (a, b, k, g); (0, 0, 0, 1) is the orthographic view.
+    // half: the half side of its square (the outline off the axis is a longer ellipse); 0: r + 1.5.
+    struct PlanetLight { float occ[16] = {}; int nOcc = 0; float sunAng = 0; bool air = false; float k = 1; float persp[4] = {0, 0, 0, 1}; float half = 0; };
     void planet(double x, double y, double r, Color base, double lightX, double lightY, double lightZ, const float K[9], Map map, const float* rings = nullptr, int nRings = 0,
                 double shapeY = 1.0, double shapeZ = 1.0, bool lunar = false, const PlanetLight* light = nullptr);   // lunar: McEwen's lunar function (render/shading.h), not Lambert
     static constexpr int kMaxRingBands = 32;   // 0.51.2: ring bands that shadow a ball (was 8): Saturn's from Cassini's profile
@@ -428,7 +430,7 @@ public:
 
 private:
     enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
-    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float albedoK = 1.0f; float lightK = 1.0f; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
+    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;
     std::vector<float> sunSpots_;             // 0.85.0: this frame's sunspot groups (Segment::spotFirst, spotN)

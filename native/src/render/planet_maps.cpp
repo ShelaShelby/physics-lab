@@ -147,6 +147,26 @@ bool decodeMap(Map m, MapImage& out) {
     return false;
 }
 
+void albedoPrescale(Map m, MapImage& img) {
+    const MapAlbedo* a = mapAlbedo(m);
+    if (!a || img.w <= 0 || img.h <= 0 || a->factor == 1.0) return;   // (Earth: factor 1, no texel over 1: the same bytes)
+    const double k = a->factor;
+    const bool lin = mapInfo(m).linear;
+    double dec[256], thr[255];
+    for (int b = 0; b < 256; b++) dec[b] = mapDecode(m, b);
+    for (int b = 0; b < 255; b++) {   // the byte whose code value is nearest: its encoded value rounded, as lround(255 x encode(v)) (ties aside)
+        const double c = (b + 0.5) / 255.0;
+        thr[b] = lin ? c : (c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+    }
+    const std::size_t n = std::size_t(img.w) * std::size_t(img.h);
+    for (std::size_t i = 0; i < n; i++) {
+        std::uint8_t* p = &img.rgba[4 * i];
+        double v[3] = {dec[p[0]] * k, dec[p[1]] * k, dec[p[2]] * k};
+        const double mx = std::max(1.0, std::max(v[0], std::max(v[1], v[2])));   // render/shading.h albedoScaled: over 1, divided by its largest channel
+        for (int c = 0; c < 3; c++) p[c] = static_cast<std::uint8_t>(std::upper_bound(thr, thr + 255, v[c] / mx) - thr);
+    }
+}
+
 void planetUV(Map m, double lon, double lat, double& u, double& v) {
     const double c = mapInfo(m).lonCentreDeg * kPi / 180;
     u = (lon - c) / (2 * kPi) + 0.5;

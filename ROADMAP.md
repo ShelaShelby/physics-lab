@@ -44,6 +44,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Ortho and para over time (the lab shows only kept or in balance). **source needed**: a measured uncatalysed conversion rate in the gas (Woolley et al. 1948 give only the liquid's, 0.0114 per hour).
 
 ## Orbit Lab
+- In 3D the Sun's ball, the hit areas, the far markers and the moons' backing disc still take the round orthographic outline (the planets and moons are drawn through the pinhole since 0.99.3).
 - Alpha Centauri with True sunlight: the stars use the Solar System's exposure with nothing followed (1 au from the Sun). An exposure set by A's or B's light at the followed body is not made.
 - The belts' rocks on the True sunlight exposure: since 0.99.2 their dots are hidden while a body or the Sun is followed (they are markers). Each real rock's light from its JPL absolute magnitude H (**source needed**: H and slope G per rock, saved from SBDB) and its phase would let the GPU draw them exposed. Following the Sun, the planets keep the 1 au exposure (only the stars take the Sun's).
 - The stars on the exposure (0.86.0) in the Alpha Centauri scene too (it keeps its own lighting and the stars' zoom rule). The Milky Way under True sunlight: **source needed** a calibrated surface brightness of the Milky Way (the Gaia map has none), then draw it on the same exposure. 0.96.0 search: GAMBONS (Masana et al. 2021, arXiv:2101.01500, Gaia and Hipparcos integrated starlight in V and other bands; abstract saved in data/stars) is the candidate: get its maps and their terms.
