@@ -11,11 +11,11 @@
 namespace render {
 
 // The density |psi|^2 of one state at Z = 1 (lengths in Bohr radii), as the kernel needs it. A direct description of atom::density: |psi|^2 = R~(r)^2 * weight * (Re^2 + cIm^2 Im^2),
-// R~ = L(2r/n) e^(-r/n) with L the Laguerre polynomial with coefficients lag[0] + lag[1] x + lag[2] x^2 + lag[3] x^3; Re and Im are the angular polynomials ang and angIm (atom_core.cpp, angular()).
+// R~ = L(2r/n) e^(-r/n) with L the Laguerre polynomial with coefficients lag[0] + lag[1] x + ... + lag[5] x^5 (0.99.4: six, for n - l <= 6, so every orbital to 6s; before, four); Re and Im are the angular polynomials ang and angIm (atom_core.cpp, angular()).
 // A real orbital: weight 1, cIm 0. A complex state (Re + i c Im) / sqrt(2): weight 1/2, cIm = c.
 struct OutlineDensity {
     float n = 1;
-    float lag[4] = {1, 0, 0, 0};
+    float lag[6] = {1, 0, 0, 0, 0, 0};
     int ang = 0, angIm = 0;
     float cIm = 0, weight = 1;
 };

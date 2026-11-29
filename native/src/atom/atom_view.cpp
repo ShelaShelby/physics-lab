@@ -547,13 +547,12 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             projectCloud(PTS, cnt, CloudCamera{cx, cy, pxm, ca, sa, cb, sb, ext}, w, h, PX, PY, PD);   // PD: the depth over the cloud's radius; NaN = off the picture
             if (gpuCloud || classicCard) {
             } else if (glow) {
-                // one pass: size and brightness change smoothly with depth (far = smaller, fainter; near = bigger, brighter), no bands
+                // one pass: every dot the same size and weight (kGlow3DRadius, kGlow3DWeight). Depth shows only through the perspective of the places.
+                // 0.99.4: until 0.99.3 a near dot was 1.5 x as wide and 4 x as heavy as a far one (9 x the flux), so the front lobe of a symmetric orbital looked brighter than the back one.
                 for (long i = 0; i < cnt; i++) {
                     const float v = PD[i];
                     if (std::isnan(v) || grp[std::size_t(i)] == 255) continue;
-                    const float t = std::max(-1.f, std::min(1.f, v));          // -1 nearest, +1 farthest
-                    const float near = 0.5f - 0.5f * t;                        // 1 near … 0 far
-                    G.push_back({PX[i], PY[i], 4.6f * (0.8f + 0.4f * near), 0.3f + 0.9f * near, grp[std::size_t(i)]});
+                    G.push_back({PX[i], PY[i], kGlow3DRadius, kGlow3DWeight, grp[std::size_t(i)]});
                 }
                 const std::vector<std::array<double, 2>> core{{cx, cy}};   // 0.52.1: the nucleus's core kept inside the displayable range (glowCapExposure)
                 drawGlow(R, G, cap, css.light, dc, !wheel, 1.0, w, h, cloudExpo_, &core);

@@ -754,6 +754,11 @@ double nucEdgeFm(int Z, int N) {
 // Glauber Monte Carlo codes; a Gaussian for light nuclei), with a hard core so nucleons do not
 // overlap, a neutron skin and the measured quadrupole deformation. One possible snapshot: really,
 // every nucleon is a wave spread through the nucleus. Worked out in fm, stored in metres (kFmLab).
+double wsSampleRmax(double Rhalf, double a, double beta, bool newShape) {
+    // the surface factor is A + B u^2 in both rules, so its largest value is at the pole (u^2 = 1) or the equator (u = 0)
+    const auto f = [&](double u) { return newShape ? shapeRadiusFactor(beta, u) : 1 + beta * 0.3154 * (3 * u * u - 1); };
+    return Rhalf * std::max(1.0, std::max(f(0), f(1))) + 9 * a + 1;
+}
 static std::vector<Nucleon> buildNucleusImpl(int Z, int N, bool measured, bool newShape, bool tilt = true, double* axisOut = nullptr, int dspin = 0) {
     const int A = Z + N;
     std::vector<Nucleon> out;
@@ -833,7 +838,7 @@ static std::vector<Nucleon> buildNucleusImpl(int Z, int N, bool measured, bool n
                 if (beta && !newShape) z *= 1 + beta;
                 else if (beta) { const double r = std::sqrt(x * x + y * y + z * z), f = r > 0 ? shapeRadiusFactor(beta, z / r) : 1; x *= f; y *= f; z *= f; }   // the same volume-keeping surface as the heavy nuclei
             } else {
-                const double Rmax = R0 + 9 * a + 1, u = random() * 2 - 1, f = random() * 6.2832, sn = std::sqrt(1 - u * u);
+                const double Rmax = wsSampleRmax(Ri, a, beta, newShape), u = random() * 2 - 1, f = random() * 2 * kPi, sn = std::sqrt(1 - u * u);   // 0.99.4: past the farthest surface (pole of a prolate shape, the neutrons' skin); was R0 + 9 a + 1
                 const double Rth = newShape ? Ri * shapeRadiusFactor(beta, u) : Ri * (1 + beta * 0.3154 * (3 * u * u - 1));
                 const double r = Rmax * std::cbrt(random());
                 if (random() > 1 / (1 + std::exp((r - Rth) / a))) continue;   // Woods–Saxon: keep it with the density's odds

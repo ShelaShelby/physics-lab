@@ -183,11 +183,11 @@ void glowCapExposure(const std::vector<GlowDot>& D, long cap, double base, const
 GlowNearPass glowNearPass(const CloudCamera& cam, double X, double Y) {
     GlowNearPass q;
     q.ca = float(cam.ca); q.sa = float(cam.sa); q.cb = float(cam.cb); q.sb = float(cam.sb); q.k4 = float(1 / (4 * cam.ext)); q.pxm = float(cam.pxm);
-    q.dx0 = float(cam.cx - X); q.dy0 = float(cam.cy - Y); q.lim = (4.6f * 1.2f + 1.f) * (4.6f * 1.2f + 1.f);
+    q.dx0 = float(cam.cx - X); q.dy0 = float(cam.cy - Y); q.lim = (kGlow3DRadius + 1.f) * (kGlow3DRadius + 1.f);   // (0.99.4: the one disc's radius; until 0.99.3 the largest, 4.6 x 1.2)
     return q;
 }
 void glowDotsNear(const float* pts, long cnt, const unsigned char* grp, const CloudCamera& cam, double X, double Y, std::vector<GlowDot>& out, std::vector<int>* indices) {
-    // 0.57.0: a quick pass in single precision first, which can only leave out dots at least a point farther from (X, Y) than the largest disc (5.52 points):
+    // 0.57.0: a quick pass in single precision first, which can only leave out dots at least a point farther from (X, Y) than the disc (kGlow3DRadius, 4.6 points; 5.52 until 0.99.3):
     // its rounding is about 1e-3 of a point on any picture, so the dots kept below are exactly those of the full pass (tested); a NaN goes on to the full pass
     const GlowNearPass Q = glowNearPass(cam, X, Y);
     const float ca = Q.ca, sa = Q.sa, cb = Q.cb, sb = Q.sb, k4 = Q.k4, pxm = Q.pxm, dx0 = Q.dx0, dy0 = Q.dy0, lim = Q.lim;
@@ -222,9 +222,8 @@ void nearFull(const float* xyz, long n, Num num, const unsigned char* grp, const
         const double x1 = x * cam.ca - y * cam.sa, y1 = x * cam.sa + y * cam.ca, dep = y1 * cam.cb - z * cam.sb, up = y1 * cam.sb + z * cam.cb;   // as projectCloud
         const double f = 1 / (1 + dep / (4 * cam.ext));
         const float px = float(cam.cx + x1 * cam.pxm * f), py = float(cam.cy - up * cam.pxm * f);
-        const float t = std::max(-1.f, std::min(1.f, float(dep / cam.ext))), near = 0.5f - 0.5f * t;   // as the atom view's Cloud 3D glow
-        const float r = 4.6f * (0.8f + 0.4f * near);
-        if ((px - X) * (px - X) + (py - Y) * (py - Y) < double(r) * r) { out.push_back({px, py, r, 0.3f + 0.9f * near, grp ? grp[i] : (unsigned char)0}); if (indices) indices->push_back(i); }
+        const float r = kGlow3DRadius;                                   // as the atom view's Cloud 3D glow (0.99.4: one size and weight at every depth)
+        if ((px - X) * (px - X) + (py - Y) * (py - Y) < double(r) * r) { out.push_back({px, py, r, kGlow3DWeight, grp ? grp[i] : (unsigned char)0}); if (indices) indices->push_back(i); }
     }
 }
 }  // namespace

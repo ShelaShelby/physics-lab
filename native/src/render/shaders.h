@@ -301,11 +301,10 @@ void main() {
     float x1 = aPos.x * uCam1.x - aPos.y * uCam1.y, y1 = aPos.x * uCam1.y + aPos.y * uCam1.x;
     float dep = y1 * uCam1.z - aPos.z * uCam1.w, up = y1 * uCam1.w + aPos.z * uCam1.z;
     float f = 1.0 / (1.0 + dep / (4.0 * uCam0.w));
-    float X = uCam0.x + x1 * uCam0.z * f, Y = uCam0.y - up * uCam0.z * f, D = dep / uCam0.w;
+    float X = uCam0.x + x1 * uCam0.z * f, Y = uCam0.y - up * uCam0.z * f;
     int g = int(aGroup + 0.5);
     if (g == 255 || X < 0.0 || X > uView.x || Y < 0.0 || Y > uView.y) { vLocal = vec2(0.0); vPosKind = vec4(0.0); vC0 = vec4(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float t = max(-1.0, min(1.0, D)), near = 0.5 - 0.5 * t;
-    float r = 4.6 * (0.8 + 0.4 * near), wt = 0.3 + 0.9 * near;
+    float r = 4.6, wt = 0.75;               // 0.99.4: one size and weight at every depth (atom/cloud_dots.h kGlow3DRadius, kGlow3DWeight)
     float a = clamp(min(1.0, uLight * wt), 0.0, 1.0);
     vec3 rgb = uPalWheel != 0 ? phaseRgb(2.0 * 3.14159265358979323846 * float(g) / 24.0, uPalLight != 0) : (g == 0 ? uPalPlus.rgb : uPalMinus.rgb);
     float ext = r + 1.0;
@@ -329,12 +328,11 @@ void main() {
     float x1 = aPos.x * uCam1.x - aPos.y * uCam1.y, y1 = aPos.x * uCam1.y + aPos.y * uCam1.x;
     float dep = y1 * uCam1.z - aPos.z * uCam1.w, up = y1 * uCam1.w + aPos.z * uCam1.z;
     float f = 1.0 / (1.0 + dep / (4.0 * uCam0.w));
-    float X = uCam0.x + x1 * uCam0.z * f, Y = uCam0.y - up * uCam0.z * f, D = dep / uCam0.w;
+    float X = uCam0.x + x1 * uCam0.z * f, Y = uCam0.y - up * uCam0.z * f;
     int g = int(aGroup + 0.5);
     vVal = 0.0;
     if (g == 255 || X < 0.0 || X > uView.x || Y < 0.0 || Y > uView.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    float t = max(-1.0, min(1.0, D)), near = 0.5 - 0.5 * t;
-    float r = 4.6 * (0.8 + 0.4 * near), wt = 0.3 + 0.9 * near;
+    float r = 4.6, wt = 0.75;               // 0.99.4: one size and weight at every depth (atom/cloud_dots.h kGlow3DRadius, kGlow3DWeight)
     vVal = wt * r * r * 0.785;
     int cx = max(0, min(int(uGrid.x) - 1, int(X / 8.0))), cy = max(0, min(int(uGrid.y) - 1, int(Y / 8.0)));
     gl_Position = vec4((float(cx) + 0.5) / uGrid.x * 2.0 - 1.0, (float(cy) + 0.5) / uGrid.y * 2.0 - 1.0, 0.0, 1.0);
@@ -1538,6 +1536,7 @@ uniform float uHalf;        // the grid covers [-uHalf, uHalf]; the cell centres
 uniform int uHorizontal;    // plane: 1: z = uOffset (a = x, b = y), 0: y = uOffset (a = x, b = z)
 uniform float uOffset;
 uniform vec4 uLag;          // Laguerre polynomial coefficients lag[0] .. lag[3]
+uniform vec2 uLagHi;        // 0.99.4: lag[4], lag[5] (5s, 5p, 6s, 6p, 6d need them; until 0.99.3 the Slice's plane dropped them)
 uniform float uNq;          // the principal quantum number n
 uniform int uAngRe, uAngIm; // the real angular polynomials of the state (a complex state: Re and Im; a real one: uAngIm unused)
 uniform vec2 uCw;           // (c of the Im part, weight): |A|^2 = weight (Re^2 + c^2 Im^2); real orbital: (0, 1), complex state: (c, 1/2)
@@ -1570,7 +1569,7 @@ float angularPoly(int a, vec3 p) {
 float density(vec3 p) {
     float r = length(p);
     float q = 2.0 * r / uNq;
-    float L = ((uLag.w * q + uLag.z) * q + uLag.y) * q + uLag.x;
+    float L = ((((uLagHi.y * q + uLagHi.x) * q + uLag.w) * q + uLag.z) * q + uLag.y) * q + uLag.x;
     float R = L * exp(-r / uNq);
     float A = angularPoly(uAngRe, p), B = uCw.x != 0.0 ? angularPoly(uAngIm, p) : 0.0;
     return R * R * uCw.y * (A * A + uCw.x * uCw.x * B * B);

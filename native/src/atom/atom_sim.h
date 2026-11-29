@@ -398,7 +398,8 @@ public:
     // 0.65.0: the Slice whose dots the Slice's card program can make (one state, or an orthogonal superposition): not every electron, a Dirac state or an overlapping pair
     bool sliceCardKind() const { return (sliceDots() && !manyOn() && !overlapPair()) || starkCloudOn(); }   // (0.91.0: a Dirac state too; 0.93.0: a parabolic state's cloud)
     // 0.93.0: the electric field (atom/stark.h)
-    bool starkOk() const { return p.elec == "Hydrogen-like" && p.Z == 1 && p.N == 0 && !chartOn(); }   // hydrogen-1 with one electron
+    bool starkOk() const { return p.elec == "Hydrogen-like" && p.Z == 1 && !chartOn(); }   // hydrogen with one electron (0.99.4: H-1, H-2 and H-3; until 0.99.3 only H-1)
+    double starkMu() const;                               // 0.99.4: mu / m_e of the isotope shown, 1 / (1 + m_e / M) (M: atom_core.h nuclearMassMe). Until 0.99.3 always H-1's.
     bool starkCloudOn() const;                            // a parabolic state's cloud is shown: starkOk, Cloud or Cloud 3D, no superposition, not the Dirac model, pstate valid for the orbital's n
     bool starkPar(int& n1, int& n2, int& m) const;        // pstate read for the orbital's n (false: Off or not one of its states)
     double starkFieldAu() const;                          // the field in atomic units of the reduced-mass atom's own scale: F (E_h / (e a0)), from efield
@@ -427,6 +428,10 @@ public:
     double sizeM() const;                                 // the size the picture is fitted to, m
     double pxPerM(double m, std::optional<double> sz = std::nullopt) const;   // auto-fit points per metre
     double nucRA0() const;                                // nuclear radius in Bohr radii
+    // 0.99.4: the chance the electron is inside the nucleus (a uniform ball of nucRA0) for the cloud shown, from its own wave: the non-relativistic s orbital, the
+    // Dirac state (diracInsideShare, kappa = -1 or +1) or the parabolic state (|psi(0)|^2, m = 0). NaN where the wave vanishes at the nucleus (l > 0, |kappa| > 1, m != 0).
+    // kind: 0 non-relativistic orbital, 1 Dirac, 2 parabolic state.
+    double nucleusChance(int* kind = nullptr) const;
     // 0.46.4 (outside review: lengths used the infinite-mass Bohr radius while energies used the reduced mass): the one-electron model's units are those of the reduced mass mu = m M / (m + M):
     // lengths a_mu = a0 m / mu and times t_mu = t_au m / mu (speeds unchanged), so every orbit, cloud, outline and <r> is (1 + m / M) times the infinite-mass one (H: +5.4e-4).
     // The many-electron atom (Electrons All) keeps a0: its Dirac-Hartree-Fock orbitals are for a fixed nucleus.

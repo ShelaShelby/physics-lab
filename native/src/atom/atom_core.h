@@ -261,7 +261,11 @@ const char* nucShapeWord(double b);
 std::string nucleonBallNote();   // 0.46 (review A10): the drawn balls overlap (radius 0.84 fm, centres at least 1.0 fm apart): a drawing choice, said where the nucleons are seen
 struct Nucleon { double x, y, z; bool isP; double ph; };   // centre (m), proton?, wobble phase
 std::vector<Nucleon> buildNucleus(int Z, int N, double* axis = nullptr, int deuteronSpin = 0);   // (0.46.5: deuteronSpin as for nucleusChargeDots) sized by the measured charge radius where there is one (radii.h), else by the rule; axis: where its symmetry axis points (3 numbers)
-std::vector<Nucleon> buildNucleusAxial(int Z, int N);   // buildNucleus without the final random tilt: the symmetry axis along z (for tests of the shape)
+std::vector<Nucleon> buildNucleusAxial(int Z, int N);
+// 0.99.4: the radius buildNucleus draws Woods-Saxon trial points within: the farthest surface point (half-density radius Rhalf times the shape's largest factor,
+// newShape: quadrupole.h shapeRadiusFactor, else the old rule's 1 + 0.3154 beta (3 u^2 - 1)) plus 9 a + 1 fm, where the Fermi density is below e^-9 of its middle.
+// Until 0.99.3 it was R0 + 9 a + 1 for protons and neutrons alike, which cut the polar tail of a strongly prolate nucleus and the neutrons' skin.
+double wsSampleRmax(double Rhalf, double a, double beta, bool newShape);   // buildNucleus without the final random tilt: the symmetry axis along z (for tests of the shape)
 std::vector<Nucleon> buildNucleusByRule(int Z, int N);
 
 // ---- radioactive decay (NUBASE2020) ----

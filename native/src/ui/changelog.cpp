@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.4", "Atom Lab: the 90% outline of 5s, 6s and 6p in the Slice view, an even Cloud 3D glow, the chance inside the nucleus for Dirac and field states",
+     "In the Slice view the 90% outline of the 5s, 5p, 6s, 6p and 6d orbitals is right again when the graphics card draws it: the card left out two terms of "
+     "their wave and drew a wrong line. In Cloud 3D with the Glow style every dot now has the same size and brightness, as in the Molecule Lab: before, a dot "
+     "in front was drawn up to 4 times as bright as one behind, so the front half of an orbital looked brighter than its back half. Zoomed in to the nucleus, "
+     "the Dirac cloud of a p state with j = 1/2 and a state in the electric field with m = 0 now give the chance that the electron is inside the nucleus: "
+     "both have an s-like part there, so it is not 0. The electric field now works for deuterium and tritium too, with their own reduced mass. The fine-structure "
+     "gap of n = 3 in the Dirac levels now includes the small recoil term the levels themselves have."},
     {"0.99.3", "Orbit Lab: planets close up through the 3D camera's own lens, smooth edges in true light, Saturn's rings drawn round",
      "In the 3D view each planet and moon is now drawn as the camera really sees it: close up you see less than half of the ball, its outline is a "
      "little larger, and its edge darkening, its air and the Moon's brightness follow the true angle to the camera at every point. Saturn's rings "

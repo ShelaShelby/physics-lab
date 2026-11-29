@@ -683,7 +683,8 @@ static void gpuOutlineGrids(render::Renderer2D& R) {
     render::IOutlineCompute* oc = R.outlineCompute();
     check("Vulkan: the renderer made an outline compute object", oc != nullptr && oc->ok());
     if (!oc) return;
-    const int orbs[] = {orbIndex("4f|z3"), orbIndex("2p|z"), orbIndex("3d|z2"), complexState(orbIndex("4f"), 3), orbIndex("3s"), orbIndex("1s"), orbIndex("2p|x")};
+    const int orbs[] = {orbIndex("4f|z3"), orbIndex("2p|z"), orbIndex("3d|z2"), complexState(orbIndex("4f"), 3), orbIndex("3s"), orbIndex("1s"), orbIndex("2p|x"),
+                        orbIndex("5s"), orbIndex("6s"), orbIndex("6p|z")};   // (0.99.4: 5s, 6s, 6p need the 5th and 6th Laguerre coefficients)
     for (const int orb : orbs) {
         const std::string tag = "outline " + stateText(orb) + ": ";
         const Orbital& o = orbitals()[stateOrbital(orb)];
@@ -737,7 +738,7 @@ static void gpuOutlinePipeline(render::Renderer2D& R) {
 static void gpuOutlineSlice(render::Renderer2D& R) {
     render::IOutlineCompute* oc = R.outlineCompute();
     if (!oc) return;
-    for (const int orb : {orbIndex("4f|z3"), orbIndex("2p|z"), orbIndex("3d|z2"), complexState(orbIndex("4f"), 3)}) {
+    for (const int orb : {orbIndex("4f|z3"), orbIndex("2p|z"), orbIndex("3d|z2"), complexState(orbIndex("4f"), 3), orbIndex("5s"), orbIndex("6s"), orbIndex("6p|z")}) {   // (0.99.4: 5s, 6s, 6p)
         clearOutlineCache();
         const Outline& O = outlineOf(orb);
         const Orbital& o = orbitals()[stateOrbital(orb)];

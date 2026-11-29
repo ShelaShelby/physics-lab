@@ -20,6 +20,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <map>
 
 #include "cloud_sample.h"
@@ -266,7 +267,8 @@ bool AtomLab::starkCloudOn() const {
     return starkOk() && (p.view == "Cloud" || p.view == "Cloud 3D") && p.super != "On" && !diracCloudOn() && starkPar(a, b, c);
 }
 double AtomLab::starkFieldAu() const { return p.efield / stark::fieldUnitVm(); }
-double AtomLab::starkTopVm() const { return stark::saddleFieldAu(std::max(2, std::min(5, p.starkN)), stark::reducedMassH()) * stark::fieldUnitVm(); }
+double AtomLab::starkMu() const { return 1.0 / (1.0 + 1.0 / nuclearMassMe(1, p.N)); }
+double AtomLab::starkTopVm() const { return stark::saddleFieldAu(std::max(2, std::min(5, p.starkN)), starkMu()) * stark::fieldUnitVm(); }
 std::vector<std::pair<int, int>> AtomLab::starkLines() const {
     std::vector<std::pair<int, int>> v;
     for (int lo = 1; lo < p.starkN; lo++) for (int up = lo + 1; up <= p.starkN; up++) v.push_back({up, lo});
@@ -304,6 +306,28 @@ double AtomLab::zoomForNucleonRadius(double points) const {
 double AtomLab::sliceOffNow() const { return p.cut * 0.5 * (manyOn() ? manyExtM() / kA0 : kExt[sizeN()] / p.Z); }
 double AtomLab::cutOffsetM() const { return sliceOffNow() * aUnit(); }
 double AtomLab::lenScale() const { return manyOn() ? 1.0 : 1 + 1 / nuclearMassMe(p.Z, p.N); }   // m / mu = 1 + m / M
+namespace { const stark::ParSampler& starkSampler(int n, int n1, int n2, int m); }
+double AtomLab::nucleusChance(int* kind) const {
+    const double R = nucRA0() / lenScale();                        // the nucleus's radius in the wave's own length unit (the reduced-mass Bohr radius)
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    int n1 = 0, n2 = 0, mq = 0;
+    if (diracCloudOn()) {                                          // the share of P^2 + Q^2 inside R (dirac_cloud.h): nonzero for kappa = -1 (s1/2) and +1 (p1/2), whose P or Q is an s wave
+        if (kind) *kind = 1;
+        const Orbital& o = orbitals()[std::size_t(fullOrb())];
+        const int kap = diracKappa(o.l, diracJ2());
+        return std::abs(kap) == 1 ? diracInsideShare(p.Z, o.n, kap, R) : nan;
+    }
+    if (starkCloudOn() && starkPar(n1, n2, mq)) {                 // |psi(0)|^2 times the volume (Z = 1). Only m = 0 has an s part, with weight 1 / n.
+        if (kind) *kind = 2;
+        if (mq != 0) return nan;
+        const std::complex<double> v = stark::psiPar(starkSampler(orbitals()[std::size_t(fullOrb())].n, n1, n2, mq), 0, 0, 0);
+        return std::norm(v) * 4.0 / 3 * kPi * R * R * R;
+    }
+    if (kind) *kind = 0;
+    const Orbital& o = orbitals()[orbIndex(p.orb)];
+    if (o.l > 0) return nan;
+    return 4.0 / 3 * std::pow(p.Z, 3) * std::pow(R, 3) / std::pow(o.n, 3);   // |psi(0)|^2 = Z^3 / (pi n^3) times the nucleus's volume 4 pi R^3 / 3
+}
 
 const char* const kSampledRadiusNote = " (an estimate from independent dots, usually within 1 %)";   // the figure: tests/test_atom.cpp, testSampledRadius
 
@@ -2093,7 +2117,7 @@ std::string AtomLab::info1() {
         if (starkCloudOn() && starkPar(n1, n2, mq)) {              // 0.93.0: the parabolic state's cloud (stark.h): its name, its level in the field, its exact <r>
             const stark::Par sp{o.n, n1, n2, mq};
             const std::string th = fmtLen(stark::meanR(starkSampler(o.n, n1, n2, mq)) * lenScale() * kA0Ang);
-            const double mu = stark::reducedMassH(), Eh = stark::energyAu(sp, starkFieldAu(), mu) * kHartreeEV;
+            const double mu = starkMu(), Eh = stark::energyAu(sp, starkFieldAu(), mu) * kHartreeEV;   // (0.99.4: the isotope's reduced mass)
             const std::string st = "parabolic state " + stark::name(sp) + " of n = " + std::to_string(o.n);
             return head + "  ·  " + st + "  ·  E −" + fmtEV(-Eh) + " in the field (to second order)  ·  avg r: sampled " + got + ", theory " + th;
         }
@@ -2329,12 +2353,17 @@ std::vector<std::string> AtomLab::infoBody() {
     if (!s.last.empty()) lines.push_back(s.last);
     if (msgOn) lines.push_back(s.msg);
     if (p.view != "Orbit" && p.zoom >= 2) {
-        const Orbital& o = orbitals()[orbIndex(p.orb)];
-        if (o.l > 0) more.push_back("electron density at the nucleus: 0 (this orbital has a node there)");
+        // 0.99.4: from the wave the cloud shows. Until 0.99.3 a Dirac p1/2 state and a parabolic state with m = 0 were said to have no density at the nucleus.
+        int kind = 0;
+        const double P = nucleusChance(&kind);
+        if (!(P > 0)) more.push_back(kind == 1 ? "electron density at the nucleus: 0 (the Dirac wave of a state with j ≥ 3/2 vanishes there)"
+                                     : kind == 2 ? "electron density at the nucleus: 0 (this parabolic state has m ≠ 0, so its wave vanishes on the field's axis)"
+                                                 : "electron density at the nucleus: 0 (this orbital has a node there)");
+        else if (kind == 1) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  Dirac wave of a point nucleus inside the nucleus's radius (the nucleus's own size, which changes the wave there, is left out)");
+        else if (kind == 2) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  from the parabolic state's s part (1 / n of it), non-relativistic, point nucleus");
         else {
-            const double P = 4.0 / 3 * std::pow(p.Z, 3) * std::pow(nucRA0() / lenScale(), 3) / std::pow(o.n, 3);   // ≈ |ψ(0)|² × the nucleus's volume
             // P is |psi(0)|² of the NON-relativistic wave times the nucleus's volume. For heavy atoms relativity makes the density at the nucleus of an s electron larger (the Dirac wave is larger there);
-            // this lab does not compute that and gives no correction factor.
+            // this cloud model does not compute that and gives no correction factor (the Dirac model does: kind 1).
             more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  non-relativistic estimate: for heavy atoms relativity makes the real value larger, and this lab does not work it out");
         }
     }

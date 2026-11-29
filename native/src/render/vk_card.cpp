@@ -988,7 +988,7 @@ private:
         const int hor = horizontal ? 1 : 0;
         const float cw[2] = {d.cIm, d.weight};
         dens_.u.i("uMode", &mode, 1); dens_.u.i("uN", &n, 1); dens_.u.f("uHalf", &half, 1); dens_.u.i("uHorizontal", &hor, 1); dens_.u.f("uOffset", &offset, 1);
-        dens_.u.f("uLag", d.lag, 4); dens_.u.f("uNq", &d.n, 1); dens_.u.i("uAngRe", &d.ang, 1); dens_.u.i("uAngIm", &d.angIm, 1); dens_.u.f("uCw", cw, 2);
+        dens_.u.f("uLag", d.lag, 4); dens_.u.f("uLagHi", d.lag + 4, 2); dens_.u.f("uNq", &d.n, 1); dens_.u.i("uAngRe", &d.ang, 1); dens_.u.i("uAngIm", &d.angIm, 1); dens_.u.f("uCw", cw, 2);
         bool ok = c_.dispatch(dens_, {&j.vals}, static_cast<std::uint32_t>(n / 4), static_cast<std::uint32_t>(n / 4), static_cast<std::uint32_t>(mode == 0 ? n / 4 : 1));
         if (ok && mode == 0) {                                // the 90 % level, in one work group, straight from the grid on the card
             ok = c_.makeBuffer(8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, j.level, "the outline's level");

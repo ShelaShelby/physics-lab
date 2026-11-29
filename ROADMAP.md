@@ -16,6 +16,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - The nucleus views at full zoom fill about 16 pictures of pixels a frame (one glow quad per nucleon). One pass over the picture for all glows would fill one.
 - The Slice of an overlapping superposition on the GPU: a kept point takes one more random number, so attempts have no fixed numbering.
 - **fix**: levels with no cloud (0.91.0 tried up to 11 starts per orbital, with damping and highest-J blocks): Ca 3d4s ³D and Ba 6s5d (6-10 % low: core-core correlation is left out), Ca 4p² ¹D (not identified, 0.30 of its weight). ns(n+1)s levels come out 7-42 % high (Hg 6s7s, Ra 7s8s 7s9s, Cd 5s6s, Ba 6s7s): the RCI spreads them over the correlation s orbitals. No Dirac-Fock orbital with the right node count for Hg 7p 6d 8p 5f, Cd 5d 6d 7d, Ra 8p. Ra 7s5f is +7.1 %.
+- **fix**: nuclearMassMe uses kBeaLines (B/A in whole keV): the deuteron's mass is 0.57 keV high (1112 against AME2020's 1112.2831 keV). ame.h has the unrounded AME2020 values.
 - **source needed**: charge profiles for He-4, Li, Be, B, N-14 (de Vries 1987). Ra pear shapes (Butler et al. 2020), alpha clusters in Be-8, C-12, O-16, the deuteron's nucleon centres (Forest et al. 1996).
 - **source needed**: measured B(E2) for unstable even-even nuclei (Pritychenko et al. 2016) and measured signs for the 29 nuclei on FRDM's sign and the 16 with none.
 - **source needed**: Ga-73 ground-state spin (IAEA 3/2-, NUBASE2020 1/2-): Cheal et al., PRL 104, 252502 (2010).

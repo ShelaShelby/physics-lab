@@ -144,7 +144,7 @@ struct OcFake : render::IOutlineCompute {
 double descDensity(const render::OutlineDensity& d, double x, double y, double z) {
     const double r = std::sqrt(x * x + y * y + z * z), q = 2 * r / d.n;
     double L = 0;
-    for (int i = 3; i >= 0; i--) L = L * q + d.lag[i];
+    for (int i = int(sizeof d.lag / sizeof d.lag[0]) - 1; i >= 0; i--) L = L * q + d.lag[i];   // (0.99.4: all of them; 4 until 0.99.3)
     const double R = L * std::exp(-r / d.n), A = angular(d.ang, x, y, z), B = angular(d.angIm, x, y, z);
     return R * R * d.weight * (A * A + double(d.cIm) * d.cIm * B * B);
 }

@@ -31,6 +31,9 @@ double diracRadialDensity(int Z, int n, int kappa, double r);
 double diracMeanRadius(int Z, int n, int kappa);                   // <r>, Bohr radii
 double diracCdf(int Z, int n, int kappa, double r);                // the share of the probability inside r
 double diracSmallShare(int Z, int n, int kappa);                   // the integral of Q^2: the small component's share of the electron
+// 0.99.4: the integral of P^2 + Q^2 from 0 to R (Bohr radii, R far inside the atom): the chance the electron is inside a ball of radius R. Near 0 both P and Q go as r^gamma,
+// so the integral is taken in s = r^(2 gamma + 1), where the integrand P^2 + Q^2 over r^(2 gamma) is smooth (400 midpoints). Nonzero at small R mainly for kappa = -1, +1 (gamma < 1).
+double diracInsideShare(int Z, int n, int kappa, double R);
 
 // sampling (Bohr radii, infinite mass): the radius by inverting the distribution function (a table of 4,001 values on r = 1e-7 .. 250, cubic Hermite); the direction lined up (m = j:
 // sin^(2L) theta by rejection, L = j - 1/2) or round (uniform)

@@ -88,7 +88,11 @@ void buildClassic3D(const float* PX, const float* PY, const float* PD, const uns
 // The exposure is chosen from the brightest 8 x 8 pixel place so it stays just under white; it is one number for all dots, smoothed over frames in `expo`.
 // 0.21: moved here from atom_view.cpp (unchanged) so the Molecule Lab's Realistic cloud is drawn exactly as the Atom Lab's. Fills B (one soft dot each, in order); false when D is empty.
 // Draw with blobsPalette(B, !light, dc.palette()): dc is changed here (the darker light-page colours).
-struct GlowDot { float x, y, r, wt; unsigned char g; };   // place, size, depth weight (1 = the plain dot) and the colour group (Sign: 0 = +, 1 = −; Wheel: the phase bin)
+struct GlowDot { float x, y, r, wt; unsigned char g; };
+// 0.99.4: the Cloud 3D glow's dot: the same radius (points) and depth weight at every depth, as the Molecule Lab's Density cloud since 0.98.1 (kMolDotsCS).
+// They are the old depth ramp's middle values (4.6 x (0.8 + 0.4 x 1/2), 0.3 + 0.9 x 1/2). Until 0.99.3 a near dot was 1.5 x as wide and 4 x as heavy as a far one.
+// The GPU's copies are in shaders.h (kCloudVS, kCloudGridVS).
+constexpr float kGlow3DRadius = 4.6f, kGlow3DWeight = 0.75f;   // place, size, depth weight (1 = the plain dot) and the colour group (Sign: 0 = +, 1 = −; Wheel: the phase bin)
 bool glowExposure(const std::vector<float>& grid, long cap, bool light, double base, double& expo);   // 0.46: the exposure from the 8 x 8-point grid (CPU and GPU paths)
 void darkenForLightPage(DotColours& dc);
 bool glowBlobs(const std::vector<GlowDot>& D, long cap, bool light, DotColours& dc, bool darken, double base, double w, double h, double& expo, std::vector<render::Renderer2D::Blob>& B,

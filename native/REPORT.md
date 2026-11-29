@@ -1,22 +1,22 @@
-# 0.99.3: Orbit Lab balls through the 3D pinhole, linear-light edges, albedo before the mips, round rings (29 Nov 2026)
+# 0.99.4: Atom Lab Slice 90 % outline to 6s on the GPU, Cloud 3D Glow without depth bias, the nucleus line for Dirac and Stark states (29 Nov 2026)
 
 ## What changed
-- kPlanetFS (uPersp) and render/ellipsoid.h: in 3D each ball's ray comes from the camera through the pixel (orbit/camera.h ballPerspective). Outline, visible cap, cos e = n . v, the Moon's phase, Saturn's law, the air and the eclipse point follow it. 2D keeps (0, 0, 0, 1), the same numbers as 0.99.2. The square grows to hold the outline off the axis.
-- The rings' halves split at the ball's polar plane from the camera (orbit/ring_draw.h ringSplitPlane), on the GPU per pixel and on the CPU by an exact cut. A front point is never hidden by the ball. The GPU's radius is exact (length(q)). The CPU takes chords within 0.05 px (0.002 px for the start-up check's reference).
-- Balls (kPlanetFS), Renderer2D::sphere and sunDisc (kFragmentShader modes 2, 3) and the Space-filling spheres (kBlobFS kind 9) are drawn through the picture's sRGB view: their edges blend in linear light. A run of them shares one linear pass. In a layer they keep the sRGB path.
-- render/planet_maps.h albedoPrescale: the albedo factor and clip are applied to the texels at upload, before the GPU makes the mip levels. Ganymede at mip level 6: mean 0.72197, the clipped texels' mean 0.72189, 0.99.2's shader 0.76820.
-- check_blackhole.py whiteout: bh_wo_m87feed counts frames from 23, after the click on Feeding (+12 stops before it is white by design since 0.99.0), and settles from frame 87 to keep 64 counted frames.
+- kOutlineDensityCS and render::OutlineDensity hold 6 Laguerre coefficients (uLagHi), every orbital the lab has (n - l <= 6). The Slice's GPU plane dropped two terms of 5s, 5p, 6s, 6p, 6d and drew a wrong contour. outlineReady's CPU fallback for them is gone: their 64^3 grid is on the GPU too.
+- Cloud 3D Glow: one dot radius and weight at every depth (cloud_dots.h kGlow3DRadius 4.6, kGlow3DWeight 0.75), CPU paths and kCloudVS / kCloudGridVS, as the Molecule Lab since 0.98.1. A near dot was 4 x the weight and 9 x the flux of a far one. Perspective of the places is kept. The quick pass's reach is now the one radius.
+- AtomLab::nucleusChance: the nucleus line follows the cloud's wave. Dirac kappa = -1, +1: dirac_cloud.h diracInsideShare (P^2 + Q^2 inside R, in s = r^(2 gamma + 1)). Parabolic m = 0: |psi(0)|^2 V. |kappa| > 1 and m != 0 say density 0.
+- Stark: AtomLab::starkMu, the isotope's reduced mass (energies, slider top, Stark card). starkOk now takes H-1, H-2, H-3 (it was H-1 only, so a deuterium mass could not be used). psiPar clamps r + z at 0.
+- buildNucleus Woods-Saxon trials reach 9 a + 1 fm past the farthest surface (atom_core.h wsSampleRmax: pole of a prolate shape, the neutrons' skin). 2 kPi replaces 6.2832. Dirac gap rows without the Lamb shift use diracEV (recoil included), in diracLevelRows and diracOnNote.
 
 ## Tests run
-- New testPerspective0993 (orbit): outline at Zc = 2.5 R is 1.0910895 x the orthographic one (1 / sqrt(1 - 0.16)), cos e -> 0 there (1.6e-5 off the axis, turned, flattened), rays asin(R / L) from the middle (7.8e-16 rad). 0.99.2 drew the limb at 1.0, where the camera sees cos e = 0.371. Ring split: 0 of 1461 hidden points in front (0.99.2's rule: 6). Mip: as above. orbit: 3251 checks, 0 failed.
-- vk_cards (vk_compare_tests): 768 checks, 0 failed. Rings probe, five views: at most 7 of 39432 pixels over 8 levels (0.02 %). With exact circles against the 128 chords: up to 2.9 %.
-- check_orbit_ui.py planets (30 checks, new 3D Jupiter case 911 of 362880 pixels, 0.25 %), review085 (35), rings (4), ringslant (7), airedge (2): 0 failed. check_molecule.py: 19 checks, 0 failed. check_shaders.py: 47, 0 failed.
-- check_blackhole.py whiteout: 4 checks, 0 failed (bh_wo_m87feed from frame 23: no frame over 30 %). Counting from frame 23 alone left 48 frames (worst 24.1 %), under the 64 every run needs, so the run settles from frame 87. `check.sh job`: 18 quick tests and ui_smoke passed.
-- Hardware: run pc_tests.ps1 on the owner's PC on the 0.99.3 release (kPlanetFS, kRingsPart, kFragmentShader and kBlobFS changed, and balls now draw in a linear pass: the benchmark's orbit scenes).
+- New test_atom0994.inc (20 checks). On 0.99.3 (a shim for the three new names) 17 fail. The other 3 check what must stay (H-1 mass, H 1s, U 2p3/2 density 0). Now: atom_physics passes (12454 checks). U91+ 2p1/2 inside R: 7.967239e-7 (sampler's table 7.967240e-7). Stark (1, 0, 0): 3.336619e-16, = (1/n) |psi_2s(0)|^2 V. H n = 3 gap row 4.323 GHz (levels 4.32341, without recoil 4.32576).
+- vk_compare_tests (lavapipe): 792 checks, 0 failed, 0 validation errors. 5s, 6s, 6p z grids and Slice planes: 0 cells over the bound, 0 segments apart.
+- `check.sh job`: 18 quick tests and ui_smoke passed.
+- Hardware: run pc_tests.ps1 on the 0.99.4 release (kOutlineDensityCS, kCloudVS and kCloudGridVS changed: the benchmark's atom glow and slice scenes).
 
 ## Not done
-- The Sun's ball (sunBall) stays orthographic in 3D: its outline is at most 0.3 degrees across from 1 au. Hit areas, far markers and the moons' backing disc keep the round outline.
-- The prescaled maps are 8-bit again: each texel moves by at most half a step of its code.
+- nuclearMassMe takes B/A from kBeaLines in whole keV: the deuteron 1112 keV against AME2020's 1112.2831 keV (ame.h), so its mass is 0.57 keV high and mu(D) 8.2e-11 high against CODATA 2022 m_d / m_e = 3670.482967655. The test allows that bound (1.5e-10). In ROADMAP.
+- The Dirac share uses the point-nucleus wave. The finite nucleus changes the wave inside it (said in the app's line).
 
 ## References changed on purpose
-- check_blackhole.py bh_wo_m87feed: frames before the click are no longer counted (reason above). planet_picture.cpp reads PLPLANETX's new fields (pinhole, half side).
+- test_atom.cpp "Glow core" and vk_cards.inc's two Glow grid references (kCloudGridVS's formulas): r = 4.6, wt = 0.75 at every depth, the new rule.
+- test_outline_norm.inc descDensity sums all 6 coefficients (it summed 4).

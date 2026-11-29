@@ -979,7 +979,7 @@ static void starkCard(AppState& app) {
     namespace st = atom::stark;
     const AtomLab& L = app.atom;
     const AtomParams& p = L.p;
-    const double mu = st::reducedMassH(), F = L.starkFieldAu(), top = st::saddleFieldAu(p.starkN, mu), cmPerH = atom::kHartreeEV / atom::kHcEVnm * 1e7;
+    const double mu = L.starkMu(), F = L.starkFieldAu(), top = st::saddleFieldAu(p.starkN, mu), cmPerH = atom::kHartreeEV / atom::kHcEVnm * 1e7;
     char b[240];
     std::snprintf(b, sizeof b, "Hydrogen in %.4g kV/cm (F = %.4g atomic units, %.3g of the n = %d saddle-point field).", p.efield / 1e5, F, F / top, p.starkN);
     ImGui::TextWrapped("%s", displayable(b).c_str());

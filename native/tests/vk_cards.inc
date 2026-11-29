@@ -277,7 +277,7 @@ static void vkGlowGrid(render::VkCards& cards) {
             const double x1 = x * d.ca - y * d.sa, y1 = x * d.sa + y * d.ca, dep = y1 * d.cb - zz * d.sb, up = y1 * d.sb + zz * d.cb;
             const double f = 1 / (1 + dep / (4 * double(d.ext))), X = d.cx + x1 * d.pxm * f, Y = d.cy - up * d.pxm * f, D = dep / d.ext;
             if (X < 0 || X > d.w || Y < 0 || Y > d.h) continue;
-            const double t = std::max(-1.0, std::min(1.0, D)), nr = 0.5 - 0.5 * t, r = 4.6 * (0.8 + 0.4 * nr), wt = 0.3 + 0.9 * nr;
+            const double r = 4.6, wt = 0.75; (void)D;   // 0.99.4: one size and weight at every depth (kCloudGridVS); until 0.99.3 4.6 (0.8 + 0.4 near), 0.3 + 0.9 near (reference changed on purpose)
             const int cx = std::max(0, std::min(gw - 1, int(X / 8))), cy = std::max(0, std::min(gh - 1, int(Y / 8)));
             want[std::size_t(cy * gw + cx)] += wt * r * r * 0.785;
             count[std::size_t(cy * gw + cx)]++;
@@ -572,7 +572,7 @@ static void vkGlowNearCheck(render::VkCards& cards) {
             const double x1 = x * d.ca - y * d.sa, y1 = x * d.sa + y * d.ca, dep = y1 * d.cb - zz * d.sb, up = y1 * d.sb + zz * d.cb;
             const double f = 1 / (1 + dep / (4 * double(d.ext))), X = d.cx + x1 * d.pxm * f, Y = d.cy - up * d.pxm * f, D = dep / d.ext;
             if (X < 0 || X > d.w || Y < 0 || Y > d.h) continue;
-            const double t = std::max(-1.0, std::min(1.0, D)), nr = 0.5 - 0.5 * t, r = 4.6 * (0.8 + 0.4 * nr), wt = 0.3 + 0.9 * nr;
+            const double r = 4.6, wt = 0.75; (void)D;   // 0.99.4: one size and weight at every depth (kCloudGridVS); until 0.99.3 4.6 (0.8 + 0.4 near), 0.3 + 0.9 near (reference changed on purpose)
             const int cx = std::max(0, std::min(gw - 1, int(X / 8))), cy = std::max(0, std::min(gh - 1, int(Y / 8)));
             want[std::size_t(cy * gw + cx)] += wt * r * r * 0.785;
             count[std::size_t(cy * gw + cx)]++;

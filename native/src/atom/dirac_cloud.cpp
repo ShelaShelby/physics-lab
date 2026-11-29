@@ -125,6 +125,17 @@ double diracRadialDensity(int Z, int n, int kappa, double r) { double P, Q; dira
 double diracMeanRadius(int Z, int n, int kappa) { return prep(Z, n, kappa).mean; }
 double diracCdf(int Z, int n, int kappa, double r) { const Prep& p = prep(Z, n, kappa); return interpCdf(p.gx, p.gc, p.gd, r); }
 double diracSmallShare(int Z, int n, int kappa) { return prep(Z, n, kappa).small; }
+double diracInsideShare(int Z, int n, int kappa, double R) {
+    if (!(R > 0)) return 0;
+    const double g = diracGamma(Z, kappa), q = 2 * g + 1, S = std::pow(R, q);
+    constexpr int kSteps = 400;
+    double sum = 0;
+    for (int i = 0; i < kSteps; i++) {
+        const double s = (i + 0.5) / kSteps * S, r = std::pow(s, 1 / q);
+        sum += diracRadialDensity(Z, n, kappa, r) / std::pow(r, 2 * g);   // dr = ds / (q r^(2 gamma))
+    }
+    return sum * (S / kSteps) / q;
+}
 
 DiracPlaneTable diracPlaneTable(int Z, int n, int kappa) { const Prep& p = prep(Z, n, kappa); return DiracPlaneTable{&p.gx, &p.pc, &p.pd}; }
 double diracPlaneCdf(int Z, int n, int kappa, double r) { const Prep& p = prep(Z, n, kappa); return interpCdf(p.gx, p.pc, p.pd, r); }

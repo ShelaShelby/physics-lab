@@ -511,14 +511,14 @@ static void fieldSection(AppState& app, Panel& p) {
     }
 }
 
-// 0.93.0: the "Electric field" section (atom/stark.h), hydrogen-1 with one electron: the field on a slider from 0 (off, the default) to the saddle-point field of
+// 0.93.0: the "Electric field" section (atom/stark.h), hydrogen with one electron (0.99.4: H-1, H-2, H-3): the field on a slider from 0 (off, the default) to the saddle-point field of
 // the highest n shown, the highest n (2 .. 5), the cloud of a parabolic state of the orbital's n, and the line the Stark card splits (data sheet, Spectrum tab).
 static void starkSection(AppState& app, Panel& p) {
     namespace st = atom::stark;
     atom::AtomLab& L = app.atom;
     const atom::AtomParams& P = L.p;
     const Metrics& m = F().m;
-    if (!L.starkOk()) { pCaption(p, "The electric field is worked out for hydrogen-1 with one electron (Electrons: Hydrogen-like). Pick hydrogen to use it."); return; }
+    if (!L.starkOk()) { pCaption(p, "The electric field is worked out for hydrogen with one electron (Electrons: Hydrogen-like). Pick hydrogen to use it."); return; }
     char b[160];
     const double top = L.starkTopVm(), F0 = L.starkFieldAu();
     if (P.efield > 0) std::snprintf(b, sizeof b, "%.4g kV/cm (%.3g of the n = %d saddle field)", P.efield / 1e5, P.efield / top, P.starkN); else std::snprintf(b, sizeof b, "Off (0 V/m)");
@@ -526,7 +526,7 @@ static void starkSection(AppState& app, Panel& p) {
     float v = static_cast<float>(P.efield / top * 1000);
     if (pSlider(p, "atom.efield", &v, 0.0f, 1000.0f)) L.setParam("efield", v < 0.5f ? 0.0 : static_cast<double>(v) / 1000 * top);
     std::snprintf(b, sizeof b, "0 to the saddle-point field of n = %d: %.4g kV/cm (%.4g atomic units). Above it the electron of that n can leave over the saddle.", P.starkN, top / 1e5,
-                  st::saddleFieldAu(P.starkN, st::reducedMassH()));
+                  st::saddleFieldAu(P.starkN, L.starkMu()));
     pCaption(p, b);
     {
         const float w = (p.w - static_cast<float>(m.s8)) / 2;

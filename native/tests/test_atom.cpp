@@ -2263,9 +2263,8 @@ static void testPlainWaste057() {
                         const double x1 = x * cam.ca - y * cam.sa, y1 = x * cam.sa + y * cam.ca, dep = y1 * cam.cb - z * cam.sb, up = y1 * cam.sb + z * cam.cb;
                         const double f = 1 / (1 + dep / (4 * cam.ext));
                         const float px = float(cam.cx + x1 * cam.pxm * f), py = float(cam.cy - up * cam.pxm * f);
-                        const float t = std::max(-1.f, std::min(1.f, float(dep / cam.ext))), nr = 0.5f - 0.5f * t;
-                        const float rr = 4.6f * (0.8f + 0.4f * nr);
-                        if ((px - 640.0) * (px - 640.0) + (py - 400.0) * (py - 400.0) < double(rr) * rr) ref.push_back({px, py, rr, 0.3f + 0.9f * nr, groups[std::size_t(i)]});
+                        const float rr = 4.6f;                      // 0.99.4: one size (4.6 points) and weight (0.75) at every depth; until 0.99.3 4.6 (0.8 + 0.4 near) and 0.3 + 0.9 near (reference changed on purpose)
+                        if ((px - 640.0) * (px - 640.0) + (py - 400.0) * (py - 400.0) < double(rr) * rr) ref.push_back({px, py, rr, 0.75f, groups[std::size_t(i)]});
                     }
                     glowDotsNear(lab.s.pts.data(), cnt, groups.data(), cam, 640, 400, got);
                     bool eq = ref.size() == got.size();
@@ -4545,6 +4544,7 @@ static void testManyDots() {
 #include "test_atom0541.inc"  // 0.54.1: the nucleus Density look projected exactly; the outer electron's dots at their true share
 #include "test_atom0910.inc"  // 0.91.0: the Slice's outer electron alone; every level a cloud; the Slice samplers on the GPU; hydrogen's recoil
 #include "test_stark.inc"     // 0.93.0: hydrogen's Stark effect
+#include "test_atom0994.inc"  // 0.99.4: the Slice outline to 6s on the GPU, Cloud 3D Glow without depth bias, the nucleus line, small fixes
 #include "test_breit_rabi.inc"   // 0.93.0: the ground state's hyperfine levels in a magnetic field
 
 // 0.48 (review 4): Rf to Og have a family only by their column of the table (Smits et al., Phys. Rep. 1035 (2023), section 6.6: Og may be a solid semiconductor, Cn may act as a noble gas)
@@ -4699,6 +4699,7 @@ int main() {
     testRecoil0910();
     testStark();
     testBreitRabi();
+    testAtom0994();
     std::printf("%d atom checks, %d failed (%d on an exact rounding tie, off by one in the last digit).\n", g_checks, g_failed, g_ties);
     return g_failed ? 1 : 0;
 }

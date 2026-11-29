@@ -87,7 +87,7 @@ render::OutlineDensity outlineDensityOf(int orb) {
     const Orbital& o = orbitals()[stateOrbital(orb)];
     render::OutlineDensity d;
     d.n = float(o.n);
-    for (int i = 0; i < 4; i++) d.lag[i] = i < int(o.lag.size()) ? float(o.lag[std::size_t(i)]) : 0.f;       // the coefficients of L_(n-l-1)^(2l+1) (n <= 4: at most 4 of them)
+    for (int i = 0; i < 6; i++) d.lag[i] = i < int(o.lag.size()) ? float(o.lag[std::size_t(i)]) : 0.f;       // the coefficients of L_(n-l-1)^(2l+1): n - l of them, at most 6 (6s)
     if (isComplexState(orb)) {
         int re = 0, im = 0; double c = 1;
         complexPairOf(o.l, std::abs(stateM(orb)), re, im, c);
@@ -210,7 +210,7 @@ const Outline* outlineReady(int orb, bool useGpu) {
     auto& m = cache();
     const auto it = m.find(orb);
     if (it != m.end()) return it->second.get();
-    if (useGpu && orbitals()[stateOrbital(orb)].lag.size() > 4) useGpu = false;   // 0.46: the GPU shader holds 4 Laguerre coefficients (n - l <= 4); n = 5, 6 use the CPU (the reference path)
+    // 0.99.4: the shader holds 6 Laguerre coefficients, every orbital the lab has (n - l <= 6). Until 0.99.3 it held 4, and n = 5, 6 went to the CPU here.
     if (useGpu && g_gpu && g_gpu->ok()) {
         auto& pend = pendingJobs();
         auto pi = pend.find(orb);

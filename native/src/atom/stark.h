@@ -28,7 +28,7 @@ namespace atom::stark {
 
 // ---- units ----
 double fieldUnitVm();                   // the atomic unit of field E_h / (e a0), V/m, from CODATA 2022 E_h (eV) and a0 (atom_core.h)
-double reducedMassH();                  // mu / m_e of hydrogen, 1 / (1 + m_e / m_p) (CODATA 2022 m_p / m_e)
+double reducedMassH();                  // mu / m_e of hydrogen-1, 1 / (1 + m_e / m_p) (CODATA 2022 m_p / m_e). 0.99.4: the lab passes its isotope's (AtomLab::starkMu)
 
 // ---- the parabolic states ----
 struct Par { int n = 1, n1 = 0, n2 = 0, m = 0; };   // m may be negative; n = n1 + n2 + |m| + 1

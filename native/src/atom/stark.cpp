@@ -317,7 +317,7 @@ void samplePar(const ParSampler& ps, orbit::Mulberry32& r, double& x, double& y,
 }
 std::complex<double> psiPar(const ParSampler& ps, double x, double y, double z) {
     const double r = std::sqrt(x * x + y * y + z * z), n = ps.s.n, am = std::abs(ps.s.m);
-    const double X = (r + z) / n, Y = std::max(0.0, r - z) / n;
+    const double X = std::max(0.0, r + z) / n, Y = std::max(0.0, r - z) / n;   // (0.99.4: X clamped too: r + z < 0 where z^2 underflows, and t^(|m|/2) of a negative t is NaN)
     const auto u = [&](int k, double t) { return std::pow(t, am / 2) * std::exp(-t / 2) * laguerre(k, am, t); };
     const double v = ps.A * u(ps.s.n1, X) * u(ps.s.n2, Y);
     const double ph = ps.s.m * std::atan2(y, x);
@@ -394,9 +394,9 @@ std::string limitsText() {
     return "Hydrogen only, without relativity: no fine structure, no spin, no Lamb shift. The levels are worked out to second order in the field: the linear "
            "shift inside each n (exact there) and the second-order shift from the mixing between different n. Below the saddle-point field F_c = W²/4 of the "
            "highest n shown (W: that level's binding energy) the electron stays bound; above it, it can leave over the saddle of the potential. The lab draws "
-           "no ionisation and no level widths, so the field stops at F_c. The nucleus is a point of hydrogen's mass (the reduced mass is kept in the energies). "
+           "no ionisation and no level widths, so the field stops at F_c. The nucleus is a point with the mass of the isotope shown (H-1, H-2 or H-3: the reduced mass is kept in the energies). "
            "A parabolic state's cloud is the state the field picks at first order (its shape does not change with the field's size); its lengths include the reduced "
-           "mass, as the lab's other hydrogen clouds do (0.05 % longer than for an infinitely heavy nucleus)." + std::string(fs);
+           "mass, as the lab's other hydrogen clouds do (for H-1 0.05 % longer than for an infinitely heavy nucleus)." + std::string(fs);
 }
 
 }  // namespace atom::stark
