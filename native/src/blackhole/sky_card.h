@@ -3,6 +3,8 @@
 // numbers per pixel) and their comparison with kerr_closed.h's traceClosed in double, used by the start-up check on the user's card and by the tests.
 #pragma once
 
+#include <array>
+
 #include <string>
 #include <vector>
 
@@ -59,11 +61,12 @@ const SkyCase& skyCheckCase(int k);   // k = 0, 1
 // Each pixel's limit is derived from the shader's operations before any card result (u = 2^-24, GLSL 4.60 / Vulkan: log within 3 ulp of its result outside
 // [0.5, 2], +, -, *, / correctly rounded or within the 2.5 ulp of division, mix in 3 operations): the table's index c = (ln T log10 e - l0) / dl is off by at
 // most dc = (3 ulp(ln T) log10 e + 4 u |log10 T| + 2 u |c dl|) / dl cells (the subtraction's and division's roundings), so each channel by at most
-// D dc + 3 u (D: the largest step of the two table entries used, over the brightest channel); All light: also (T u_all)^4 s in 4 multiplications after
+// D dc + (7 + 5 L) u (0.99.0, the table's (channels / Y, ln Y): D, the largest step of the channels over Y times Y over the brightest channel, plus the
+// step of ln Y; L = |ln Y| at the two nodes: its mix (3 L u) and exp (3 + 2 L ulp in Vulkan), the channels' mix and the product (4 u)); All light: also (T u_all)^4 s in 4 multiplications after
 // one (8 u), the luminance's dot product (5 u), the division and the product (2 u), and the table's error twice (the colour and its luminance):
 // 2 (D dc + 3 u) + 15 u. Doubled for room (the error counted is of the brightest channel; a pixel passes when every channel is within it).
 struct SkyLight { long px = 0, bad = 0; double worst = 0; };   // pixels per mode (eye, all); over the limit; the largest error over its limit
-const std::vector<float>& cardColourTable(int& n, double& log0, double& dlog);   // 512 colours, linear sRGB in the Sun's surface units, even in log10 T from kTmin to kTmax
+// (cardColourTable and cardColour, the card's colour table: blackhole/disc.h since 0.99.0)
 void skyLightCompare(const std::vector<float>& probe, int w, int h, SkyLight out[2]);
 // 0.70.0: the camera curve (tone.h) on the card against toneScaled in double: one colour (0.6, 0.9, 1.3) from 10^-3 to 10^4 times it at a burn-out white of
 // kSkyToneLw (the probe's upper row, its third w columns). Limit, fixed before looking: 1e-5 of the screen's white in any channel (float: a few 2^-24).

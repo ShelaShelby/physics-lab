@@ -1321,7 +1321,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
         upload(cb, discTt_, L.discT, 2 * L.discS, kR32, L.discTime->data(), 1, "the disc's travel times");
         discTtOk_ = true;
     }
-    if (disc && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 3, "the colours"); colVer_ = L.colVersion; }
+    if (disc && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 4, "the colours"); colVer_ = L.colVersion; }
     const bool kerr = L.kerr && prog_[pKerr].state == 2 && L.bend && L.kA && L.kB && L.kEdge && L.kTau && L.kChi >= 4 && L.kS >= 4 && L.kEdgeN >= 4;
     const bool kdisc = kerr && L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
     if (kerr && L.kVersion != kVer_) {
@@ -1335,7 +1335,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     const bool ksky = L.kerrSky && skyReady() && L.bend;
     const bool skdisc = ksky && L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
     if ((kdisc || skdisc) && L.discFVersion != kFVer_) { upload(cb, kF_, L.discFN, 1, kR32, L.discF->data(), 1, "the disc's flux"); kFVer_ = L.discFVersion; }
-    if ((kdisc || skdisc) && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 3, "the colours"); colVer_ = L.colVersion; }
+    if ((kdisc || skdisc) && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 4, "the colours"); colVer_ = L.colVersion; }
     gasTextures(cb, L);
     if (L.debug || L.debugDisc || (ksky && L.skyMode > 0)) return;     // (the tests' float outputs: debugPicture)
     times();
@@ -1396,7 +1396,7 @@ void VkBlackHole::probe(const LensSky& L, int w, int h, bool queue, std::vector<
         if (!makeTex(probe_, 4 * w, 2 * h, kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "the probe")) return;
         probeW_ = w; probeH_ = h;
     }
-    if (L.discCol && L.discC >= 2 && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 3, "the colours"); colVer_ = L.colVersion; }
+    if (L.discCol && L.discC >= 2 && L.colVersion != colVer_) { upload(cb, discC_, L.discC, 1, kF32, L.discCol->data(), 4, "the colours"); colVer_ = L.colVersion; }
     gasTextures(cb, L);
     const double w0 = ptW_, h0 = ptH_;
     ptW_ = w; ptH_ = h;

@@ -504,12 +504,33 @@ SpinShadow makeSpinShadow(double a, double r, double th) {             // (no sh
     SpinShadow c;
     c.a = a; c.r = r; c.th = th;
     const Camera cam{r, th, 0};
-    const int n = 128;
-    double share = 0;
-    for (int k = 0; k < n; k++) share += (1 - std::cos(shadowEdge(a, cam, 2 * kPi * (k + 0.5) / n))) / (2.0 * n);   // the cap under the edge over 4 pi
+    constexpr int n = 128;
+    double share = 0, up[n];
+    for (int k = 0; k < n; k++) {
+        const double chi = 2 * kPi * (k + 0.5) / n, e = shadowEdge(a, cam, chi);
+        share += (1 - std::cos(e)) / (2.0 * n);                          // the cap under the edge over 4 pi
+        up[k] = e * std::cos(chi);
+    }
     c.share = share;
-    // chi = 0 along e_theta (up on the picture, holeView), pi/2 along e_phi
-    c.high = (shadowEdge(a, cam, 0) + shadowEdge(a, cam, kPi)) * 180 / kPi;
+    // chi = 0 along e_theta (up on the picture, holeView), pi/2 along e_phi. The width: the chord across through the hole's direction (the shadow is
+    // mirror-symmetric up-down and convex, so its widest points lie on that chord). 0.99.0, the height: from the highest edge point to the lowest on the
+    // picture (the night sky's projection: psi cos chi up), each found from the best of the 128 azimuths by a golden-section search over the two
+    // neighbouring steps (24 steps: within 2e-6 rad of chi). 0.55.2 to 0.98.3 took the chord at chi = 0 and pi, which misses the top of a spinning
+    // hole's shadow shifted sideways (spin 0.99 side-on from 10^4 M: 9 % low; testBlackHole0990).
+    auto height = [&](double sign) {
+        int b = 0;
+        for (int k = 1; k < n; k++) if (sign * up[k] > sign * up[b]) b = k;
+        const double h = 2 * kPi / n, g = 0.5 * (std::sqrt(5.0) - 1);
+        double lo = 2 * kPi * (b + 0.5) / n - h, hi = lo + 2 * h;
+        auto y = [&](double chi) { return sign * shadowEdge(a, cam, chi) * std::cos(chi); };
+        double x1 = hi - g * (hi - lo), x2 = lo + g * (hi - lo), y1 = y(x1), y2 = y(x2);
+        for (int i = 0; i < 24; i++) {
+            if (y1 < y2) { lo = x1; x1 = x2; y1 = y2; x2 = lo + g * (hi - lo); y2 = y(x2); }
+            else { hi = x2; x2 = x1; y2 = y1; x1 = hi - g * (hi - lo); y1 = y(x1); }
+        }
+        return std::max({y1, y2, sign * up[b]});
+    };
+    c.high = (height(1) + height(-1)) * 180 / kPi;
     c.wide = (shadowEdge(a, cam, kPi / 2) + shadowEdge(a, cam, -kPi / 2)) * 180 / kPi;
     return c;
 }

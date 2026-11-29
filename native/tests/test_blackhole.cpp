@@ -50,6 +50,8 @@
 #include "blackhole/looks.h"
 #include "blackhole/light.h"
 #include "blackhole/tone.h"
+#include "blackhole/sky_card.h"
+#include "render/shaders.h"
 #include "orbit/camera_motion.h"
 #include "orbit/sky.h"
 #include "orbit/units.h"
@@ -2206,7 +2208,7 @@ static void testSpinLab() {
           "the camera is carried round at omega = 2ar / Sigma^2 (J15 (A.2)): one turn in " + f(r.turnSeconds) + " s for Sagittarius A*'s mass");
     const Camera cam{20, s.pitch, 0};
     check(std::fabs(r.shadowWideDeg - (shadowEdge(0.9, cam, kPi / 2) + shadowEdge(0.9, cam, -kPi / 2)) * 180 / kPi) < 1e-9 &&
-          std::fabs(r.shadowHighDeg - (shadowEdge(0.9, cam, 0) + shadowEdge(0.9, cam, kPi)) * 180 / kPi) < 1e-9, "the shadow's width and height from the closed test: " + f(r.shadowWideDeg) + " x " + f(r.shadowHighDeg));
+          r.shadowHighDeg >= (shadowEdge(0.9, cam, 0) + shadowEdge(0.9, cam, kPi)) * 180 / kPi - 1e-9, "the shadow's width (the chord across) and height (0.99.0: highest to lowest, at least the chord up-down) from the closed test: " + f(r.shadowWideDeg) + " x " + f(r.shadowHighDeg));
     const DiscPhys dp = discPhys(s);
     check(dp.aSigned == 0.9 && discGeom(s).rIn == discInner(0.9), "the disc's physics and edges follow the spin (the gas orbits with it)");
     {   // Sagittarius A* seen from Earth at spin 0.99 with the spin axis across the line of sight: 6 sqrt(3) GM/c^2 up-down (PeT Table III), narrower across
@@ -3586,19 +3588,152 @@ static void testTone() {
         const auto ta = toneRGB(a.rgb, x), tb = toneRGB(b.rgb, x);
         check(lumaSrgb(ta) > lumaSrgb(tb) && a.Y > b.Y, "the approaching side (g = 1.3) is shown brighter than the receding one (g = 0.7): " + f(lumaSrgb(ta)) + " > " + f(lumaSrgb(tb)));
     }
-    // chromaticity kept (before 8-bit rounding): x and y of the output = the input's within 1e-6
+    // chromaticity kept (before 8-bit rounding) inside the screen's gamut: x and y of the output = the input's within 1e-6 (0.99.0: a colour the curve takes
+    // past the gamut moves towards the white at its luminance, testBlackHole0990; 0.98.3 kept it there too, darker)
     double worst = 0;
+    int inGamut = 0;
     for (double T : {3000.0, 6500.0, 2e4, 1e5})
-        for (double sc : {1e-3, 1.0, 1e3, 1e6}) {
+        for (double sc : {1e-3, 1e-2, 0.1, 1.0, 1e3, 1e6}) {
             const auto c0 = blackBodyLinear(T);
             const std::array<double, 3> c{c0[0] * sc, c0[1] * sc, c0[2] * sc};
             const auto o = toneRGB(c, toneExposure(1.0, 1e3, 0));
+            if (std::max({o[0], o[1], o[2]}) >= 1 - 1e-9) continue;
+            inGamut++;
             const double si = c[0] + c[1] + c[2], so = o[0] + o[1] + o[2];
             for (int k = 0; k < 2; k++) worst = std::max(worst, std::fabs(c[static_cast<std::size_t>(k)] / si - o[static_cast<std::size_t>(k)] / so));
         }
-    check(worst < 1e-6, "chromaticity kept through the curve (" + f(worst) + ")");
+    check(worst < 1e-6 && inGamut >= 8, "chromaticity kept through the curve inside the gamut (" + f(worst) + ", " + std::to_string(inGamut) + " colours)");
 }
 
+
+// 0.99.0 (written before the code; limits fixed before looking). On 0.98.3 the tone, colour, sky and height checks fail (cardColour and skyBehind are new:
+// written first in 0.98.3's own rules, which fail here).
+//  1. THE TONE CURVE'S GAMUT (tone.h toneScaled): the shown luminance is eq. (4)'s, capped at the white, for every colour: a hotter (bluer) pixel with more
+//     light is never shown darker than a cooler one with less. 0.98.3 scaled the three channels down by the largest: a 10^7 K black body (Rayleigh-Jeans,
+//     blue-white) then never passed 1 / (its blue over its Y) of the white's luminance. Past the gamut the colour moves straight towards D65 white
+//     (linear sRGB (1, 1, 1)) at that luminance: the hue's line through the white is kept, the white is reached at L_white.
+//  2. THE CARD'S BLACK-BODY TABLE (sky_card.h cardColour, the shaders' lookup): log Y and the channels over Y interpolated (as disc.h blackBodyLinearFast),
+//     against blackBodyLinear(T) at every point halfway between nodes and 2000 more, 300 K to 10^9 K: within 1e-3 of the brightest channel and of Y.
+//  3. A COOL BLACK BODY'S LUMINANCE (disc.h blackBodyLinear): past the sRGB gamut (blue < 0 below about 1900 K) it moves towards D65 white at its own
+//     luminance, not clipped at 0 (which added light): lumaSrgb = CIE Y / Y_sun within 1e-4 (the IEC matrix's four digits: its Y row is 1.00003 Y + 1.05e-5 X).
+//  4. THE SKY IN LINEAR LIGHT (tone.h skyBehind; kLensFS, kKerrFS, kKerrSkyFS): half a pixel covered shows half the sky's light (0.98.3: the encoded value
+//     halved, 0.5^2.2 of the light at mid grey).
+//  5. THE SPINNING SHADOW'S HEIGHT (lab.h readout): its full height on the picture (the highest and lowest edge points), not the chord through the hole's
+//     direction. At spin 0.99 seen side-on from 10^4 M: taller than wide, and 2 beta_max / r of GLb's far-away curve (the earthHighMuas of the readout) within 1e-3.
+static void testBlackHole0990() {
+    // 1. the tone curve's gamut
+    {   const std::array<double, 3> hot = blackBodyLinear(1e7);
+        const double yh = lumaSrgb(hot);
+        bool mono = true, inside = true, same = true;
+        double worstY = 0, topY = 0;
+        for (double Lw : {1.0, 30.0}) {
+            double prev = -1;
+            for (int i = 0; i <= 3000; i++) {
+                const double t = Lw * std::pow(10.0, -3 + 6.0 * i / 3000);
+                const std::array<double, 3> o = toneScaled({hot[0] * t / yh, hot[1] * t / yh, hot[2] * t / yh}, Lw);
+                const double Y = lumaSrgb(o);
+                mono = mono && Y >= prev;
+                prev = Y;
+                for (double v : o) inside = inside && v <= 1 + 1e-12 && v >= 0;
+                worstY = std::max(worstY, std::fabs(Y - std::min(toneCurve(t, Lw), 1.0)));
+                if (t >= Lw) topY = std::max(topY, std::fabs(Y - 1));
+            }
+            // every colour: the shown luminance is the curve's, whatever the chromaticity
+            for (double T : {1500.0, 3000.0, 6500.0, 2e4, 1e5, 1e7})
+                for (int i = 0; i <= 200; i++) {
+                    const auto c0 = blackBodyLinear(T);
+                    const double t = Lw * std::pow(10.0, -3 + 6.0 * i / 200), y0 = lumaSrgb(c0);
+                    const auto o = toneScaled({c0[0] * t / y0, c0[1] * t / y0, c0[2] * t / y0}, Lw);
+                    same = same && std::fabs(lumaSrgb(o) - std::min(toneCurve(t, Lw), 1.0)) < 1e-12;
+                }
+        }
+        check(mono, "10^7 K: the shown luminance never falls as the light grows");
+        check(worstY < 1e-12 && same, "the shown luminance is eq. (4)'s capped at 1 for every colour (10^7 K worst " + f(worstY) + ")");
+        check(topY < 1e-12, "10^7 K at and past L_white is the screen's white (Y = 1; worst " + f(topY) + ")");
+        check(inside, "every channel stays in [0, 1]");
+        {   const double Lw = 30, t = 0.5 * Lw;       // half the burn-out white: eq. (4) gives 0.953 of the white
+            const auto o = toneScaled({hot[0] * t / yh, hot[1] * t / yh, hot[2] * t / yh}, Lw);
+            check(lumaSrgb(o) > 0.9, "10^7 K at half L_white is shown at " + f(lumaSrgb(o)) + " of the white (eq. (4): 0.953), not capped below 0.5");
+            // the hue's line through the white: o - Y (1,1,1) is parallel to the input's c / y - (1,1,1)
+            const double Y = lumaSrgb(o);
+            const double u[3] = {o[0] - Y, o[1] - Y, o[2] - Y}, w[3] = {hot[0] / yh - 1, hot[1] / yh - 1, hot[2] / yh - 1};
+            const double cx = u[1] * w[2] - u[2] * w[1], cy = u[2] * w[0] - u[0] * w[2], cz = u[0] * w[1] - u[1] * w[0];
+            const double nu = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]), nw = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            check(std::sqrt(cx * cx + cy * cy + cz * cz) < 1e-12 * nu * nw && u[2] * w[2] > 0 && nu < nw * Y, "past the gamut the colour moves straight towards D65 white (hue's line kept, less saturated)");
+        }
+    }
+    // 2. the card's black-body table against the exact colour
+    {   int n; double l0, dl;
+        cardColourTable(n, l0, dl);
+        double worst = 0, worstY = 0, atT = 0;
+        auto at = [&](double T) {
+            const auto e = blackBodyLinear(T), g = cardColour(T);
+            const double top = std::max({e[0], e[1], e[2]});
+            if (!(top > 0)) return;
+            double d = 0;
+            for (int k = 0; k < 3; k++) d = std::max(d, std::fabs(g[static_cast<std::size_t>(k)] - e[static_cast<std::size_t>(k)]) / top);
+            if (d > worst) { worst = d; atT = T; }
+            worstY = std::max(worstY, std::fabs(lumaSrgb(g) / lumaSrgb(e) - 1));
+        };
+        for (int i = 0; i + 1 < n; i++) at(std::pow(10.0, l0 + (i + 0.5) * dl));
+        for (int i = 0; i <= 2000; i++) at(std::pow(10.0, l0 + (n - 1) * dl * (i + 0.37) / 2001));
+        check(worst < 1e-3 && worstY < 1e-3, "the card's black-body table within 1e-3 of the exact colour, 300 K to 10^9 K: channels " + f(worst) + " (at " + f(atT) + " K), Y " + f(worstY));
+    }
+    // 3. a cool black body's luminance
+    {   double worst = 0, atT = 0;
+        bool pos = true;
+        for (int i = 0; i <= 600; i++) {
+            const double T = std::pow(10.0, std::log10(kTmin) + (std::log10(kTmax) - std::log10(kTmin)) * i / 600);
+            const auto l = blackBodyLinear(T);
+            for (double v : l) pos = pos && v >= 0;
+            const double e = std::fabs(lumaSrgb(l) / visibleVsSun(T) - 1);
+            if (e > worst) { worst = e; atT = T; }
+        }
+        check(worst < 1e-4 && pos, "a black body's screen luminance is its CIE Y over the Sun's within 1e-4, 300 K to 10^9 K (worst " + f(worst) + " at " + f(atT) + " K), no channel below 0");
+        const auto c = blackBodyLinear(1000);
+        check(c[0] > c[1] && c[1] > c[2] && c[2] >= 0, "1000 K stays red-orange (R > G > B >= 0)");
+    }
+    // 4. the sky in linear light
+    {   const std::array<double, 3> t{0.6, 0.3, 0.02};
+        const auto h = skyBehind(t, 1, 0.5), w = skyBehind(t, 1, 1), b = skyBehind(t, 0.25, 1);
+        bool half = true;
+        for (int k = 0; k < 3; k++) half = half && std::fabs(h[static_cast<std::size_t>(k)] - 0.5 * w[static_cast<std::size_t>(k)]) < 1e-15 && std::fabs(b[static_cast<std::size_t>(k)] - 0.25 * w[static_cast<std::size_t>(k)]) < 1e-15;
+        check(half && std::fabs(w[0] - std::pow((0.6 + 0.055) / 1.055, 2.4)) < 1e-15 && std::fabs(w[2] - 0.02 / 12.92) < 1e-15,
+              "half a pixel covered shows half the sky's linear light, a quarter brightness a quarter (IEC 61966-2-1 decoding first)");
+        int found = 0, old = 0;
+        for (const char* sh : {render::kLensMainPart, render::kKerrMainPart, render::kKerrSkyMainPart}) {
+            const std::string s = sh;
+            found += s.find("decS(c) * uBright * cover") != std::string::npos;
+            old += s.find(": c * uBright * cover") != std::string::npos;
+        }
+        check(found == 3 && old == 0, "kLensFS, kKerrFS and kKerrSkyFS decode the sky before the brightness and the coverage (" + std::to_string(found) + " of 3)");
+    }
+    // 5. the spinning shadow's height
+    {   Settings e = settingsDefaults();
+        setSpin(e, 0.99);
+        e.pitch = kPi / 2;
+        e.dist = 1e4;
+        const Readout q = readout(e);
+        const double perM = q.earthShadowMuas / (2 * std::sqrt(27.0));
+        const double farHigh = q.earthHighMuas / perM / e.dist * 180 / kPi;          // 2 beta_max / r, in degrees
+        check(q.shadowHighDeg > q.shadowWideDeg, "spin 0.99 side-on: the shadow is taller than wide (" + f(q.shadowWideDeg) + " x " + f(q.shadowHighDeg) + " deg)");
+        check(std::fabs(q.shadowHighDeg / farHigh - 1) < 1e-3, "spin 0.99 side-on from 10^4 M: the height is 2 beta_max / r of the far-away curve (" + f(q.shadowHighDeg) + " against " + f(farHigh) + " deg)");
+        // close in: the highest and lowest edge points over 4096 azimuths (up on the picture: chi = 0)
+        Settings c = settingsDefaults();
+        setSpin(c, 0.9);
+        setDistance(c, 20);
+        c.pitch = 1.2;
+        const Readout r = readout(c);
+        const Camera cam{20, c.pitch, 0};
+        double top = 0, bot = 0;
+        for (int k = 0; k < 4096; k++) {
+            const double chi = 2 * kPi * k / 4096, y = shadowEdge(0.9, cam, chi) * std::cos(chi);
+            top = std::max(top, y); bot = std::max(bot, -y);
+        }
+        const double scan = (top + bot) * 180 / kPi;
+        check(r.shadowHighDeg >= scan - 1e-9 && r.shadowHighDeg - scan < 1e-6 * scan, "spin 0.9 at 20 M: the height is the highest to the lowest edge point (" + f(r.shadowHighDeg) + " against 4096 azimuths' " + f(scan) + " deg)");
+    }
+}
 
 // 0.79.0 (written before the code; limits fixed before looking; PLAN_DISC.md section 7, rows "thickness", "streak field", "surface hit"). On 0.78.1 these do
 // not build: disc.h had no thickness or surface, gas.h no streak field.
@@ -4514,6 +4649,7 @@ int main() {
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
+        if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -4581,6 +4717,7 @@ int main() {
     testTimedOnRequest();
     testAllLight();
     testTone();
+    testBlackHole0990();
     testColourCorrection087();
     testLimb087();
     testReturning087();

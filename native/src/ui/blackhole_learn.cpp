@@ -82,7 +82,8 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "The picture dims it so that the sky stays visible. A real disc this bright would drown out every star. The Real look draws it as a camera would: "
           "automatic exposure puts the disc's average brightness (its log-average) at middle grey and its brightest part at white, through a camera's "
           "response curve that rolls off the highlights (Reinhard et al. 2002), so the bright parts keep their shading and the side coming towards you "
-          "stays brighter. The curve is our display choice; the colours and the light's ratios are the physics. Your choice moves the exposure in stops "
+          "stays brighter. Where a part is brighter than the screen can show in its own colour, it fades towards white at the same brightness, as an "
+          "over-exposed photo does, so a brighter part is never drawn darker than a dimmer one. The curve is our display choice; the colours and the light's ratios are the physics. Your choice moves the exposure in stops "
           "(each doubles the light) from automatic.") +
         p("<b>Sky beside the disc: True brightness</b> (the Real look) puts the stars on the disc's own scale: each catalogue star's measured V magnitude against the "
           "Sun's (" + fmt::precision(blackhole::kSunV, 4) + ", Willmer 2018), the Sun's surface as the yardstick, its light spread over the dot the app draws. Beside a bright disc the sky is then black: "

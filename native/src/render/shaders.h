@@ -632,6 +632,8 @@ void main() {
 // The returning light (R11) is in the flux the shaders already read (kKerrFS, kKerrSkyFS: uDF; kLensFS: uRet).
 static const char* const kDiscLightPart = R"(
 uniform vec4 uDL;
+uniform sampler2D uDC;                                // 0.99.0: the black bodies' table (disc.h cardColourTable: (R, G, B) / Y, ln Y per node), read at node c by bbAt
+vec3 bbAt(float c) { int k = int(c); vec4 a = texelFetch(uDC, ivec2(k, 0), 0), b = texelFetch(uDC, ivec2(k + 1, 0), 0); float f = c - float(k); return mix(a.rgb, b.rgb, f) * exp(mix(a.a, b.a, f)); }
 float fcolOf(float T) {                                // disc.h colourCorrection: 1 up to 3e4 K, Equation (2) to 1e5 K, Equation (1) above (k_B in keV/K)
     if (!(T > uDL.x)) return 1.0;                        // (uDL.x: 3e4 K, or 1e30 for off)
     bool lo = T < 1.0e5;                                 // (one pow: Equation (2) or (1); 72 keV / k_B = 72 / 8.617333262e-8 K)
@@ -659,7 +661,7 @@ float limbOf(float mu) {                              // (off: every node 1)
 // disc's axis uDA on the view frame: cos(phi) A + sin(phi) B = 0), u = 1/r from the CPU's table uDU by the same 4-point cubic in s = ln|x| + |x|/xc and in
 // the column phi / Phi (DiscTable::lookup), Phi from uDP; the ray must not have ended (phi <= Phi). The shift g = (1 - 3/r)^(1/2) / (1 - r^(-3/2) b Lz/b)
 // (Luminet 1979 (16), (19)), the temperature T = uDT.x F(r)^(1/4) with F Page & Thorne's a = 0 flux in Luminet's (15) form with 3^(1/2)/2 (disc.h), the colour of
-// a black body at g T from uDC (linear sRGB in units of the Sun's surface, against log10 T), over the screen's white (uDT.y = 1/white), scaled down whole if a
+// a black body at g T from uDC (0.99.0: its channels over Y and ln Y, even in log10 T; kDiscLightPart bbAt), over the screen's white (uDT.y = 1/white), scaled down whole if a
 // channel is over 1, laid over the sky in linear light and encoded (IEC 61966-2-1) at the end. Opaque: the crossings are laid front to back, each covering the part of the pixel whose radius range (r +- fwidth/2) overlaps the disc's
 // [rIn, rOut] (the anti-aliasing of the edges and of the thin rings); what is left shows the sky or the shadow behind. uSky 0: black behind.
 // uDebug 2 (tests): the first crossing whose pixel centre lies on the disc: (order, r, g, x_px); order -1 for none.
@@ -686,7 +688,6 @@ uniform int uSky;
 uniform int uDisc;
 uniform sampler2D uDU;
 uniform sampler2D uDP;
-uniform sampler2D uDC;
 uniform ivec3 uDN;
 uniform vec4 uDS;
 uniform vec3 uDA;
@@ -710,13 +711,13 @@ void cardExposure(vec4 e, inout float inv, inout float lw) {
     if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
-vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; a channel past the white scales all three down (hue kept)
+vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
-    return m > 1.0 ? o / m : o;
+    return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;
 }
 
 const float PI = 3.14159265358979;
@@ -814,8 +815,7 @@ vec3 discColourRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the 
     float q = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (q < 0.0) return vec3(0.0);
     q = min(q, float(uDN.z - 1) - 0.001);
-    int i = int(q);
-    vec3 c = mix(texelFetch(uDC, ivec2(i, 0), 0).rgb, texelFetch(uDC, ivec2(i + 1, 0), 0).rgb, q - float(i)) * gInv;
+    vec3 c = bbAt(q) * gInv;
     if (uAll > 0.0) c = allLight(c, gInv, T);
     return c * (limbOf(mu) / (fc * fc * fc * fc));
 }
@@ -835,8 +835,8 @@ void main() {
         vec3 v = vec3(sin(th) * dn.x, sin(th) * dn.y, -cos(th));
         if (uDebug == 1) { fragColor = vec4(v, 1e6); return; }
         if (th > PI || uSky == 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-        fragColor = vec4(textureLod(uTex, mapUV(v), uLod).rgb * uBright, 1.0);
-        skyOut = vec4(decS(fragColor.rgb), 1.0);
+        skyOut = vec4(decS(textureLod(uTex, mapUV(v), uLod).rgb) * uBright, 1.0);   // (0.99.0: decoded before the brightness)
+        fragColor = vec4(encS(skyOut.rgb), 1.0);
         return;
     }
     float xpx = (d2 - uEdge.y - uEdge.z) / (r + uEdge.x);
@@ -849,8 +849,8 @@ void main() {
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
-    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : c * uBright * cover;
-    if (uDisc == 0) { fragColor = vec4(back, 1.0); skyOut = vec4(decS(back), 1.0); return; }
+    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
+    if (uDisc == 0) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); return; }
     // the disc: the radius at each of the four crossings (every pixel, before any choice: fwidth needs the 2 x 2 block)
     float x = xpx / uKpx, ax = max(abs(x), 1e-30);
     int side = x > 0.0 ? 0 : 1;
@@ -945,9 +945,9 @@ void main() {
         tr *= 1.0 - cov;
     }
     if (uTone == 1) acc = toneRGB(accRaw, gLw);         // 0.70.0: Real: the pixel's light through the curve (the crossings laid over each other first)
-    fragColor = vec4(encS(acc + tr * decS(back)), 1.0);    // (laid over each other in linear light; the map's colours are sRGB-encoded)
+    fragColor = vec4(encS(acc + tr * back), 1.0);    // (laid over each other in linear light; the map's colours are sRGB-encoded)
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
-    skyOut = vec4(tr * decS(back), 1.0);
+    skyOut = vec4(tr * back, 1.0);
 }
 )";
 
@@ -971,7 +971,6 @@ uniform sampler2D uHgt;                               // 0.95.0: the disc's thic
 uniform vec4 uHgtR;
 uniform sampler2D uKE;
 uniform sampler2D uKT;
-uniform sampler2D uDC;
 uniform sampler2D uDF;
 uniform mat3 uKs;
 uniform vec2 uCentre;
@@ -1083,8 +1082,7 @@ vec3 discColourRaw(float r, float g, float mu) {      // 0.87.0: mu, the cosine 
     float c = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (c < 0.0) return vec3(0.0);
     c = min(c, float(uDN.y - 1) - 0.001);
-    int k = int(c);
-    vec3 col = mix(texelFetch(uDC, ivec2(k, 0), 0).rgb, texelFetch(uDC, ivec2(k + 1, 0), 0).rgb, c - float(k)) * uDT.y;
+    vec3 col = bbAt(c) * uDT.y;
     if (uAll > 0.0) col = allLight(col, uDT.y, T);
     return col * (limbOf(mu) / (fc * fc * fc * fc));
 }
@@ -1108,13 +1106,13 @@ void cardExposure(vec4 e, inout float inv, inout float lw) {
     if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
-vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; a channel past the white scales all three down (hue kept)
+vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
-    return m > 1.0 ? o / m : o;
+    return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;
 }
 vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? c / m : c; }   // (a colour brighter than the screen: scaled down, its hue kept)
 void main() {
@@ -1136,8 +1134,8 @@ void main() {
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
-    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : c * uBright * cover;
-    if (uDisc == 0 && uDebug != 2) { fragColor = vec4(back, 1.0); skyOut = vec4(decS(back), 1.0); return; }
+    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
+    if (uDisc == 0 && uDebug != 2) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); return; }
     vec4 A = A0, B = B0, Cs = C0;
     if (x <= 0.0) tableAt(1, -x, pe, chi, A, B, Cs);
     float rk[4];
@@ -1177,9 +1175,9 @@ void main() {
         tr *= 1.0 - cov;
     }
     if (uTone == 1) acc = toneRGB(accRaw, uLw);          // 0.70.0: Real: the curve (uDT.y is k here: L = k Y)
-    fragColor = vec4(encS(acc + tr * decS(back)), 1.0);
+    fragColor = vec4(encS(acc + tr * back), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
-    skyOut = vec4(tr * decS(back), 1.0);
+    skyOut = vec4(tr * back, 1.0);
 }
 )";
 
@@ -1225,13 +1223,13 @@ void cardExposure(vec4 e, inout float inv, inout float lw) {
     if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
-vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; a channel past the white scales all three down (hue kept)
+vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
-    return m > 1.0 ? o / m : o;
+    return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;
 }
 
 vec3 encS(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }   // IEC 61966-2-1
@@ -2850,7 +2848,6 @@ vec2 gasLight(float r, float phi, float te, float fe, float fp) {
 // the disc's own light before the white (lab.h discLook's rule, its sample points).
 static const char* const kKerrSkyMainPart = R"(
 uniform sampler2D uTex;
-uniform sampler2D uDC;
 uniform sampler2D uDF;
 uniform sampler2D uWhite;
 uniform mat3 uKs;
@@ -2877,13 +2874,13 @@ void cardExposure(vec4 e, inout float inv, inout float lw) {
     if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
-vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; a channel past the white scales all three down (hue kept)
+vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
-    return m > 1.0 ? o / m : o;
+    return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;
 }
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 discOut;
@@ -2912,8 +2909,7 @@ vec3 lightOfT(float T) {                              // 0.58.0: the light of a 
     float c = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (c < 0.0) return vec3(0.0);
     c = min(c, float(uDN.y - 1) - 0.001);
-    int k = int(c);
-    vec3 col = mix(texelFetch(uDC, ivec2(k, 0), 0).rgb, texelFetch(uDC, ivec2(k + 1, 0), 0).rgb, c - float(k));
+    vec3 col = bbAt(c);
     if (uAll > 0.0) col = allLight(col, 1.0, T);
     return col;
 }
@@ -2938,12 +2934,13 @@ vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? 
 uniform int uGasFoot;                                 // 0.81.0 (tests): 0 the streaks read with no footprint (as kLensFS's uGasFoot)
 void main() {
     discOut = vec4(0.0); skyOut = vec4(0.0); maskOut = vec4(0.0);
+    vec3 acc = vec3(0.0), accRaw = vec3(0.0), back = vec3(0.0);
+    float tr = 1.0, lw = uLw, cover = 0.0, x12 = 0.0;
     if (uMode == 12) {                                // 0.70.0: the camera curve on one colour from 10^-3 to 10^4 of it, even in log over the pass's pixels, at uLw
         float kk = (floor(gl_FragCoord.y) - uLP.y) * uLP.z + floor(gl_FragCoord.x) - uLP.x;
-        float x = pow(10.0, -3.0 + 7.0 * (kk + 0.5) / uLP.w);
-        fragColor = vec4(toneRGB(vec3(0.6, 0.9, 1.3) * x, uLw), x);
-        return;
-    }
+        x12 = pow(10.0, -3.0 + 7.0 * (kk + 0.5) / uLP.w);
+        accRaw = vec3(0.6, 0.9, 1.3) * x12;           // (0.99.0: through the picture's own toneRGB call at the end: one copy of it, kKerrSkyFS's size limit)
+    } else {                                          // (the picture and the other modes; not indented)
     if (uMode == 11) {                                // 0.58.0: the light of black bodies at 10^3 to 10^7 K, even in log T over the pass's pixels: (light, T)
         float kk = (floor(gl_FragCoord.y) - uLP.y) * uLP.z + floor(gl_FragCoord.x) - uLP.x;
         float T = pow(10.0, 3.0 + 4.0 * (kk + 0.5) / uLP.w);
@@ -2989,13 +2986,11 @@ void main() {
     ux.x -= floor(ux.x + 0.5); uy.x -= floor(uy.x + 0.5);
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
-    float cover = skyEnd && th <= PI ? clamp(xpx + 0.5, 0.0, 1.0) : 0.0;
-    vec3 back = uSky == 0 ? vec3(0.0) : c * uBright * cover;
-    if (uDisc == 0 && !probe) { fragColor = vec4(back, 1.0); skyOut = vec4(decS(back), 1.0); maskOut = vec4(cover); return; }
-    float inv = uDT.y, lw = uLw;                         // 0.70.0: a card's exposure with no light keeps the processor's (or the last good), never 1
+    cover = skyEnd && th <= PI ? clamp(xpx + 0.5, 0.0, 1.0) : 0.0;
+    back = uSky == 0 ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light, then the brightness and coverage
+    if (uDisc == 0 && !probe) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); maskOut = vec4(cover); return; }
+    float inv = uDT.y;                                   // 0.70.0: a card's exposure with no light keeps the processor's (or the last good), never 1
     if (uWhiteMode == 1) cardExposure(texelFetch(uWhite, ivec2(0, 0), 0), inv, lw);
-    vec3 acc = vec3(0.0), accRaw = vec3(0.0);
-    float tr = 1.0;
     for (int k = 0; k < 4; k++) {
         float w = fw[k];
         float cov = w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0);
@@ -3018,10 +3013,12 @@ void main() {
         accRaw += tr * cov * cr;
         tr *= 1.0 - cov;
     }
-    if (uTone == 1) acc = toneRGB(accRaw, lw);           // 0.70.0: Real: the pixel's light through the curve
-    fragColor = vec4(encS(acc + tr * decS(back)), 1.0);
+    }
+    if (uTone == 1 || uMode == 12) acc = toneRGB(accRaw, lw);   // 0.70.0: Real: the pixel's light through the curve
+    if (uMode == 12) { fragColor = vec4(acc, x12); return; }
+    fragColor = vec4(encS(acc + tr * back), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
-    skyOut = vec4(tr * decS(back), 1.0);
+    skyOut = vec4(tr * back, 1.0);
     maskOut = vec4(tr * cover);
 }
 )";

@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.0", "Black Hole Lab: brighter highlights, softer shadow edge, the spinning shadow's height",
+     "In the Real look, the hottest parts of a feeding black hole's disc, on the side coming towards you, now fade smoothly to white, as in an "
+     "over-exposed photo. Until now they were drawn a flat pale blue, darker than cooler and dimmer parts of the disc. The coolest parts of a disc keep "
+     "their true brightness: their deep red is no longer made brighter by the screen's limits. The disc's colours on the graphics card now match the "
+     "exact black-body colours within 0.05 % (until now up to half too bright for the coolest, faintest gas). The sky at the shadow's edge blends in true "
+     "light, so half-covered pixels are no longer too dark. A spinning black hole's shadow: the card's height is now its full height, from top to "
+     "bottom. Until now it measured the height through the hole's middle, which misses the top of a shadow pushed to one side (9 % low at the top spin "
+     "seen side-on)."},
     {"0.98.3", "Polish: the Sun's granules, grey mode, stars near a black hole, the Molecule Lab",
      "Orbit Lab: the Sun's surface shows broad bright granules with narrow dark lanes between them, like real convection cells (until now it drew bright "
      "points on a dark net). Its measured cell size, contrast and lifetime are unchanged. Grey mode keeps each colour's true brightness: it now works in "

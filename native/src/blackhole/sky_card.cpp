@@ -60,21 +60,6 @@ render::Renderer2D::LensSky skyProbeLens(const SkyCase& c) {
 
 Clump skyGasClump(const SkyCase& c) { Clump k; k.a = c.a; k.rc = std::clamp(8.0, c.rIn, c.rOut); k.init(); return k; }
 
-const std::vector<float>& cardColourTable(int& n, double& log0, double& dlog) {
-    static const int N = 512;
-    static const double l0 = std::log10(kTmin), dl = (std::log10(kTmax) - l0) / (N - 1);
-    static const std::vector<float> c = [] {
-        std::vector<float> v(3 * N);
-        for (int i = 0; i < N; i++) {
-            const auto l = blackBodyLinear(std::pow(10.0, l0 + i * dl));
-            for (int k = 0; k < 3; k++) v[3 * i + k] = static_cast<float>(l[k]);
-        }
-        return v;
-    }();
-    n = N; log0 = l0; dlog = dl;
-    return c;
-}
-
 void skyLightCompare(const std::vector<float>& P, int w, int h, SkyLight out[2]) {
     out[0] = out[1] = SkyLight{};
     if (P.size() < static_cast<std::size_t>(32) * w * h) return;
@@ -97,16 +82,17 @@ void skyLightCompare(const std::vector<float>& P, int w, int h, SkyLight out[2])
                 const int k = static_cast<int>(c);
                 const double f = c - k;
                 double ref[3], top = 0, D = 0;
+                const float* a = &tab[4 * static_cast<std::size_t>(k)];          // 0.99.0: (channels / Y, ln Y) per node (disc.h cardColourTable)
+                const double lnY = a[3] + f * (a[7] - a[3]), Y = std::exp(lnY), L = std::max(std::fabs(static_cast<double>(a[3])), std::fabs(static_cast<double>(a[7])));
                 for (int q = 0; q < 3; q++) {
-                    const double a = tab[3 * static_cast<std::size_t>(k) + q], b = tab[3 * static_cast<std::size_t>(k + 1) + q];
-                    ref[q] = a + f * (b - a);
+                    ref[q] = Y * (a[q] + f * (a[4 + q] - a[q]));
                     top = std::max(top, ref[q]);
-                    D = std::max(D, std::fabs(b - a));
+                    D = std::max(D, static_cast<double>(std::fabs(a[4 + q] - a[q])));
                 }
                 if (!(top > 0)) continue;
-                D /= top;
+                D = D * Y / top + std::fabs(a[7] - a[3]);
                 const double dc = (3 * ulpLn * lg + 4 * u * std::fabs(lnT * lg) + 2 * u * std::fabs(c * dl)) / dl;
-                double lim = D * dc + 3 * u;
+                double lim = D * dc + (7 + 5 * L) * u;
                 if (m == 1) {
                     const double y = kLumR * ref[0] + kLumG * ref[1] + kLumB * ref[2], q = T * ua, k4 = q * q * q * q / y;
                     for (double& v : ref) v *= k4;

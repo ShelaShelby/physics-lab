@@ -210,8 +210,16 @@ double visibleVsSun(double T) { return blackBodyXYZ(T)[1] / sunY(); }
 std::array<double, 3> blackBodyLinear(double T) {
     const std::array<double, 3> X = blackBodyXYZ(T);
     const cie::V3 l = cie::linearSrgb(cie::V3{X[0], X[1], X[2]});
-    const double ys = sunY();
-    return {std::max(0.0, l[0]) / ys, std::max(0.0, l[1]) / ys, std::max(0.0, l[2]) / ys};      // clipped at 0 as tools/star_colour.py
+    const double ys = sunY(), y = kLumR * l[0] + kLumG * l[1] + kLumB * l[2];
+    // 0.99.0: past the sRGB gamut (a cool black body's blue < 0, below about 1900 K) the colour moves straight towards D65 white (linear sRGB (y, y, y)) at
+    // its own luminance y, by the least that brings every channel to 0 or above (as cie::spectralLinear moves a line's colour towards D65, but keeping y).
+    // 0.55.1 to 0.98.3 clipped the channel at 0 (as tools/star_colour.py still does), which added light: +58 % at 300 K (testBlackHole0990).
+    double s = 0;
+    for (int k = 0; k < 3; k++) if (l[k] < 0 && y > 0) s = std::max(s, -l[k] / (y - l[k]));
+    if (!(y > 0)) return {0, 0, 0};
+    std::array<double, 3> o;
+    for (int k = 0; k < 3; k++) o[static_cast<std::size_t>(k)] = std::max(0.0, l[k] + s * (y - l[k])) / ys;
+    return o;
 }
 
 namespace {
@@ -253,6 +261,43 @@ std::array<double, 3> blackBodyLinearFast(double T) {
     std::array<double, 3> r;
     const double Y = std::exp(L.lnY[i] + f * (L.lnY[i + 1] - L.lnY[i]));
     for (int k = 0; k < 3; k++) r[k] = Y * (L.c[3 * i + k] + f * (L.c[3 * i + 3 + k] - L.c[3 * i + k]));
+    return r;
+}
+
+// 0.99.0: the card's colour table, as the CPU's (lightTable above): per node (the channels over Y, ln Y), Y = visibleVsSun(T); the shaders (kDiscLightPart
+// bbAt) take ln Y linearly and the channels over Y linearly between nodes, then exp(ln Y) times them. 2048 nodes even in log10 T from kTmin to kTmax: in
+// the Wien tail ln Y still bends against ln T (by about hc / (lambda k T)), so 512 nodes of this form were 0.51 % off at 304 K; 2048 nodes are 0.044 % at
+// worst (at 1899 K, the gamut's edge; tests/test_blackhole.cpp testBlackHole0990, limit 1e-3). (0.55.1 to 0.98.3: 512 nodes of the three channels
+// themselves, linear between them: 49 % too bright at 303 K.)
+const std::vector<float>& cardColourTable(int& n, double& log0, double& dlog) {
+    static const int N = 2048;
+    static const double l0 = std::log10(kTmin), dl = (std::log10(kTmax) - l0) / (N - 1);
+    static const std::vector<float> c = [] {
+        std::vector<float> v(4 * N);
+        for (int i = 0; i < N; i++) {
+            const double T = std::pow(10.0, l0 + i * dl), Y = visibleVsSun(T);
+            const auto l = blackBodyLinear(T);
+            for (int k = 0; k < 3; k++) v[4 * i + k] = static_cast<float>(Y > 0 ? l[static_cast<std::size_t>(k)] / Y : 0);
+            v[4 * i + 3] = static_cast<float>(Y > 0 ? std::max(std::log(Y), -87.0) : -87.0);   // (float: e^-87 is above its smallest normal)
+        }
+        return v;
+    }();
+    n = N; log0 = l0; dlog = dl;
+    return c;
+}
+std::array<double, 3> cardColour(double T) {
+    int n; double l0, dl;
+    const std::vector<float>& t = cardColourTable(n, l0, dl);
+    if (!(T > 0)) return {0, 0, 0};
+    double c = (std::log10(T) - l0) / dl;
+    if (c < 0) return {0, 0, 0};
+    c = std::min(c, n - 1 - 0.001);
+    const std::size_t k = static_cast<std::size_t>(c);
+    const double f = c - static_cast<double>(k);
+    const float* a = &t[4 * k];
+    const double Y = std::exp(a[3] + f * (a[7] - a[3]));
+    std::array<double, 3> r;
+    for (std::size_t q = 0; q < 3; q++) r[q] = Y * (a[q] + f * (a[4 + q] - a[q]));
     return r;
 }
 

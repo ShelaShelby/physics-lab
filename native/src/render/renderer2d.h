@@ -318,7 +318,7 @@ public:
         std::uint64_t gasVer = 0;
         const std::vector<float>* discU = nullptr;   // nT x (2 nS): rows side 0 then side 1
         const std::vector<float>* discP = nullptr;   // 2 nS
-        const std::vector<float>* discCol = nullptr; // 3 nC
+        const std::vector<float>* discCol = nullptr; // 4 nC (0.99.0: (R, G, B) / Y and ln Y per node, blackhole/disc.h cardColourTable)
         int discS = 0, discT = 0, discC = 0;
         double discS0 = 0, discDs0 = 0, discDs1 = 0, discXc = 0.1;
         std::uint64_t discVersion = 0, colVersion = 0;

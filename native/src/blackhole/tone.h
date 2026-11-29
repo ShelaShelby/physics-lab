@@ -15,7 +15,12 @@
 // the first disc image), so over the disc's light only (the sky and the shadow are not in it); delta = kToneDelta x the brightest sample (the paper gives
 // no number: we take 2^-14, so that the disc's parts fainter than 14 stops below its brightest count as that floor in the average, not as minus infinity);
 // L_white = the brightest sample's L (the paper's default). The curve acts on luminance only: each pixel keeps its chromaticity (the physics' colour ratios),
-// L_d / L scales its three linear channels alike, and a channel that then passes the screen's white scales the three down together (its hue kept, as before).
+// L_d / L scales its three linear channels alike.
+// THE GAMUT (0.99.0, our choice): a colour that then has a channel past the screen's white keeps its shown luminance L_d (capped at 1) and moves straight
+// towards D65 white, linear sRGB (1, 1, 1) at L_d, by the least that brings every channel to 1 or below: o' = L_d + t (o - L_d), t = (1 - L_d) / (max - L_d).
+// Its dominant wavelength (the line through the white) is kept, its saturation drops, and it reaches the white at L_white. So the shown luminance is
+// min(L_d, 1) for every colour: a brighter pixel is never shown darker, whatever its colour. (0.70.0 to 0.98.3 scaled the three channels down by the largest:
+// a hot Rayleigh-Jeans blue-white disc then stayed below half the white's luminance while cooler, dimmer parts reached the white.)
 // "Brighter or darker than automatic" (the manual exposure) multiplies a by 2^stops (photographic stops). The Film look does not use the curve.
 #pragma once
 
@@ -40,11 +45,14 @@ ToneExposure toneExposure(double logAvg, double yMax, double stops);
 // the same from the samples themselves (delta = kToneDelta x their largest)
 ToneExposure toneFromSamples(const std::vector<double>& Y, double stops);
 // one pixel: linear sRGB light in the disc's units (the Sun's surface) -> linear screen light 0..1 (before the sRGB encoding): its luminance through eq. (4),
-// its chromaticity kept, scaled down together when a channel passes 1
+// its chromaticity kept inside the gamut, towards the white at that luminance past it (THE GAMUT above)
 std::array<double, 3> toneRGB(const std::array<double, 3>& rgb, const ToneExposure& e);
 // the same on light already scaled by k (in L units), as the card has it
 std::array<double, 3> toneScaled(const std::array<double, 3>& c, double lw);
 // the luminance of linear sRGB (IEC 61966-2-1's Y row, as every shader of the lab)
 double lumaSrgb(const std::array<double, 3>& c);
+// 0.99.0: the sky behind a pixel in linear light, as kLensFS, kKerrFS and kKerrSkyFS lay it: the map's sRGB-encoded texel decoded (IEC 61966-2-1) first,
+// then times the sky's brightness and the pixel's covered part (0.55.0 to 0.98.3 multiplied the encoded value: half a pixel showed 0.5^2.2 of the light)
+std::array<double, 3> skyBehind(const std::array<double, 3>& texel, double bright, double cover);
 
 }  // namespace blackhole

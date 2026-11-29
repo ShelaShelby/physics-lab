@@ -42,9 +42,17 @@ std::array<double, 3> toneScaled(const std::array<double, 3>& c, double lw) {
     if (!(y > 0)) return {0, 0, 0};
     const double f = toneCurve(y, lw) / y;
     std::array<double, 3> o{c[0] * f, c[1] * f, c[2] * f};
-    const double m = std::max({o[0], o[1], o[2]});
-    if (m > 1) for (double& v : o) v /= m;
+    const double m = std::max({o[0], o[1], o[2]}), d = y * f;
+    if (!(m > 1)) return o;                                             // inside the screen's gamut: the chromaticity kept
+    if (d >= 1) return {1, 1, 1};                                       // at or past L_white: the white
+    const double t = (1 - d) / (m - d);                                 // past the gamut: straight towards D65 white (1, 1, 1) at the luminance d
+    for (double& v : o) v = d + t * (v - d);                            // (t < 1 is the largest share of the colour that keeps every channel <= 1)
     return o;
+}
+
+static double decS(double e) { return e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4); }
+std::array<double, 3> skyBehind(const std::array<double, 3>& t, double bright, double cover) {
+    return {decS(t[0]) * bright * cover, decS(t[1]) * bright * cover, decS(t[2]) * bright * cover};
 }
 
 std::array<double, 3> toneRGB(const std::array<double, 3>& rgb, const ToneExposure& e) {

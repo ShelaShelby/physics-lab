@@ -130,6 +130,8 @@ double sunTeff();                                   // orbit/sun_facts.h kSunTef
 // (lab.h discLook). Tested against the full sums.
 double visibleVsSunFast(double T);
 std::array<double, 3> blackBodyLinearFast(double T);
+const std::vector<float>& cardColourTable(int& n, double& log0, double& dlog);   // the card's 2048 nodes even in log10 T from kTmin to kTmax: (R, G, B) / Y, ln Y (0.99.0)
+std::array<double, 3> cardColour(double T);                                     // the shaders' lookup of that table, in double
 // 0.58.0, "All light" (lab.h Settings::allLight): the total light of all wavelengths. A black body at T (each face of the disc: sigma T^4 = F, PT (11b)) has
 // the intensity sigma T^4 / pi in every direction; seen with the shift g it is a black body at g T (Riazuelo (53)), so the observed total intensity is
 // g^4 sigma T^4 / pi = g^4 F / pi (L79 p. 234: "the observed bolometric flux F0 = Fs/(1+z)^4"; C75 (A9) is the g of a spinning hole, the same law: I_nu / nu^3 is
