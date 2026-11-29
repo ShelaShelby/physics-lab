@@ -222,6 +222,11 @@ double spinEmissionCos(const Settings& s, double th, double chi, double g, doubl
 // black body's eye's light at f T over T (vRatio; dmag = -2.5 log10 vRatio); its whole light by f^4 (boloRatio). f = 1: the catalogue's dot, unchanged.
 struct StarSeen { std::array<int, 3> rgb{0, 0, 0}; double vRatio = 1, boloRatio = 1, dmag = 0; };
 StarSeen starSeen(const std::array<int, 3>& rgb, double T, double f);
+// 0.98.3 (28 Nov review): a star image is drawn when its magnitude after the camera's shift is within the catalogue's faint end: mag + dmag <= kImageMagLimit.
+// The lens search (starImagesFast, SpinSky::images) is cut before the shift at kImageMagLimit - dmag, so an image brightened by the blueshift (dmag < 0)
+// is not dropped first (until 0.98.2 it was cut at kImageMagLimit before the shift).
+inline double imageLimitBeforeShift(double dmag) { return kImageMagLimit - dmag; }
+inline bool imageSeen(double mag, double dmag) { return mag + dmag <= kImageMagLimit; }
 // The picture's brightest part of the disc (sampled every `step` pixels): its visible brightness Y and its largest linear sRGB channel, both in units of the Sun's surface
 // (0.58.0: in All light (allLightOn) both are the total light against the Sun's surface's total light, disc.h bolometricVsSun)
 // 0.70.0: logAvg, Reinhard et al.'s log-average of the samples' Y (tone.h, delta = kToneDelta x brightY); k and lw: Real's exposure (L = k Y, the burn-out white

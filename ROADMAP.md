@@ -31,6 +31,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.
+- The Density surface is drawn in two passes since 0.98.3 (far side, then cloud and nuclei, then near side). A fold whose far side lies in front of a nucleus is still drawn behind it: sorting dots, nuclei and triangles together would fix it.
 - **fix**: the vibrating density is blended on the still molecule's fixed grid (Eulerian). A grid that moves with the nuclei needs the calculation at more phases (tools/make_vib_density.py).
 - **fix**: the Density cloud alone (Show: cloud) clips the nuclei's cores white. **source needed**: Bader et al. 1987 (JACS 109, 7968) for the surface's cut-off.
 - **source needed**: HCl's reference dipole 1.093 D looks like mu_e (mu_0 is 1.1086 D). Check what CCCBDB means.
@@ -50,6 +51,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - The umbra is drawn at the dark core of large spots (Maltby et al. 1986): Mathew et al. 2007 Table 2 gives the mean umbra against umbral radius at 676.8 nm (a size-dependent umbra needs its wavelength shape: **source needed**).
 - NASA's photo of the Sun: no download on Linux (no HTTP library in the build). The granulation's centre-to-limb change of contrast is not drawn (**source needed**).
 - **owner decides**: the brightest granules near the Sun's middle are past the screen's white and are clipped (the disc centre is set at the white since 0.85.0).
+- **source needed**: a measured intergranular lane width or granulation intensity histogram. The lanes' width (sun_surface.h kGranLane, 0.25 grid spacings since 0.98.3) is a drawing choice, and the pattern's skewness (-0.31) is not checked against data.
 - **source needed**: the Oort cloud model's inner part as numbers (its lean towards the ecliptic: Vokrouhlicky et al. 2019 give it only as Fig. 7). Duncan, Quinn & Tremaine 1987 (ADS refused: 500, 504). Until then the dots' directions are spread evenly (the card says so).
 - **source needed**: the Debrecen Photoheliographic Data (DPD, 1974 on) for the spots' layout inside each group (each spot's position and area). The row format is saved (0.96.0, data/sun/debrecen); the catalogue files (NOAA NCEI or fenyi.solarobs.unideb.hu) are not.
 - The sunspot groups turn as one body within the half day to the shown time; differential rotation and the spots' evolution are not drawn. NOAA's SRS after the last saved date needs a new fetch (the table ends 24 Nov 2026).

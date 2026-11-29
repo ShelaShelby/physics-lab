@@ -423,6 +423,52 @@ static void testMorseLevels() {
     }
 }
 
+// 0.98.3 (28 Nov review): the path at the dissociation energy itself (E = De, eps = 1: 0 / 0 until 0.98.2) and long after the bond broke (W t = 1000 with
+// E > De: cosh and sinh overflowed until 0.98.2). Written before the code. References: energy conservation E = (1/2) mu (dr/dt)^2 + V(r), the speed as
+// the path's derivative, continuity in E across De, and the far speed sqrt(2 (E - De) / mu).
+static void testMorseLimits0983() {
+    for (const char* id : {"H2", "N2", "O2", "HCl"}) {
+        const morse::Curve c = morse::curve(id);
+        const double w0 = 2 * kPi * kC * 100 * c.we, Tsc = 1 / (kC * 100 * c.we);
+        // E = De exactly
+        bool finite = true, grows = true;
+        double worstE = 0, worstD = 0, worstC = 0, last = -1;
+        for (int i = 0; i <= 200; i++) {
+            const double t = Tsc * i / 10.0, r = morse::bondAt(c, c.De, t), v = morse::speedAt(c, c.De, t);
+            if (!std::isfinite(r) || !std::isfinite(v)) { finite = false; continue; }
+            worstE = std::max(worstE, std::fabs(energyCm(c, r, v) - c.De) / c.De);
+            if (i > 0 && !(r > last)) grows = false;
+            last = r;
+            if (i % 20 == 5) {
+                const double h = Tsc * 1e-5, fd = (morse::bondAt(c, c.De, t + h) - morse::bondAt(c, c.De, t - h)) / (2 * h);
+                worstD = std::max(worstD, std::fabs(fd - v) / std::max(std::fabs(v), 1e-3 / Tsc));
+                // continuous in E: just above and just below De the path is the same to first order
+                for (const double e : {1 + 1e-9, 1 - 1e-9}) worstC = std::max(worstC, std::fabs(morse::bondAt(c, c.De * e, t) - r));
+            }
+        }
+        check(finite, std::string(id) + ": at E = De the path and speed are finite");
+        check(std::fabs(morse::bondAt(c, c.De, 0) - morse::motion(c, c.De).rIn) < 1e-12, std::string(id) + ": at E = De the path starts at the inner turning point");
+        check(worstE < 1e-9 && grows, std::string(id) + ": at E = De energy is kept and the bond only grows (worst " + f(worstE) + ")");
+        check(worstD < 1e-5, std::string(id) + ": at E = De the speed is the path's derivative (worst " + f(worstD) + ")");
+        check(worstC < 1e-6, std::string(id) + ": the path is continuous across E = De (worst " + f(worstC) + " A)");
+        // long after the bond broke: W t up to 1000
+        const double Ed = morse::dissociatedE(c), W = w0 * std::sqrt(Ed / c.De - 1);
+        const double vInf = std::sqrt(2 * (Ed - c.De) * kH * kC * 100 / (c.muU * kU)) * 1e10;
+        bool finFar = true;
+        double worstFarE = 0, worstFarD = 0;
+        for (const double x : {30.0, 39.9, 40.0, 40.1, 60.0, 300.0, 709.0, 711.0, 1000.0}) {
+            const double t = x / W, r = morse::bondAt(c, Ed, t), v = morse::speedAt(c, Ed, t);
+            if (!std::isfinite(r) || !std::isfinite(v)) { finFar = false; continue; }
+            worstFarE = std::max(worstFarE, std::fabs(energyCm(c, r, v) - Ed) / Ed);
+            const double h = 1e-4 / W, fd = (morse::bondAt(c, Ed, t + h) - morse::bondAt(c, Ed, t - h)) / (2 * h);
+            worstFarD = std::max(worstFarD, std::fabs(fd - v) / v);
+        }
+        check(finFar, std::string(id) + ": long after the bond broke (W t up to 1000) the path and speed are finite");
+        check(worstFarE < 1e-9 && worstFarD < 1e-5, std::string(id) + ": long after the bond broke energy is kept and the speed is the path's derivative (worst " + f(worstFarE) + ", " + f(worstFarD) + ")");
+        check(rel(morse::speedAt(c, Ed, 1000 / W), vInf, 1e-9), std::string(id) + ": at W t = 1000 the atoms fly apart at sqrt(2 (E - De) / mu)");
+    }
+}
+
 static void testMorseMotion() {
     for (const char* id : {"H2", "N2", "O2", "HCl"}) {
         const morse::Curve c = morse::curve(id);
@@ -763,6 +809,7 @@ int main() {
     testTurning();
     testMorseLevels();
     testMorseMotion();
+    testMorseLimits0983();
     testMorseMeasured();
     testMorseGap();
     std::printf("rotation_tests: %d checks, %d failed\n", g_checks, g_failed);

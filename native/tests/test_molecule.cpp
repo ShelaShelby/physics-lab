@@ -17,6 +17,7 @@
 
 #include "molecule/mol_cloud.h"
 #include "molecule/molecule.h"
+#include "molecule/molecule_view.h"
 #include "molecule/surface_draw.h"
 #include "render/shading.h"
 
@@ -642,7 +643,22 @@ static void testCloudNoDepthBias0981() {
     check(std::isfinite(inf.r) && std::isfinite(inf.g) && std::isfinite(inf.b), "surface: an infinite potential gets a finite colour");
 }
 
+// 0.98.3 (28 Nov review): Pause stops the molecule's turning as it stops the swing and the live motion (MoleculeLab::update). Written before the code:
+// until 0.98.2 the turning went on while paused.
+static void testRotationPause0983() {
+    MoleculeLab L;
+    L.set.mol = findId("HCl");
+    L.setTurning(true);
+    check(L.rotOn(), "pause0983: HCl turns");
+    const double a0 = L.rotAngle;
+    for (int i = 0; i < 10; i++) L.update(0.1, false, true);
+    check(L.rotAngle == a0, "pause0983: paused, the molecule does not turn");
+    for (int i = 0; i < 10; i++) L.update(0.1, false, false);
+    check(L.rotAngle != a0, "pause0983: running again, it turns");
+}
+
 int main() {
+    testRotationPause0983();
     testSurfaceLight();
     testCloudNoDepthBias0981();
     testDefaultViews0521();

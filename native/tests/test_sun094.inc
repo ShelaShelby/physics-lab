@@ -139,6 +139,33 @@ static void testSun094() {
             const double m = s / n, r = std::sqrt(s2 / n - m * m);
             say(std::fabs(m) < 0.005 && std::fabs(r - 1) < 0.005, "sun094 (c): the pattern has zero mean and unit rms at f = " + std::to_string(f) + ": " + std::to_string(m) + ", " + std::to_string(r));
         }
+        // 0.98.3 (28 Nov review): the cells' shape. Granules are broad bright cells, the intergranular lanes narrow and dark. So the bright end is a flat top
+        // (a share of the ball sits at the pattern's largest value) and the dark side is the long tail (skewness below 0). Minus F1 (until 0.98.2) failed both:
+        // its brightest points were the cones' tips (no flat top) and its skew was +0.06.
+        {
+            std::mt19937_64 r2(983);
+            std::normal_distribution<double> nd2;
+            const int n = 400000;
+            std::vector<double> g(static_cast<std::size_t>(n));
+            double gMax = -1e9, m = 0;
+            for (int i = 0; i < n; i++) {
+                double b[3] = {nd2(r2), nd2(r2), nd2(r2)};
+                const double l = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+                for (double& x : b) x /= l;
+                const render::GranTime t{static_cast<std::uint32_t>(i % 31), 0.0};
+                g[std::size_t(i)] = render::granAt(b, t);
+                gMax = std::max(gMax, g[std::size_t(i)]);
+                m += g[std::size_t(i)];
+            }
+            m /= n;
+            double m2 = 0, m3 = 0;
+            int top = 0, darkLane = 0;
+            for (const double x : g) { m2 += (x - m) * (x - m); m3 += (x - m) * (x - m) * (x - m); if (x > gMax - 1e-3) top++; if (x < m - 1.0) darkLane++; }
+            const double skew = (m3 / n) / std::pow(m2 / n, 1.5), topShare = double(top) / n, laneShare = double(darkLane) / n;
+            say(topShare > 0.2 && skew < -0.1 && laneShare < topShare,
+                "sun094 (c): bright flat-topped cells, narrow dark lanes: " + std::to_string(100 * topShare) + " % of the ball at the top value, " + std::to_string(100 * laneShare) +
+                " % more than one rms below the mean, skewness " + std::to_string(skew));
+        }
         // the spatial spectrum on a patch at the disc centre, 512 x 512 points over 48 Mm, 8 patterns: the power per ring of wavenumber (smoothed over +-6 rings,
         // +-15 % at the peak: the pattern's peak is broad) peaks at the measured 1.2 Mm
         {
@@ -236,8 +263,10 @@ static void testSun094() {
         check(render::granFade(1.0 / 3) == 1 && render::granFade(1.0 / 1.5) == 0 && render::granFade(1.0 / 2.25) > 0.4 && render::granFade(1.0 / 2.25) < 0.6, "sun094 (c): the grain fades from 3 to 1.5 pixels a cell");
         const std::string fs = render::kPlanetFS;
         char cs[64];
-        std::snprintf(cs, sizeof cs, "(%.5f - granRaw(q, k + 1u)) / %.5f", render::kGranMean, render::kGranRms);
-        check(fs.find(cs) != std::string::npos && fs.find("granRaw(q, k + 1u)") != std::string::npos && fs.find("uint pcgHash(uint v)") != std::string::npos,
+        std::snprintf(cs, sizeof cs, "(granCell(q, k + 1u) - %.5f) / %.5f", render::kGranMean, render::kGranRms);
+        char lane[64];
+        std::snprintf(lane, sizeof lane, "smoothstep(0.0, %.2f, f2 - f1)", render::kGranLane);   // 0.98.3: the cells' value, the same in both
+        check(fs.find(cs) != std::string::npos && fs.find(lane) != std::string::npos && fs.find("uint pcgHash(uint v)") != std::string::npos,
               "sun094 (c): kPlanetFS draws the same pattern with the same mean and rms (" + std::string(cs) + ")");
     }
     // ---- (d) the photo ----

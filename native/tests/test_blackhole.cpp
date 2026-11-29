@@ -747,6 +747,45 @@ static void testStarsFast() {
     }
 }
 
+// 0.98.3 (28 Nov review): the star images are cut by their magnitude AFTER the camera's blueshift (lab.h imageLimitBeforeShift, imageSeen). Written before the code.
+// Until 0.98.2 the lens search cut the images at kImageMagLimit before the shift, so a faint second image brightened by the camera's blueshift below the
+// limit was dropped. Reference: the cut as stated (mag + dmag <= kImageMagLimit), the camera's shift at 3M (hoverBlueshift, tested against Riazuelo above)
+// and starSeen's dmag (tested above).
+static void testStarCutAfterShift0983() {
+    const orbit::Sky& S = orbit::skyData();
+    const Vec3 hole = S.galCentre;
+    const double rO = 3.0;
+    LensTable T(rO);
+    const int bucket = 6;
+    const StarSeen sn = starSeen(S.colours[std::size_t(bucket)], orbit::bvTemperatureK(orbit::bucketBV(bucket)), hoverBlueshift(rO));
+    check(sn.dmag < -0.3, "cut after the shift: at 3M the camera's blueshift brightens a star (dmag " + f(sn.dmag) + ")");
+    // a direction 60 degrees from the hole's
+    const Vec3 er = hole * -1.0, c0 = cross(er, std::fabs(er.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}), side = c0 * (1 / length(c0));
+    const double chi = 60 * kPi / 180;
+    const Vec3 dir = er * std::cos(chi) + side * std::sin(chi);
+    std::vector<StarImage> all;
+    starImagesFast(T, hole, dir, 0.0, 99.0, all);
+    check(all.size() >= 2, "cut after the shift: the star has a second image (" + f(double(all.size())) + ")");
+    if (all.size() < 2) return;
+    // the star's magnitude so that its second image is fainter than the limit before the shift and brighter after it
+    const double m1 = all[1].mag, M = kImageMagLimit - m1 - sn.dmag / 2;
+    std::vector<StarImage> before, after;
+    starImagesFast(T, hole, dir, M, kImageMagLimit, before);
+    starImagesFast(T, hole, dir, M, imageLimitBeforeShift(sn.dmag), after);
+    check(before.size() == 1, "cut after the shift: the old cut (before the shift) drops the second image (" + f(double(before.size())) + " images)");
+    check(after.size() >= 2 && imageSeen(after[1].mag, sn.dmag) && !(after[1].mag <= kImageMagLimit),
+          "cut after the shift: the second image, " + f(M + m1) + " before the shift and " + f(M + m1 + sn.dmag) + " after, is kept");
+    bool allSeen = true;
+    for (std::size_t j = 1; j < after.size(); j++) allSeen = allSeen && imageSeen(after[j].mag, sn.dmag);
+    check(allSeen, "cut after the shift: every higher image kept is within the limit after the shift");
+    // a redshift (dmag > 0) cuts sooner: the same images as cutting the shifted magnitudes
+    std::vector<StarImage> red;
+    starImagesFast(T, hole, dir, M + sn.dmag, imageLimitBeforeShift(-sn.dmag), red);
+    bool same = true;
+    for (std::size_t j = 1; j < red.size(); j++) same = same && imageSeen(red[j].mag, -sn.dmag);
+    check(same && red.size() == 1, "cut after the shift: a redshift cuts the faint second image (" + f(double(red.size())) + " images)");
+}
+
 // The readout's camera numbers. Riazuelo 2019 Fig. 20 caption: z_grav ~ -0.293, -0.423, -0.553 at 4M, 3M, 2.5M (as testShift); the clock runs at 1 + z
 // (the lapse), the light arrives (1 + z)^-1 bluer and (1 + z)^-4 brighter. Half the sky at the photon orbit (Riazuelo Fig. 20; Perlick & Tsupko (7): 90 degrees).
 static void testCameraNumbers() {
@@ -4496,6 +4535,7 @@ int main() {
     testPhotonOrbitCamera();
     testHoleView();
     testStarsFast();
+    testStarCutAfterShift0983();
     testCameraNumbers();
     testLabSettings();
     testDiscFlux();

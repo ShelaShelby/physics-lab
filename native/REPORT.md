@@ -1,21 +1,22 @@
-# 0.98.2: benchporkchop stall, Kerr ray fixes, Zeeman and 3j guards, Orbit Lab moons, rings, comet dust (29 Nov 2026)
+# 0.98.3: Sun granulation cells, linear grey mode, Black Hole star cut, Molecule Lab edge cases (29 Nov 2026)
 
 ## What changed
-- Benchmark: response.lab_switch.blackhole_orbit shows the Orbit Lab first in its preparation until it is finished (card lines checked, up to 60 s), then the Black Hole Lab, then the timed switch. PLBENCH-PREP prints how long. check_6b.py benchporkchop prints every PLBENCH-WAIT and PLBENCH-PREP line when it fails.
-- Black Hole: mino.cpp minoMuMax gives the true polar turning point for vortical rays (q < 0) and avoids the cancellation for q > 0, c3 < 0. rootsOf takes w = 0 at z = 0 (B = 0: exact there, A²/4 = C), and g0 = 0 where both of its parts are 0. The same two guards are in kKerrSkyFS (101112 of 101201 bytes). traceClosed times the moving gas at the surface hit tauS. readout gives photonOrbit(spin, true), also shown in the distance caption.
-- Atom: Zeeman Mode::Linear keeps each state on its own level past a crossing. threeJ returns 0 for j < 0 and for j - m not whole. diracOnNote uses defaultN(Z).
-- Orbit: moon rings are each moon's Kepler ellipse with the planet at the focus (Earth's Moon: kepler.h ellipseAxes from ELP's place and velocity, GM from JPL; the 13 big moons: moon_sats.h satEllipse; the rest: their table's e). Rings at 1 to 3 px use the real IAU pole and Sun elevation (spin.h ringSunSine). Alpha Centauri's sky follows True sunlight (exposure as at 1 au).
-- Comet grains (comet_tail.cpp propagate and kGrainsCS): Newton kept in a bracket [0, B], a hyperbolic start (Vallado's KEPLER), halving when a step leaves it. cosh and sinh stay finite.
+- Sun (sun_surface.h granCell, kPlanetFS, planet_picture.cpp): the pattern is smoothstep(0, 0.25, F2 - F1), not minus F1. Granules are flat-topped bright cells with dark lanes. Mean 0.59977 and rms 0.39023 measured over 16e6 points (two seeds). Spectrum peak 1.08 grid spacings (5 runs: 1.055 to 1.098), so the grid is 1.11 Mm. The lane width 0.25 is a drawing choice, said in the app text.
+- Grey mode (kGrayFS, twin shading.h greyOf): sRGB decode, IEC 61966-2-1 luminance in linear light, encode. It used the weights on encoded values.
+- Black Hole (lab.h imageLimitBeforeShift, imageSeen): star images are cut by magnitude after the camera's shift. Spin 0 passes kImageMagLimit - dmag to starImagesFast. A spinning hole cuts each image after its own shift.
+- Morse (morse.cpp unboundLog): E >= De uses Q = 1/(1+s) + (s/2)(w0 t)^2 (sinh h / h)^2, in logarithms for h >= 20. E = De is the parabolic path. Speeds and paths stay finite at W t = 1000. Pause now stops the rotation (molecule_view.h).
+- Density surface: two passes of the same sorted list. The far side is drawn before the cloud and nuclei, the near side after. kSurfaceVS drops a side with alpha 0 (three corners on one point). The CPU path skips it.
 
 ## Tests run
-- New checks, each failed on the 0.98.1 libraries (scratch runs): nearPole missed (q = -0.81), B = 0 roots NaN, photon orbit 3 at spin 0.9, 474 of 474 moving-gas hits off the surface, 6 of 12 sungrazer grains NaN, Zeeman shift off by 1.37 cm-1, 3j(1 ½ ½; ½ -½ 0) = 0.408, 7 of 110 Dirac notes off. ringslant at 2.65 px: mu0 0.34 (real 0.134) on 0.98.1.
-- Now: blackhole 12 new checks, atom 12434, orbit 3213 checks, all passed. `check.sh job`: 18 quick tests and ui_smoke passed.
-- By hand: check_shaders.py (all compile), vk_cards, check_6b.py benchporkchop (2 checks: switch 2.0-2.1 ms, the Orbit Lab first for 0.3 s), check_orbit_ui.py ringslant (7, one new), check_blackhole.py sky (26) passed.
-- Hardware: run pc_tests.ps1 on the owner's PC on the 0.98.2 release (kKerrSkyFS and kGrainsCS changed).
+- New, all failed on 0.98.2 (or did not build there: new functions): Morse E = De and W t = 1000 (16 checks failed), pause0983 failed, sun094 flat top and skew (minus F1: 0 % at the top, skew +0.06), grey0983, starCutAfterShift0983.
+- Now: orbit 3218, blackhole 1259, molecule 660, rotation 590 checks, 0 failed. `check.sh job`: 18 quick tests and ui_smoke passed.
+- By hand: check_5t.py grey (130), check_molecule.py cardsurface (9, card = processor to the pixel), check_orbit_ui.py sun094 (19; GPU against CPU: 0.30 % and 0.60 % of pixels over 8 levels, limit 1 %), check_blackhole.py open, light, distance, spin, realest (43) passed.
+- Hardware: run pc_tests.ps1 on the owner's PC on the 0.98.3 release (kPlanetFS, kGrayFS and kSurfaceVS changed; the surface is drawn in two passes: orbit.sun_surface and molecule.vib_density show the cost).
 
 ## Not done
-- The CI stall still does not reproduce here (1 core, LP_NUM_THREADS=1: 3-7 ms). The fix makes the one-time Orbit Lab work preparation. GitHub ui-1 confirms it (ROADMAP).
-- kKerrSkyFS still times the moving gas at the plane's crossing: it needs the polar G at a general Mino time, with 89 bytes of room (ROADMAP). The ray lambda = a, eta = 0 (R = r^4) stays Lost (ROADMAP).
+- The granulation's skew is not checked against observations: no saved intensity histogram (ROADMAP, source needed). The job asked for positive skew. Broad bright cells with narrow dark lanes give negative skew (-0.31), so the test asks for skew below 0.
+- The Morse tests are in test_rotation.cpp next to the other Morse tests, not test_molecule.cpp. The pause test is in test_molecule.cpp.
+- A fold of the surface in front of a nucleus is still drawn behind it (ROADMAP).
 
 ## References changed on purpose
-- None. The moon rings test needs e > 0 only in the 1800-2100 fit: JPL's mean-element table prints e = 0 for Deimos, Triton and Charon.
+- sun094 (c): kGranMean 0.52047 to 0.59977, kGranRms 0.17230 to 0.39023, kGranPeakSpacings 1.778 to 1.08 (the new pattern's own measured values). The kPlanetFS text check now looks for granCell and the smoothstep.

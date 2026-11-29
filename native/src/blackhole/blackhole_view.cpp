@@ -716,7 +716,8 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
             for (int k = c * kStarChunk; k < std::min(nStar, (c + 1) * kStarChunk); k++) {
                 const orbit::SkyStar& st = all[static_cast<std::size_t>(k)];
                 sc.clear();
-                if (s.bend) starImagesFast(*table_, hole, st.dir, st.mag, kImageMagLimit, sc);
+                const double dmag = seen[std::size_t(std::clamp(st.bucket, 0, orbit::kSkyColourBuckets - 1))].dmag;   // 0.98.3: cut after the camera's shift
+                if (s.bend) starImagesFast(*table_, hole, st.dir, st.mag, imageLimitBeforeShift(dmag), sc);
                 else sc.push_back({st.dir, 1.0, st.mag, 0, 0});
                 for (const StarImage& im : sc) {
                     double X, Y;
@@ -847,12 +848,12 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
                 for (const SpinImage& im : sc) {
                     if (!(im.mag > 0)) continue;
                     const double mag = st.mag - 2.5 * std::log10(im.mag);
-                    if (mag > kImageMagLimit) continue;
+                    const double fb = shifts ? heldCameraShift(s, spin_->lookup(im.psi, im.chi).b) : 1.0;     // 0.84.0: this image's ray's own b
+                    if (!imageSeen(mag, starSeenBucket(st.bucket, fb).dmag)) continue;                           // 0.98.3: cut after this image's own shift
                     const Vec3 N = lookAt(im.psi, im.chi), dir = er * N.x + et * N.y + ep * N.z;
                     double X, Y;
                     if (!viewScreen(v, dir, X, Y) || X < -10 || X > W + 10 || Y < -10 || Y > H + 10) continue;
                     const bool behind = disc && !skyEngine_ && spinPixel(s, v, X, Y, false).hit.order >= 0;   // behind the opaque disc (0.56.0: the card's own disc hides it)
-                    const double fb = shifts ? heldCameraShift(s, spin_->lookup(im.psi, im.chi).b) : 1.0;     // 0.84.0: this image's ray's own b
                     out.push_back({X, Y, mag, k, 0, behind, fb});
                 }
             }

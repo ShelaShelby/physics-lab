@@ -354,12 +354,19 @@ out vec4 fragColor;
 void main() { fragColor = texture(uTex, vUV); }
 )";
 
-// The grey pass: the picture's colours turned into their brightness (CSS grayscale(1) uses these weights)
+// The grey pass: the picture's colours turned into their brightness. 0.98.3 (28 Nov review): the picture holds sRGB-encoded values (read through its UNORM
+// view), so they are decoded, weighed by IEC 61966-2-1's luminance row in linear light, and encoded again (C++ twin render/shading.h greyOf).
 static const char* const kGrayFS = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D uTex;
 out vec4 fragColor;
-void main() { vec4 c = texture(uTex, vUV); float y = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); fragColor = vec4(vec3(y), c.a); }
+vec3 srgbDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 srgbEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+void main() {
+    vec4 c = texture(uTex, vUV);
+    float y = dot(srgbDecode(c.rgb), vec3(0.2126, 0.7152, 0.0722));
+    fragColor = vec4(srgbEncode(vec3(y)), c.a);
+}
 )";
 
 // A turning planet: each pixel of the disc -> a point on the ball -> latitude and longitude on the
@@ -419,13 +426,14 @@ vec3 srgbEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * 
 // Gauss-Legendre over the cut circles, t from 0 to pi with r = r0 + (r1 - r0)(1 - cos t) / 2; the whole circles exactly).
 const float GLX[8] = float[8](0.0950125098, 0.2816035508, 0.4580167777, 0.6178762444, 0.7554044084, 0.8656312024, 0.9445750231, 0.9894009350);
 const float GLW[8] = float[8](0.1894506105, 0.1826034150, 0.1691565194, 0.1495959888, 0.1246289713, 0.0951585117, 0.0622535239, 0.0271524594);
-// 0.94.0: the granulation pattern; C++ twin render/sun_surface.h pcgHash, granRaw
+// 0.94.0: the granulation pattern; C++ twin render/sun_surface.h pcgHash, granCell (0.98.3: the cells' value smoothstep(0, 0.25, F2 - F1), not minus F1)
 uint pcgHash(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
-float granRaw(vec3 qIn, uint k) {
+float granCell(vec3 qIn, uint k) {
     uint hk = pcgHash(k);
     vec3 q = qIn + vec3(float(pcgHash(hk + 1u)), float(pcgHash(hk + 2u)), float(pcgHash(hk + 3u))) * (1.0 / 4294967296.0);   // the pattern's own grid offset
     vec3 fq = floor(q);
     float f1 = 9.0;
+    float f2 = 9.0;
     for (int dz = -1; dz <= 1; dz++)
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++) {
@@ -435,9 +443,10 @@ float granRaw(vec3 qIn, uint k) {
                 uint h3 = pcgHash(h2);
                 vec3 p = c + vec3(float(h), float(h2), float(h3)) * (1.0 / 4294967296.0);
                 float d = length(q - p);
+                f2 = min(f2, max(f1, d));
                 f1 = min(f1, d);
             }
-    return f1;
+    return smoothstep(0.0, 0.25, f2 - f1);
 }
 vec3 limbP(float mu) { vec3 p = vec3(0.0); float m = 1.0; for (int n = 0; n < 6; n++) { p += uLimb[n] * m; m *= mu; } return p; }
 vec3 limbFlux() { vec3 f = vec3(0.0); for (int n = 0; n < 6; n++) f += 2.0 * uLimb[n] / float(n + 2); return f; }
@@ -554,7 +563,7 @@ void main() {
                 vec3 q = b * uGran.x;
                 uint k = uint(uGranK);
                 float a = 1.5707963 * uGran.y;
-                g = cos(a) * (0.52047 - granRaw(q, k)) / 0.17230 + sin(a) * (0.52047 - granRaw(q, k + 1u)) / 0.17230;
+                g = cos(a) * (granCell(q, k) - 0.59977) / 0.39023 + sin(a) * (granCell(q, k + 1u) - 0.59977) / 0.39023;
             }
         }
         vec3 drawn = (vec3(1.0) + A * g * (1.0 - cover) * uGranC) * f;
@@ -4319,6 +4328,7 @@ void main() {
     vec4 col = vert[2u * me + 1u];
     col.a = ex < 0.0 ? uAlpha.x : uAlpha.y;
     vec2 pos = vert[2u * me].xy;
+    if (col.a <= 0.0) pos = vec2(-8.0);   // 0.98.3: a side drawn with alpha 0 is left out (its three corners on one point outside the picture: no pixels)
     vUV = vec2(0.0); vColor = col; vParam = vec4(0.0);
     gl_Position = vec4(pos.x / uSize.x * 2.0 - 1.0, 1.0 - pos.y / uSize.y * 2.0, 0.0, 1.0);
 }

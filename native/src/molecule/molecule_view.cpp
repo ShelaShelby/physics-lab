@@ -253,6 +253,52 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
     const double px = L.set.cam.panX, py = L.set.cam.panY;
     const render::Color accent{theme.accent.r, theme.accent.g, theme.accent.b, 1};
     const bool light = theme.light;
+    // 3. the density surface: translucent, lit, coloured by the potential; triangles far to near (painter's order: the renderer has no depth buffer). The order is
+    // worked out again only when the view or the surface changed. 0.98.3 (28 Nov review): drawn in two passes of that order, the faces turned away from the
+    // viewer (the far side) before the cloud and the nuclei, the faces turned to the viewer after them, so the surface wraps round them. Approximation: a
+    // fold of the surface whose far-side faces lie in front of a nucleus is still drawn behind it (the cloud and the nuclei are not sorted with the triangles).
+    const dens::Mesh& M = rc.mesh;
+    const std::size_t nt = M.tri.size() / 3;
+    const render::Color plain = light ? render::Color{0.62f, 0.68f, 0.78f, 1} : render::Color{0.80f, 0.84f, 0.90f, 1};
+    const float aFront = light ? 0.62f : 0.60f, aBack = light ? 0.15f : 0.15f;   // translucent, so the cloud shows through; the far (inner) side fainter, so the near side reads as the surface
+    stats_.surfaceCard = false;
+    int surfWay = L.set.realShow == 1 ? -1 : 0;               // -1 not drawn, 0 not chosen yet, 1 the card, 2 the processor
+    const auto surfacePass = [&](bool front) {
+        if (surfWay < 0) return;
+        if (surfWay <= 1 && surfCard) {                       // 0.68.0: turned, coloured, sorted and drawn by the card (molecule/surface_check.h); the surface sent once
+            render::SurfaceDraw d;
+            if (rc.meshVib && rc.meshMade) d.make = &rc.made;     // 0.90.0: the vibrating surface made there too
+            d.mesh.rev = rc.meshEpoch; d.mesh.p = M.p.data(); d.mesh.nrm = M.n.data(); d.mesh.value = M.value.data(); d.mesh.tri = M.tri.data();
+            d.mesh.nv = static_cast<int>(M.p.size() / 3); d.mesh.nt = static_cast<int>(nt);
+            d.view = surfaceView(R, px, py, cx, cy, s, L.set.realPot, rc.potRange, plain, front ? aFront : 0.0f, front ? 0.0f : aBack);   // (alpha 0: that side is left out)
+            if (r.surface(d)) { surfWay = 1; stats_.surfaceCard = true; stats_.surfaceMade = d.make != nullptr; stats_.triangles = d.make ? -1 : static_cast<int>(nt); return; }
+        }
+        if (rc.meshVib && rc.meshMade) { L.real.vibOnCard = false; surfWay = -1; return; }   // (0.90.0: the card did not take it this frame: the processor makes it from the next)
+        if (surfWay != 2) {
+            surfWay = 2;
+            const double cam[14] = {R[0], R[1], R[2], R[3], R[4], R[5], R[6], R[7], R[8], px, py, cx, cy, s};
+            bool same = lastRev_ == rc.revision && surf_.sx.size() == M.p.size() / 3;
+            for (int i = 0; i < 14 && same; i++) same = cam[i] == lastCam_[i];
+            if (!same) {
+                surfacePlace(M, R, px, py, cx, cy, s, surf_);
+                for (int i = 0; i < 14; i++) lastCam_[i] = cam[i];
+                lastRev_ = rc.revision;
+                stats_.resorted = true;
+            }
+            surfaceColours(M, R, L.set.realPot, rc.potRange, plain, surf_);
+        }
+        for (const int t : surf_.order) {
+            const int a = M.tri[3 * static_cast<std::size_t>(t)], b = M.tri[3 * static_cast<std::size_t>(t) + 1], c = M.tri[3 * static_cast<std::size_t>(t) + 2];
+            const float al = surfaceAlpha(surf_, a, b, c, front ? aFront : 0.0f, front ? 0.0f : aBack);
+            if (!(al > 0)) continue;                          // (the other side's pass)
+            render::Color ca = surf_.vc[std::size_t(a)], cb = surf_.vc[std::size_t(b)], cc = surf_.vc[std::size_t(c)];
+            ca.a = cb.a = cc.a = al;
+            r.triangle(surf_.sx[std::size_t(a)], surf_.sy[std::size_t(a)], ca, surf_.sx[std::size_t(b)], surf_.sy[std::size_t(b)], cb, surf_.sx[std::size_t(c)], surf_.sy[std::size_t(c)], cc);
+        }
+        stats_.triangles = static_cast<int>(nt);
+    };
+    // 3a. the surface's back faces, behind the cloud and the nuclei
+    surfacePass(false);
     // 1. the cloud: the Atom Lab's Cloud 3D Glow dots (atom/cloud_dots.h glowBlobs): far dots smaller and fainter, near ones larger and brighter; light adds up on a dark page
     if (L.set.realShow != 2) {
         const std::vector<float>& dots = *rc.activeDots;
@@ -300,7 +346,7 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
             }
         }
     }
-    // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. Drawn before the surface, so they show through it
+    // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. 0.98.3: drawn between the surface's back and front faces
     blobs_.clear();
     for (std::size_t i = 0; i < m.atoms.size(); i++) {
         const Proj& p = proj_[i];
@@ -320,41 +366,8 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
     }
     stats_.blobs = static_cast<int>(blobs_.size()) + stats_.dots;
     r.blobs(blobs_.data(), static_cast<int>(blobs_.size()));
-    if (L.set.realShow == 1) return;
-    // 3. the density surface: translucent, lit, coloured by the potential; triangles far to near (painter's order: the renderer has no depth buffer). The order is
-    // worked out again only when the view or the surface changed. Approximation: the surface as a whole is drawn over the cloud and the nuclei (they are not sorted together)
-    const dens::Mesh& M = rc.mesh;
-    const std::size_t nt = M.tri.size() / 3;
-    const render::Color plain = light ? render::Color{0.62f, 0.68f, 0.78f, 1} : render::Color{0.80f, 0.84f, 0.90f, 1};
-    const float aFront = light ? 0.62f : 0.60f, aBack = light ? 0.15f : 0.15f;   // translucent, so the cloud shows through; the far (inner) side fainter, so the near side reads as the surface
-    stats_.surfaceCard = false;
-    if (surfCard) {                                           // 0.68.0: turned, coloured, sorted and drawn by the card (molecule/surface_check.h); the surface sent once
-        render::SurfaceDraw d;
-        if (rc.meshVib && rc.meshMade) d.make = &rc.made;     // 0.90.0: the vibrating surface made there too
-        d.mesh.rev = rc.meshEpoch; d.mesh.p = M.p.data(); d.mesh.nrm = M.n.data(); d.mesh.value = M.value.data(); d.mesh.tri = M.tri.data();
-        d.mesh.nv = static_cast<int>(M.p.size() / 3); d.mesh.nt = static_cast<int>(nt);
-        d.view = surfaceView(R, px, py, cx, cy, s, L.set.realPot, rc.potRange, plain, aFront, aBack);
-        if (r.surface(d)) { stats_.surfaceCard = true; stats_.surfaceMade = d.make != nullptr; stats_.triangles = d.make ? -1 : static_cast<int>(nt); return; }
-    }
-    if (rc.meshVib && rc.meshMade) { L.real.vibOnCard = false; return; }   // (0.90.0: the card did not take it this frame: the processor makes it from the next)
-    const double cam[14] = {R[0], R[1], R[2], R[3], R[4], R[5], R[6], R[7], R[8], px, py, cx, cy, s};
-    bool same = lastRev_ == rc.revision && surf_.sx.size() == M.p.size() / 3;
-    for (int i = 0; i < 14 && same; i++) same = cam[i] == lastCam_[i];
-    if (!same) {
-        surfacePlace(M, R, px, py, cx, cy, s, surf_);
-        for (int i = 0; i < 14; i++) lastCam_[i] = cam[i];
-        lastRev_ = rc.revision;
-        stats_.resorted = true;
-    }
-    surfaceColours(M, R, L.set.realPot, rc.potRange, plain, surf_);
-    for (const int t : surf_.order) {
-        const int a = M.tri[3 * static_cast<std::size_t>(t)], b = M.tri[3 * static_cast<std::size_t>(t) + 1], c = M.tri[3 * static_cast<std::size_t>(t) + 2];
-        const float al = surfaceAlpha(surf_, a, b, c, aFront, aBack);
-        render::Color ca = surf_.vc[std::size_t(a)], cb = surf_.vc[std::size_t(b)], cc = surf_.vc[std::size_t(c)];
-        ca.a = cb.a = cc.a = al;
-        r.triangle(surf_.sx[std::size_t(a)], surf_.sy[std::size_t(a)], ca, surf_.sx[std::size_t(b)], surf_.sy[std::size_t(b)], cb, surf_.sx[std::size_t(c)], surf_.sy[std::size_t(c)], cc);
-    }
-    stats_.triangles = static_cast<int>(nt);
+    // 3b. the surface's front faces, over the cloud and the nuclei
+    surfacePass(true);
 }
 
 }  // namespace molecule

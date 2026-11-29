@@ -206,9 +206,9 @@ struct MoleculeLab {
             }
             moveVib();
         }
-        if (rotOn()) {                           // 0.53: the turning, at its slowed-down classical rate; Reduced motion holds it
+        if (rotOn()) {                           // 0.53: the turning, at its slowed-down classical rate; Reduced motion holds it (0.98.3: Pause too, as the swing)
             const double T = rot::screenTurnS(rotor(), rotLevel());
-            if (!reducedMotion && T > 0 && dt > 0 && dt < 0.25) rotAngle = std::fmod(rotAngle + 2 * 3.14159265358979323846 * dt / T, 2 * 3.14159265358979323846);
+            if (!reducedMotion && !paused && T > 0 && dt > 0 && dt < 0.25) rotAngle = std::fmod(rotAngle + 2 * 3.14159265358979323846 * dt / T, 2 * 3.14159265358979323846);
             moveRot();
         }
         if (liveOn()) {                          // 0.29: every mode at its slowed-down true speed; Reduced motion holds one moment

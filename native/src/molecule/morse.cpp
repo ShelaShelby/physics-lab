@@ -1,5 +1,6 @@
 #include "molecule/morse.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include <cmath>
@@ -131,6 +132,16 @@ Motion motion(const Curve& c, double E) {
     }
     return m;
 }
+// 0.98.3 (28 Nov review): ln Q for E >= De, Q = (s cosh x - 1) / (eps - 1), x = W t, W = w0 sqrt(eps - 1), s = sqrt(eps). Written without the 0 / 0 at
+// eps = 1 and without cosh overflowing for large x. With s cosh x - 1 = (s - 1) + 2 s sinh^2(x / 2) and s - 1 = (eps - 1) / (s + 1):
+// Q = 1 / (1 + s) + (s / 2) (w0 t)^2 (sinh(h) / h)^2, h = x / 2. At eps = 1 (h = 0) this is the parabolic path Q = (1 + (w0 t)^2) / 2.
+// For h >= 20 the second term is taken in logarithms: ln sinh h = h - ln 2 + ln(1 - e^(-2h)).
+static double unboundLog(double s, double eps, double w0, double t) {
+    const double A = 1 / (1 + s), u = std::fabs(w0 * t), h = 0.5 * w0 * std::sqrt(std::max(eps - 1, 0.0)) * std::fabs(t);
+    if (h < 20) { const double sc = h > 0 ? std::sinh(h) / h : 1.0; return std::log(A + 0.5 * s * u * u * sc * sc); }
+    const double lnB = std::log(0.5 * s) + 2 * std::log(u) + 2 * (h - std::log(2 * h) + std::log1p(-std::exp(-2 * h)));
+    return lnB + std::log1p(A * std::exp(-lnB));
+}
 double bondAt(const Curve& c, double E, double t) {
     const double eps = E / c.De, s = std::sqrt(eps), w0 = 2 * kPi * kC * 100 * c.we;
     if (eps < 1) {
@@ -138,8 +149,7 @@ double bondAt(const Curve& c, double E, double t) {
         const double ph = std::fmod(w * t, 2 * kPi);              // (exact for long runs)
         return c.re + std::log((1 - s * std::cos(ph)) / (1 - eps)) / c.a;
     }
-    const double W = w0 * std::sqrt(eps - 1);
-    return c.re + std::log((s * std::cosh(W * t) - 1) / (eps - 1)) / c.a;
+    return c.re + unboundLog(s, eps, w0, t) / c.a;
 }
 double speedAt(const Curve& c, double E, double t) {
     const double eps = E / c.De, s = std::sqrt(eps), w0 = 2 * kPi * kC * 100 * c.we;
@@ -147,8 +157,10 @@ double speedAt(const Curve& c, double E, double t) {
         const double w = w0 * std::sqrt(1 - eps), ph = std::fmod(w * t, 2 * kPi);
         return s * w * std::sin(ph) / (c.a * (1 - s * std::cos(ph)));
     }
-    const double W = w0 * std::sqrt(eps - 1);
-    return s * W * std::sinh(W * t) / (c.a * (s * std::cosh(W * t) - 1));
+    // dr/dt = s W sinh(x) / (a (s cosh x - 1)) = s w0^2 t (sinh x / x) / (a Q), with W / (eps - 1) = w0^2 t / x
+    const double W = w0 * std::sqrt(eps - 1), x = std::fabs(W * t), lnQ = unboundLog(s, eps, w0, t);
+    const double lnShc = x < 40 ? (x > 0 ? std::log(std::sinh(x) / x) : 0.0) : x - std::log(2 * x) + std::log1p(-std::exp(-2 * x));
+    return s * w0 * w0 * t * std::exp(lnShc - lnQ) / c.a;
 }
 
 std::vector<double> bandOrigins(const std::string& id) {

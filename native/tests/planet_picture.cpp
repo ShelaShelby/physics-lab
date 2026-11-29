@@ -116,7 +116,7 @@ int sunPicture(const char* outPath, const std::vector<std::string>& a) {
                 if (A > 0 && wP < 1 && cover < 1) {
                     const double q[3] = {hit.b[0] * gridPerRad, hit.b[1] * gridPerRad, hit.b[2] * gridPerRad};
                     const double an = 1.5707963267948966 * gt.f;
-                    g = std::cos(an) * (render::kGranMean - render::granRaw(q, gt.k)) / render::kGranRms + std::sin(an) * (render::kGranMean - render::granRaw(q, gt.k + 1u)) / render::kGranRms;
+                    g = std::cos(an) * (render::granCell(q, gt.k) - render::kGranMean) / render::kGranRms + std::sin(an) * (render::granCell(q, gt.k + 1u) - render::kGranMean) / render::kGranRms;
                 }
             }
             const double mu = std::clamp(hit.n[2], 0.0, 1.0);

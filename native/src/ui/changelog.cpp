@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.98.3", "Polish: the Sun's granules, grey mode, stars near a black hole, the Molecule Lab",
+     "Orbit Lab: the Sun's surface shows broad bright granules with narrow dark lanes between them, like real convection cells (until now it drew bright "
+     "points on a dark net). Its measured cell size, contrast and lifetime are unchanged. Grey mode keeps each colour's true brightness: it now works in "
+     "linear light, so mid-tones are no longer too dark. Black Hole Lab: faint star images close to the hole, brightened by the camera's blueshift, are no "
+     "longer left out. Molecule Lab: a Morse bond at exactly the dissociation energy, or long after it broke, no longer gives an invalid number; Pause "
+     "stops the molecule's turning; the Density surface's far side is drawn behind the cloud and the nuclei and its near side over them."},
     {"0.98.2", "Fixes: moon orbits, rings far away, comet dust, the black hole's light paths, Zeeman lines",
      "Orbit Lab: each moon's orbit is drawn as its own ellipse with the planet at one focus, so it no longer grows and shrinks as the moon goes round. "
      "Zoomed out until a planet is a few pixels across, its rings keep their real tilt and the real Sun's angle (edge-on at Saturn's equinox). Alpha "

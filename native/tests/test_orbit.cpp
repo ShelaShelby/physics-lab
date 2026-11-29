@@ -83,6 +83,7 @@ static void runSteps(SolarSystem& sys, double tspeed, int steps) {
 #include "test_rings075.inc"   // 0.75.1: Saturn's rings, each part at its own viewing slant
 #include "test_review085.inc"   // 0.85.0: the outside review of 25 Nov 2026, the Orbit Lab (PLAN_REVIEW.md R1-R4)
 #include "test_sun094.inc"      // 0.94.0: the Sun's surface: dark sunspots, granulation, NASA SDO/HMI's photo of the day
+#include "test_grey0983.inc"     // 0.98.3: the grey pass in linear light
 #include "test_review0752.inc"   // 0.75.2: the outside review's corrections (gravity and spin, Simple running vs a jump, orbit numbers, rings of the other giants ...)
 
 // 0.15 stage 5c, bug fix A: which labels the picture may draw under the bars. WRITTEN BEFORE the code. References: plain geometry (a rectangle is clear when it lies wholly inside the free area)
@@ -1878,6 +1879,7 @@ int main() {
     testPickList094();
     testReview085();
     testSun094();
+    testGrey0983();
     testCometTail078();
     testOrbitFixes0982();
     testCamera075();

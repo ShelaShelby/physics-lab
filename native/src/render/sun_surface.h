@@ -22,11 +22,17 @@
 //    after the stray-light correction (deconvolved): 0.215 at 450.4 nm, 0.158 at 555.0 nm, 0.111 at 668.4 nm (the continuum bands; the CN and G bands are molecular
 //    bands and are not used). Linear in wavelength between them, held at the ends outside. Weighted per channel as above. Disc-centre values: the change of the
 //    contrast towards the limb is not drawn.
-//  - The pattern: bright round granules with dark lanes between: minus the distance to the nearest of jittered points on a cubic grid (3D, one point a grid
-//    cell, on the Sun's sphere), zero mean and unit rms by the pattern's own measured mean and rms (kGranMean, kGranRms; tests/test_sun094.inc checks them).
-//    Its spatial spectrum (power per ring of wavenumber) has a broad peak at 1.778 grid spacings (measured here: 16 patterns, 1024 x 1024 points over 64
-//    spacings, smoothed over +-17 %), so the grid spacing is 1.2 Mm / 1.778 = 0.675 Mm and the peak is the measured 1.2 Mm (the test checks the peak).
-//    (0.94.0's first pattern, the distance between the nearest and second-nearest points, drew a net of thin straight lanes: not used.)
+//  - The pattern (0.98.3, 28 Nov review): broad bright granules with narrow dark lanes between. The jittered points of a cubic grid (3D, one point a grid
+//    cell, on the Sun's sphere) are the cells' centres. F1 and F2 are the distances to the nearest and second-nearest points, so F2 - F1 is 0 on the
+//    boundary between two cells and grows towards a cell's inside. The cell value is smoothstep(0, kGranLane, F2 - F1): 0 in the lane, 1 over the cell's
+//    inside (a flat top). kGranLane = 0.25 grid spacings is a drawing choice for the lanes' width, not a measured value. The value is made zero mean and
+//    unit rms by the pattern's own measured mean and rms (kGranMean, kGranRms; tests/test_sun094.inc checks them, and the flat top and the dark tail).
+//    Its spatial spectrum (power per ring of wavenumber) has a broad peak at 1.08 grid spacings (measured here: 16 patterns each, 1024 x 1024 points over
+//    64, 80 and 96 spacings and 2048 x 2048 over 112 and 128, smoothed over +-17 %: 1.055 to 1.098), so the grid spacing is 1.2 Mm / 1.08 = 1.11 Mm and
+//    the peak is the measured 1.2 Mm (the test checks the peak).
+//    The search looks at the 27 grid cells round the point. F2 can rarely lie further out. The CPU and the GPU make the same choice, so they agree.
+//    (0.94.0's first pattern, F2 - F1 without the clamp, drew a net of thin straight lanes. 0.94.0 to 0.98.2 drew minus F1: bright points on cones with
+//    wide dark valleys, the inverse of real granulation.)
 //  - Time: each pattern fades in over half a lifetime and out over the next half (weights cos and sin of pi f / 2: the rms stays 1). Patterns a lifetime apart
 //    share nothing.
 //  - The grain adds no light: the pattern has zero mean, so the disc's mean stays Neckel & Labs's (the test checks it).
@@ -58,13 +64,15 @@ constexpr double kGranCNm[kGranCN] = {450.4, 555.0, 668.4};
 constexpr double kGranCRms[kGranCN] = {0.215, 0.158, 0.111};
 // Hathaway et al. 2015: the granular peak's wavelength (Mm) and the granules' lifetime (minutes)
 constexpr double kGranCellMm = 1.2, kGranLifeMin = 10;
-constexpr double kGranPeakSpacings = 1.778;      // the pattern's spectrum peak in grid spacings (measured here, see above)
+constexpr double kGranPeakSpacings = 1.08;       // the pattern's spectrum peak in grid spacings (measured here, see above)
+constexpr double kGranLane = 0.25;               // the lanes' width in F2 - F1 (grid spacings): a drawing choice, see above
 constexpr double kGranGridMm = kGranCellMm / kGranPeakSpacings;
 constexpr double kSunRadiusMm = 695.7;           // IAU 2015 B3 nominal solar radius (orbit/units.h kSunRadius)
 constexpr double kArcsecPerRadAt1Au = 648000.0 / 3.14159265358979323846;   // one radian at 1 au in arcsec
 constexpr double kAuMm = 149597.8707;            // IAU 2012 B2: 1 au = 149,597,870.7 km
-// The pattern's own mean and rms of F1 (grid of unit spacing), measured over 16 x 10^6 random points of the ball (runs with other seeds differ by 1e-4; tests/test_sun094.inc checks both to 0.5 %)
-constexpr double kGranMean = 0.52047, kGranRms = 0.17230;
+// The pattern's own mean and rms of the cell value (grid of unit spacing), measured over 16 x 10^6 random points in a cube of 2000 spacings (two seeds: 0.59976
+// and 0.59978, rms 0.39023 both; tests/test_sun094.inc checks both to 0.5 % on the ball)
+constexpr double kGranMean = 0.59977, kGranRms = 0.39023;
 
 inline double tableAt(const double* x, const double* y, int n, double v) {   // linear between rows, held at the ends
     if (v <= x[0]) return y[0];
@@ -100,19 +108,20 @@ template <class F> std::array<double, 3> perChannel(F f) {
 inline const std::array<double, 3>& umbraRgb() { static const auto u = perChannel(umbraAt); return u; }
 inline const std::array<double, 3>& granContrastRgb() { static const auto g = perChannel(granContrastAt); return g; }
 
-// ---- the granulation pattern (the GLSL twin: kPlanetFS pcgHash, granRaw, granAt) ----
+// ---- the granulation pattern (the GLSL twin: kPlanetFS pcgHash, granCell, granAt) ----
 inline std::uint32_t pcgHash(std::uint32_t v) {      // M. O'Neill's PCG, one step and its output (the RXS-M-XS variant), 32 bits
     const std::uint32_t s = v * 747796405u + 2891336453u;
     const std::uint32_t w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
     return (w >> 22u) ^ w;
 }
-// F1 at q (in grid spacings): the distance to the nearest jittered point of the grid, pattern k
+// The cell value at q (in grid spacings), pattern k: smoothstep(0, kGranLane, F2 - F1) with F1, F2 the distances to the nearest and second-nearest
+// jittered points of the grid (0 in the lanes, 1 inside a cell).
 // Each pattern's grid is shifted by its own offset (less than a cell), so patterns do not share the grid (without it, patterns a lifetime apart correlated by 0.02).
-inline double granRaw(const double qIn[3], std::uint32_t k) {
+inline double granCell(const double qIn[3], std::uint32_t k) {
     const std::uint32_t hk = pcgHash(k);
     const double q[3] = {qIn[0] + pcgHash(hk + 1u) * (1.0 / 4294967296.0), qIn[1] + pcgHash(hk + 2u) * (1.0 / 4294967296.0), qIn[2] + pcgHash(hk + 3u) * (1.0 / 4294967296.0)};
     const double fx = std::floor(q[0]), fy = std::floor(q[1]), fz = std::floor(q[2]);
-    double f1 = 9;
+    double f1 = 9, f2 = 9;
     for (int dz = -1; dz <= 1; dz++)
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++) {
@@ -122,9 +131,11 @@ inline double granRaw(const double qIn[3], std::uint32_t k) {
                 const std::uint32_t h2 = pcgHash(h), h3 = pcgHash(h2);
                 const double px = cx + h * (1.0 / 4294967296.0), py = cy + h2 * (1.0 / 4294967296.0), pz = cz + h3 * (1.0 / 4294967296.0);
                 const double d = std::sqrt((q[0] - px) * (q[0] - px) + (q[1] - py) * (q[1] - py) + (q[2] - pz) * (q[2] - pz));
+                f2 = std::min(f2, std::max(f1, d));
                 f1 = std::min(f1, d);
             }
-    return f1;
+    const double t = std::clamp((f2 - f1) / kGranLane, 0.0, 1.0);
+    return t * t * (3 - 2 * t);
 }
 // the fade for a pixel footprint of w cells (of the 1.2 Mm peak): 1 at 3 pixels a cell and more, 0 at 1.5 and less
 inline double granFade(double cellsPerPixel) {
@@ -146,7 +157,7 @@ inline GranTime granTime(double jdUT) {
 inline double granAt(const double b[3], const GranTime& t) {
     const double s = kSunRadiusMm / kGranGridMm;
     const double q[3] = {b[0] * s, b[1] * s, b[2] * s};
-    const double g0 = (kGranMean - granRaw(q, t.k)) / kGranRms, g1 = (kGranMean - granRaw(q, t.k + 1u)) / kGranRms;
+    const double g0 = (granCell(q, t.k) - kGranMean) / kGranRms, g1 = (granCell(q, t.k + 1u) - kGranMean) / kGranRms;
     const double a = 1.5707963267948966 * t.f;
     return std::cos(a) * g0 + std::sin(a) * g1;
 }

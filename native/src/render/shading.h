@@ -23,6 +23,10 @@ inline double srgbEncode(double l) {
     return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055;
 }
 
+// 0.98.3 (28 Nov review): the grey pass's pixel (the C++ twin of render/shaders.h kGrayFS): the colour's luminance in linear light, Y = 0.2126 R + 0.7152 G
+// + 0.0722 B of the decoded channels (IEC 61966-2-1's luminance row), encoded again. Until 0.98.2 the weights were applied to the encoded values.
+inline double greyOf(double r, double g, double b) { return srgbEncode(0.2126 * srgbDecode(r) + 0.7152 * srgbDecode(g) + 0.0722 * srgbDecode(b)); }
+
 // One channel of a lit surface: its sRGB-encoded colour (0..1) and the light factor (cos i, times the ring shadow's transmission; clamped at 0).
 // space: the sRGB colour of empty space behind the picture (Renderer2D::setSpace, the shaders' uSpace): the screen's "no light" level, so a night side
 // is drawn in the sky's own colour (black space drawn as the picture's dark background). The surface's light is added to it in linear light.
