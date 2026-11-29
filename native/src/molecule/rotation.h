@@ -94,7 +94,7 @@ struct Rotor {
 bool hasRotation(const Molecule& m);               // the linear ones (H2, N2, O2, HCl, CO2, HCN, C2H2)
 Rotor rotor(const std::string& id, int iso = kH35Cl);   // iso kNatural gives H35Cl (the natural mix's main part)
 double term(const Rotor& r, int v, int J);         // F_v(J), cm^-1
-double termG(const Rotor& r, int v);               // HCl's G(v) for this isotope (scaled), cm^-1, from vib::anharmonic
+double termG(const Rotor& r, int v);               // G(v) - G(0), cm^-1: 0 for v = 0, the band origin nu0 for v = 1 (HCl's, this isotope, from vib::anharmonic); NaN for other v
 int weight(const Rotor& r, int J);                 // g(J)
 int risingTop(const Rotor& r, int v = 0);          // the highest J at which F_v(J) still rises (rigid: a large number)
 struct Partition { double Q = 0; int top = 0; bool cut = false; double lastRel = 0; };   // top: the last J summed; lastRel: its term over the sum when the sum stopped at risingTop (else 0); cut: lastRel >= 1e-6 (the levels beyond would still show)

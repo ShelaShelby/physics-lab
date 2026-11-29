@@ -138,8 +138,9 @@ double term(const Rotor& r, int v, int J) {
     return r.B[i] * x - r.D[i] * x * x;
 }
 double termG(const Rotor& r, int v) {
-    // (only the difference G(1) - G(0) is used: the band origin)
-    return v == 0 ? 0 : r.nu0;
+    // 0.99.5: G(v) - G(0), held for v = 0 and v = 1 only (the band origin nu0). Until 0.99.4 every v != 0 gave nu0 and rotation.h said G(v).
+    if (v == 0) return 0;
+    return v == 1 ? r.nu0 : std::numeric_limits<double>::quiet_NaN();
 }
 int weight(const Rotor& r, int J) { return J % 2 ? r.gOdd : r.gEven; }
 int lowestJ(const Rotor& r) { return r.gEven == 0 ? 1 : 0; }
@@ -231,23 +232,28 @@ std::vector<Line> lines(const std::string& id, int iso, Spectrum s, double T, do
         if (!hasSpectrum(r, s)) return {};
         const double ab = (id == "HCl" && iso == kNatural) ? r.abundance : 1;
         const int top = std::max(1, partition(r, T > 0 ? T : 1).top);
+        // 0.99.5: a line's upper level at most risingTop of its v. Beyond it the one-term centrifugal formula falls, and when hot the sum reaches
+        // risingTop, so until 0.99.4 the last J gave lines with nu <= 0 (and a positive absorbance, nu (1 - e^(-c2 nu/T)) > 0 for nu < 0).
+        const int top0 = risingTop(r, 0), top1 = risingTop(r, 1);
+        const auto keep = [&out](const Line& l) { if (l.nu > 0) out.push_back(l); };
         for (int J = lowestJ(r); J <= top; J++) {
             const double n = share(r, J, T > 0 ? T : 0) * ab;
             if (s == Spectrum::PureRotation) {
+                if (J + 1 > top0) continue;
                 Line l; l.branch = 'J'; l.J = J; l.m = J + 1; l.jLo = J; l.jHi = J + 1; l.iso = r.iso;
                 l.nu = term(r, 0, J + 1) - term(r, 0, J);
                 l.strength = n * (J + 1.0) / (2 * J + 1);
-                out.push_back(l);
+                keep(l);
             } else {
                 Line R; R.branch = 'R'; R.J = J; R.m = J + 1; R.vLo = 0; R.vHi = 1; R.jLo = J; R.jHi = J + 1; R.iso = r.iso;
                 R.nu = r.nu0 + term(r, 1, J + 1) - term(r, 0, J);
                 R.strength = n * (J + 1.0) / (2 * J + 1);
-                out.push_back(R);
-                if (J >= 1) {
+                if (J + 1 <= top1) keep(R);
+                if (J >= 1 && J - 1 <= top1) {
                     Line P; P.branch = 'P'; P.J = J; P.m = -J; P.vLo = 0; P.vHi = 1; P.jLo = J; P.jHi = J - 1; P.iso = r.iso;
                     P.nu = r.nu0 + term(r, 1, J - 1) - term(r, 0, J);
                     P.strength = n * static_cast<double>(J) / (2 * J + 1);
-                    out.push_back(P);
+                    keep(P);
                 }
             }
         }

@@ -797,8 +797,32 @@ static void testOrthoPara() {
     }
 }
 
+// 0.99.5: at a high temperature the partition sum reaches risingTop (the one-term centrifugal formula's last rising level). A line's upper level must not
+// pass it (F_v(J) falls beyond it, so the "line" would have nu <= 0), and no line may have nu <= 0. Reference: the term formula itself, F_v(J) rising up to risingTop.
+static void testHotLines0995() {
+    using namespace molecule::rot;
+    struct C { const char* id; int iso; Spectrum s; };
+    for (const C& c : {C{"HCl", kH35Cl, Spectrum::PureRotation}, C{"HCl", kH37Cl, Spectrum::PureRotation}, C{"HCl", kNatural, Spectrum::PureRotation},
+                       C{"HCl", kH35Cl, Spectrum::Fundamental}, C{"HCl", kNatural, Spectrum::Fundamental}, C{"HCN", kH35Cl, Spectrum::PureRotation}})
+        for (const double T : {3000.0, 2e4})
+            for (const Measure ms : {Measure::Strength, Measure::Absorbance}) {
+                const std::vector<Line> v = lines(c.id, c.iso, c.s, T, 0, ms);
+                bool pos = !v.empty(), inside = !v.empty();
+                for (const Line& l : v) {
+                    const Rotor r = rotor(c.id, l.iso);
+                    pos = pos && l.nu > 0;
+                    inside = inside && l.jLo <= risingTop(r, l.vLo) && l.jHi <= risingTop(r, l.vHi);
+                }
+                const std::string what = std::string(c.id) + " iso " + std::to_string(c.iso) + (c.s == Spectrum::PureRotation ? " rotation" : " band") + " at " + f(T) + " K" +
+                                         (ms == Measure::Absorbance ? " (absorbance)" : "");
+                check(pos, "0.99.5: " + what + ": every line has nu > 0");
+                check(inside, "0.99.5: " + what + ": every line's levels at or below risingTop");
+            }
+}
+
 int main() {
     testAbsorbance();
+    testHotLines0995();
     testConstants();
     testWeights();
     testLevels();

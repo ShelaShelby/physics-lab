@@ -331,8 +331,13 @@ double massUncU(const Molecule& m) {
     return std::sqrt(q);
 }
 void principalMoments(const Molecule& m, double I[3]) {
+    // 0.99.5: about the centre of mass, as molecule.h says, for any molecule (until 0.99.4 about the origin: right only for a molecule already placed)
+    Molecule c = m;
+    double M = 0, g[3] = {0, 0, 0};
+    for (const Atom& a : c.atoms) { const double w = kEl[a.el].massU; M += w; g[0] += w * a.x; g[1] += w * a.y; g[2] += w * a.z; }
+    if (M > 0) for (Atom& a : c.atoms) { a.x -= g[0] / M; a.y -= g[1] / M; a.z -= g[2] / M; }
     double t[3][3], v[3][3];
-    tensor(m, t);
+    tensor(c, t);
     jacobi(t, v);
     I[0] = t[0][0]; I[1] = t[1][1]; I[2] = t[2][2];
     std::sort(I, I + 3);

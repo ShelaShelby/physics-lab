@@ -12,6 +12,9 @@ namespace analysis {
 namespace {
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+// 0.99.5: sigma_y given for some rows only (or one <= 0): the fit falls back to unweighted, and says so
+const char* const kPowerNeedsPositive = "A power law needs every x > 0, unless its power n is held at a whole number 0, 1, 2 ...";
+const char* const kPartialSigmaNote = "Some rows have no y uncertainty (or one that is not > 0): the fit is unweighted, every row counts the same.";
 
 // Least squares min |A x - b| by Householder QR. A: m rows of n (row by row). The columns are scaled to unit length first (the answer does not change; the
 // rank test and the triangular solve are then about the shape of the problem, not its units). cov (optional): (A^T A)^-1. False: the columns are (nearly) dependent.
@@ -160,6 +163,10 @@ double chi2Tail(double chi2, int dof) { return dof > 0 ? gammaQ(0.5 * dof, 0.5 *
 // ---- the general engine ----
 FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<double>& x, const std::vector<double>& y, const std::vector<double>& sigmaY,
                    const std::vector<double>& sigmaX, int maxIter) {
+    return fitCurve(f, GradFn(), std::move(p), x, y, sigmaY, sigmaX, maxIter);
+}
+FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, const std::vector<double>& x, const std::vector<double>& y,
+                   const std::vector<double>& sigmaY, const std::vector<double>& sigmaX, int maxIter) {
     FitResult r;
     const std::size_t m = x.size();
     const int np = static_cast<int>(p.size());
@@ -170,6 +177,7 @@ FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<do
     r.weighted = wy || wx;
     r.xErrors = wx;
     if (wx && !wy && !sigmaY.empty()) { r.error = "Some rows have no y uncertainty while x has one: give every row a y uncertainty, or none."; return r; }
+    if (!wy && !wx && !sigmaY.empty()) r.notes.push_back(kPartialSigmaNote);   // 0.99.5: said, not silent
     double xlo = 1e300, xhi = -1e300;
     for (double v : x) { xlo = std::min(xlo, v); xhi = std::max(xhi, v); }
     const double xspan = std::max(xhi - xlo, 1e-300);
@@ -204,18 +212,50 @@ FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<do
     const auto sumSq = [](const std::vector<double>& v) { double s = 0; for (double e : v) s += e * e; return s; };
     std::vector<double> typ(static_cast<std::size_t>(np));
     for (int j = 0; j < np; j++) typ[std::size_t(j)] = p[std::size_t(j)] != 0 ? std::fabs(p[std::size_t(j)]) : 1.0;
-    const auto jacobian = [&](const std::vector<double>& q, std::vector<double>& J) {   // J = d f/d p (weighted), m x np: minus the derivative of the residual
+    // J = d f/d p (weighted), m x np: minus the derivative of the residual.
+    // 0.99.5: with an exact gradient and no x errors (the weights then do not depend on p), J_ij = g_j(x_i) / sigma_i. Otherwise central differences.
+    // The step starts at 6e-6 |q_j| (at least 6e-12 of the start's size). Until 0.99.4 it stayed there: for a parameter near 0 on data of size 1e6
+    // (an offset C) f(q + h) - f(q - h) was under the rounding of f and came out wrong or exactly 0, a false "the data do not fix every parameter".
+    // Now the step grows 10 times at a time (at most 8 times) while the largest change in f is under kResolve x the rounding of the largest |f|,
+    // so the difference keeps at least 6 good digits. A step that makes the model fail keeps the last good one.
+    const bool exactJ = static_cast<bool>(grad) && !wx;
+    constexpr double kEps = std::numeric_limits<double>::epsilon(), kResolve = 1e6;
+    std::vector<double> gbuf(static_cast<std::size_t>(np));
+    const auto jacobian = [&](const std::vector<double>& q, std::vector<double>& J) {
         J.assign(m * std::size_t(np), 0.0);
-        std::vector<double> qp = q, rp, rm;
+        if (exactJ) {
+            for (std::size_t i = 0; i < m; i++) {
+                if (!grad(q.data(), x[i], gbuf.data())) return false;
+                const double wi = wy ? sigmaY[i] : 1.0;
+                for (int j = 0; j < np; j++) {
+                    J[i * np + j] = gbuf[std::size_t(j)] / wi;
+                    if (!std::isfinite(J[i * np + j])) return false;
+                }
+            }
+            return true;
+        }
+        std::vector<double> qp = q, wq;
+        double fScale = 0;                                       // the largest |f / w| at q: the size whose rounding a difference must clear
+        if (weights(q, wq)) for (std::size_t i = 0; i < m; i++) fScale = std::max(fScale, std::fabs(f(q.data(), x[i]) / wq[i]));
         for (int j = 0; j < np; j++) {
-            const double h = 6e-6 * std::max(std::fabs(q[std::size_t(j)]), 1e-6 * typ[std::size_t(j)]);
-            qp[std::size_t(j)] = q[std::size_t(j)] + h;
-            const bool a = resid(qp, rp);
-            qp[std::size_t(j)] = q[std::size_t(j)] - h;
-            const bool b = resid(qp, rm);
-            qp[std::size_t(j)] = q[std::size_t(j)];
-            if (!a || !b) return false;
-            for (std::size_t i = 0; i < m; i++) J[i * np + j] = -(rp[i] - rm[i]) / (2 * h);
+            double h = 6e-6 * std::max(std::fabs(q[std::size_t(j)]), 1e-6 * typ[std::size_t(j)]);
+            bool have = false;
+            for (int grow = 0; grow <= 8; grow++) {
+                std::vector<double> tp, tm;
+                qp[std::size_t(j)] = q[std::size_t(j)] + h;
+                const bool a = resid(qp, tp);
+                qp[std::size_t(j)] = q[std::size_t(j)] - h;
+                const bool b = resid(qp, tm);
+                qp[std::size_t(j)] = q[std::size_t(j)];
+                if (!a || !b) break;
+                for (std::size_t i = 0; i < m; i++) J[i * np + j] = -(tp[i] - tm[i]) / (2 * h);
+                have = true;
+                double dmax = 0;
+                for (std::size_t i = 0; i < m; i++) dmax = std::max(dmax, std::fabs(tp[i] - tm[i]));
+                if (!(dmax < kResolve * kEps * fScale)) break;
+                h *= 10;
+            }
+            if (!have) return false;
         }
         return true;
     };
@@ -340,6 +380,7 @@ FitResult fitLinear(const BasisFn& basis, int np, const std::vector<double>& x, 
         return fitCurve(f, p, x, y, sigmaY, sigmaX);
     }
     r.weighted = wy;
+    if (!wy && !sigmaY.empty()) r.notes.push_back(kPartialSigmaNote);   // 0.99.5
     r.p = p;
     r.resid.resize(m);
     double S = 0;
@@ -519,8 +560,18 @@ bool startValues(Model m, const std::vector<double>& x, const std::vector<double
 }
 
 FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<double>& y, const std::vector<double>& sigmaY, const std::vector<double>& sigmaX,
-                   const std::vector<double>& held) {
+                   const std::vector<double>& heldIn) {
     const ModelInfo& mi = modelInfo(m);
+    // 0.99.5: a peak's width held below 0 is held at |width| (the model is even in it). Before, positiveWidth flipped the answer while the note kept the minus.
+    std::vector<double> held = heldIn;
+    std::string widthNote;
+    if ((m == Model::Gaussian || m == Model::GaussianOffset || m == Model::Lorentzian) && held.size() == mi.params.size() && held[2] < 0) {
+        char b[200];
+        std::snprintf(b, sizeof b, "%s given as %.10g: a peak's width enters only as its square or its size, so it is held at %.10g (the same curve).",
+                      mi.params[2].name, held[2], -held[2]);
+        widthNote = b;
+        held[2] = -held[2];
+    }
     const int np = static_cast<int>(mi.params.size());
     if (y.size() != x.size()) { FitResult e; e.n = static_cast<int>(x.size()); e.error = "x and y have different numbers of rows."; return e; }
     std::vector<int> freeIdx;
@@ -528,9 +579,15 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
     if (freeIdx.empty()) { FitResult e; e.n = static_cast<int>(x.size()); e.error = "Every parameter is held: there is nothing to fit."; return e; }
     if (static_cast<int>(freeIdx.size()) < np) {
         // some parameters held: the free ones by Levenberg-Marquardt, from the all-free answer (or the start values) with the held ones put in
-        if (m == Model::Power) for (double v : x) if (!(v > 0)) { FitResult e; e.n = static_cast<int>(x.size()); e.error = "A power law with a non-whole power needs every x > 0."; return e; }
+        // 0.99.5: with n held at a whole number >= 0, x^n is defined for every x, so x <= 0 is allowed; A starts at the linear answer sum y x^n / sum x^2n
+        const bool wholePower = m == Model::Power && std::isfinite(held[1]) && held[1] >= 0 && held[1] == std::floor(held[1]);
+        if (m == Model::Power && !wholePower) for (double v : x) if (!(v > 0)) { FitResult e; e.n = static_cast<int>(x.size()); e.error = kPowerNeedsPositive; return e; }
         std::vector<double> full;
-        if (mi.linear) {
+        if (wholePower) {
+            double sxy = 0, sxx = 0;
+            for (std::size_t i = 0; i < x.size(); i++) { const double v = std::pow(x[i], held[1]); sxy += y[i] * v; sxx += v * v; }
+            full = {sxx > 0 ? sxy / sxx : 1.0, held[1]};
+        } else if (mi.linear) {
             const FitResult free = fitModel(m, x, y, sigmaY, {});
             full = free.ok ? free.p : std::vector<double>(std::size_t(np), 0.0);
         } else {
@@ -546,7 +603,14 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
             for (std::size_t k = 0; k < freeIdx.size(); k++) pp[std::size_t(freeIdx[k])] = qq[k];
             return modelValue(m, pp.data(), xx);
         };
-        FitResult r = fitCurve(f, q, x, y, sigmaY, sigmaX);
+        const GradFn g = [m, base, freeIdx](const double* qq, double xx, double* out) {   // 0.99.5: the exact gradient of the free parameters
+            std::vector<double> pp = base, gg(base.size());
+            for (std::size_t k = 0; k < freeIdx.size(); k++) pp[std::size_t(freeIdx[k])] = qq[k];
+            if (!modelGradient(m, pp.data(), xx, gg.data())) return false;
+            for (std::size_t k = 0; k < freeIdx.size(); k++) out[k] = gg[std::size_t(freeIdx[k])];
+            return true;
+        };
+        FitResult r = fitCurve(f, g, q, x, y, sigmaY, sigmaX);
         if (!r.ok) return r;
         const std::size_t nf = freeIdx.size();
         std::vector<double> p = base, err(std::size_t(np), 0.0), cov(std::size_t(np) * np, 0.0);
@@ -562,6 +626,7 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
                 std::snprintf(b, sizeof b, "%s is held at %.10g (not fitted): its error is 0 and the degrees of freedom count only the free parameters.", mi.params[std::size_t(j)].name, held[std::size_t(j)]);
                 r.notes.push_back(b);
             }
+        if (!widthNote.empty()) r.notes.push_back(widthNote);
         positiveWidth(m, r);
         return r;
     }
@@ -575,9 +640,10 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
     std::string why;
     FitResult r;
     if (!startValues(m, x, y, p, why)) { r.error = why; return r; }
-    if (m == Model::Power) for (double v : x) if (!(v > 0)) { r.error = "A power law with a non-whole power needs every x > 0."; return r; }
+    if (m == Model::Power) for (double v : x) if (!(v > 0)) { r.error = kPowerNeedsPositive; return r; }
     const CurveFn f = [m](const double* q, double xx) { return modelValue(m, q, xx); };
-    r = fitCurve(f, p, x, y, sigmaY, sigmaX);
+    const GradFn g = [m](const double* q, double xx, double* out) { return modelGradient(m, q, xx, out); };   // 0.99.5: exact (was central differences)
+    r = fitCurve(f, g, p, x, y, sigmaY, sigmaX);
     positiveWidth(m, r);
     return r;
 }

@@ -811,6 +811,104 @@ static void testFit0981() {
     }
 }
 
+// 0.99.5: the analytic Jacobian, the finite-difference step's floor, and three small fixes, written before the code. References: the covariance
+// s^2 (J^T J)^-1 of the linearised least-squares problem (Bevington & Robinson, 3rd ed., eq. 8.28), with J from the derivatives written out here;
+// the linear least-squares slope A = sum y x^n / sum x^2n for a power held at n.
+static std::vector<double> refErrors(const std::function<void(const double*, double, double*)>& grad, const std::vector<double>& p, const std::vector<double>& x,
+                                     const std::vector<double>& y, const std::function<double(const double*, double)>& f) {
+    const std::size_t n = p.size(), m = x.size();
+    std::vector<long double> J(m * n), N(n * n, 0.0L), Inv(n * n, 0.0L), sc(n, 0.0L);
+    std::vector<double> g(n);
+    long double ssr = 0;
+    for (std::size_t i = 0; i < m; i++) {
+        grad(p.data(), x[i], g.data());
+        for (std::size_t j = 0; j < n; j++) J[i * n + j] = g[j];
+        const long double r = y[i] - f(p.data(), x[i]);
+        ssr += r * r;
+    }
+    for (std::size_t j = 0; j < n; j++) { for (std::size_t i = 0; i < m; i++) sc[j] += J[i * n + j] * J[i * n + j]; sc[j] = std::sqrt(sc[j]); }
+    for (std::size_t a = 0; a < n; a++) for (std::size_t b = 0; b < n; b++) { for (std::size_t i = 0; i < m; i++) N[a * n + b] += J[i * n + a] * J[i * n + b] / (sc[a] * sc[b]); }
+    for (std::size_t a = 0; a < n; a++) Inv[a * n + a] = 1;
+    for (std::size_t c = 0; c < n; c++) {                       // Gauss-Jordan with partial pivoting
+        std::size_t piv = c;
+        for (std::size_t r = c + 1; r < n; r++) if (std::fabs(static_cast<double>(N[r * n + c])) > std::fabs(static_cast<double>(N[piv * n + c]))) piv = r;
+        for (std::size_t k = 0; k < n; k++) { std::swap(N[c * n + k], N[piv * n + k]); std::swap(Inv[c * n + k], Inv[piv * n + k]); }
+        const long double d = N[c * n + c];
+        for (std::size_t k = 0; k < n; k++) { N[c * n + k] /= d; Inv[c * n + k] /= d; }
+        for (std::size_t r = 0; r < n; r++) if (r != c) { const long double fr = N[r * n + c]; for (std::size_t k = 0; k < n; k++) { N[r * n + k] -= fr * N[c * n + k]; Inv[r * n + k] -= fr * Inv[c * n + k]; } }
+    }
+    std::vector<double> e(n);
+    const long double s2 = ssr / static_cast<long double>(m - n);
+    for (std::size_t j = 0; j < n; j++) e[j] = static_cast<double>(std::sqrt(s2 * Inv[j * n + j]) / sc[j]);
+    return e;
+}
+static void testFit0995() {
+    // (1) an exponential of 1e6 on a level of 0: until 0.99.4 the step for C was 6e-6 x 1e-6 of its start, under the rounding of f ~ 1e6, so d f/d C
+    // came out wrong or exactly 0 ("The data do not fix every parameter").
+    std::vector<double> x, ye, yg;
+    for (int i = 0; i < 50; i++) {
+        x.push_back(0.2 * i);
+        ye.push_back(1e6 * std::exp(-x.back() / 2.0) + 3 * std::sin(1.7 * i));
+        yg.push_back(1e6 * std::exp(-0.5 * std::pow((x.back() - 5) / 1.2, 2)) + 3 * std::sin(2.3 * i));
+    }
+    const auto fe = [](const double* p, double xx) { return p[0] * std::exp(-xx / p[1]) + p[2]; };
+    const auto ge = [](const double* p, double xx, double* g) { const double e = std::exp(-xx / p[1]); g[0] = e; g[1] = p[0] * e * xx / (p[1] * p[1]); g[2] = 1; };
+    const auto fg = [](const double* p, double xx) { const double u = (xx - p[1]) / p[2]; return p[0] * std::exp(-0.5 * u * u) + p[3]; };
+    const auto gg = [](const double* p, double xx, double* g) {
+        const double u = (xx - p[1]) / p[2], e = std::exp(-0.5 * u * u);
+        g[0] = e; g[1] = p[0] * e * u / p[2]; g[2] = p[0] * e * u * u / p[2]; g[3] = 1;
+    };
+    const FitResult re = fitModel(Model::ExpDecayOffset, x, ye);
+    bool okE = re.ok && std::fabs(re.p[2]) < 5 && rel(re.p[0], 1e6, 1e-4) && rel(re.p[1], 2.0, 1e-4);
+    if (okE) { const std::vector<double> e = refErrors(ge, re.p, x, ye, fe); for (int j = 0; j < 3; j++) okE = okE && rel(re.err[std::size_t(j)], e[std::size_t(j)], 1e-6); }
+    check("0.99.5: A e^(-x/τ) + C with A = 1e6, C = 0: fitted, errors = s² (JᵀJ)⁻¹ of the written-out derivatives (1e-6)" + (re.ok ? std::string() : ": " + re.error), okE);
+    const FitResult rg = fitModel(Model::GaussianOffset, x, yg);
+    bool okG = rg.ok && std::fabs(rg.p[3]) < 5 && rel(rg.p[0], 1e6, 1e-4) && rel(rg.p[2], 1.2, 1e-4);
+    if (okG) { const std::vector<double> e = refErrors(gg, rg.p, x, yg, fg); for (int j = 0; j < 4; j++) okG = okG && rel(rg.err[std::size_t(j)], e[std::size_t(j)], 1e-6); }
+    check("0.99.5: Gaussian + C with A = 1e6, C = 0: fitted, errors = s² (JᵀJ)⁻¹ of the written-out derivatives (1e-6)" + (rg.ok ? std::string() : ": " + rg.error), okG);
+    // (2) the general engine (finite differences) from C = 0 exactly: the step is kept above the rounding of f
+    const FitResult rc = fitCurve(fe, {9e5, 2.2, 0.0}, x, ye);
+    bool okC = rc.ok && okE;
+    for (int j = 0; okC && j < 3; j++) okC = rel(rc.p[std::size_t(j)], re.p[std::size_t(j)], 1e-6) || std::fabs(rc.p[std::size_t(j)] - re.p[std::size_t(j)]) < 1e-6 * re.err[std::size_t(j)];
+    for (int j = 0; okC && j < 3; j++) okC = rel(rc.err[std::size_t(j)], re.err[std::size_t(j)], 1e-5);
+    check("0.99.5: fitCurve (finite differences) from C = 0 exactly: the same answer and errors as the analytic Jacobian (1e-5)" + (rc.ok ? std::string() : ": " + rc.error), okC);
+    // (3) a partial sigma_y: the fit is unweighted, and a note says so
+    {
+        std::vector<double> sy(x.size(), 2.0);
+        sy[3] = 0;
+        const FitResult a = fitModel(Model::ExpDecayOffset, x, ye, sy), l = fitModel(Model::Line, {1, 2, 3, 4}, {1.1, 2.0, 2.9, 4.2}, {0.1, 0, 0.1, 0.1});
+        const auto noted = [](const FitResult& r) { for (const std::string& n : r.notes) if (n.find("no y uncertainty") != std::string::npos) return true; return false; };
+        check("0.99.5: σy on some rows only: unweighted, with a note (curve and line)", a.ok && !a.weighted && noted(a) && l.ok && !l.weighted && noted(l));
+    }
+    // (4) a peak width held at a negative value: the same curve as its absolute value, and every note gives the width used
+    {
+        std::vector<double> xs, ys;
+        for (int i = 0; i < 41; i++) { xs.push_back(500 + 0.5 * i); ys.push_back(3 * std::exp(-0.5 * std::pow((xs.back() - 510.3) / 2.2, 2)) + 0.01 * std::sin(7.0 * i)); }
+        const FitResult h = fitModel(Model::Gaussian, xs, ys, {}, {}, {NAN, NAN, -2.2}), hp = fitModel(Model::Gaussian, xs, ys, {}, {}, {NAN, NAN, 2.2});
+        bool neg = false, pos = false;
+        for (const std::string& n : h.notes) { if (n.find("held at -2.2") != std::string::npos) neg = true; if (n.find("held at 2.2") != std::string::npos) pos = true; }
+        check("0.99.5: σ held at −2.2: σ = 2.2 in the answer and in the held note, the fit equal to σ held at 2.2", h.ok && hp.ok && h.p[2] == 2.2 && pos && !neg &&
+              rel(h.p[0], hp.p[0], 1e-12) && rel(h.p[1], hp.p[1], 1e-12) && rel(h.err[0], hp.err[0], 1e-12));
+    }
+    // (5) a power held at a whole number takes x <= 0: y = A x^2 over -3..3, A = sum y x^2 / sum x^4
+    {
+        std::vector<double> xs, ys;
+        for (int i = -6; i <= 6; i++) { xs.push_back(0.5 * i); ys.push_back(1.5 * xs.back() * xs.back() + 0.01 * std::sin(1.3 * i)); }
+        double sxy = 0, sxx = 0;
+        for (std::size_t i = 0; i < xs.size(); i++) { sxy += ys[i] * xs[i] * xs[i]; sxx += std::pow(xs[i], 4); }
+        const FitResult r = fitModel(Model::Power, xs, ys, {}, {}, {NAN, 2.0});
+        check("0.99.5: a power held at n = 2 with x from -3 to 3: A = Σ y x² / Σ x⁴ (1e-10)" + (r.ok ? std::string() : ": " + r.error), r.ok && rel(r.p[0], sxy / sxx, 1e-10));
+        std::vector<double> xn, yn;
+        for (int i = 1; i <= 6; i++) { xn.push_back(-0.5 * i); yn.push_back(-2 * std::pow(xn.back(), 3) + 0.01 * std::sin(1.1 * i)); }
+        double s3 = 0, s6 = 0;
+        for (std::size_t i = 0; i < xn.size(); i++) { s3 += yn[i] * std::pow(xn[i], 3); s6 += std::pow(xn[i], 6); }
+        const FitResult r3 = fitModel(Model::Power, xn, yn, {}, {}, {NAN, 3.0});
+        check("0.99.5: a power held at n = 3 with every x < 0: A = Σ y x³ / Σ x⁶ (1e-10)" + (r3.ok ? std::string() : ": " + r3.error), r3.ok && rel(r3.p[0], s3 / s6, 1e-10));
+        check("0.99.5: a power held at n = 1.5 with x <= 0 is still refused", !fitModel(Model::Power, xs, ys, {}, {}, {NAN, 1.5}).ok);
+        check("0.99.5: a power held at n = -1 with x <= 0 is still refused", !fitModel(Model::Power, xs, ys, {}, {}, {NAN, -1.0}).ok);
+    }
+}
+
 int main() {
     testStrd();
     testLines();
@@ -819,6 +917,7 @@ int main() {
     testText();
     testFitExtras();
     testFit0981();
+    testFit0995();
     testRecording();
     testTables();
     testZeemanTables();

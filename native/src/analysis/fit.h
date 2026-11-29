@@ -3,7 +3,8 @@
 //
 // What it does: least squares, the way a physics lab course and the usual programs (gnuplot, scipy's curve_fit, Origin) do it.
 //   - Linear models (straight line, through the origin, polynomials): one exact solve by Householder QR (no normal equations, so no squared condition number).
-//   - The other models: Levenberg-Marquardt (Marquardt 1963, with More's 1978 scaling of the step), the Jacobian by central differences, each step solved by QR
+//   - The other models: Levenberg-Marquardt (Marquardt 1963, with More's 1978 scaling of the step), the Jacobian exact for the ready-made models without x
+//     errors (0.99.5, modelGradient), otherwise by central differences, each step solved by QR
 //     of the augmented system [J; sqrt(lambda) D] (again no normal equations).
 //   - Weights: with an uncertainty sigma_y on every row the fit is weighted (chi^2 = sum ((y - f)/sigma)^2), the parameters' errors come from the covariance
 //     (J^T W J)^-1 as it is (the sigmas are taken as true), and chi^2 / dof and the chance of a chi^2 at least this big, Q(chi^2 | dof), are given.
@@ -43,8 +44,16 @@ struct FitResult {
     std::vector<double> resid;           // y - f(x) for every row used, in the order given
 };
 
+// The exact partial derivatives df/dp_j at x, into g (one per parameter). False: they cannot be worked out there.
+using GradFn = std::function<bool(const double* p, double x, double* g)>;
+
 // Least squares of f(p, x) to (x, y). sigmaY, sigmaX: empty, or one value per row (> 0). start: the first guess (Levenberg-Marquardt starts there).
+// sigmaY on some rows only falls back to unweighted, with a note (0.99.5). The Jacobian by central differences, the step kept above the rounding of f (0.99.5).
 FitResult fitCurve(const CurveFn& f, std::vector<double> start, const std::vector<double>& x, const std::vector<double>& y,
+                   const std::vector<double>& sigmaY = {}, const std::vector<double>& sigmaX = {}, int maxIter = 2000);
+// 0.99.5: the same with the exact gradient (fitModel passes modelGradient). It is used where there are no x errors. With x errors the weights depend on p,
+// and the Jacobian is by central differences as above. An empty grad: the overload above.
+FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> start, const std::vector<double>& x, const std::vector<double>& y,
                    const std::vector<double>& sigmaY = {}, const std::vector<double>& sigmaX = {}, int maxIter = 2000);
 // A model linear in its parameters: f = sum_k p_k basis_k(x). Solved exactly (QR) when there are no x errors; with x errors it goes to fitCurve (the weights then depend on p).
 using BasisFn = std::function<void(double x, double* out)>;
@@ -77,6 +86,8 @@ bool startValues(Model m, const std::vector<double>& x, const std::vector<double
 // The fit of a model: start values, then fitLinear or fitCurve.
 // held (0.51.1): empty, or one value per parameter: a number holds that parameter at it (it is not fitted: Kepler's n held at 3/2), NaN leaves it free. A held
 // parameter's error and its covariances are 0, and the degrees of freedom count only the free ones.
+// 0.99.5: a peak width held at a negative value is held at its absolute value (the same curve), and a note says so. A power law takes x <= 0 when n is
+// held at a whole number >= 0 (x^n is then defined for every x).
 FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<double>& y, const std::vector<double>& sigmaY = {}, const std::vector<double>& sigmaX = {},
                    const std::vector<double>& held = {});
 // A peak's width enters only as its square (Gaussian σ) or its absolute value (Lorentzian Γ), so Levenberg-Marquardt may end on a negative width: this makes it

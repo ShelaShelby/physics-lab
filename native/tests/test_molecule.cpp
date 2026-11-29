@@ -657,6 +657,21 @@ static void testRotationPause0983() {
     check(L.rotAngle != a0, "pause0983: running again, it turns");
 }
 
+// 0.99.5: principalMoments is about the centre of mass (molecule.h), so a shifted copy has the same moments. Reference: the parallel-axis theorem
+// (a moment about a point off the centre of mass is larger by M d_perp^2, so an uncentred tensor would differ).
+static void testMomentsShift0995() {
+    for (int i = 0; i < count(); i++) {
+        Molecule c = get(i);
+        double I0[3], I1[3];
+        principalMoments(c, I0);
+        for (Atom& a : c.atoms) { a.x += 1.3; a.y -= 2.7; a.z += 0.9; }
+        principalMoments(c, I1);
+        bool same = true;
+        for (int k = 0; k < 3; k++) same = same && std::fabs(I0[k] - I1[k]) < 1e-9 * std::fmax(1.0, I0[k]);
+        check(same, get(i).id + ": principal moments unchanged by a shift of (1.3, -2.7, 0.9) angstrom (0.99.5)");
+    }
+}
+
 int main() {
     testRotationPause0983();
     testSurfaceLight();
@@ -668,6 +683,7 @@ int main() {
     testSymmetry();
     testCountsMass();
     testRotational();
+    testMomentsShift0995();
     testPickCamera();
     testSettings();
     testRealSettings();

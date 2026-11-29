@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.5", "Data panel: fits with a constant near 0 on large data; Molecule Lab: no negative lines in hot rotational spectra",
+     "Curve fits in the Data panel now use the exact slopes of each ready-made curve. A fit such as an exponential plus a constant, on data of a million "
+     "with the constant near 0, no longer stops with \"The data do not fix every parameter\", and its errors are right. When only some rows have a y "
+     "uncertainty, the fit now says that it counts every row the same. A peak width held at a negative value is held at its size, and the note says so. "
+     "A power law with its power held at a whole number (0, 1, 2 ...) now takes x of 0 or below. In the Molecule Lab, a rotational spectrum at a very "
+     "high temperature no longer shows lines at negative wavenumbers: the levels past the highest one the formula still rises to are left out."},
     {"0.99.4", "Atom Lab: the 90% outline of 5s, 6s and 6p in the Slice view, an even Cloud 3D glow, the chance inside the nucleus for Dirac and field states",
      "In the Slice view the 90% outline of the 5s, 5p, 6s, 6p and 6d orbitals is right again when the graphics card draws it: the card left out two terms of "
      "their wave and drew a wrong line. In Cloud 3D with the Glow style every dot now has the same size and brightness, as in the Molecule Lab: before, a dot "

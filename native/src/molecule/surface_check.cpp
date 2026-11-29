@@ -113,7 +113,7 @@ SurfaceCompare compareSurface(const SurfaceCase& c, const std::vector<float>& ve
 
 std::string surfaceCompareText(const SurfaceCompare& k) {
     char b[260];
-    std::snprintf(b, sizeof b, "%ld vertices, %ld triangles: %ld places over %.1e point (the largest %.1e), %ld colours over 1e-4 (the largest %.1e), %ld out of order (the largest fall %.1e bohr, limit %.1e)",
+    std::snprintf(b, sizeof b, "%ld vertices, %ld triangles: %ld places over %.1e point (the largest %.1e), %ld colours over 1e-4 (the largest %.1e), %ld out of order (the largest fall %.1e angstrom, limit %.1e)",
                   k.vertices, k.triangles, k.posOver, k.posLimit, k.posWorst, k.colourOver, k.colourWorst, k.orderBad, k.dropWorst, k.dropLimit);
     return b;
 }

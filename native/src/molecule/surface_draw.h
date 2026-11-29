@@ -36,7 +36,7 @@ struct SurfaceCpu {
     std::vector<render::Color> vc;                       // the vertices' colours
 };
 
-// R: the camera's turn (rows); (px, py) its pan; (cx, cy) the picture's centre; s points per bohr
+// R: the camera's turn (rows); (px, py) its pan; (cx, cy) the picture's centre; s points per angstrom (the mesh is in angstrom)
 inline void surfacePlace(const dens::Mesh& M, const double R[9], double px, double py, double cx, double cy, double s, SurfaceCpu& o) {
     const std::size_t nv = M.p.size() / 3, nt = M.tri.size() / 3;
     o.sx.resize(nv); o.sy.resize(nv); o.sz.resize(nv);
