@@ -11,7 +11,11 @@
 //     (as NIST's certified standard deviations, scipy's curve_fit with absolute_sigma=False and gnuplot do).
 //   - Uncertainties in x too: the effective variance sigma_eff^2 = sigma_y^2 + (f'(x) sigma_x)^2 (J. Orear, Am. J. Phys. 50, 912 (1982)), with f' taken at the
 //     current parameters INSIDE the minimisation (not frozen between steps), which for a straight line is the maximum-likelihood fit with errors in both variables.
-//     Still a first-order approximation for curves that bend much within sigma_x: the panel says so.
+//     Still a first-order approximation for curves that bend much within sigma_x: the panel says so. The covariance is (J^T J)^-1 with J the derivative
+//     of the residuals (y - f)/sigma_eff(p), sigma_eff's own change included: for a line, York et al. (2004)'s errors (0.98.1 checked it with residuals of
+//     several sigma; the weights held fixed give other errors, so they are not used).
+//   - Done (0.98.1) only where More's gradient test holds (the scaled slope of chi^2 at most 1e-6) or the fit is exact to rounding: a fit stuck where no
+//     step lowers chi^2 but its slope is not zero is reported as not done, with a reason.
 #pragma once
 
 #include <functional>
@@ -83,7 +87,9 @@ std::vector<double> correlation(const FitResult& r);
 // A weighted fit with its errors scaled by sqrt(chi^2 / dof) (the Birge ratio; what curve_fit's absolute_sigma=False does): the uncertainties are then taken
 // as right only relative to each other. The fit itself does not change. Unweighted fits and dof <= 0: returned as they are.
 FitResult scaledErrors(const FitResult& r);
-// The 1-sigma uncertainty of the fitted curve at x, sqrt(g^T C g) with g = df/dp (the confidence band)
+// The exact partial derivatives df/dp_j of a ready-made model at x (0.98.1), into g (one per parameter). False: unknown model.
+bool modelGradient(Model m, const double* p, double x, double* g);
+// The 1-sigma uncertainty of the fitted curve at x, sqrt(g^T C g) with g = df/dp (the confidence band; 0.98.1: g exact, modelGradient)
 double modelBand(Model m, const std::vector<double>& p, const std::vector<double>& cov, double x);
 
 }  // namespace analysis

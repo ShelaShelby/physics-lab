@@ -16,7 +16,11 @@
 namespace molecule {
 
 // the potential's colours: red = negative, white = zero, blue = positive (t = V / range, -1..1). The ends are drawing choices.
+// 0.98.1: a value that is not a finite number (the potential not computed there, NaN in the file) is drawn mid grey, kSurfacePotNone. Before, NaN went
+// through std::clamp unchanged and made the vertex colour NaN. The GPU twin is potColour in kSurfaceCS (render/shaders.h).
+constexpr float kSurfacePotNone = 0.5f;
 inline render::Color surfacePotColour(double t) {
+    if (!std::isfinite(t)) return {kSurfacePotNone, kSurfacePotNone, kSurfacePotNone, 1};
     t = std::clamp(t, -1.0, 1.0);
     const render::Color red{0.86f, 0.16f, 0.13f, 1}, blue{0.15f, 0.36f, 0.90f, 1}, white{0.97f, 0.97f, 0.97f, 1};
     const render::Color& e = t < 0 ? red : blue;

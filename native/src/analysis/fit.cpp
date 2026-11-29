@@ -173,23 +173,30 @@ FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<do
     double xlo = 1e300, xhi = -1e300;
     for (double v : x) { xlo = std::min(xlo, v); xhi = std::max(xhi, v); }
     const double xspan = std::max(xhi - xlo, 1e-300);
-    // the residuals, divided by the (effective) sigma
+    // each row's (effective) sigma at the parameters q
+    const auto weights = [&](const std::vector<double>& q, std::vector<double>& w) {
+        w.assign(m, 1.0);
+        if (!r.weighted) return true;
+        for (std::size_t i = 0; i < m; i++) {
+            double v = wy ? sigmaY[i] * sigmaY[i] : 0;
+            if (wx && sigmaX[i] > 0) {
+                double h = 1e-6 * (std::fabs(x[i]) + 1e-3 * xspan);
+                if (x[i] > 0 && x[i] - h <= 0) h = 1e-4 * x[i];   // 0.98.1: a small positive x is not stepped to x <= 0 (a power law is not defined there)
+                const double d = (f(q.data(), x[i] + h) - f(q.data(), x[i] - h)) / (2 * h);
+                v += d * d * sigmaX[i] * sigmaX[i];
+            }
+            if (!(v > 0) || !std::isfinite(v)) return false;
+            w[i] = std::sqrt(v);
+        }
+        return true;
+    };
+    // the residuals, divided by the (effective) sigma at q
+    std::vector<double> w;
     const auto resid = [&](const std::vector<double>& q, std::vector<double>& out) {
         out.resize(m);
+        if (!weights(q, w)) return false;
         for (std::size_t i = 0; i < m; i++) {
-            const double fi = f(q.data(), x[i]);
-            double w = 1;
-            if (r.weighted) {
-                double v = wy ? sigmaY[i] * sigmaY[i] : 0;
-                if (wx && sigmaX[i] > 0) {
-                    const double h = 1e-6 * (std::fabs(x[i]) + 1e-3 * xspan);
-                    const double d = (f(q.data(), x[i] + h) - f(q.data(), x[i] - h)) / (2 * h);
-                    v += d * d * sigmaX[i] * sigmaX[i];
-                }
-                if (!(v > 0)) return false;
-                w = std::sqrt(v);
-            }
-            out[i] = (y[i] - fi) / w;
+            out[i] = (y[i] - f(q.data(), x[i])) / w[i];
             if (!std::isfinite(out[i])) return false;
         }
         return true;
@@ -216,13 +223,36 @@ FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<do
     std::vector<double> res;
     if (!resid(p, res)) { r.error = "The model cannot be worked out at the starting values (a division by zero or an overflow)."; return r; }
     double S = sumSq(res);
+    // 0.98.1: More's (1978) test of the answer: the largest cosine between the residual vector and a column of J is at most kGtol (the gradient of chi^2,
+    // scaled, is zero there), or the residuals are at the rounding of the model's values (an exact fit). Before 0.98.1 a fit was reported done whenever no
+    // step lowered the sum, even where the slope of chi^2 was not zero (a parameter run into a place where the model cannot be worked out).
+    constexpr double kGtol = 1e-6;
+    const auto atMinimum = [&](const std::vector<double>& Jq, const std::vector<double>& rq, double Sq, const std::vector<double>& q) {
+        if (Sq == 0) return true;
+        std::vector<double> wm;
+        // an exact fit: the residuals at most 1e-10 of the model's values (rms). Below that the central-difference Jacobian (its own error about h^2,
+        // 4e-11 relative) cannot find a better step, and its gradient is no longer a test (the comets' periods, made by Kepler's law, end here).
+        double ff = 0;
+        if (weights(q, wm)) for (std::size_t i = 0; i < m; i++) { const double v = f(q.data(), x[i]) / wm[i]; ff += v * v; }
+        if (Sq <= 1e-20 * ff) return true;
+        const double rn2 = std::sqrt(Sq);
+        double worst = 0;
+        for (int j = 0; j < np; j++) {
+            double g = 0, c = 0;
+            for (std::size_t i = 0; i < m; i++) { g += Jq[i * np + j] * rq[i]; c += Jq[i * np + j] * Jq[i * np + j]; }
+            if (c > 0) worst = std::max(worst, std::fabs(g) / (std::sqrt(c) * rn2));
+        }
+        return worst <= kGtol;
+    };
     std::vector<double> D(std::size_t(np), 0.0), J, A, b, delta, pn, rn;
     double lambda = 1e-3;
-    bool converged = false;
+    bool converged = false, smallStep = false;
     int it = 0;
     for (; it < maxIter && !converged; it++) {
         if (S == 0) { converged = true; break; }
         if (!jacobian(p, J)) { r.error = "The model cannot be worked out near these parameters (a division by zero or an overflow)."; return r; }
+        if (smallStep && atMinimum(J, res, S, p)) { converged = true; break; }   // the last step changed almost nothing, and the slope is zero here
+        smallStep = false;
         for (int j = 0; j < np; j++) {
             double s = 0;
             for (std::size_t i = 0; i < m; i++) s += J[i * np + j] * J[i * np + j];
@@ -244,22 +274,31 @@ FitResult fitCurve(const CurveFn& f, std::vector<double> p, const std::vector<do
                 stepOk = resid(pn, rn);
                 if (stepOk) Sn = sumSq(rn);
             }
-            if (stepOk && Sn <= S) {
+            if (stepOk && Sn < S) {                                    // 0.98.1: strict progress (a step that leaves the sum as it is is not taken)
                 double rel = 0;
                 for (int j = 0; j < np; j++) rel = std::max(rel, std::fabs(delta[std::size_t(j)]) / (std::fabs(pn[std::size_t(j)]) + 1e-300));
                 const double drop = S > 0 ? (S - Sn) / S : 0;
                 p = pn; res = rn; S = Sn;
                 lambda = std::max(lambda * 0.2, 1e-30);
-                if (drop < 1e-15 || rel < 1e-13) converged = true;
+                if (drop < 1e-15 || rel < 1e-13) smallStep = true;     // done if the gradient test passes at the new point (next turn, with its Jacobian)
                 break;
             }
             lambda *= 8;
-            if (lambda > 1e25) { converged = true; break; }   // no step lowers the sum: this is the minimum to the computer's precision
+            if (lambda > 1e25) {                                       // no step lowers the sum: the minimum to the computer's precision, if the slope is zero here
+                if (atMinimum(J, res, S, p)) { converged = true; break; }
+                r.iterations = it + 1;
+                r.error = "The fit is stuck: no step lowers χ², but its slope is not zero there (a parameter is pushed against a value where the model cannot be worked out, or the model is not smooth there). "
+                          "Try another model, hold a parameter, or check the data.";
+                r.p = p;
+                return r;
+            }
         }
     }
     r.iterations = it;
     if (!converged) { r.error = "The fit did not settle in " + std::to_string(maxIter) + " steps: try another model, or fewer parameters."; r.p = p; return r; }
-    // the covariance from the Jacobian at the answer
+    // the covariance from the Jacobian at the answer: of the residuals (y - f)/w(p), the effective sigma's change with p included. 0.98.1: kept so, not
+    // the Fisher information with the weights held fixed. For a straight line this is what York et al., Am. J. Phys. 72, 367 (2004) give for the errors
+    // (tests/test_analysis.cpp: Pearson's data, and a line with residuals of several sigma); the weights held fixed differ from York's (0.5 % and 1.3 % on those two lines).
     if (!jacobian(p, J)) { r.error = "The model cannot be worked out at the answer."; return r; }
     std::vector<double> dummy, cov0;
     if (!qrSolve(J, res, static_cast<int>(m), np, dummy, &cov0)) {
@@ -292,8 +331,8 @@ FitResult fitLinear(const BasisFn& basis, int np, const std::vector<double>& x, 
     if (!qrSolve(A, b, static_cast<int>(m), np, p, &cov0)) { r.error = "The data do not fix every parameter (the x values are too few or all the same)."; return r; }
     if (anyPositive(sigmaX, m)) {   // the weights then depend on the slope: the general engine, from this answer
         const CurveFn f = [basis, np](const double* q, double xx) {
-            double rowv[8];
-            basis(xx, rowv);
+            std::vector<double> rowv(static_cast<std::size_t>(np));   // 0.98.1: sized by np (was a fixed 8)
+            basis(xx, rowv.data());
             double s = 0;
             for (int j = 0; j < np; j++) s += q[j] * rowv[j];
             return s;
@@ -503,10 +542,9 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
         for (int j : freeIdx) q.push_back(full[std::size_t(j)]);
         const std::vector<double> base = full;
         const CurveFn f = [m, base, freeIdx](const double* qq, double xx) {
-            double pp[8];
-            for (std::size_t j = 0; j < base.size() && j < 8; j++) pp[j] = base[j];
-            for (std::size_t k = 0; k < freeIdx.size(); k++) pp[freeIdx[k]] = qq[k];
-            return modelValue(m, pp, xx);
+            std::vector<double> pp = base;                              // 0.98.1: sized by the model (was a fixed 8)
+            for (std::size_t k = 0; k < freeIdx.size(); k++) pp[std::size_t(freeIdx[k])] = qq[k];
+            return modelValue(m, pp.data(), xx);
         };
         FitResult r = fitCurve(f, q, x, y, sigmaY, sigmaX);
         if (!r.ok) return r;
@@ -568,23 +606,49 @@ FitResult scaledErrors(const FitResult& r) {
     const double k = r.redChi2;
     for (double& c : s.cov) c *= k;
     for (double& e : s.err) e *= std::sqrt(k);
-    s.notes.push_back("Errors scaled by √(χ²/dof) = " + std::to_string(std::sqrt(k)).substr(0, 6) + ": the uncertainties are taken as right only relative to each other (the fit itself is the same).");
+    char kb[32];
+    std::snprintf(kb, sizeof kb, "%.4g", std::sqrt(k));                 // 0.98.1: 4 figures at any size (was the first 6 characters of std::to_string)
+    s.notes.push_back(std::string("Errors scaled by √(χ²/dof) = ") + kb + ": the uncertainties are taken as right only relative to each other (the fit itself is the same).");
     return s;
+}
+
+bool modelGradient(Model m, const double* p, double x, double* g) {
+    switch (m) {
+    case Model::Line: g[0] = 1; g[1] = x; return true;
+    case Model::Proportional: g[0] = x; return true;
+    case Model::Quadratic: g[0] = 1; g[1] = x; g[2] = x * x; return true;
+    case Model::Cubic: g[0] = 1; g[1] = x; g[2] = x * x; g[3] = x * x * x; return true;
+    case Model::Power: { const double v = std::pow(x, p[1]); g[0] = v; g[1] = p[0] * v * std::log(x); return true; }
+    case Model::ExpDecay: case Model::ExpDecayOffset: {
+        const double e = std::exp(-x / p[1]);
+        g[0] = e; g[1] = p[0] * e * x / (p[1] * p[1]);
+        if (m == Model::ExpDecayOffset) g[2] = 1;
+        return true;
+    }
+    case Model::Rise: { const double e = std::exp(-x / p[1]); g[0] = -std::expm1(-x / p[1]); g[1] = -p[0] * e * x / (p[1] * p[1]); return true; }
+    case Model::Gaussian: case Model::GaussianOffset: {
+        const double u = (x - p[1]) / p[2], e = std::exp(-0.5 * u * u);
+        g[0] = e; g[1] = p[0] * e * u / p[2]; g[2] = p[0] * e * u * u / p[2];
+        if (m == Model::GaussianOffset) g[3] = 1;
+        return true;
+    }
+    case Model::Lorentzian: {
+        const double hw = 0.5 * p[2], d = x - p[1], den = d * d + hw * hw;
+        g[0] = hw * hw / den; g[1] = p[0] * hw * hw * 2 * d / (den * den); g[2] = p[0] * hw * d * d / (den * den); g[3] = 1;
+        return true;
+    }
+    case Model::Count: break;
+    }
+    return false;
 }
 
 double modelBand(Model m, const std::vector<double>& p, const std::vector<double>& cov, double x) {
     const std::size_t np = p.size();
-    if (cov.size() != np * np) return kNaN;
-    std::vector<double> g(np), q = p;
-    for (std::size_t j = 0; j < np; j++) {
-        const double h = 1e-6 * (std::fabs(p[j]) + 1e-12);
-        q[j] = p[j] + h;
-        const double a = modelValue(m, q.data(), x);
-        q[j] = p[j] - h;
-        const double b = modelValue(m, q.data(), x);
-        q[j] = p[j];
-        g[j] = (a - b) / (2 * h);
-    }
+    if (cov.size() != np * np || np != modelInfo(m).params.size()) return kNaN;
+    // 0.98.1: the exact partial derivatives (modelGradient). Before, a central difference with h = 1e-6 (|p_j| + 1e-12) lost a parameter that is 0: its
+    // step of 1e-18 vanished against the model's value, so that parameter's variance dropped out of the band.
+    std::vector<double> g(np);
+    if (!modelGradient(m, p.data(), x, g.data())) return kNaN;
     double v = 0;
     for (std::size_t i = 0; i < np; i++) for (std::size_t j = 0; j < np; j++) v += g[i] * cov[i * np + j] * g[j];
     return std::sqrt(std::max(0.0, v));

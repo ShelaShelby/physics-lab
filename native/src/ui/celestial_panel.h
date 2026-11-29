@@ -26,6 +26,7 @@ long celestialBenchPorkchop(AppState& app, double phase);
 std::string celestialPorkchopPathText(bool computeOk);
 // a grid is being solved (the benchmark's response line waits for it)
 bool celestialBusy();
+bool celestialIdle();   // 0.98.1: no porkchop grid being solved and none of its card's start-up steps under way (the benchmark's waits start only then)
 // 0.94.1: each frame, in every lab and with the panel shut: takes a finished porkchop grid from its worker or the card, and runs the card's start-up steps
 void celestialTick(AppState& app);
 // the benchmark keeps the transfer planner's choices and gives them back

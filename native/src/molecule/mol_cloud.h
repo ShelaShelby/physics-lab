@@ -1,5 +1,5 @@
-// 0.57.1: the Molecule Lab's Density cloud dots, the processor's side: each dot's place, size and depth weight (the formulas drawRealistic used, in double,
-// unchanged: the reference the card's kMolDotsCS is checked against), the float limits of that check, the dots near the nuclei (the exposure's cap there,
+// 0.57.1: the Molecule Lab's Density cloud dots, the processor's side: each dot's place, size and weight (the formulas drawRealistic used, in double;
+// 0.98.1: one size and one weight for every dot, no depth bias): the reference the card's kMolDotsCS is checked against), the float limits of that check, the dots near the nuclei (the exposure's cap there,
 // atom::glowCapExposure) and the start-up check's cases. No graphics here.
 #pragma once
 
@@ -23,6 +23,8 @@ struct CloudCam {                                  // the picture's camera for t
     double w = 1, h = 1;                           // the picture (points): dots outside are not drawn
 };
 
+constexpr float kCloudDotR = 4.6f, kCloudDotWt = 0.75f;   // 0.98.1: one radius (points) and one weight for every dot (cloudDot)
+
 // one dot as the processor draws it: false = off the picture (not drawn). vz: its depth (angstrom, bigger = nearer), for the limits.
 inline bool cloudDot(const CloudCam& c, const float* p, atom::GlowDot& g, double* vzOut = nullptr) {
     const double x = p[0], y = p[1], z = p[2];
@@ -30,9 +32,11 @@ inline bool cloudDot(const CloudCam& c, const float* p, atom::GlowDot& g, double
     if (vzOut) *vzOut = vz;
     const double X = c.cx + vx * c.s, Y = c.cy - vy * c.s;
     if (X < 0 || X > c.w || Y < 0 || Y > c.h) { g = {static_cast<float>(X), static_cast<float>(Y), 0, 0, 0}; return false; }
-    const float t = static_cast<float>(std::clamp(-vz / c.ext, -1.0, 1.0));   // -1 nearest, +1 farthest (as the Atom Lab's depth over the cloud's radius)
-    const float near = 0.5f - 0.5f * t;
-    g = {static_cast<float>(X), static_cast<float>(Y), 4.6f * (0.8f + 0.4f * near), 0.3f + 0.9f * near, 0};
+    // 0.98.1: every dot the same radius and weight. The view is orthographic, so a pixel's light is the dots' count along its line of sight: the column
+    // integral of the density, the integral of rho dz. Before 0.98.1 a dot's radius was 4.6 (0.8 + 0.4 near) and its weight 0.3 + 0.9 near (near 1 at
+    // the front, 0 at the back), so the back half of a symmetric molecule was drawn 4x dimmer than its front. The constants are those formulas' means
+    // over a symmetric cloud (near = 0.5), so the cloud's total light is unchanged.
+    g = {static_cast<float>(X), static_cast<float>(Y), kCloudDotR, kCloudDotWt, 0};
     return true;
 }
 
@@ -44,11 +48,8 @@ inline bool cloudDot(const CloudCam& c, const float* p, atom::GlowDot& g, double
 //        |dvx| <= 4 u S, S = |x| + |y| + |z| + |px|.
 //   X = cx + vx s: |dvx| s, s rounded and the product (2 u |vx s| <= 2 u S s), cx rounded (u |cx|), the sum (u |X|); the processor rounds its double X to
 //        float once more (u |X|): |dX| <= u (6 S s + |cx| + 2 |X|). Y the same with py.
-//   t = clamp(-vz / ext): vz as vx without pan (4 u S3, S3 = |x| + |y| + |z|), ext rounded (u |t|), the division (5 u |t|), the processor's float of its
-//        double t (u |t|); clamp does not widen it: |dt| <= u (4 S3 / ext + 7).
-//   near = 0.5 - 0.5 t: 0.5 |dt| and each side's own rounding of the difference (u each, near <= 1): |dnear| <= 0.5 |dt| + 2 u.
-//   r = 4.6 (0.8 + 0.4 near): 1.84 |dnear| and each side's three roundings (0.4 near <= 0.4, the sum <= 1.2, the product <= 5.52: 7.12 u a side).
-//   wt = 0.3 + 0.9 near: 0.9 |dnear| and each side's two roundings (<= 0.9 and <= 1.2: 2.1 u a side).
+//   r and wt (0.98.1): the same float constants on both sides (kCloudDotR, kCloudDotWt), so they agree exactly. Their limits are kept at one rounding
+//        each (u relative), only so that the comparison never divides by zero.
 // A dot drawn by one side and not the other is explained when its X or Y lies within that limit of the picture's edge.
 struct CloudLimit { double X = 0, Y = 0, r = 0, wt = 0; };
 inline CloudLimit cloudLimit(const CloudCam& c, const float* p, double X, double Y) {
@@ -58,9 +59,8 @@ inline CloudLimit cloudLimit(const CloudCam& c, const float* p, double X, double
     CloudLimit L;
     L.X = u * (6 * Sx * c.s + std::fabs(c.cx) + 2 * std::fabs(X));
     L.Y = u * (6 * Sy * c.s + std::fabs(c.cy) + 2 * std::fabs(Y));
-    const double dt = u * (4 * S3 / c.ext + 7), dn = 0.5 * dt + 2 * u;
-    L.r = 1.84 * dn + 2 * 7.12 * u;
-    L.wt = 0.9 * dn + 2 * 2.1 * u;
+    L.r = u * kCloudDotR;
+    L.wt = u * kCloudDotWt;
     return L;
 }
 
@@ -106,12 +106,12 @@ inline std::string cloudCompareText(const CloudCompare& k) {
 // For each point of `at` (the nuclei on the picture), the dots whose disc can reach it, in dot order, as the processor's path makes them (cloudDot): what
 // atom::glowCapExposure sums there (a dot farther than its radius adds nothing, so each list holds every dot that counts at its point, in the same order:
 // cloudCapExposure below gives glowCapExposure's exposure bit for bit). A quick pass in single precision first leaves out only dots more than a point beyond
-// the largest disc (4.6 x 1.2 points) from the point (its rounding is far below a point; the points are found through a coarse grid of cells); the dots it
+// the disc (kCloudDotR, 4.6 points) from the point (its rounding is far below a point; the points are found through a coarse grid of cells); the dots it
 // keeps are then made exactly. Returns the dots on the picture (counted in the quick pass).
 inline long cloudNear(const float* pts, long n, const CloudCam& c, const std::vector<std::array<double, 2>>& at, std::vector<std::vector<atom::GlowDot>>& out) {
     out.resize(at.size());
     for (auto& v : out) v.clear();
-    const float m = 4.6f * 1.2f + 1.f, cell = 2 * m;
+    const float m = kCloudDotR + 1.f, cell = 2 * m;
     double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
     for (const auto& a : at) { x0 = std::min(x0, a[0]); x1 = std::max(x1, a[0]); y0 = std::min(y0, a[1]); y1 = std::max(y1, a[1]); }
     const float bx0 = float(x0) - m, bx1 = float(x1) + m, by0 = float(y0) - m, by1 = float(y1) + m;

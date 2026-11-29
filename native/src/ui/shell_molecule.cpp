@@ -501,7 +501,9 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
     pCaption(p, "Measured: the wavenumbers, the symmetry and (where CCCBDB lists one) the infrared intensity, from NIST CCCBDB. Calculated: which way each atom moves, and the intensities CCCBDB does not list: "
                 "B3LYP / " + std::string(vb::basisOf(mo.id)) + " (PySCF 2.14), harmonic, at the measured shape. CCCBDB's factor for this method, " + "0.968 ± 0.019, takes a calculated harmonic wavenumber to the measured band.", true);
     if (dens) pCaption(p, "The cloud and the surface at each moment are the calculated electron density for the atoms where they are then (the electrons follow the nuclei at once, the Born–Oppenheimer picture): "
-                          "calculated at both ends of the \"3 times bigger\" swing (B3LYP / aug-cc-pVTZ, as the still density) and blended smoothly between them. The colour scale stays the still molecule's.", true);
+                          "calculated at both ends of the \"3 times bigger\" swing (B3LYP / aug-cc-pVTZ, as the still density) and blended smoothly between them. The colour scale stays the still molecule's. "
+                          "The blend is made point by point on the still molecule's fixed grid: the grid does not move with the atoms, so between the ends, near a nucleus, the picture is the coarse grid's "
+                          "smooth guess, not a new calculation. Where the potential was not calculated the surface is grey.", true);
     if (mo.id == "O3") pCaption(p, "Ozone: the calculation is less certain (closed-shell B3LYP for a molecule with multi-reference character); it gives the symmetric stretch almost no infrared band, the measurement 1.0 km/mol.", true);
     // 0.46.6 (outside review): name the bands that do the greenhouse work. The warm Earth (about 288 K) gives off most light per cm^-1 near 565 cm^-1 (18 um); Planck's law
     // B(nu, 288 K) relative to 667 cm^-1: 1595 -> 0.13, 2349 -> 0.009, 3657 -> 0.0001 (computed from CODATA h, c, k)

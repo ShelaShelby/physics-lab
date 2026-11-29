@@ -659,6 +659,7 @@ struct BenchState {
     int scenePhase = 0;                       // 0.85.0: which part of a scene in parts is on (orbit.true_light, orbit.sun_edge)
     std::vector<int> waits, rests;            // the waits and the rests of this run (indexes into waitDefs() / restDefs())
     int wAt = 0, wTry = 0, wStage = 0;        // the wait (index into waits), its try, and its stage: 0 prepare, 1 settling, 2 acted (waiting for the finished picture), 3 pause
+    bool wPorkSaid = false;                  // 0.98.1: the PLBENCH-PREP line for a left-over porkchop grid printed
     double wStageS = 0, wWorst = 0;           // seconds in the stage (the frames' times summed); the worst frame since the action
     Uint64 wT0 = 0;
     int rAt = 0, rStage = 0;                  // the rest (index into rests) and its stage: 0 prepare, 1 settling, 2 counting
@@ -1610,6 +1611,9 @@ void finish(AppState& app, BenchState& b, bool cancelled) {
 
 
 bool labFinishedNow(AppState& app, BenchState& b);
+}  // namespace
+std::string benchLabWaitingFor(AppState& app, render::Renderer2D& R);
+namespace {
 double ticksMs(Uint64 from) { return static_cast<double>(SDL_GetPerformanceCounter() - from) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()); }
 
 // after the scenes: the waits (phase 1), then the labs left alone (phase 2), then the end
@@ -1663,7 +1667,13 @@ void partsEndFrame(AppState& app, BenchState& b, double frameMs) {
     if (b.phase == 1 && b.wAt < int(b.waits.size())) {
         const int w = b.waits[std::size_t(b.wAt)];
         b.wStageS += frameMs / 1000;
-        if (b.wStage == 1 && ((labFinishedNow(app, b) && b.wStageS >= 0.3) || b.wStageS > responseCapS())) b.wStage = 4;   // the state before is finished: act next frame
+        // the state before is finished: act next frame. 0.98.1: and no porkchop grid left over from an earlier scene (orbit.porkchop) still being solved or
+        // its card's steps under way: it kept the Orbit Lab unfinished after the action (and the guards held the lines card's steps behind it), so the first
+        // response.lab_switch.blackhole_orbit after orbit.porkchop hit the cap on GitHub (0.98.0: [15000, 485.9, 3.3] ms). That wait is preparation, not
+        // the response: up to 60 s for it (as the rests wait for the lines card), then the wait goes on as before.
+        const bool porkIdle = celestialIdle();
+        if (b.wStage == 1 && !porkIdle && b.wStageS > 0.3 && !b.wPorkSaid) { b.wPorkSaid = true; std::printf("PLBENCH-PREP %s waits for a porkchop grid left from an earlier scene\n", waitDefs()[std::size_t(w)].id); }
+        if (b.wStage == 1 && ((labFinishedNow(app, b) && b.wStageS >= 0.3 && porkIdle) || (b.wStageS > responseCapS() && (porkIdle || b.wStageS > 60)))) { b.wStage = 4; b.wPorkSaid = false; }
         else if (b.wStage == 2) {
             b.wWorst = std::max(b.wWorst, frameMs);
             b.wFrames++;
@@ -1678,7 +1688,7 @@ void partsEndFrame(AppState& app, BenchState& b, double frameMs) {
                 r.ms.push_back(capped ? responseCapS() * 1000 : ticksMs(b.wT0));
                 r.worstFrameMs.push_back(b.wWorst);
                 if (capped) r.capped++;
-                std::printf("PLBENCH-WAIT %s %.1f ms frames=%d%s\n", r.id.c_str(), r.ms.back(), b.wFrames, capped ? " (capped)" : "");
+                std::printf("PLBENCH-WAIT %s %.1f ms frames=%d%s%s\n", r.id.c_str(), r.ms.back(), b.wFrames, capped ? " (capped) waiting for: " : "", capped && b.R ? benchLabWaitingFor(app, *b.R).c_str() : "");
                 b.wStage = 3; b.wStageS = 0;
             }
         } else if (b.wStage == 3 && b.wStageS >= 0.2) {             // a short pause, then the next try
@@ -1730,6 +1740,18 @@ void partsEndFrame(AppState& app, BenchState& b, double frameMs) {
 // 0.56.1: the lab on screen has its finished picture (nothing being made for it): the start-up time, the waits and the rest use it
 bool benchLabFinished(AppState& app, render::Renderer2D& R);
 namespace { bool labFinishedNow(AppState& app, BenchState& b) { return b.R ? benchLabFinished(app, *b.R) : true; } }
+// 0.98.1: what keeps the lab from counting as finished (printed with a capped wait, so a stall names its cause in the UI check's log)
+std::string benchLabWaitingFor(AppState& app, render::Renderer2D& R) {
+    if (app.pane) return "";
+    if (app.lab == 0) {
+        if (celestialBusy()) return "a porkchop grid being solved";
+        if (orbit::SunPhotoSource::get().busy()) return "the Sun's photo";
+        if (app.jumpWaiting) return "a far jump";
+        if (!orbit::linesCardSettled(R.vulkan())) return "the card's lines being made and checked";
+        return "";
+    }
+    return benchLabFinished(app, R) ? "" : "the lab's picture";
+}
 bool benchLabFinished(AppState& app, render::Renderer2D& R) {
     if (app.pane) return true;
     if (app.lab == blackhole::kLabIndex)                     // 0.79.0: and the streaks' field made (gas.h streakFieldReady)

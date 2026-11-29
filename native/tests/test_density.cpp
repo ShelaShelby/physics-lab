@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -144,7 +145,9 @@ static void testPlainWaste0571() {
             ref.nuclei[k].y = d->nuclei[k].y + a * (m->plus.nuclei[k].y - m->minus.nuclei[k].y);
             ref.nuclei[k].z = d->nuclei[k].z + a * (m->plus.nuclei[k].z - m->minus.nuclei[k].z);
         }
-        for (int c = 0; c < 3; c++) ref.dip[c] = q(static_cast<float>(d->dip[c]), static_cast<float>(m->plus.dip[c]), static_cast<float>(m->minus.dip[c]));
+        // 0.98.1 (reference changed on purpose): the dipole and the energy by the same quadratic in double (before: the dipole through float, the energy the still one)
+        for (int c = 0; c < 3; c++) ref.dip[c] = d->dip[c] + a * (m->plus.dip[c] - m->minus.dip[c]) + b * (m->plus.dip[c] + m->minus.dip[c] - 2.0 * d->dip[c]);
+        ref.energy = d->energy + a * (m->plus.energy - m->minus.energy) + b * (m->plus.energy + m->minus.energy - 2.0 * d->energy);
         dens::blendVib(*d, *m, s, out);
         const auto sameGrid = [](const dens::Grid& x, const dens::Grid& y) { return x.ox == y.ox && x.oy == y.oy && x.oz == y.oz && x.h == y.h && x.nx == y.nx && x.ny == y.ny && x.nz == y.nz && x.v == y.v; };
         bool same = out.id == ref.id && out.basis == ref.basis && out.method == ref.method && out.energy == ref.energy && out.electrons == ref.electrons && out.spin2S == ref.spin2S &&
@@ -184,9 +187,61 @@ static void testPlainWaste0571() {
     }
 }
 
+// 0.98.1, WRITTEN BEFORE the code: the potential is NaN where it was not computed. blendVib's quadratic f0 + a (f+ - f-) + b (f+ + f- - 2 f0) with a NaN end
+// gave NaN at every phase, even s = 0 (0 x NaN = NaN), so a valid still value was lost. At s = 0 the blend must give the still potential exactly; between,
+// the energy and the dipole follow the quadratic through the three (Lagrange: f- s(s-1)/2 + f0 (1 - s^2) + f+ s(s+1)/2).
+static void testBlendVibNaN0981() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    dens::Data d;
+    d.id = "test"; d.nuclei = {{8, 0.0, 0.0, 0.0}};
+    d.energy = -76.40; d.dip[0] = 0.1; d.dip[1] = -0.2; d.dip[2] = 0.73;
+    const auto grid = [](dens::Grid& g, std::vector<float> v) { g.ox = g.oy = g.oz = 0; g.h = 1; g.nx = 2; g.ny = 2; g.nz = 2; g.v = std::move(v); };
+    grid(d.rho, {1, 2, 3, 4, 5, 6, 7, 8});
+    grid(d.pot, {0.10f, -0.20f, 0.30f, -0.40f, 0.50f, 0.60f, 0.70f, nan});
+    dens::VibDensityMode m;
+    m.mode = 0;
+    m.plus.nuclei = {{8, 0.1, 0.0, 0.0}}; m.minus.nuclei = {{8, -0.1, 0.0, 0.0}};
+    m.plus.rho = {1.1f, 2.1f, 3.1f, 4.1f, 5.1f, 6.1f, 7.1f, 8.1f}; m.minus.rho = {0.9f, 1.9f, 2.9f, 3.9f, 4.9f, 5.9f, 6.9f, 7.9f};
+    m.plus.pot = {0.12f, nan, 0.33f, nan, 0.55f, 0.61f, 0.72f, 0.80f};      // + end not computed at 1 and 3
+    m.minus.pot = {0.08f, -0.21f, nan, nan, 0.45f, 0.59f, 0.69f, 0.80f};    // - end not computed at 2 and 3
+    m.plus.energy = -76.38; m.minus.energy = -76.37;
+    m.plus.dip[0] = 0.15; m.plus.dip[1] = -0.25; m.plus.dip[2] = 0.80; m.minus.dip[0] = 0.04; m.minus.dip[1] = -0.18; m.minus.dip[2] = 0.69;
+    dens::Data out;
+    dens::blendVib(d, m, 0.0, out, false);
+    bool still = out.pot.v.size() == 8;
+    for (std::size_t i = 0; still && i < 7; i++) still = out.pot.v[i] == d.pot.v[i];
+    check(still && std::isnan(out.pot.v[7]), "vibrating potential at s = 0: the still potential exactly, where an end is NaN too (NaN only where the still value is)");
+    for (double s : {-0.6, 0.45, 1.0}) {
+        dens::blendVib(d, m, s, out, false);
+        bool fin = true;
+        for (std::size_t i = 0; i < 7; i++) fin = fin && std::isfinite(out.pot.v[i]);
+        const auto lag = [s](double fm, double f0, double fp) { return fm * s * (s - 1) / 2 + f0 * (1 - s * s) + fp * s * (s + 1) / 2; };
+        const bool both = std::fabs(out.pot.v[0] - lag(0.08, 0.10, 0.12)) < 1e-6;
+        check(fin && both, "vibrating potential at s = " + f(s) + ": every voxel with a still value stays a number; where both ends are known, the quadratic through the three");
+        const bool e = std::fabs(out.energy - lag(m.minus.energy, d.energy, m.plus.energy)) < 1e-12;
+        bool dp = true;
+        for (int c = 0; c < 3; c++) dp = dp && std::fabs(out.dip[c] - lag(m.minus.dip[c], d.dip[c], m.plus.dip[c])) < 1e-12;
+        check(e && dp, "vibrating density at s = " + f(s) + ": the energy and the dipole follow the quadratic through the three (in double, 1e-12)");
+    }
+    // the app's own vibrating densities: at s = 0 every still potential value comes back exactly
+    long lost = 0, n = 0;
+    for (const char* id : {"H2O", "NH3", "CH4", "H2CO", "CO2", "HCN", "O3", "C2H2", "C2H4", "CH3OH", "C6H6", "HCl", "N2", "O2", "H2"}) {
+        const dens::Data* q = dens::get(id);
+        if (!q) continue;
+        for (int k = 0; k < 40; k++) {
+            const dens::VibDensityMode* vm = dens::vibDensity(id, k);
+            if (!vm) continue;
+            dens::blendVib(*q, *vm, 0.0, out, false);
+            for (std::size_t i = 0; i < q->pot.v.size(); i++) { n++; if (std::isfinite(q->pot.v[i]) && !(out.pot.v[i] == q->pot.v[i])) lost++; }
+        }
+    }
+    check(n > 0 && lost == 0, "the app's vibrating potentials at s = 0: every still value comes back (" + std::to_string(lost) + " lost of " + std::to_string(n) + ")");
+}
+
 int main() {
     testVibDensity();
     testPlainWaste0571();
+    testBlendVibNaN0981();
     // ---- 0. every molecule has data, made at the app's own shape ----
     std::map<std::string, const dens::Data*> D;
     for (const Ref& r : kRef) {

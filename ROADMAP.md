@@ -31,6 +31,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.
+- **fix**: the vibrating density is blended on the still molecule's fixed grid (Eulerian). A grid that moves with the nuclei needs the calculation at more phases (tools/make_vib_density.py).
 - **fix**: the Density cloud alone (Show: cloud) clips the nuclei's cores white. **source needed**: Bader et al. 1987 (JACS 109, 7968) for the surface's cut-off.
 - **source needed**: HCl's reference dipole 1.093 D looks like mu_e (mu_0 is 1.1086 D). Check what CCCBDB means.
 - **source needed**: measured band origins of H2, N2, O2 for Birge-Sponer and levels above the fitted range (O2: Creek & Nicholls 1975).
@@ -110,6 +111,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: measured spectra of hot stars (a named library, e.g. Pickles 1998, PASP 110, 863, to check) to shift their light exactly. Today each star is shifted as a black body at eq. (14)'s temperature, far below a B or O star's Teff (0.97.0).
 
 ## Whole app
+- Benchmark: confirm on GitHub ui-1 why response.lab_switch.blackhole_orbit was capped after orbit.porkchop in 0.98.0 (not reproduced on the build machine; 0.98.1 waits for a left-over porkchop grid and prints what a capped wait waited for).
 - **fix**: vk_compare_tests on the owner's Radeon: Glow soft dots, Wheel, dark page (additive) differ by 2 levels (585 of 200,000 pixels; the limit is 1). The rocks' regression guard (llvmpipe's measured 0.00357 points + 1 %) is exceeded there: 0.00578 points in scenes 1 and 6 (the stated bound kRockPx 0.01 holds).
 - **owner decides**: the benchmark's lag is the age of the shown picture (blackhole_view.h lagMs), not behindWorst. behindWorst counts from the first frame behind and grows for the whole movement (REPORT 0.83.0).
 - The crash-safe helper: the sky's, lens's and light paths' first runs still happen in the app first. The sky's helper also makes the lens's and table pass's pipelines.

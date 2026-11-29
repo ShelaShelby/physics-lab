@@ -3757,15 +3757,14 @@ void main() {
 
 // ---- 0.57.1: the Molecule Lab's Density cloud on the graphics card (single precision only: no double anywhere) ----
 // Each dot's place on the picture, size and depth weight, per frame (molecule/mol_cloud.h molGlowDot is the reference, in double, the formulas of the
-// processor's path in the same order): the view R p + pan (R the camera's rotation, rows uR0..uR2), X = cx + vx s, Y = cy - vy s; off the picture: r = 0
-// (not drawn); else t = clamp(-vz / ext, -1, 1), near = 0.5 - 0.5 t, r = 4.6 (0.8 + 0.4 near), wt = 0.3 + 0.9 near. One invocation a dot.
+// processor's path in the same order): the view R p + pan (R the camera's rotation, its first two rows uR0, uR1; 0.98.1: the depth row is no longer used), X = cx + vx s, Y = cy - vy s; off the picture: r = 0
+// (not drawn); else r = 4.6 and wt = 0.75 for every dot (0.98.1: before, r and wt grew toward the front, a 4x bias). One invocation a dot.
 static const char* const kMolDotsCS = R"(#version 430 core
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer Pts { float pts[]; };
 layout(std430, binding = 1) writeonly buffer Dots { vec4 dots[]; };
 uniform vec4 uR0;                           // R[0] R[1] R[2] panX
 uniform vec4 uR1;                           // R[3] R[4] R[5] panY
-uniform vec4 uR2;                           // R[6] R[7] R[8] ext (the molecule's radius, angstrom)
 uniform vec4 uScr;                          // cx, cy (points), s (points per angstrom), unused
 uniform vec2 uView;                         // the picture's width and height (points)
 uniform int uN;
@@ -3775,12 +3774,9 @@ void main() {
     float x = pts[3u * i], y = pts[3u * i + 1u], z = pts[3u * i + 2u];
     float vx = uR0.x * x + uR0.y * y + uR0.z * z + uR0.w;
     float vy = uR1.x * x + uR1.y * y + uR1.z * z + uR1.w;
-    float vz = uR2.x * x + uR2.y * y + uR2.z * z;
     float X = uScr.x + vx * uScr.z, Y = uScr.y - vy * uScr.z;
     if (X < 0.0 || X > uView.x || Y < 0.0 || Y > uView.y) { dots[i] = vec4(X, Y, 0.0, 0.0); return; }
-    float t = clamp(-vz / uR2.w, -1.0, 1.0);
-    float near = 0.5 - 0.5 * t;
-    dots[i] = vec4(X, Y, 4.6 * (0.8 + 0.4 * near), 0.3 + 0.9 * near);
+    dots[i] = vec4(X, Y, 4.6, 0.75);       // 0.98.1: one radius and one weight for every dot (kCloudDotR, kCloudDotWt): no depth bias in the orthographic view
 }
 )";
 // 0.57.1: the cloud's soft dots from the dots the compute shader above wrote (one instance a dot, its vec4 as an attribute): what softDot and the blob
@@ -4215,6 +4211,7 @@ bool after(uvec2 a, uvec2 b) { return a.x > b.x || (a.x == b.x && a.y > b.y); }
 vec3 surfDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 surfEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
 vec3 potColour(float t) {
+    if (isnan(t) || isinf(t)) return vec3(0.5, 0.5, 0.5);   // 0.98.1: not computed there (molecule/surface_draw.h kSurfacePotNone)
     float c = clamp(t, -1.0, 1.0);
     vec3 e = c < 0.0 ? vec3(0.86, 0.16, 0.13) : vec3(0.15, 0.36, 0.90);
     vec3 w = vec3(0.97, 0.97, 0.97);
@@ -4389,12 +4386,19 @@ float rhoAt(int i) {
     float fm = src[2 * uF.w + i];
     return max(0.0, f0 + uB.x * (fp - fm) + uB.y * (fp + fm - 2.0 * f0));
 }
+// 0.98.1: as dens::blendVib's potential: an end that is NaN (not computed) is not multiplied in (0 x NaN is NaN, which lost valid values even at s = 0)
 float potAt(int i) {
     int o = 3 * uF.w;
     float f0 = src[o + i];
     float fp = src[o + uP.w + i];
     float fm = src[o + 2 * uP.w + i];
-    return f0 + uB.x * (fp - fm) + uB.y * (fp + fm - 2.0 * f0);
+    if (isnan(f0) || uB.x == 0.0) return f0;
+    bool hp = !isnan(fp), hm = !isnan(fm);
+    float s = 2.0 * uB.x;
+    if (hp && hm) return f0 + uB.x * (fp - fm) + uB.y * (fp + fm - 2.0 * f0);
+    if (hp) return f0 + s * (fp - f0);
+    if (hm) return f0 - s * (fm - f0);
+    return f0;
 }
 // dens::Grid::sample: trilinear, 0 outside
 float sampleRho(vec3 x) {

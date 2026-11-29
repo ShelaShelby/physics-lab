@@ -730,6 +730,87 @@ static void testZeemanTables() {
     }
 }
 
+// ---- 0.98.1: Levenberg-Marquardt must not claim a fit it did not reach; the band at a zero parameter; the covariance with x errors ----
+static void testFit0981() {
+    // (1) a fit stuck at a boundary: y = p^1.5 x cannot be worked out for p < 0, and the data (slope -0.1) push p to 0, where the slope of chi^2 is not
+    // zero (d chi^2/dp -> 0 only as p^0.5, the scaled gradient of More 1978 stays near 1). Until 0.98.1 this ended "converged" at p = 1e-11.
+    {
+        std::vector<double> x, y;
+        for (int i = 1; i <= 8; i++) { x.push_back(i); y.push_back(-0.1 * i + (i % 2 ? 0.01 : -0.01)); }
+        const CurveFn f = [](const double* p, double xx) { return std::pow(p[0], 1.5) * xx; };
+        const FitResult r = fitCurve(f, {1.0}, x, y);
+        check("a fit stuck at a boundary is not reported as converged (ok == false, with a reason)", !r.ok && !r.error.empty());
+        // the same model without the wall reaches the minimum and says so
+        const FitResult g = fitCurve([](const double* p, double xx) { return p[0] * xx; }, {3.0}, x, y);
+        double sxy = 0, sxx = 0;
+        for (std::size_t i = 0; i < x.size(); i++) { sxy += x[i] * y[i]; sxx += x[i] * x[i]; }
+        check("the same model without the wall converges to sum(xy)/sum(x^2) (1e-10)", g.ok && rel(g.p[0], sxy / sxx, 1e-10));
+    }
+    // (2) the band where a parameter is 0: sqrt(g^T C g) with g the exact partial derivatives (a = 0 of a line; C = 0 of a Gaussian + constant)
+    {
+        const std::vector<double> p = {0.0, 2.0}, cov = {0.04, -0.01, -0.01, 0.09};
+        const double x = 3, v = cov[0] + 2 * x * cov[1] + x * x * cov[3];
+        check("band of a line with intercept a = 0: sqrt(var a + 2x cov + x^2 var b) (1e-12)", rel(modelBand(Model::Line, p, cov, x), std::sqrt(v), 1e-12));
+        const std::vector<double> q = {5.0, 1.0, 0.5, 0.0};
+        const std::vector<double> c = {0.010, 0.001, -0.002, 0.003,
+                                       0.001, 0.004, 0.0005, 0.0,
+                                       -0.002, 0.0005, 0.006, -0.001,
+                                       0.003, 0.0, -0.001, 0.020};
+        const double xx = 1.3, u = (xx - q[1]) / q[2], E = std::exp(-0.5 * u * u);
+        const double g[4] = {E, q[0] * E * u / q[2], q[0] * E * u * u / q[2], 1.0};
+        double w = 0;
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) w += g[i] * c[std::size_t(i) * 4 + j] * g[j];
+        check("band of a Gaussian + constant with C = 0 keeps var C (1e-10)", rel(modelBand(Model::GaussianOffset, q, c, xx), std::sqrt(w), 1e-10));
+    }
+    // (3) errors in x and y on a line, residuals of several sigma: the errors are York et al. (2004)'s (their iteration and their "least-squares adjusted"
+    // errors, written out from the paper as in testFitExtras). 0.98.1: the job asked for the Fisher information with the weights held at the answer,
+    // (sum_i [1 x_i]^T [1 x_i] / w_i^2)^-1; this checks that it is NOT York's here, so the covariance keeps the weights' change with b (REPORT.md).
+    {
+        const std::vector<double> x = {1, 2, 3, 4, 5, 6, 7, 8}, y = {2.0, 4.6, 5.5, 8.9, 9.1, 12.8, 13.0, 17.2};
+        const std::vector<double> sy(x.size(), 0.1), sx(x.size(), 0.2);
+        const std::size_t n = x.size();
+        double b = 2, Xb = 0, Yb = 0;
+        std::vector<double> W(n), beta(n), wX(n), wY(n);
+        for (std::size_t i = 0; i < n; i++) { wX[i] = 1 / (sx[i] * sx[i]); wY[i] = 1 / (sy[i] * sy[i]); }
+        for (int it = 0; it < 500; it++) {
+            double sw = 0, swx = 0, swy = 0;
+            for (std::size_t i = 0; i < n; i++) { W[i] = wX[i] * wY[i] / (wX[i] + b * b * wY[i]); sw += W[i]; swx += W[i] * x[i]; swy += W[i] * y[i]; }
+            Xb = swx / sw; Yb = swy / sw;
+            double num = 0, den = 0;
+            for (std::size_t i = 0; i < n; i++) { const double U = x[i] - Xb, V = y[i] - Yb; beta[i] = W[i] * (U / wY[i] + b * V / wX[i]); num += W[i] * beta[i] * V; den += W[i] * beta[i] * U; }
+            b = num / den;
+        }
+        const double a = Yb - b * Xb;
+        double sw = 0, swx = 0;
+        for (std::size_t i = 0; i < n; i++) { sw += W[i]; swx += W[i] * (Xb + beta[i]); }
+        const double xb = swx / sw;
+        double swu = 0;
+        for (std::size_t i = 0; i < n; i++) { const double u = Xb + beta[i] - xb; swu += W[i] * u * u; }
+        const double sb = std::sqrt(1 / swu), sa = std::sqrt(1 / sw + xb * xb * sb * sb);
+        const FitResult r = fitModel(Model::Line, x, y, sy, sx);
+        std::printf("  York 2004, residuals of several sigma: a = %.6f ± %.6f, b = %.6f ± %.6f (York: %.6f ± %.6f, %.6f ± %.6f)\n", r.p[0], r.err[0], r.p[1], r.err[1], a, sa, b, sb);
+        check("errors in x and y, residuals of several sigma: York's a, b, σa and σb (1e-5)", r.ok && rel(r.p[0], a, 1e-5) && rel(r.p[1], b, 1e-5) && rel(r.err[0], sa, 1e-5) && rel(r.err[1], sb, 1e-5));
+        double S = 0, Sx = 0, Sxx = 0;
+        for (std::size_t i = 0; i < n; i++) { const double w2 = sy[i] * sy[i] + b * b * sx[i] * sx[i]; S += 1 / w2; Sx += x[i] / w2; Sxx += x[i] * x[i] / w2; }
+        const double fixedSb = std::sqrt(S / (S * Sxx - Sx * Sx));
+        std::printf("  the weights held fixed would give σb = %.6f (%.1f %% from York's)\n", fixedSb, 100 * (fixedSb / sb - 1));
+        // a power law with a small positive x and x errors: the x-derivative must not step to x <= 0
+        std::vector<double> px = {1e-9, 0.5, 1, 2, 4, 8}, py, psy, psx(px.size(), 1e-3);
+        for (std::size_t i = 0; i < px.size(); i++) { py.push_back(2 * std::pow(px[i], 1.5) * (1 + (i % 2 ? 1e-3 : -1e-3))); psy.push_back(1e-3 + 1e-3 * py.back()); }
+        const FitResult pw = fitModel(Model::Power, px, py, psy, psx);
+        check("a power law with x = 1e-9 and x errors is fitted (no NaN)", pw.ok && std::isfinite(pw.p[0]) && std::isfinite(pw.p[1]) && std::isfinite(pw.err[0]) && std::isfinite(pw.err[1]) &&
+              std::fabs(pw.p[1] - 1.5) < 0.01);
+    }
+    // (4) the Birge ratio in the note is written right for a large ratio (the old text cut the number to its first six characters)
+    {
+        const std::vector<double> x = {1, 2, 3, 4, 5}, y = {1.1, 1.9, 3.2, 3.9, 5.1}, s(x.size(), 1e-9);
+        const FitResult r = fitModel(Model::Line, x, y, s), sc = scaledErrors(r);
+        double shown = NAN;
+        for (const std::string& n : sc.notes) { const std::size_t k = n.find("= "); if (n.find("√(χ²/dof)") != std::string::npos && k != std::string::npos) shown = std::strtod(n.c_str() + k + 2, nullptr); }
+        check("the note gives √(χ²/dof) to 4 figures when it is about 1e8", r.ok && rel(shown, std::sqrt(r.redChi2), 1e-3));
+    }
+}
+
 int main() {
     testStrd();
     testLines();
@@ -737,6 +818,7 @@ int main() {
     testChi2();
     testText();
     testFitExtras();
+    testFit0981();
     testRecording();
     testTables();
     testZeemanTables();

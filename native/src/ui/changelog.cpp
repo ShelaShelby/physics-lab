@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.98.1", "Fixes: honest fits in the Data panel, the Molecule Lab's cloud and potential",
+     "Data panel: a fit that stops where no step lowers chi squared but its slope is not zero (a parameter pushed against a value where the model cannot be "
+     "worked out) now says it is stuck instead of claiming a result. The confidence band uses each model's exact derivatives, so a parameter that is zero (an "
+     "intercept, a background) keeps its share of the band. A power law with x errors and a very small x is fitted. The scaled-errors note gives the ratio to "
+     "4 figures at any size. Molecule Lab: in the Density cloud every dot has the same size and weight, so the picture shows the density summed along the line "
+     "of sight; the back half of a symmetric molecule was drawn 4 times dimmer than its front. The surface is grey where the potential was not calculated, and a "
+     "vibrating molecule's potential keeps every calculated value at rest and between the ends. The vibrating density's energy and dipole follow the swing."},
     {"0.98.0", "Light fixes: Saturn's rings in linear light, Earth's day-night line, star and molecule shading",
      "Orbit Lab: Saturn's rings add their own light to what shows through them in linear light, so the thin C ring and the Cassini Division keep their true "
      "brightness against the planet, and the rings' smooth edges are mixed in linear light too. An opaque ring lit and seen face-on now sends back its measured "

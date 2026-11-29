@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "molecule/mol_cloud.h"
 #include "molecule/molecule.h"
 #include "molecule/surface_draw.h"
 #include "render/shading.h"
@@ -609,8 +610,41 @@ static void testSurfaceLight() {
           "surface light: the potential's colour, lit by Lambert's law in linear light");
 }
 
+// 0.98.1, WRITTEN BEFORE the code: the orthographic Density cloud. A pixel's light is the dots' count along its line of sight, so it shows the column integral
+// of the density (the integral of rho dz) only if every dot has the same radius and weight. Before 0.98.1 a dot at the front (+z towards the viewer) had
+// radius 4.6 x 1.2 and weight 1.2, one at the back 4.6 x 0.8 and 0.3: the back of a symmetric molecule 4x dimmer. And a potential that is NaN (not
+// computed) must give a finite colour (it went through std::clamp as NaN).
+static void testCloudNoDepthBias0981() {
+    CloudCam c;
+    c.w = 880; c.h = 560; c.cx = 440; c.cy = 280; c.s = 60; c.ext = 1.5;
+    bool same = true;
+    for (double z : {0.3, 1.0, 1.5, 4.0}) {
+        const float front[3] = {0.2f, -0.1f, float(z)}, back[3] = {0.2f, -0.1f, float(-z)};
+        atom::GlowDot a{}, b{};
+        const bool da = cloudDot(c, front, a), db = cloudDot(c, back, b);
+        same = same && da && db && a.r == b.r && a.wt == b.wt && a.x == b.x && a.y == b.y && a.r > 0 && a.wt > 0;
+    }
+    check(same, "orthographic cloud: a dot at +z and its mirror at -z have the same radius and weight (no depth bias)");
+    // every camera of the start-up check: one radius and one weight over a box of dots (the same constants for the card, kMolDotsCS)
+    float rMin = 1e9f, rMax = 0, wMin = 1e9f, wMax = 0;
+    for (const CloudCam& k : cloudCheckCams())
+        for (int i = 0; i < 200; i++) {
+            const float p[3] = {float(-3 + 0.03 * i), float(1.5 - 0.015 * i), float(2.5 - 0.025 * i)};
+            atom::GlowDot g{};
+            if (!cloudDot(k, p, g)) continue;
+            rMin = std::min(rMin, g.r); rMax = std::max(rMax, g.r); wMin = std::min(wMin, g.wt); wMax = std::max(wMax, g.wt);
+        }
+    check(rMin == rMax && wMin == wMax && rMax > 0 && wMax > 0, "orthographic cloud: one radius and one weight for every dot drawn, at every depth and camera");
+    const render::Color n = surfacePotColour(std::nan(""));
+    check(std::isfinite(n.r) && std::isfinite(n.g) && std::isfinite(n.b) && std::isfinite(n.a) && n.r >= 0 && n.r <= 1 && n.g >= 0 && n.g <= 1 && n.b >= 0 && n.b <= 1,
+          "surface: a potential that is NaN gets a finite colour");
+    const render::Color inf = surfacePotColour(HUGE_VAL);
+    check(std::isfinite(inf.r) && std::isfinite(inf.g) && std::isfinite(inf.b), "surface: an infinite potential gets a finite colour");
+}
+
 int main() {
     testSurfaceLight();
+    testCloudNoDepthBias0981();
     testDefaultViews0521();
     testCccbdbPages();
     testPrettyFormula();

@@ -144,6 +144,9 @@ const VibDensityMode* vibDensity(const std::string& id, int mode) {
     return nullptr;
 }
 
+// The limit of this blend (0.98.1, said here and in the app's notes): the three densities live on the still molecule's fixed grid (an Eulerian picture). The
+// blend is a quadratic in the phase at each grid point; it does not move the grid with the nuclei (no Lagrangian warping, which would need the calculation
+// at every phase). Near a nucleus, where rho changes fastest over a grid step, the blend between the ends is the coarse grid's interpolation, not a calculation.
 void blendVib(const Data& d, const VibDensityMode& m, double s, Data& out, bool withFine) {
     s = std::clamp(s, -1.0, 1.0);
     const double a = s / 2, b = s * s / 2;                          // f(s) = f0 + s (f+ - f-) / 2 + s^2 (f+ + f- - 2 f0) / 2: through f- at -1, f0 at 0, f+ at +1
@@ -160,13 +163,27 @@ void blendVib(const Data& d, const VibDensityMode& m, double s, Data& out, bool 
     for (std::size_t i = 0; i < out.rho.v.size(); i++) out.rho.v[i] = std::max(0.0f, q(d.rho.v[i], m.plus.rho[i], m.minus.rho[i]));
     for (std::size_t f = 0; f < out.fine.size(); f++)
         for (std::size_t i = 0; i < out.fine[f].v.size(); i++) out.fine[f].v[i] = std::max(0.0f, q(d.fine[f].v[i], m.plus.fine[f].v[i], m.minus.fine[f].v[i]));
-    for (std::size_t i = 0; i < out.pot.v.size(); i++) out.pot.v[i] = q(d.pot.v[i], m.plus.pot[i], m.minus.pot[i]);
+    // 0.98.1: the potential has NaN where it was not computed. An end that is NaN is left out instead of multiplied in (0 x NaN is NaN: before, one
+    // NaN end made the voxel NaN at every phase, even s = 0, where the still value is known). One end missing: the straight line through the still
+    // value and the other end. Both missing: the still value. The still value missing: NaN.
+    const auto qPot = [&](float f0, float fp, float fm) -> float {
+        if (!std::isfinite(f0) || s == 0) return f0;
+        const bool hp = std::isfinite(fp), hm = std::isfinite(fm);
+        if (hp && hm) return q(f0, fp, fm);
+        if (hp) return static_cast<float>(f0 + s * (double(fp) - f0));
+        if (hm) return static_cast<float>(f0 - s * (double(fm) - f0));
+        return f0;
+    };
+    for (std::size_t i = 0; i < out.pot.v.size(); i++) out.pot.v[i] = qPot(d.pot.v[i], m.plus.pot[i], m.minus.pot[i]);
     for (std::size_t k = 0; k < out.nuclei.size(); k++) {
         out.nuclei[k].x = d.nuclei[k].x + a * (m.plus.nuclei[k].x - m.minus.nuclei[k].x);
         out.nuclei[k].y = d.nuclei[k].y + a * (m.plus.nuclei[k].y - m.minus.nuclei[k].y);
         out.nuclei[k].z = d.nuclei[k].z + a * (m.plus.nuclei[k].z - m.minus.nuclei[k].z);
     }
-    for (int c = 0; c < 3; c++) out.dip[c] = q(static_cast<float>(d.dip[c]), static_cast<float>(m.plus.dip[c]), static_cast<float>(m.minus.dip[c]));
+    // 0.98.1: the dipole and the energy by the same quadratic in double (the dipole went through float before, and the energy stayed the still one)
+    const auto qd = [&](double f0, double fp, double fm) { return f0 + a * (fp - fm) + b * (fp + fm - 2.0 * f0); };
+    for (int c = 0; c < 3; c++) out.dip[c] = qd(d.dip[c], m.plus.dip[c], m.minus.dip[c]);
+    out.energy = qd(d.energy, m.plus.energy, m.minus.energy);
 }
 
 const Data* get(const std::string& id) {

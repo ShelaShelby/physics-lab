@@ -514,6 +514,7 @@ void celestialLeave(AppState& app) {
 
 int celestialPorkchopMaxSide() { return 256; }
 bool celestialBusy() { return porkchopRunner().busy(); }
+bool celestialIdle() { const PorkchopRunner& r = porkchopRunner(); return !r.busy() && !r.stepping(); }   // 0.98.1: no grid and no card step under way
 void celestialTick(AppState& app) {
     PorkchopRunner& r = porkchopRunner();
     if (!r.busy() && !r.stepping()) return;

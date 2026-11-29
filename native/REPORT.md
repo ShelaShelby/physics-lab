@@ -1,25 +1,22 @@
-# 0.98.0: light fixes from the 28 Nov review (Saturn's rings in linear light, Earth's terminator, star and molecule shading) (29 Nov 2026)
+# 0.98.1: benchporkchop stall, Data panel fits, Molecule Lab cloud and potential (29 Nov 2026)
 
 ## What changed
-- Rings: the GPU draws them into the picture's R8G8B8A8_SRGB view (mutable image, format list), premultiplied: I = E + (1 - alpha) I_bg in linear light. The 4-sample average is in linear light. The CPU picture and the processor's triangles use the same model (orbit/ring_light.h). The multisampled picture is now resolved once, at endPicture.
-- Rings: light = albedo x shine (an opaque ring lit and seen face-on sends back its albedo). The second albedo / 0.5 and the light / alpha cap are gone. The tint's luminance is divided out. Single scattering and the even phase function are stated in About and Learn.
-- Earth's air: its own light uses the flat column's sunlight path 1/mu0, so it is P/4 mu0 X / (1 + mu0 X) (1 - T) and goes to 0 at the terminator. The ground keeps the shell's X0 + X. CPU (shading.h) and GPU (kPlanetFS) changed together.
-- Alpha Centauri's stars (kFragmentShader mode 3): Eddington's grey limb darkening 0.4 + 0.6 mu in linear light (render/shading.h starLimbEddington).
-- Molecule Lab: space-filling balls (kBlobFS kind 9) and the Density surface (kSurfaceCS, surface_draw.h) are Lambert in linear light, lit from the viewer. No Phong highlights, no 62 % floor.
+- Benchmark: a wait does not act while a porkchop grid left over from an earlier scene is still solved or its card steps run (celestialIdle, up to 60 s, counted as preparation). A capped wait prints what it waited for. PLBENCH-PREP names a left-over grid.
+- fit.cpp: Levenberg-Marquardt takes only strictly lower steps. It is done only where More's scaled gradient is at most 1e-6, or the rms residual is at most 1e-10 of the model's values. Otherwise "stuck", ok = false.
+- fit.cpp: modelBand uses exact derivatives (new modelGradient). x errors: the x step never reaches x <= 0. fitLinear and held fits size their buffers by np. scaledErrors writes the ratio with %.4g.
+- Molecule cloud (mol_cloud.h and kMolDotsCS together): every dot r = 4.6, wt = 0.75 (the old formulas' means at near = 0.5). The 4x front-back weight and the 1.5x radius are gone.
+- surfacePotColour and kSurfaceCS potColour: a non-finite potential is mid grey. blendVib and kSurfaceMakeCS potAt: a NaN end is left out (s = 0 gives the still value). Energy and dipole by the quadratic in double. Fixed-grid limit in density.cpp and the app's vibration caption.
 
 ## Tests run
-- New checks failed on the old build: molecule_tests 26 (the surface's 0.62 floor and highlight). Old earthAirLight at mu0 = 1e-6 kept 0.0042-0.0047 at the disc centre and 0.053-0.056 at mu 0.05 (a step). The ring and star checks use new functions and did not compile on it.
-- orbit_tests 3207 checks, 0 failed. molecule_tests passed. glsl_shaders passed.
-- vk_compare_tests (vulkanTwins rings, surface): rings 1, 2, 4, 0, 1 pixels over 8 levels in the five views (limit 1 %). Surface colours within 6e-7. 0 validation errors.
-- By hand: check_orbit_ui.py ringslant (near 119/108/85 against 119/108/85, far within 3 levels), rings, planets (Earth 162 of 61,456 over 8 levels); check_molecule.py cardsurface and the default parts (19 checks) passed.
-- `check.sh job`: 18 quick tests and ui_smoke passed (0 validation errors). check_sources skipped (no sources touched).
-- Hardware: run pc_tests.ps1 on the owner's PC on the 0.98.0 release (the rings' sRGB view and the surface shaders on Radeon, 255 Hz in orbit.saturn_real_fast and molecule.density).
+- New checks failed on the 0.98.0 build: analysis_tests 6, density_tests 7 (plus 5 plain-waste lines from the reference change), molecule_tests 3. All pass now: analysis 730, density 386, molecule_logic 657 checks.
+- The app's own vibrating potentials lose no value at s = 0 on either build. The NaN fault shows on a synthetic grid.
+- `check.sh job`: 18 quick tests and ui_smoke passed.
+- By hand: check_6b.py benchporkchop (2 checks) and check_molecule.py card (10), cardpic, cardpicbenzene, cardpiclight (2 each), cardsurface (9) passed.
+- Hardware: run pc_tests.ps1 on the owner's PC on the 0.98.1 release (kMolDotsCS, kSurfaceCS and kSurfaceMakeCS changed).
 
 ## Not done
-- No GPU picture test for the star disc and the space-filling balls (no CPU twin of those draws). Their shader text is checked in orbit_tests.
-- The fact sheet does not define its ring albedo. The app takes it as an opaque ring's face-on reflectance (ROADMAP, source needed).
+- The fixed-weight Fisher covariance with x errors was not adopted. York et al., Am. J. Phys. 72, 367 (2004) give the old covariance's errors (Pearson's data, and a new line with residuals of several sigma, both to 1e-5). Fixed weights differ by 0.5 % and 1.3 %. The York test is kept, and a new check prints both.
+- The 15 s stall did not reproduce here (1 or 2 cores, LP_NUM_THREADS=1, a loaded core: 3-21 ms). The fix follows the code path. The cause is not confirmed: the porkchop grid's first full use (5.7 s here) stays open after orbit.porkchop. GitHub's ui-1 shard will show it.
 
 ## References changed on purpose
-- test_rings075.inc and test_review0752.inc: a band's light is albedo x shine (was albedo / 0.5 x shine), uncapped. The far-camera levels are encode(tint x light) over black. saturnDrawnBandsFlat (test-only) no longer merges bins: a merge's 0.004 is 13 levels near black in linear light.
-- check_orbit_ui.py ringslant: the expected pixel is the linear light, encoded once (was alpha x the encoded tint x min(1, k)).
-- test_review085.inc R1: the rings' shader text check looks for "(shine * uLightK)".
+- test_density.cpp plain waste: the reference energy and dipole now use the quadratic in double (were the still energy and the dipole in float).
