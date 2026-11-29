@@ -17,7 +17,7 @@ struct RingFrame {
     double e1[3] = {1, 0, 0}, e2[3] = {0, 1, 0};         // the ring plane's two axes (unit vectors, screen frame)
     bool hasK = false;                                   // K: the screen frame to the planet's own frame (orbit_view.cpp SpinCtx), the pole axis divided by sz
     double K[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    double sz = 1;                                       // equatorial / polar radius (the ball of radius 1 in the stretched frame)
+    double sz = 1;                                       // polar / equatorial radius (shapes.h polarRatio; z is divided by it to make the ball of radius 1)
     double Lb[3] = {0, 0, 1};                            // the direction to the Sun in that frame, and its square length
     double LL = 1;
     // 0.75.0: the 3D view's pinhole camera (orbit/camera.h). A ring point q (planet radii, screen frame) is at depth Z = Zc (1 - zr qz) for Zc the

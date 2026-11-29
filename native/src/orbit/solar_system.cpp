@@ -227,7 +227,7 @@ void SolarSystem::step(double dt, double tspeed) {
     // kSimpleErrKm) held only at loaded dates. Now every planet and dwarf planet is put where its elements say at each step's date, exactly as a jump does, so running from date A to date B
     // gives the places of a jump to B (tests/test_orbit.cpp). The bodies move in steps of at most 2 days, with a trail point where the old rule wanted one (every 2 % of the distance).
     if (!real_) {
-        const int nPl = std::max(1, std::min(2000, static_cast<int>(std::ceil(total / (2 * kDay)))));
+        const int nPl = std::max(1, std::min(2000, static_cast<int>(std::ceil(std::fabs(total) / (2 * kDay)))));
         const double t0 = t;
         for (int k = 1; k <= nPl; k++) {
             t = t0 + total * k / nPl;
@@ -254,7 +254,7 @@ void SolarSystem::step(double dt, double tspeed) {
         t = t0;                                           // (t itself is advanced below, as in Real)
     }
     if (real_) {                                          // the planets: walk to the new date in steps of about 2 days, with a trail point where needed
-        const int nSub = std::max(1, std::min(2000, static_cast<int>(std::ceil(total / (2 * kDay)))));
+        const int nSub = std::max(1, std::min(2000, static_cast<int>(std::ceil(std::fabs(total) / (2 * kDay)))));
         for (int k = 1; k <= nSub; k++) {
             t += total / nSub;
             applyReal(0, k == nSub);                      // the Moon (a few hundred sine terms) only once, at the end

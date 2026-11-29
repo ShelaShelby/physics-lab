@@ -23,7 +23,7 @@ void OrbitView::drawAlphaCen(render::Renderer2D& R, ImDrawList* dl, double origi
         default: return Vec3{};
         }
     };
-    const double sunDist = kLightYearAU * kAU * 1000.0 / ac::kAbPlxMas * 3.26156;   // the Sun, 4.344 light years towards +z (1 pc = 3.26156 ly, as sky_data.inc)
+    const double sunDist = 648000.0 / kPi * kAU * 1000.0 / ac::kAbPlxMas;   // the Sun, 4.344 light years towards +z (0.99.2: 1 pc = 648000/pi au exactly, IAU 2015 B2, as alphacen.cpp; was 3.26156 ly)
 
     // ---- the camera: orbit_view.cpp's (0.75.0: the same ViewCam of orbit/camera.h, no copy of its formula), about the A-B centre of mass ----
     const bool d3 = set.view3D;

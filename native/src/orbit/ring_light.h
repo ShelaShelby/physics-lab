@@ -13,6 +13,7 @@
 // for each main ring region, one drawn tint.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace orbit {
@@ -37,6 +38,16 @@ inline RingLight ringLightOf(double alpha, double light, bool lit, double lightK
 }
 // the ring over what is behind it, in linear light: I = E + (1 - alpha) I (the GPU: premultiplied blend ONE, ONE_MINUS_SRC_ALPHA into the sRGB view)
 inline void ringOver(double dst[3], const RingLight& s) { for (int c = 0; c < 3; c++) dst[c] = s.e[c] + (1 - s.a) * dst[c]; }
+// 0.99.2: the dark face's transmitted single scattering in SINGLE precision, as the card computes it (render/shaders.h kRingsPart; the shader's sh, which is
+// saturn_rings.h shine(tau, mu, mu0, false) x 0.5). With imu = 1/mu, imu0 = 1/mu0, m = min(imu, imu0) and u = tau |imu - imu0| >= 0:
+// mu0 / (mu0 - mu) (exp(-tau imu0) - exp(-tau imu)) = tau imu exp(-tau m) phi(-u), phi(-u) = (1 - exp(-u)) / u (1 - u/2 + u^2/6 below u = 1e-3).
+// Every exp argument is <= 0, so nothing overflows. Until 0.99.1 the card took exp(tau (imu - imu0)): at mu = 0.004, tau = 3 that is exp(675), Inf in float,
+// and exp(-tau imu) = 0, so 0 x Inf = NaN (black or corrupt pixels on Saturn's unlit face seen nearly edge-on).
+inline float ringDarkShineF(float tau, float imu, float imu0) {
+    const float m = std::min(imu, imu0), u = tau * std::fabs(imu - imu0);
+    const float phi = u < 1e-3f ? 1.0f - 0.5f * u + u * u * (1.0f / 6.0f) : (1.0f - std::exp(-u)) / u;
+    return tau * imu * std::exp(-tau * m) * phi;
+}
 // a pixel's 4 samples (the card's own anti-aliasing): the mean light and the mean blocked share, so the pixel is the mean of the samples' pictures
 inline RingLight ringAverage4(const RingLight s[4]) {
     RingLight m;

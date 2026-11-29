@@ -655,7 +655,42 @@ static void testExtracts() {
         check(std::string("Izzo's extract holds ") + s, izzo.find(s) != std::string::npos);
 }
 
+// 0.99.2: transferArc near e = 1 (lambert.cpp), started at periapsis. Independent checks: every arc point lies on the start's conic, r (1 + e cos nu) = p,
+// and the end point's true anomaly gives back the time of flight by the textbook relations (Curtis, Orbital Mechanics for Engineering Students, ch. 3):
+// tan(E/2) = sqrt((1 - e)/(1 + e)) tan(nu/2), M = E - e sin E (ellipse); tanh(H/2) = sqrt((e - 1)/(e + 1)) tan(nu/2), M = e sinh H - H (hyperbola); M = n tof.
+// 0.99.1's Newton solve was thrown off at e = 0.9999, M = 0.1 (it ended near E = -587), and at e = 1.0001 too.
+static void testNearParabolic0992() {
+    const double mu = 1.0, q = 1.0;
+    for (double e : {0.9999, 1.0001}) {
+        for (double M1 : {0.01, 0.1, 0.178, 1.0}) {
+            const double vp = std::sqrt(mu * (1 + e) / q), A = q / std::fabs(1 - e), nm = std::sqrt(mu / (A * A * A));
+            const double tof = M1 / nm;                                 // from periapsis: M = n tof
+            const Vec3 r1{q, 0, 0}, v1{0, vp, 0};
+            const std::vector<Vec3> arc = lambert::transferArc(r1, v1, mu, tof, 100);
+            bool finite = arc.size() == 101;
+            double worstConic = 0;
+            const double p = q * (1 + e);
+            for (const Vec3& x : arc) {
+                finite = finite && std::isfinite(x.x + x.y + x.z);
+                const double rr = length(x), cnu = x.x / rr;
+                worstConic = std::max(worstConic, std::fabs(rr * (1 + e * cnu) / p - 1));
+            }
+            double Mback = 1e9;
+            if (finite) {
+                const double nu = std::atan2(arc.back().y, arc.back().x), t2 = std::tan(nu / 2);
+                if (e < 1) { const double E = 2 * std::atan(std::sqrt((1 - e) / (1 + e)) * t2); Mback = E - e * std::sin(E); }
+                else { const double H = 2 * std::atanh(std::sqrt((e - 1) / (e + 1)) * t2); Mback = e * std::sinh(H) - H; }
+            }
+            const double tErr = std::fabs(Mback / M1 - 1);
+            char b[220];
+            std::snprintf(b, sizeof b, "near-parabolic transferArc e = %.4f, M = %.3f: on the conic (worst %.1e) and its end gives back the time of flight (%.1e relative)", e, M1, worstConic, tErr);
+            check(b, finite && worstConic < 1e-9 && tErr < 1e-9);
+        }
+    }
+}
+
 int main() {
+    testNearParabolic0992();
     testLagrangeForce();
     testEquilateral();
     testTatumQuintics();

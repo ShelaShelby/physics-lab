@@ -22,6 +22,22 @@ inline double lightFactor(double dAU, double dExposureAU, bool trueLight) {
     return sunlightAt(dAU) * exposureFor(dExposureAU);
 }
 
+// 0.99.2: the belts' dots (Asteroid belt, Trojans, Kuiper belt, Oort cloud: orbit/belt_layer.h) are markers. Each is one rock's place (or, in the Oort cloud,
+// a model's sample), drawn as a fixed square in the belt's colour. Their light is not worked out: it is not on the camera's exposure. So with True sunlight
+// and the exposure set for a followed body, moon or the Sun, they are not drawn (they would be bright dots the exposure caption denies). With nothing
+// followed (the overview, exposure for 1 au) or with Even lighting they are drawn as markers, and the caption says so.
+inline bool beltDotsDrawn(bool trueLight, bool exposureFollowed) { return !trueLight || !exposureFollowed; }
+inline std::string beltExposureNote(bool trueLight, bool exposureFollowed) {
+    if (!trueLight) return "";
+    return exposureFollowed ? " The belts' dots are markers, not on the exposure, so they are not drawn while a body or the Sun is followed."
+                            : " The belts' dots are markers, not on the exposure: their brightness is not the rocks' light.";
+}
+// 0.99.2: the readout while the Sun is followed. The stars are exposed against the Sun's own surface (star_light.h starScreenWhite). The planets and moons
+// keep the 1 au exposure, so they can still be seen: on the Sun's exposure they would all be black.
+inline std::string sunExposureReadout() {
+    return "Exposure set for the Sun's surface for the stars: none is bright enough to show. The planets and moons stay on the 1 au exposure.";
+}
+
 // "N times" in words: 2 significant figures below 100, whole numbers with commas above
 inline std::string timesText(double r) {
     char b[64];

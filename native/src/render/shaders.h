@@ -3429,7 +3429,7 @@ vec4 ringAt(vec2 p) {
     }
     mu = max(mu, 0.004);
     // the means over the band's measurements: the blocked share 1 - exp(-tau / mu) and the light (albedo / 0.5 x shine(tau, mu, mu0, face): orbit/saturn_rings.h),
-    // every measurement alike; the dark face's (exp(-tau/mu0) - exp(-tau/mu)) mu0 / (mu0 - mu) as tau / mu exp(-tau/mu) phi(tau (1/mu - 1/mu0)), phi(x) = (exp(x) - 1) / x
+    // every measurement alike; the dark face's (exp(-tau/mu0) - exp(-tau/mu)) mu0 / (mu0 - mu) as tau / mu exp(-tau m) phi(-u), m and u below
     // (the same function without the difference of two nearly equal numbers, which single precision cannot hold when mu is near mu0)
     int ni = int(b.z + 0.5);
     int i0 = ni / 1024, n = ni - i0 * 1024;
@@ -3441,9 +3441,11 @@ vec4 ringAt(vec2 p) {
         float sh;
         if (uSunlit != 0) sh = (1.0 / (1.0 + mu * imu0)) * (1.0 - exp(-tau * (imu + imu0)));
         else {
-            float x = tau * (imu - imu0);
-            float phi = abs(x) < 1e-3 ? 1.0 + 0.5 * x + x * x * (1.0 / 6.0) : (exp(x) - 1.0) / x;
-            sh = tau * imu * exp(-tau * imu) * phi;
+            // 0.99.2: m = min(1/mu, 1/mu0), u = tau |1/mu - 1/mu0| >= 0, phi(-u) = (1 - exp(-u)) / u, so every exp has an argument <= 0
+            // (orbit/ring_light.h ringDarkShineF). Until 0.99.1 exp(tau (1/mu - 1/mu0)) overflowed to Inf at low slant and 0 x Inf gave NaN.
+            float m = min(imu, imu0), u = tau * abs(imu - imu0);
+            float phi = u < 1e-3 ? 1.0 - 0.5 * u + u * u * (1.0 / 6.0) : (1.0 - exp(-u)) / u;
+            sh = tau * imu * exp(-tau * m) * phi;
         }
         ss += alb * 2.0 * sh;                       // (0.98.0: albedo x the formula / 0.5, orbit/ring_light.h; until 0.97 albedo / 0.5 x it)
     }

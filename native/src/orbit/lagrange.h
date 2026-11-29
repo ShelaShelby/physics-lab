@@ -22,7 +22,7 @@ struct Points {
     double mu = 0;
     double x[5] = {}, y[5] = {};            // L1 .. L5, in units of the separation, centre of mass at the origin
 };
-// The five points for mass fraction mu = M2 / (M1 + M2) in (0, 0.5]. The collinear roots are found by bisection on the force on the line (Tatum 16.1.9), then polished by Newton's method.
+// The five points for mass fraction mu = M2 / (M1 + M2) in (0, 0.5]. The collinear roots are found by bisection on the force on the line (Tatum 16.1.9), down to the last digits of a double (no Newton step).
 Points points(double mu);
 // The net acceleration of a body at rest at (x, y) in the rotating frame (gravity of both masses plus the centrifugal pull; the Coriolis force is zero at rest), units a w^2. Zero at a Lagrange point.
 void restAcceleration(double mu, double x, double y, double& ax, double& ay);

@@ -41,7 +41,7 @@ const SpinData* find(const std::string& name) {
 }
 
 constexpr double RAD = kPi / 180;
-const double kObliquity = 23.4392911 * RAD;                // Earth's axial tilt at J2000: turns equatorial into ecliptic coordinates
+const double kObliquity = 84381.448 / 3600 * RAD;          // Earth's axial tilt at J2000 (IAU 1976, 84381.448", as iau_rotation.h; 0.99.2: was 23.4392911 deg): equatorial to ecliptic
 
 Vec3 toEcliptic(Vec3 v) { return {v.x, v.y * std::cos(kObliquity) + v.z * std::sin(kObliquity), -v.y * std::sin(kObliquity) + v.z * std::cos(kObliquity)}; }
 

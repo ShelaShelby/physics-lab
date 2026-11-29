@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.2", "Orbit Lab: Saturn's dark ring face edge-on, True sunlight for the Sun and the belts, Pluto in the energy",
+     "Saturn's rings seen from their unlit side at a very low angle no longer show black or broken pixels: the graphics card's formula for the light "
+     "that comes through the rings is now written so no number in it can overflow. With True sunlight, following the Sun now sets the stars against "
+     "the Sun's own brightness, so none shows, and the planets stay on the 1 au exposure so they can be seen. The belts' dots (Asteroid belt, Trojans, "
+     "Kuiper belt, Oort cloud) are markers, not pictures of the rocks' light: they are no longer drawn while True sunlight follows a body or the Sun, "
+     "and the Lighting caption says so. The energy and angular momentum checks of Real planets now include the Pluto system. Transfer arcs on "
+     "orbits very close to a parabola are now found reliably."},
     {"0.99.1", "Black Hole Lab: moving gas at the thick disc's edges, light along the spin's own directions",
      "Round a spinning black hole, light that skims the thick disc's surface near its inner or outer edge now shows the moving streaks and the "
      "clump. Until now these rays showed a still, flat strip there: the graphics card decided by the point where the light crossed the disc's middle "

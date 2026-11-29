@@ -40,6 +40,9 @@ inline double starTrueLight(double magV, double white, double ptSr) { return sta
 inline bool starShown(const StarDraw& d) { return d.alpha >= kScreenStep; }
 // the Orbit Lab's screen white with the exposure set for d_E (au), in units of the Sun's surface luminance (above)
 inline double sunlitWhite(double dExposureAU) { return sunSolidAngle() / 3.14159265358979323846 / (dExposureAU * dExposureAU); }
+// 0.99.2: the stars' screen white. Following the Sun with True sunlight the camera is exposed for the Sun's own surface, so the screen's white is the Sun's
+// surface luminance: 1 in the units above. Otherwise the sunlit white at the exposure distance. (Until 0.99.1 the Sun took sunlitWhite(1 au), 1 au sunlit rock.)
+inline double starScreenWhite(bool followSun, double dExposureAU) { return followSun ? 1.0 : sunlitWhite(dExposureAU); }
 // one square point's solid angle at (X, Y) of a pinhole picture (focal F points, principal point (ppx, ppy)): cos^3(theta) / F^2, tan theta = rho / F
 inline double pinholePointSr(double F, double ppx, double ppy, double X, double Y) {
     const double rho2 = (X - ppx) * (X - ppx) + (Y - ppy) * (Y - ppy), c2 = F * F / (F * F + rho2);

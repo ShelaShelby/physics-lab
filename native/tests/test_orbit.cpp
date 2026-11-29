@@ -31,6 +31,8 @@
 #include "orbit/real_errors.h"
 #include "orbit/giant_rings.h"
 #include "orbit/saturn_rings.h"
+#include "orbit/ring_light.h"
+#include "orbit/true_light.h"
 #include "orbit/saturn_profile.h"
 #include "orbit/shapes.h"
 #include "orbit/moon_sats.h"
@@ -1874,7 +1876,77 @@ static void testGiantPhotometry() {
     check(giantLight(0, 0.3).kind == 0 && giantLit(giantLight(0, 0.3), 1, 0.4, 0.9) == 0.4, "giants: other bodies keep Lambert's cos i");
 }
 
+// 0.99.2: Saturn's unlit ring face seen nearly edge-on, in single precision as the card computes it (render/shaders.h kRingsPart, orbit/ring_light.h
+// ringDarkShineF), against the double-precision formula mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)) of saturn_rings.h shine (Chandrasekhar 1960).
+// 0.99.1's card took exp(tau (1/mu - 1/mu0)) x exp(-tau/mu): Inf x 0 = NaN at mu = 0.004. Also: following the Sun with True sunlight the stars are exposed against
+// the Sun's surface, and the belts' markers are not drawn on a followed exposure.
+static void testRingsSunBelts0992() {
+    int n = 0, bad = 0, oldNaN = 0;
+    double worst = 0;
+    for (double mu = 0.004; mu <= 0.02 + 1e-12; mu += 0.001)
+        for (double mu0 = 0.3; mu0 <= 0.5 + 1e-12; mu0 += 0.05)
+            for (double tau = 1.0; tau <= 3.0 + 1e-12; tau += 0.25) {
+                const float imu = 1.0f / float(mu), imu0 = 1.0f / float(mu0), tf = float(tau);
+                const float sh = orbit::ringDarkShineF(tf, imu, imu0);
+                const double want = 0.5 * rings::shine(tau, mu, mu0, false);
+                // the same pair, as the card had it until 0.99.1 (for the record: it is NaN here)
+                const float x = tf * (imu - imu0), ph = std::fabs(x) < 1e-3f ? 1.0f + 0.5f * x + x * x / 6.0f : (std::exp(x) - 1.0f) / x;
+                const volatile float old = tf * imu * std::exp(-tf * imu) * ph;
+                if (!std::isfinite(old)) oldNaN++;
+                n++;
+                const double err = std::fabs(double(sh) - want) / std::max(want, 1e-30);
+                if (!std::isfinite(sh) || sh < 0 || (want > 1e-30 && err > 1e-4) || (want <= 1e-30 && sh > 1e-30f)) bad++;
+                if (want > 1e-30) worst = std::max(worst, err);
+            }
+    std::printf("  unlit ring face (float32): %d points, worst relative error %.2e; 0.99.1's formula not finite at %d\n", n, worst, oldNaN);
+    check(n == 17 * 5 * 9 && bad == 0, "rings 0.99.2: the unlit face's light in float32 at mu 0.004..0.02, mu0 0.3..0.5, tau 1..3 is finite, >= 0 and equals double precision to 1e-4 (" +
+          std::to_string(bad) + " of " + std::to_string(n) + " bad)");
+    // the whole range the card can meet: mu from the floor 0.004 to 1, mu0 from 1e-3 to 1, tau to 10; never NaN or negative, and near mu = mu0 the Taylor branch agrees
+    int bad2 = 0, n2 = 0;
+    double worst2 = 0;
+    for (double mu : {0.004, 0.01, 0.05, 0.1, 0.299, 0.3, 0.30001, 0.5, 0.9, 1.0})
+        for (double mu0 : {0.001, 0.01, 0.3, 0.5, 1.0})
+            for (double tau : {1e-4, 0.01, 0.5, 1.0, 3.0, 10.0}) {
+                const float sh = orbit::ringDarkShineF(float(tau), 1.0f / float(mu), 1.0f / float(mu0));
+                const double want = 0.5 * rings::shine(tau, mu, mu0, false);
+                n2++;
+                if (!std::isfinite(sh) || sh < 0) bad2++;
+                else if (want > 1e-20) worst2 = std::max(worst2, std::fabs(double(sh) - want) / want);
+            }
+    check(bad2 == 0 && worst2 < 1e-3, "rings 0.99.2: over mu 0.004..1, mu0 0.001..1, tau 1e-4..10 the float32 light is finite and >= 0, within " + std::to_string(worst2) + " of double (" + std::to_string(n2) + " points)");
+    const std::string src = render::kRingsPart;
+    check(src.find("float m = min(imu, imu0), u = tau * abs(imu - imu0);") != std::string::npos && src.find("(1.0 - exp(-u)) / u") != std::string::npos &&
+          src.find("sh = tau * imu * exp(-tau * m) * phi;") != std::string::npos && src.find("(exp(x) - 1.0) / x") == std::string::npos,
+          "rings 0.99.2: the card's shader has ringDarkShineF's formula (every exp argument <= 0) and not 0.99.1's exp(x)");
+
+    // the Sun followed with True sunlight: the screen's white is the Sun's surface luminance (1 in star_light.h's units), and no star of the catalogue reaches one
+    // screen step, at the widest lens the 3D view takes here (F = 200 points) in the middle and the corner, nor on the map
+    check(starScreenWhite(true, 1.0) == 1.0 && starScreenWhite(false, 1.0) == sunlitWhite(1.0) && starScreenWhite(false, 30.0) == sunlitWhite(30.0),
+          "stars 0.99.2: the stars' white is the Sun's surface (1) when the Sun is followed, sunlitWhite(d) otherwise");
+    const Sky& S = skyData();
+    int shownSun = 0, shown1au = 0;
+    for (double F : {200.0, 900.0})
+        for (int corner = 0; corner < 2; corner++) {
+            const double W = 1600, H = 1000, X = corner ? 0 : W / 2, Y = corner ? 0 : H / 2;
+            for (const auto& st : S.stars) {
+                if (skyStarDot(st.mag, 1, starScreenWhite(true, 1.0), pinholePointSr(F, W / 2, H / 2, X, Y)).drawn) shownSun++;
+                if (skyStarDot(st.mag, 1, starScreenWhite(false, 1.0), pinholePointSr(F, W / 2, H / 2, X, Y)).drawn) shown1au++;
+            }
+        }
+    for (const auto& st : S.stars) if (skyStarDot(st.mag, 1, starScreenWhite(true, 1.0), mapPointSr(200, 800, 500, 0, 0)).drawn) shownSun++;
+    // by hand: Sirius-bright (V = -1.46) on the Sun's own exposure: pi (R_Sun / au)^2 10^(-0.4 (-1.46 + 26.76)) / (1 x the point's sr) is far below one step
+    const double rs = 695700e3 / 149597870700.0, sir = 3.14159265358979323846 * rs * rs * std::pow(10.0, -0.4 * (-1.46 + 26.76)) / (1.0 / (200.0 * 200.0));
+    std::printf("  stars on the Sun's exposure: %d drawn (on 1 au sunlit rock: %d); V = -1.46 at F = 200 gives %.2e of the screen white per point (step %.2e)\n", shownSun, shown1au, sir, kScreenStep);
+    check(shownSun == 0 && shown1au > 0 && sir < kScreenStep, "stars 0.99.2: following the Sun no star is drawn (" + std::to_string(shownSun) + "); on 1 au sunlit rock " + std::to_string(shown1au) + " are");
+    // the belts' markers: drawn with Even lighting and with nothing followed, not while a body or the Sun sets the exposure; the caption says which
+    check(beltDotsDrawn(false, true) && beltDotsDrawn(false, false) && beltDotsDrawn(true, false) && !beltDotsDrawn(true, true),
+          "belts 0.99.2: the markers are not drawn on a followed True sunlight exposure, drawn otherwise");
+    check(beltExposureNote(false, true).empty() && beltExposureNote(true, true).find("not drawn") != std::string::npos && beltExposureNote(true, false).find("markers") != std::string::npos &&
+          sunExposureReadout().find("Sun's surface") != std::string::npos, "belts 0.99.2: the exposure caption names the markers and the Sun's exposure");
+}
+
 int main() {
+    testRingsSunBelts0992();
     testGiantPhotometry();
     testPickList094();
     testReview085();

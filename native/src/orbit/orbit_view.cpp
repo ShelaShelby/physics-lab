@@ -587,6 +587,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     // 0.85.0 (R1): the true sunlight. The camera's exposure is set for the followed body or moon (its distance from the Sun); nothing followed: 1 au.
     double expAU = kTrueLightRefAU;
     std::string expName;
+    // 0.99.2: following the Sun, the stars are exposed against its surface (star_light.h starScreenWhite); the bodies keep 1 au (true_light.h sunExposureReadout)
+    const bool expSun = set.trueLight && follow && sel.kind == Selection::Star;
     if (set.trueLight && follow && (sel.kind == Selection::Body || sel.kind == Selection::Moon)) {
         if (const Body* fb = findBody(sys, sel.bodyId)) {
             expAU = std::max(length(fb->pos), 1.0) / kAU;
@@ -598,7 +600,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         SkyLens lens;                                     // 0.75.0: 3D the scene's pinhole camera; 2D the map as before
         if (d3) { lens.pinhole = true; lens.ppx = cam.ppx; lens.ppy = cam.ppy; lens.F = cam.F; }
         // 0.86.0: True sunlight: the stars on the planets' exposure (orbit/star_light.h sunlitWhite); Even: lv from the zoom, as before
-        drawSky(R, T, W, H, ca, sa, cb, sb, set.cons, lv, skyData(), lens, set.trueLight ? sunlitWhite(expAU) : 0.0);
+        drawSky(R, T, W, H, ca, sa, cb, sb, set.cons, lv, skyData(), lens, set.trueLight ? starScreenWhite(expSun, expAU) : 0.0);
     }
 
     // the Sun as a star of 1 solar mass
@@ -769,7 +771,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (ringsOk && !ringsCard.runs.empty() && !R.lines(ringsCard)) for (int k = 1; k * stepAU * kAU * px <= diag && k < 60; k++) { ringPointsXYZ(k * stepAU * kAU, ringXYZ); drawRingCpu(R, lcam, ringXYZ, kMuted.withAlpha(0.22f)); }
     }
 
-    if (set.belts && !sys.belts.empty()) {   // belts: thousands of rocks on Kepler orbits, one instanced draw call per belt (the places: the CPU, or from 0.13 stage 4 the GPU, orbit/belt_layer.h)
+    // 0.99.2: the belts' dots are markers, not on the exposure: not drawn while True sunlight follows a body, moon or the Sun (true_light.h beltDotsDrawn)
+    if (set.belts && !sys.belts.empty() && beltDotsDrawn(set.trueLight, expSun || !expName.empty())) {   // belts: thousands of rocks on Kepler orbits, one instanced draw call per belt (the places: the CPU, or from 0.13 stage 4 the GPU, orbit/belt_layer.h)
         const BeltCamera& bcam = cam;                     // 0.75.0: the same camera (orbit/camera.h)
         beltLayer_.draw(R, sys, bcam, sel.kind == Selection::Belt ? sel.moon : -1, kHL, set.gpuRocks);
     }
@@ -846,7 +849,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         const std::string other = expName == "Earth" ? "Neptune" : "Earth";
         double dOther = 0;
         for (const Body& ob : sys.bodies) if (ob.name == other) dOther = length(ob.pos) / kAU;
-        exposureText = exposureReadout(expName, expAU, other, dOther);
+        exposureText = expSun ? sunExposureReadout() : exposureReadout(expName, expAU, other, dOther);
+        if (set.belts && !sys.belts.empty()) exposureText += beltExposureNote(true, expSun || !expName.empty());
     }
     double bodyLightK = 1;                                // the ball and rings being drawn (set in the bodies' loop)
     struct SpinCtx { float K[9]; double px, py, pz; Vec3 pole; };   // K: screen -> planet frame; (px, py, pz): the pole on screen; pole: in the ecliptic (0.98.2)

@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "moon_elp.h"
 #include "solar_system.h"
@@ -101,10 +102,10 @@ void nbodyStepN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr) {
     double mt = 0; Vec3 com, vcm;
     for (int i = 0; i < n; i++) { mt += gm[i]; com = com + x[i] * gm[i]; vcm = vcm + v[i] * gm[i]; }
     com = com * (1.0 / mt); vcm = vcm * (1.0 / mt);
-    Vec3 Q[kNBodies], V[kNBodies];
+    // 0.99.2: buffers sized by n (until 0.99.1 fixed at kNBodies = 9: n = 10, the nine and Pluto, wrote past them)
+    std::vector<Vec3> Q(std::size_t(std::max(n, 1))), V(std::size_t(std::max(n, 1))), a(std::size_t(std::max(n, 1)));
     for (int i = 1; i < n; i++) { Q[i] = x[i] - x[0]; V[i] = v[i] - vcm; }
     const auto kick = [&](double dt) {                                           // planet-planet pulls only (the Sun's pull is in the Kepler part)
-        Vec3 a[kNBodies];
         for (int i = 1; i < n; i++) a[i] = Vec3{};
         for (int i = 1; i < n; i++)
             for (int j = i + 1; j < n; j++) {
@@ -272,41 +273,59 @@ void nbodyStepAccurate(NBodyState& s, double h, bool gr, double jdTDB) {
     for (int i = 0; i < kNBodyTest && s.dwarfs; i++) { s.dx[i] = x[kNBodies + 1 + i]; s.dv[i] = v[kNBodies + 1 + i]; }
 }
 
+// 0.99.2: the bodies that carry mass in the diagnostics: the nine, and the Pluto system when the state has it (as nbodyMomentum and nbodyCentreOfMass always
+// did). The four test-particle dwarf planets have GM 0 and add nothing. Until 0.99.1 energy and angular momentum left Pluto out of a ten-body state.
+static int massBodies(const NBodyState& s, double* gm, Vec3* x, Vec3* v) {
+    for (int i = 0; i < kNBodies; i++) { gm[i] = kRealGM[i]; x[i] = s.x[i]; v[i] = s.v[i]; }
+    if (!s.pluto) return kNBodies;
+    gm[kNBodies] = kRealGMPluto; x[kNBodies] = s.px; v[kNBodies] = s.pv;
+    return kNBodies + 1;
+}
 double nbodyEnergy(const NBodyState& s) {
+    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    const int n = massBodies(s, gm, x, v);
     double e = 0;
-    for (int i = 0; i < kNBodies; i++) {
-        e += 0.5 * kRealGM[i] * dot(s.v[i], s.v[i]);
-        for (int j = i + 1; j < kNBodies; j++) e -= kRealGM[i] * kRealGM[j] / length(s.x[j] - s.x[i]);
+    for (int i = 0; i < n; i++) {
+        e += 0.5 * gm[i] * dot(v[i], v[i]);
+        for (int j = i + 1; j < n; j++) e -= gm[i] * gm[j] / length(x[j] - x[i]);
     }
     return e;
 }
 double nbodyEnergyGR(const NBodyState& s) {
+    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    const int n = massBodies(s, gm, x, v);
     double e = nbodyEnergy(s);
     const double pre = 3.0 * kRealGM[0] * kRealGM[0] / (kLightSpeed * kLightSpeed);       // potential energy per G: GM_i * (-3 GM_sun^2 / (c^2 r^2))
-    for (int i = 1; i < kNBodies; i++) { const Vec3 d = s.x[i] - s.x[0]; e -= kRealGM[i] * pre / dot(d, d); }
+    for (int i = 1; i < n; i++) { const Vec3 d = x[i] - x[0]; e -= gm[i] * pre / dot(d, d); }
     return e;
 }
 Vec3 nbodyAngularMomentum(const NBodyState& s) {
+    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    const int n = massBodies(s, gm, x, v);
     Vec3 l;
-    for (int i = 0; i < kNBodies; i++) l = l + cross(s.x[i], s.v[i]) * kRealGM[i];
+    for (int i = 0; i < n; i++) l = l + cross(x[i], v[i]) * gm[i];
     return l;
 }
 double nbodyEnergy1PN(const NBodyState& s) {               // 0.97.3 (nbody.h)
+    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    const int n = massBodies(s, gm, x, v);
     double e = nbodyEnergy(s);
     const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
-    for (int i = 1; i < kNBodies; i++) {
-        const Vec3 r = s.x[i] - s.x[0], w = s.v[i] - s.v[0];
+    for (int i = 1; i < n; i++) {
+        const Vec3 r = x[i] - x[0], w = v[i] - v[0];
         const double rr = length(r), w2 = dot(w, w);
-        e += kRealGM[i] * (0.375 * w2 * w2 + 1.5 * mu * w2 / rr + 0.5 * mu * mu / (rr * rr)) / c2;
+        e += gm[i] * (0.375 * w2 * w2 + 1.5 * mu * w2 / rr + 0.5 * mu * mu / (rr * rr)) / c2;
     }
     return e;
 }
 Vec3 nbodyAngularMomentum1PN(const NBodyState& s) {        // 0.97.3 (nbody.h)
+    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    const int n = massBodies(s, gm, x, v);
     Vec3 l = nbodyAngularMomentum(s);
     const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
-    for (int i = 1; i < kNBodies; i++) {
-        const Vec3 r = s.x[i] - s.x[0], w = s.v[i] - s.v[0];
-        l = l + cross(r, w) * (kRealGM[i] * (0.5 * dot(w, w) + 3 * mu / length(r)) / c2);
+    for (int i = 1; i < n; i++) {
+        const Vec3 r = x[i] - x[0], w = v[i] - v[0];
+        l = l + cross(r, w) * (gm[i] * (0.5 * dot(w, w) + 3 * mu / length(r)) / c2);
     }
     return l;
 }

@@ -724,7 +724,84 @@ static void testAccurateGRConstants() {
           std::fabs(R.maxRelAngular - m.l) <= 1e-3 * m.l + 1e-16);
 }
 
+// 0.99.2: the conserved quantities of the app's ten-body state (the nine and the Pluto system, nbodyStartState(true)). Each sum is written out here over all
+// ten bodies (GM_Pluto = kRealGMPluto), and the integrations must keep them: the accurate step (Newton + 1PN constants) and the Wisdom-Holman step with n = 10.
+// 0.99.1 left Pluto out of the energy and angular momentum (nbodyMomentum and nbodyCentreOfMass had it) and nbodyStepN's buffers held 9 bodies.
+static void testPlutoDiagnostics0992() {
+    NBodyState s = nbodyStartState(true);
+    check("0.99.2: the start state has the Pluto system", s.pluto);
+    double gm[10]; Vec3 x[10], v[10];
+    const auto load = [&](const NBodyState& st) {
+        for (int i = 0; i < kNBodies; i++) { gm[i] = kRealGM[i]; x[i] = st.x[i]; v[i] = st.v[i]; }
+        gm[9] = kRealGMPluto; x[9] = st.px; v[9] = st.pv;
+    };
+    load(s);
+    double E = 0; Vec3 L;
+    for (int i = 0; i < 10; i++) {
+        E += 0.5 * gm[i] * dot(v[i], v[i]);
+        for (int j = i + 1; j < 10; j++) E -= gm[i] * gm[j] / length(x[j] - x[i]);
+        L = L + cross(x[i], v[i]) * gm[i];
+    }
+    double EGR = E;
+    const double c2 = units::kLightSpeed * units::kLightSpeed;
+    for (int i = 1; i < 10; i++) { const Vec3 d = x[i] - x[0]; EGR -= gm[i] * 3.0 * gm[0] * gm[0] / c2 / dot(d, d); }
+    double E1 = E; Vec3 L1 = L;
+    for (int i = 1; i < 10; i++) {
+        const Vec3 r = x[i] - x[0], w = v[i] - v[0];
+        const double rr = length(r), w2 = dot(w, w);
+        E1 += gm[i] * (0.375 * w2 * w2 + 1.5 * gm[0] * w2 / rr + 0.5 * gm[0] * gm[0] / (rr * rr)) / c2;
+        L1 = L1 + cross(r, w) * (gm[i] * (0.5 * w2 + 3 * gm[0] / rr) / c2);
+    }
+    const double eP = std::fabs(nbodyEnergy(s) / E - 1), eG = std::fabs(nbodyEnergyGR(s) / EGR - 1), e1 = std::fabs(nbodyEnergy1PN(s) / E1 - 1);
+    const double lP = length(nbodyAngularMomentum(s) - L) / length(L), l1 = length(nbodyAngularMomentum1PN(s) - L1) / length(L1);
+    std::printf("  ten-body sums: energy %.1e, GR %.1e, 1PN %.1e, L %.1e, L 1PN %.1e (Pluto's share of L: %.1e)\n", eP, eG, e1, lP, l1,
+                length(cross(s.px, s.pv)) * kRealGMPluto / length(L));
+    check("0.99.2: nbodyEnergy, nbodyEnergyGR, nbodyEnergy1PN include the Pluto system (1e-14)", eP < 1e-14 && eG < 1e-14 && e1 < 1e-14);
+    check("0.99.2: nbodyAngularMomentum and its 1PN form include the Pluto system (1e-14)", lP < 1e-14 && l1 < 1e-14);
+    // the nine-body state means what it always meant
+    const NBodyState s9 = nbodyStartState(false);
+    double E9 = 0;
+    for (int i = 0; i < kNBodies; i++) { E9 += 0.5 * kRealGM[i] * dot(s9.v[i], s9.v[i]); for (int j = i + 1; j < kNBodies; j++) E9 -= kRealGM[i] * kRealGM[j] / length(s9.x[j] - s9.x[i]); }
+    check("0.99.2: a nine-body state's energy is the nine bodies' sum", std::fabs(nbodyEnergy(s9) / E9 - 1) < 1e-14);
+    // the accurate step with GR (IERS 1PN) on all ten bodies (no Earth-Moon split) over 100 years of one-day steps: the 1PN constants stay, to the nine-body
+    // check's 1e-11 (testAccurateGRConstants)
+    {
+        NBodyState t = s;
+        t.dwarfs = false;
+        load(t);
+        const double e0 = nbodyEnergy1PN(t); const Vec3 l0 = nbodyAngularMomentum1PN(t);
+        double maxE = 0, maxL = 0;
+        for (int k = 1; k <= 36500; k++) {
+            nbodyStepAccurateN(10, gm, x, v, kNBodyStep, true);
+            if (k % 365 == 0) {
+                for (int i = 0; i < kNBodies; i++) { t.x[i] = x[i]; t.v[i] = v[i]; }
+                t.px = x[9]; t.pv = v[9];
+                maxE = std::max(maxE, std::fabs(nbodyEnergy1PN(t) / e0 - 1)); maxL = std::max(maxL, length(nbodyAngularMomentum1PN(t) - l0) / length(l0));
+            }
+        }
+        std::printf("  ten bodies, accurate step with 1PN, 100 years: energy %.1e, L %.1e\n", maxE, maxL);
+        check("0.99.2: ten bodies (Pluto in), accurate step with GR, 100 years: the 1PN energy and L constant to 1e-11", maxE < 1e-11 && maxL < 1e-11);
+    }
+    // nbodyStepN with n = 10 (Wisdom-Holman, Newton): the ten bodies' energy, momentum and angular momentum written out above
+    {
+        load(s);
+        const auto energy = [&]() { double e = 0; for (int i = 0; i < 10; i++) { e += 0.5 * gm[i] * dot(v[i], v[i]); for (int j = i + 1; j < 10; j++) e -= gm[i] * gm[j] / length(x[j] - x[i]); } return e; };
+        const auto angular = [&]() { Vec3 l; for (int i = 0; i < 10; i++) l = l + cross(x[i], v[i]) * gm[i]; return l; };
+        const double e0 = energy(); const Vec3 l0 = angular();
+        double maxE = 0, maxL = 0;
+        for (int k = 0; k < 365 * 100; k++) {
+            nbodyStepN(10, gm, x, v, kNBodyStep, false);
+            if (k % 365 == 0) { maxE = std::max(maxE, std::fabs(energy() / e0 - 1)); maxL = std::max(maxL, length(angular() - l0) / length(l0)); }
+        }
+        bool finite = true;
+        for (int i = 0; i < 10; i++) finite = finite && std::isfinite(x[i].x + x[i].y + x[i].z + v[i].x + v[i].y + v[i].z);
+        std::printf("  nbodyStepN n = 10, 100 years: energy %.1e, L %.1e\n", maxE, maxL);
+        check("0.99.2: nbodyStepN with n = 10 (Pluto in), 100 years: finite, energy to 1e-8, L to 1e-12", finite && maxE < 1e-8 && maxL < 1e-12);
+    }
+}
+
 int main() {
+    testPlutoDiagnostics0992();
     testTwoBody();
     testEightPlanets();
     testReversal();

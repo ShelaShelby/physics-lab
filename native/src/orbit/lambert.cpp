@@ -173,6 +173,16 @@ std::vector<Vec3> transferArc(const Vec3& r1, const Vec3& v1, double mu, double 
         const double M1 = E0 - e * std::sin(E0) + nm * tof;
         double E1 = M1;
         for (int k = 0; k < 60; k++) { const double d = (E1 - e * std::sin(E1) - M1) / (1 - e * std::cos(E1)); E1 -= d; if (std::fabs(d) < 1e-15) break; }
+        // 0.99.2: near e = 1 Newton can be thrown far off (1 - e cos E is about 1e-4 near periapsis; at e = 0.9999, M = 0.1 it ends near E = -587).
+        // f(E) = E - e sin E - M1 never decreases and its root lies in [M1 - e, M1 + e] (|e sin E| <= e), so bisection there always finds it (as kepler.cpp keplerE).
+        if (!(std::fabs(E1 - e * std::sin(E1) - M1) <= 1e-12 * std::max(1.0, std::fabs(M1)))) {
+            double lo = M1 - e, hi = M1 + e;
+            for (int k = 0; k < 200 && hi - lo > 4e-16 * std::max(1.0, std::fabs(M1)); k++) {
+                const double m = 0.5 * (lo + hi);
+                if (m - e * std::sin(m) - M1 > 0) hi = m; else lo = m;
+            }
+            E1 = 0.5 * (lo + hi);
+        }
         for (int k = 0; k <= n; k++) { const double E = E0 + (E1 - E0) * k / n; out.push_back(P * (a * (std::cos(E) - e)) + Q * (b * std::sin(E))); }
     } else {
         const double A = mu / (2 * energy), b = A * std::sqrt(std::max(0.0, e * e - 1)), nm = std::sqrt(mu / (A * A * A));   // energy > 0: A = |a|
@@ -180,6 +190,17 @@ std::vector<Vec3> transferArc(const Vec3& r1, const Vec3& v1, double mu, double 
         const double M1 = e * std::sinh(H0) - H0 + nm * tof;
         double H1 = std::asinh(M1 / e);
         for (int k = 0; k < 80; k++) { const double d = (e * std::sinh(H1) - H1 - M1) / (e * std::cosh(H1) - 1); H1 -= d; if (std::fabs(d) < 1e-15) break; }
+        // 0.99.2: the same safety net for e -> 1+. g(H) = e sinh H - H - M1 increases and is odd in (H, M1). For M1 >= 0 its root lies in
+        // [asinh(M1 / e), asinh(M1 / (e - 1))]: e sinh H >= M1 + H >= M1, and e sinh H - H >= (e - 1) sinh H since sinh H >= H.
+        if (!(std::fabs(e * std::sinh(H1) - H1 - M1) <= 1e-12 * std::max(1.0, std::fabs(M1)))) {
+            const double am = std::fabs(M1), sg = M1 < 0 ? -1.0 : 1.0;
+            double lo = std::asinh(am / e), hi = std::asinh(am / std::max(e - 1, 1e-300));
+            for (int k = 0; k < 400 && hi - lo > 4e-16 * std::max(1.0, hi); k++) {
+                const double m = 0.5 * (lo + hi);
+                if (e * std::sinh(m) - m - am > 0) hi = m; else lo = m;
+            }
+            H1 = sg * 0.5 * (lo + hi);
+        }
         for (int k = 0; k <= n; k++) { const double H = H0 + (H1 - H0) * k / n; out.push_back(P * (A * (e - std::cosh(H))) + Q * (b * std::sinh(H))); }
     }
     return out;
