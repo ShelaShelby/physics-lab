@@ -127,6 +127,7 @@ public:
     Vec3 moonPosition() const;                             // the Moon's place from the Sun's centre (m), valid when moonPlaced()
     Vec3 embPosition() const { return emb_; }              // the Earth-Moon barycentre from the Sun's centre (m; 0.52.1: Simple too)
     Vec3 moonOrbitNormal() const { return moonNormal_; }   // unit normal of the Moon's instantaneous orbit plane (geocentric position x velocity), valid when moonPlaced()
+    Vec3 moonGeoVelocity() const { return moonVel_; }      // 0.98.2: the Moon's velocity about Earth (m/s; the centred difference over an hour that gives the plane), valid when moonPlaced()
     // True while the Time speed makes the Moon go round more than kMoonFastLaps times a real second (the drawing then lights the whole orbit instead of drawing the Moon, as for every
     // moon); Earth is then held at the barycentre, because its 4,300-5,000 km wobble at that rate would only flicker. Set by step().
     bool moonFast() const { return moonFast_; }
@@ -148,7 +149,7 @@ private:
     bool real_ = false;
     bool gr_ = false;
     Vec3 sunBary_;                         // Real: the Sun's position from the barycentre (m), as the N-body clock has it
-    Vec3 emb_, moonGeo_, moonNormal_;      // Real: the Earth-Moon barycentre (m, from the Sun), the ELP vector Earth -> Moon (m), the Moon's orbit-plane normal
+    Vec3 emb_, moonGeo_, moonNormal_, moonVel_;      // Real: the Earth-Moon barycentre (m, from the Sun), the ELP vector Earth -> Moon (m), the Moon's orbit-plane normal
     bool moonValid_ = false;               // moonGeo_ is set (0.46.3: in Simple too; 0.96.0: at any date)
     bool moonElp_ = false;                 // 0.96.0: the date is inside the span of ELP2000-82B (else the fitted ellipse)
     void updateMoon(double jdTDB);         // ELP2000-82B (or outside its span the fitted ellipse) at jdTDB: moonValid_, moonElp_, moonGeo_, moonNormal_

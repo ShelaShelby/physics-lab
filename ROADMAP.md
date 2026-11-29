@@ -43,6 +43,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Ortho and para over time (the lab shows only kept or in balance). **source needed**: a measured uncatalysed conversion rate in the gas (Woolley et al. 1948 give only the liquid's, 0.0114 per hour).
 
 ## Orbit Lab
+- Alpha Centauri with True sunlight: the stars use the Solar System's exposure with nothing followed (1 au from the Sun). An exposure set by A's or B's light at the followed body is not made.
 - The stars on the exposure (0.86.0) in the Alpha Centauri scene too (it keeps its own lighting and the stars' zoom rule). The Milky Way under True sunlight: **source needed** a calibrated surface brightness of the Milky Way (the Gaia map has none), then draw it on the same exposure. 0.96.0 search: GAMBONS (Masana et al. 2021, arXiv:2101.01500, Gaia and Hipparcos integrated starlight in V and other bands; abstract saved in data/stars) is the candidate: get its maps and their terms.
 - **source needed**: the penumbra's contrast against wavelength (0.94.0 uses Mathew et al. 2007's one wavelength, 676.8 nm, in every channel; 4 searches, REPORT 0.94.0). Candidates not reachable: Kjeldseth-Moe & Maltby 1969 (ADS 504), Allen's Astrophysical Quantities.
 - The Greenwich rows of 1874-1976 carry each group's measured umbral area: pack it into the sunspot table and use it in place of Jha et al.'s mean split for those years.
@@ -80,6 +81,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **owner decides**: the colours of B and O stars. Eq. (14) of Ballesteros 2012 gives 16,640 K at B-V -0.301 (B0V), and a black body at 16,640 K has B-V -0.129. A black body with the star's own B-V would be 36,300 K (tools/bv_blackbody.py, 0.97.0). Keep the colours, or draw each star as the black body of its own B-V.
 
 ## Black Hole Lab
+- **fix**: kKerrSkyFS takes the moving gas's phi and t at the plane's crossing, not at the thick disc's surface hit (traceClosed does since 0.98.2). The shader needs the polar G at a general Mino time there, and 89 bytes are left in its size budget (check_shaders.py).
+- **fix**: the degenerate ray lambda = a, eta = 0 (R = r^4, a ray in the plane along the principal null direction) has no closed-form case: traceClosed returns Lost and spin_sky falls back to mino.h.
 - The disc's real light (0.87.0), what is left: the returning light's push on the gas (Cunningham 1976 (8b), needs his T_s, typed in the extract), the falling gas inside r_ms shining by the light it gets back, and the limb darkening on the thick disc's tilted surface (now against the plane).
 - **fix**: the camera curve's picture at the closest distance with no spin (toneCompare case close) was 1.99 % over 8 levels on the owner's Radeon (pc_0.85.1, pc_0.85.2). 0.87.0 found a likely cause: grazing rays at the picture's corners sweep more than 13 GM/c² of radius a pixel, so the shader's coverage takes part of the pixel off the disc; the check now leaves those pixels out (REPORT 0.87.0). Confirm on the owner's PC (pc_tests.ps1); if it still fails, find the AMD difference.
 - **fix**: the bent sky at 27 GM/c², 0.1 px or more from the shadow's edge, is 2.795e-5 rad off the double reference on the owner's Radeon (limit 1e-5; pc_0.85.1 and pc_0.85.2 the same; PLBHCMP dir1 4.761e-06, dir001 1.920e-04). The logs give no cause.
@@ -111,7 +114,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: measured spectra of hot stars (a named library, e.g. Pickles 1998, PASP 110, 863, to check) to shift their light exactly. Today each star is shifted as a black body at eq. (14)'s temperature, far below a B or O star's Teff (0.97.0).
 
 ## Whole app
-- Benchmark: confirm on GitHub ui-1 why response.lab_switch.blackhole_orbit was capped after orbit.porkchop in 0.98.0 (not reproduced on the build machine; 0.98.1 waits for a left-over porkchop grid and prints what a capped wait waited for).
+- Benchmark: confirm on GitHub ui-1 that response.lab_switch.blackhole_orbit after orbit.porkchop is no longer capped (0.98.2 shows the Orbit Lab first in the preparation). If it still is, check_6b prints the PLBENCH-WAIT and PLBENCH-PREP lines with the blocker.
 - **fix**: vk_compare_tests on the owner's Radeon: Glow soft dots, Wheel, dark page (additive) differ by 2 levels (585 of 200,000 pixels; the limit is 1). The rocks' regression guard (llvmpipe's measured 0.00357 points + 1 %) is exceeded there: 0.00578 points in scenes 1 and 6 (the stated bound kRockPx 0.01 holds).
 - **owner decides**: the benchmark's lag is the age of the shown picture (blackhole_view.h lagMs), not behindWorst. behindWorst counts from the first frame behind and grows for the whole movement (REPORT 0.83.0).
 - The crash-safe helper: the sky's, lens's and light paths' first runs still happen in the app first. The sky's helper also makes the lens's and table pass's pipelines.

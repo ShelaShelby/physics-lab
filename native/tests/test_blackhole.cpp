@@ -2677,6 +2677,90 @@ public:
     }
     void rhs(const Ray& ray, const double* y, double* dy) const override { KerrBLt::rhs(ray, y, dy); dy[7] = 1; }
 };
+// 0.98.2: the Kerr ray fixes. Each part failed on 0.98.1.
+// 1. mino.h minoMuMax: the polar turning point nearest the axis, the larger root x+ of a^2 x^2 + c3 x - q = 0 (Mu(mu) = q - c3 mu^2 - a^2 mu^4 = 0, mino.h;
+//    c3 = q + b^2 - a^2). A vortical ray (q < 0) of b = 0 reaches the axis: with b = 0 the discriminant is (q + a^2)^2, so x+ = 1 exactly (derived here).
+//    0.98.1 took x+ = 0 for q <= 0, so traceMino never marked such a ray nearPole.
+// 2. rootsOf at B = 0 (a = 0.5, lambda = 0.25, eta = -0.0625: B = 2 (eta + (lambda - a)^2) = 0 exactly, a principal null ray, sin^2 theta = 1/2): R(r) =
+//    r^4 + A r^2 + C = (r^2 + 1/8)^2, so the roots are +-i/sqrt(8), twice, and Int dr / sqrt R = atan(r / al) / al (al^2 = 1/8), Int dr / ((r - p) sqrt R) =
+//    [ln|r - p| - ln(r^2 + al^2) / 2 - (p / al) atan(r / al)] / (p^2 + al^2) (partial fractions, derived here). 0.98.1 gave NaN (B / (4 z) = 0 / 0).
+// 3. readout's photon orbit: the prograde circular photon orbit at the hole's spin, the root of r^(3/2) - 3 r^(1/2) + 2 a = 0 (Bardeen, Press & Teukolsky 1972,
+//    ApJ 178, 347, the circular orbits' denominator r^(3/2) - 3 r^(1/2) + 2 a = 0; M = 1). 0.98.1 gave 3 (a = 0) at every spin.
+// 4. traceClosed's moving gas with the disc's thickness: phi and t at the surface hit (tauS), as closedStateAt has them there (its phi is the one testSpinSurface095
+//    checks against the integrator); 0.98.1 took them at the plane's crossing.
+static void testKerrFixes0982() {
+    {   // 1
+        check(std::fabs(minoMuMax(0.9, 0, -0.3) - 1) < 1e-15, "0.98.2: a vortical ray of b = 0 (a 0.9, q -0.3) reaches the axis: mu^2 max = 1 (" + f(minoMuMax(0.9, 0, -0.3)) + ")");
+        const double a = 0.9, b = 0.5, q = -0.05, x = minoMuMax(a, b, q), c3 = q + b * b - a * a;
+        const auto Mu = [&](double m2) { return q - c3 * m2 - a * a * m2 * m2; };
+        check(x > 0 && x < 1 && std::fabs(Mu(x)) < 1e-15 && Mu(x + 1e-6) < 0 && Mu(x - 1e-6) > 0, "0.98.2: a vortical ray's mu^2 max is the larger root of Mu (" + f(x) + ", Mu " + f(Mu(x)) + ")");
+        // q > 0 tiny with c3 < 0: x+ = 1 exactly (b = 0, as above); 0.98.1's 2 q / (c3 + sqrt(c3^2 + 4 a^2 q)) divides by a difference of near-equal numbers
+        const double q2 = 1e-15, c32 = q2 - a * a, old = 2 * q2 / (c32 + std::sqrt(c32 * c32 + 4 * a * a * q2));
+        check(std::fabs(minoMuMax(a, 0, q2) - 1) < 1e-12 && std::fabs(old - 1) > 1e-6, "0.98.2: q > 0, c3 < 0: no cancellation (mu^2 max " + f(minoMuMax(a, 0, q2)) + ", 0.98.1's form " + f(old) + ")");
+        check(minoMuMax(0.5, 2, 3) == 2 * 3 / ((3 + 4 - 0.25) + std::sqrt((3 + 4 - 0.25) * (3 + 4 - 0.25) + 4 * 0.25 * 3)), "0.98.2: c3 > 0: the same number as 0.98.1 (bit for bit)");
+        // a camera 0.05 rad from the axis looking almost at the hole: a vortical ray that comes within kMinoPole of the axis
+        TraceOptions o;
+        const MinoEnd e = traceMino(0.9, Camera{20, 0.05, 0}, lookAt(0.001, 0.3), o);
+        check(e.q < 0 && 1 - minoMuMax(0.9, e.b, e.q) < kMinoPole && e.nearPole, "0.98.2: traceMino marks a vortical ray near the axis nearPole (q " + f(e.q) + ", b " + f(e.b) + ")");
+    }
+    {   // 2
+        const double a = 0.5, lam = 0.25, eta = -0.0625, al = std::sqrt(0.125), p = horizon(a), rs = 10, r = 50;
+        const ClosedRadial c = closedRoots(a, lam, eta);
+        const bool fin = std::isfinite(c.r1 + c.r2 + c.r3 + c.r4 + c.im1 + c.im2 + c.im3 + c.im4);
+        check(fin && std::fabs(c.r1) < 1e-12 && std::fabs(c.r4) < 1e-12 && std::fabs(std::fabs(c.im1) - al) < 1e-12 && std::fabs(std::fabs(c.im4) - al) < 1e-12 && c.sub == 4,
+              "0.98.2: B = 0 (a principal null ray): the roots +-i/sqrt(8) twice, finite (r1 " + f(c.r1) + ", im1 " + f(c.im1) + ", im4 " + f(c.im4) + ", case " + std::to_string(c.sub) + ")");
+        double I0 = 0, Ip = 0, Im = 0;
+        const bool ok = closedRadialIntegrals(a, lam, eta, rs, r, I0, Ip, Im);
+        const double want0 = (std::atan(r / al) - std::atan(rs / al)) / al;
+        const auto Phi = [&](double x, double pp) { return (std::log(std::fabs(x - pp)) - 0.5 * std::log(x * x + al * al) - pp / al * std::atan(x / al)) / (pp * pp + al * al); };
+        const double wantP = Phi(r, p) - Phi(rs, p), wantM = Phi(r, 2 - p) - Phi(rs, 2 - p);
+        check(ok && std::fabs(I0 - want0) < 1e-12 * std::fabs(want0) && std::fabs(Ip - wantP) < 1e-10 * std::fabs(wantP) && std::fabs(Im - wantM) < 1e-10 * std::fabs(wantM),
+              "0.98.2: B = 0: the radial integrals in closed form (I0 " + f(I0) + " / " + f(want0) + ", I+ " + f(Ip) + " / " + f(wantP) + ", I- " + f(Im) + " / " + f(wantM) + ")");
+    }
+    {   // 3
+        for (const double a : {0.5, 0.9, 0.99}) {
+            Settings s = settingsDefaults();
+            setSpin(s, a);
+            const double r = readout(s).photonOrbitM, res = r * std::sqrt(r) - 3 * std::sqrt(r) + 2 * s.spin;
+            check(std::fabs(res) < 1e-12 && r < 3 - 1e-3 && r > horizon(s.spin), "0.98.2: the readout's photon orbit at spin " + f(s.spin) + " is the prograde one (" + f(r) + " M, r^1.5 - 3 r^0.5 + 2a = " + f(res) + ")");
+        }
+        Settings s0 = settingsDefaults();
+        setSpin(s0, 0);
+        check(readout(s0).photonOrbitM == 3, "0.98.2: the readout's photon orbit at spin 0 is still 3 M");
+    }
+    {   // 4
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, 0.9); setDistance(s, 20);
+        s.pitch = (90 - 8) * kPi / 180;
+        DiscGeom g;
+        g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const Camera cam{s.dist, s.pitch, 0};
+        int hits = 0, bad = 0, moved = 0;
+        double worst = 0;
+        for (int i = 0; i < 40; i++)
+            for (int j = 0; j < 12; j++) {
+                const Vec3 look = lookAt(0.05 + 0.6 * i / 40.0, 2 * kPi * j / 12.0);
+                const ClosedEnd e = traceClosed(s.spin, cam, look, kClosedCross, true, &g);
+                for (int k = 0; k < e.nCross && k < kSurfaceOrders; k++) {
+                    if (!(e.uS[k] > 0)) continue;
+                    ClosedState st, sc;
+                    if (!closedStateAt(s.spin, cam, look, e.tauS[k], st)) continue;
+                    hits++;
+                    const double d = std::max(std::fabs(e.phi[k] - st.phi), std::fabs(e.t[k] - st.t) / std::max(1.0, std::fabs(st.t)));
+                    worst = std::max(worst, d);
+                    if (!(d < 1e-9)) bad++;
+                    const ClosedEnd e0 = traceClosed(s.spin, cam, look, kClosedCross, true);   // (no surface: the crossing's)
+                    if (k < e0.nCross && std::fabs(e0.phi[k] - e.phi[k]) > 1e-9) moved++;
+                }
+            }
+        check(hits > 50 && bad == 0 && moved > 0, "0.98.2: the moving gas's phi and t at the thick disc's surface hit (" + std::to_string(hits) + " hits, worst " + f(worst) + ", " + std::to_string(moved) + " moved off the plane's)");
+    }
+}
+
 static void testClosedTime() {
     // 1. GLb (72), a = 0: successive crossings of the plane by a ray just outside the shadow's edge are delayed by tau_0 = 3 sqrt(3) pi M, held to the limit of
     //    tools/movinggas's integrator check (1e-4: the delay tends to tau_0 as the ray nears the edge)
@@ -4387,6 +4471,7 @@ int main() {
         if (!std::strcmp(only, "streaks")) testStreaks();
         if (!std::strcmp(only, "real")) { testColourCorrection087(); testLimb087(); testReturning087(); }   // 0.87.0: the disc's real light
         if (!std::strcmp(only, "surface")) testDiscSurface();
+        if (!std::strcmp(only, "fix0982")) testKerrFixes0982();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
@@ -4452,6 +4537,7 @@ int main() {
     testHotSpectrum();
     testHotColour();
     testClosedTime();
+    testKerrFixes0982();
     testTimedOnRequest();
     testAllLight();
     testTone();

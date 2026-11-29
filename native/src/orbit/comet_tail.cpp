@@ -35,16 +35,31 @@ static void stumpff(double z, double& C, double& S) {
 
 void propagate(const Vec3& r0, const Vec3& v0, double mu, double dt, Vec3& r, Vec3& v) {
     if (!(mu > 0)) { r = r0 + v0 * dt; v = v0; return; }   // no net force on the grain (beta = 1): a straight line
-    const double R0 = length(r0), vr0 = dot(r0, v0) / R0, al = 2 / R0 - dot(v0, v0) / mu, sm = std::sqrt(mu);
+    const double R0 = length(r0), s0 = dot(r0, v0), vr0 = s0 / R0, al = 2 / R0 - dot(v0, v0) / mu, sm = std::sqrt(mu);
+    // 0.98.2: Newton kept inside a bracket. F(chi) below rises with chi (F' = r > 0), and F(0) = -sqrt(mu) dt, so the root lies between 0 and a bound B on |chi|
+    // (derived here): an ellipse moves chi = sqrt(a) (E - E0), and E - E0 <= n |dt| + 2 (Kepler's equation, |e sin E| <= 1), so |chi| <= sqrt(mu) alpha |dt| +
+    // 2 / sqrt(alpha); a hyperbola is cut where sqrt(-z) = chi sqrt(-alpha) = 700 (cosh, sinh still finite in double; e^700 times the orbit's size is no place a
+    // grain reaches in the 40 days drawn). A step that leaves the bracket (or is not a number) is a halving. Until 0.98.1 plain Newton from sqrt(mu) dt / r0, which for a
+    // strongly hyperbolic grain (beta near 1, near perihelion) could step to cosh(sqrt(-z)) = infinity and a place that is not a number.
+    const double sg = dt < 0 ? -1.0 : 1.0, B = al > 0 ? sm * std::fabs(dt) * al + 2.5 / std::sqrt(al) : (al < 0 ? 700 / std::sqrt(-al) : INFINITY);
+    double lo = sg > 0 ? 0.0 : -B, hi = sg > 0 ? B : 0.0;
     double x = sm * dt / R0;                                   // the universal anomaly chi; this start is good while dt is short next to the orbit
+    if (al < 0) {                                              // a hyperbola: the start of Vallado's KEPLER (Fundamentals of Astrodynamics and Applications, 4th ed., 2013, ch. 2)
+        const double a = 1 / al, g = std::log(-2 * mu * al * dt / (s0 + sg * std::sqrt(-mu * a) * (1 - R0 * al)));   // (only a start: the bracket makes the root)
+        if (std::isfinite(g) && g > 0) x = sg * std::sqrt(-a) * g;
+    }
+    x = std::clamp(x, std::min(lo, hi), std::max(lo, hi));
     double C = 0.5, S = 1.0 / 6.0;
-    for (int it = 0; it < 100; it++) {                         // Newton on F(chi) = 0, the universal Kepler equation
+    for (int it = 0; it < 200; it++) {                         // Newton on F(chi) = 0, the universal Kepler equation
         const double z = al * x * x;
         stumpff(z, C, S);
         const double F = R0 * vr0 / sm * x * x * C + (1 - al * R0) * x * x * x * S + R0 * x - sm * dt;
         const double Fp = R0 * vr0 / sm * x * (1 - z * S) + (1 - al * R0) * x * x * C + R0;
-        const double d = F / Fp;
-        x -= d;
+        if (F < 0) lo = x; else hi = x;                        // (F not a number: past the root, as F rises)
+        double xn = x - F / Fp;
+        if (!(xn > lo && xn < hi)) xn = std::isfinite(hi - lo) ? 0.5 * (lo + hi) : (F < 0 ? 2 * x : 0.5 * x);
+        const double d = xn - x;
+        x = xn;
         if (std::fabs(d) <= 1e-15 * std::max(1.0, std::fabs(x))) break;
     }
     stumpff(al * x * x, C, S);

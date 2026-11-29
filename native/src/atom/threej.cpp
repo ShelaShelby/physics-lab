@@ -70,6 +70,8 @@ long long primePower(int n, int p) { long long e = 0; for (long long q = p; q <=
 }  // namespace
 
 double threeJ(int j1, int j2, int j3, int m1, int m2, int m3) {
+    if (j1 < 0 || j2 < 0 || j3 < 0) return 0;                                              // 0.98.2: no angular momentum below 0
+    if (((j1 - m1) | (j2 - m2) | (j3 - m3)) & 1) return 0;                                 // 0.98.2: j - m a whole number (2j, 2m both even or both odd); else the halves below were cut
     if (m1 + m2 + m3 != 0) return 0;
     if (j3 < std::abs(j1 - j2) || j3 > j1 + j2 || ((j1 + j2 + j3) % 2) != 0) return 0;
     if (std::abs(m1) > j1 || std::abs(m2) > j2 || std::abs(m3) > j3) return 0;

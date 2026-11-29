@@ -60,7 +60,9 @@ void OrbitView::drawAlphaCen(render::Renderer2D& R, ImDrawList* dl, double origi
         const double zt = std::clamp(-set.zoom / 3.5, 0.0, 1.0), lv = set.sky == SkyMode::Full ? 0.45 + 0.55 * zt : 0.16 + 0.6 * zt;
         SkyLens lens;                                     // 0.75.0: 3D the scene's pinhole camera
         if (d3) { lens.pinhole = true; lens.ppx = cam.ppx; lens.ppy = cam.ppy; lens.F = cam.F; }
-        drawSky(R, T, W, H, ca, sa, cb, sb, set.cons, lv, ac::acenSky(), lens);
+        // 0.98.2: True sunlight: the stars on the camera's exposure, as the Solar System's sky with nothing followed (orbit/star_light.h sunlitWhite at
+        // kTrueLightRefAU, 1 au); until 0.98.1 the squeezed Even range here whatever the setting
+        drawSky(R, T, W, H, ca, sa, cb, sb, set.cons, lv, ac::acenSky(), lens, set.trueLight ? sunlitWhite(kTrueLightRefAU) : 0.0);
     }
 
     // ---- the habitable zones: a faint green band about each star (Kopparapu et al. 2014 with the star's Teff, sun_facts.h), in the A-B orbit's plane for A

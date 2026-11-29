@@ -566,7 +566,7 @@ Readout readout(const Settings& s, bool latest) {
         r.omega = m.omega;
         r.turnSeconds = 2 * kPi / m.omega * r.rgM / 299792458.0;             // GM/c^3 = r_g / c
     }
-    r.photonOrbitM = photonOrbit(0, true);
+    r.photonOrbitM = photonOrbit(a, true);                                  // 0.98.2: the prograde circular photon orbit at this spin (was spin 0's, 3 M, at every spin)
     if (const Preset* p = s.preset.empty() ? nullptr : preset(s.preset.c_str())) {
         r.hasPreset = true;
         r.presetName = p->name;

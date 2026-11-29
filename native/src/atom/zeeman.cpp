@@ -231,6 +231,12 @@ std::vector<Sub> sublevels(const Term& t, double B, double gs) {
         for (std::size_t i = 0; i < n; i++) byE[i] = i;
         std::sort(byE.begin(), byE.end(), [&](std::size_t a, std::size_t c) { return w[a] < w[c]; });
         std::sort(byJ.begin(), byJ.end(), [&](std::size_t a, std::size_t c) { return t.cm[a] < t.cm[c]; });   // equal M never cross: the k-th lowest state joins the k-th lowest level
+        if (t.mode == Mode::Linear)   // 0.98.2: unmixed levels (H diagonal) do cross: each state keeps its own level, the one it lies on (until 0.98.1 by order: lines swapped past a crossing)
+            for (std::size_t r = 0; r < n; r++) {
+                std::size_t best = 0;
+                for (std::size_t i = 1; i < n; i++) if (std::fabs(V[i][byE[r]]) > std::fabs(V[best][byE[r]])) best = i;
+                byJ[r] = idx[best];
+            }
         for (std::size_t r = 0; r < n; r++) {
             const std::size_t e = byE[r];
             Sub s;

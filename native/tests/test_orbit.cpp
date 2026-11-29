@@ -34,6 +34,7 @@
 #include "orbit/saturn_profile.h"
 #include "orbit/shapes.h"
 #include "orbit/moon_sats.h"
+#include "orbit/nbody.h"
 #include "orbit/moon_orientation.h"
 #include "orbit/iau_rotation.h"
 #include "render/ellipsoid.h"
@@ -1536,6 +1537,115 @@ static void testPickList094() {
     checkStr094(ac, want, "pick list 094: the Alpha Centauri list is unchanged");
 }
 
+// 0.98.2: the Orbit Lab fixes. Each part failed on (or did not exist in) 0.98.1.
+// 1. A strongly hyperbolic dust grain (beta near 1 at perihelion: the Sun's pull cut to (1 - beta) GM, its speed many times the escape speed) for up to 100 days:
+//    propagate gives a finite place that satisfies the hyperbolic Kepler equation N = e sinh H - H, N(t) - N(0) = (mu / (-a)^3)^(1/2) t (Bate, Mueller & White
+//    1971, ch. 4; cosh H = (1 - r / a) / e, sinh H = (r . v) / (e (-mu a)^(1/2))), and keeps its energy. 0.98.1's Newton from sqrt(mu) dt / r0 stepped to
+//    cosh = infinity (a place that is not a number) for some of these.
+// 2. kepler.h ellipseAxes against keplerState (the elements back: a, e, the periapsis direction; the same a and e at every point of the orbit), and the drawn
+//    moon rings: each moon lies on its ellipse (moon_sats.h satEllipse: the place satPlace gives, at every date; Earth's Moon: the two-body ellipse through
+//    its ELP place and velocity), with the planet at the focus (e > 0 in the 1800-2100 fit: the centre a e from it) and the same a all along one orbit (the model's a).
+// 3. spin.h ringSunSine: the sine of the Sun's elevation above the equator plane, against the elevation built in (any pole, any Sun direction); and with
+//    Saturn's IAU pole and JPL elements (the app's) it changes sign once between 2024 and 2026 (the 2025 equinox; the date found is printed, not checked
+//    against a published one). The small-size rings use it: check_orbit_ui.py ringslant.
+static void testOrbitFixes0982() {
+    using namespace orbit::tail;
+    {   // 1
+        const CometData* en = nullptr;
+        for (std::size_t i = 0; i < kCometCount; i++) if (std::string(kComets[i].name) == "Encke") en = &kComets[i];
+        const double AU = units::kAU, D = units::kDay, mu0 = gmSunAuDay();
+        int n = 0, bad = 0, notNum = 0;
+        double worst = 0;
+        const auto one = [&](const Vec3& r0, const Vec3& v0, double beta, double age) {
+            const double mu = (1 - beta) * mu0;
+            Vec3 r, v;
+            propagate(r0, v0, mu, age, r, v);
+            n++;
+            if (!std::isfinite(r.x + r.y + r.z + v.x + v.y + v.z)) { notNum++; bad++; return; }
+            const double al = 2 / length(r0) - dot(v0, v0) / mu;
+            if (!(al < 0)) return;
+            const double a = 1 / al;
+            const Vec3 ev = (r0 * (dot(v0, v0) - mu / length(r0)) - v0 * dot(r0, v0)) * (1 / mu);
+            const double e = length(ev), k = std::sqrt(-mu * a);
+            const auto N = [&](const Vec3& p, const Vec3& q) { const double H = std::asinh(dot(p, q) / (e * k)); return e * std::sinh(H) - H; };
+            const double want = std::sqrt(mu / (-a * -a * -a)) * age, got = N(r, v) - N(r0, v0);
+            const double E0 = dot(v0, v0) / 2 - mu / length(r0), E1 = dot(v, v) / 2 - mu / length(r);
+            const double d = std::max(std::fabs(got - want) / want, std::fabs(E1 - E0) / std::fabs(E0));
+            worst = std::max(worst, d);
+            if (!(d < 1e-9)) bad++;
+        };
+        if (en)
+            for (double off : {-5.0, 0.0, 5.0}) {
+                const State s0 = cometState(*en, en->perihelionJD + off);
+                for (double beta : {0.9, 0.9875, 0.999, 0.9999}) for (double age : {0.25, 1.0, 10.0, 40.0, 100.0}) one(s0.pos * (1 / AU), s0.vel * (D / AU), beta, age);
+            }
+        // a sungrazer's perihelion, 0.0055 au, at 1.0001 times the escape speed of the full pull (as comets of the Kreutz group)
+        for (double beta : {0.5, 0.9875, 0.9999}) for (double age : {0.25, 10.0, 40.0, 100.0})
+            one(Vec3{0.0055, 0, 0}, Vec3{0, 1.0001 * std::sqrt(2 * mu0 / 0.0055), 0.001}, beta, age);
+        checkSay(en && n > 60 && bad == 0, "0.98.2 comet tails: strongly hyperbolic grains (beta 0.9 to 0.9999 near perihelion, 0.25 to 100 days) land on their hyperbola (" + std::to_string(n) +
+                                        " grains, " + std::to_string(notNum) + " not a number, largest relative error in the time of flight or the energy " + sci(worst) + ", limit 1e-9)");
+    }
+    {   // 2
+        const double GM = kRealGMEarthAlone + kRealGMMoon, a0 = 4.0e8, e0 = 0.3;
+        const State p0 = keplerState(a0, e0, 20, 40, 70, 0, GM);
+        const Vec3 Pw = p0.pos * (1 / length(p0.pos));
+        double worst = 0;
+        bool ok = true;
+        for (double M : {0.0, 37.0, 180.0, 300.0}) {
+            const State st = keplerState(a0, e0, 20, 40, 70, M, GM);
+            Vec3 P, Q;
+            double a = 0, e = 0;
+            ok = ok && ellipseAxes(st.pos, st.vel, GM, P, Q, a, e);
+            worst = std::max({worst, std::fabs(a / a0 - 1), std::fabs(e - e0), length(P - Pw)});
+        }
+        checkSay(ok && worst < 1e-10, "0.98.2 ellipseAxes: a, e and the periapsis of a Kepler orbit back from any point of it (largest error " + sci(worst) + ", limit 1e-10)");
+        const char* names[13] = {"Phobos", "Deimos", "Io", "Europa", "Ganymede", "Callisto", "Enceladus", "Rhea", "Titan", "Titania", "Oberon", "Triton", "Charon"};
+        double off = 0;
+        bool all = true, ecc = true, sameA = true;
+        for (const char* nm : names)
+            for (double jd : {2378600.5, 2451545.0, 2460000.5, 2461000.25, 2500000.5}) {
+                Vec3 pos, vel, P, Q, P2, Q2;
+                double a = 0, e = 0, a2 = 0, e2 = 0;
+                if (!satPlace(nm, jd, pos, vel) || !satEllipse(nm, jd, P, Q, a, e) || !satEllipse(nm, jd + 0.5, P2, Q2, a2, e2)) { all = false; continue; }
+                const double x = dot(pos, P) / a + e, y = dot(pos, Q) / (a * std::sqrt(1 - e * e)), z = dot(pos, cross(P, Q)) / a;
+                off = std::max({off, std::fabs(x * x + y * y - 1), std::fabs(z)});
+                ecc = ecc && (jd > kSatLastJD ? e >= 0 : e > 0);   // (after 2100 JPL's table: e printed 0 for Deimos, Triton and Charon, a circle there)
+                sameA = sameA && a2 == a && e2 == e;
+            }
+        checkSay(all && ecc && sameA && off < 1e-9, "0.98.2 moon rings: each of the 13 moons lies on its drawn Kepler ellipse, the planet at its focus (e > 0), one a along the orbit (largest "
+                                                  "distance off it " + sci(off) + " of a, limit 1e-9)");
+        SolarSystem sys; sys.loadAt(ref::kEpochMs);
+        Vec3 P, Q;
+        double a = 0, e = 0;
+        const Vec3 g = sys.moonGeocentric();
+        const bool got = sys.moonPlaced() && ellipseAxes(g, sys.moonGeoVelocity(), GM, P, Q, a, e);
+        const double x = dot(g, P) / a + e, y = dot(g, Q) / (a * std::sqrt(1 - e * e));
+        checkSay(got && e > 0 && std::fabs(x * x + y * y - 1) < 1e-9, "0.98.2 moon rings: Earth's Moon lies on the two-body ellipse through its ELP place and velocity (a " + sci(a) + " m, e " + sci(e) + ")");
+    }
+    {   // 3
+        double w = 0;
+        for (double el : {-0.7, -0.1, 0.0, 0.2, 1.1}) for (double az : {0.0, 1.0, 2.5}) {
+            const Vec3 pole{0.3, -0.4, std::sqrt(1 - 0.25)}, u = cross(pole, Vec3{1, 0, 0}) * (1 / length(cross(pole, Vec3{1, 0, 0}))), v = cross(pole, u);
+            const Vec3 toSun = (u * std::cos(az) + v * std::sin(az)) * std::cos(el) + pole * std::sin(el);
+            w = std::max(w, std::fabs(ringSunSine(pole * 3.0, toSun * -7.0e12) - std::sin(el)));
+        }
+        checkSay(w < 1e-15, "0.98.2 ringSunSine: the sine of the Sun's elevation above the ring plane (largest error " + sci(w) + ")");
+        // Saturn in 2024-2026 (JPL elements, IAU pole: the app's): the Sun crosses the ring plane once; at the root the elevation is 0 and it changes sign
+        const auto at = [&](double jd) {
+            SolarSystem s2; s2.loadAt(static_cast<std::int64_t>((jd - 2440587.5) * 86400000.0));
+            const Body* sat = nullptr;
+            for (const Body& b : s2.bodies) if (b.name == "Saturn") sat = &b;
+            SpinFrame f;
+            return sat && spinFrame("Saturn", jd, f) ? ringSunSine(f.P, sat->pos) : NAN;
+        };
+        double lo = 2460310.5, hi = 2461041.5;   // 1 Jan 2024 .. 1 Jan 2026
+        const double slo = at(lo), shi = at(hi);
+        for (int i = 0; i < 40 && std::isfinite(slo); i++) { const double mid = 0.5 * (lo + hi); ((at(mid) > 0) == (slo > 0) ? lo : hi) = mid; }
+        checkSay(std::isfinite(slo + shi) && (slo > 0) != (shi > 0) && std::fabs(at(lo)) < 1e-6, "0.98.2 ringSunSine: Saturn's equinox found between 2024 and 2026, JD " + std::to_string(lo) +
+                                                                                                    " (sine there " + sci(at(lo)) + "; before " + sci(slo) + ", after " + sci(shi) + ")");
+    }
+}
+
 static void testCometTail078() {
     using namespace orbit::tail;
     const double GM = units::kGMSun, AU = units::kAU, D = units::kDay;
@@ -1769,6 +1879,7 @@ int main() {
     testReview085();
     testSun094();
     testCometTail078();
+    testOrbitFixes0982();
     testCamera075();
     testRings075();
     testReview0752();

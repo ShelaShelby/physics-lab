@@ -371,7 +371,7 @@ void orbitControls(AppState& app, Panel& p, const SectionFn& section) {
         int sky = static_cast<int>(set.sky);
         real::markLabels("orbit", "sky", {"Soft", "Full", "Off"});
         if (pSegmented(p, "show.sky", {"Soft", "Full", "Off"}, &sky)) set.sky = static_cast<orbit::SkyMode>(sky);
-        pCaption(p, orbit::skyCaption(sky, set.trueLight && !set.alphaCen));   // 0.86.0: the exposure, or the squeezed range (orbit/star_light.h)
+        pCaption(p, orbit::skyCaption(sky, set.trueLight));   // 0.86.0: the exposure, or the squeezed range (orbit/star_light.h; 0.98.2: Alpha Centauri's sky too)
         if (!set.alphaCen) {   // 0.85.0 (outside review, R1): the sunlight at each body's distance, a camera's exposure (orbit/true_light.h)
             pHeading(p, "Lighting");
             int light = set.trueLight ? 0 : 1;

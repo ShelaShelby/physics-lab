@@ -175,6 +175,7 @@ void SolarSystem::updateMoon(double jd) {
     const Vec3 dv = at(jd + h) - at(jd - h);
     const Vec3 nrm = cross(moonGeo_, dv);
     moonNormal_ = nrm * (1.0 / length(nrm));
+    moonVel_ = dv * (1.0 / (2 * h * units::kDay));     // 0.98.2: m/s (for the drawn orbit's ellipse, orbit_view.cpp)
 }
 
 Vec3 SolarSystem::moonPosition() const {

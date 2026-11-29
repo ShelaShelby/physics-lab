@@ -35,15 +35,11 @@ double satWorstErrKm(const std::string& moon) {
     return -1;
 }
 
-static Vec3 satPos(const SatEl& s, double jd) {
+// a point (xo, yo) of the orbit's own plane (x towards the periapsis) at time t = jd - J2000 to the ecliptic of J2000, km (the steps of satPos)
+static Vec3 satToEcliptic(const SatEl& s, double t, double xo, double yo) {
     constexpr double kDeg = 3.14159265358979323846 / 180;
     const double obl = 84381.448 / 3600 * kDeg;   // the obliquity of Horizons' ecliptic of J2000 (IAU 1976), as the fit (tools/make_moon_sats.py)
-    const double t = jd - 2451545.0;
-    const double L = s.L0 + s.n * t + 0.5 * s.ndot * t * t, w = s.w0 + s.wdot * t, O = s.O0 + s.Odot * t;
-    const double M = L - w;
-    double E = M + s.e * std::sin(M);
-    for (int k = 0; k < 8; k++) E -= (E - s.e * std::sin(E) - M) / (1 - s.e * std::cos(E));
-    const double xo = s.a * (std::cos(E) - s.e), yo = s.a * std::sqrt(1 - s.e * s.e) * std::sin(E);
+    const double w = s.w0 + s.wdot * t, O = s.O0 + s.Odot * t;
     const double om = w - O, x1 = xo * std::cos(om) - yo * std::sin(om), y1 = xo * std::sin(om) + yo * std::cos(om);
     const double x2 = x1, y2 = y1 * std::cos(s.inc), z2 = y1 * std::sin(s.inc);
     const Vec3 r{x2 * std::cos(O) - y2 * std::sin(O), x2 * std::sin(O) + y2 * std::cos(O), z2};   // in the reference plane's frame
@@ -54,6 +50,16 @@ static Vec3 satPos(const SatEl& s, double jd) {
     X = X * (1 / length(X));
     const Vec3 Y = cross(P, X), q = X * r.x + Y * r.y + P * r.z;
     return {q.x, std::cos(obl) * q.y + std::sin(obl) * q.z, -std::sin(obl) * q.y + std::cos(obl) * q.z};
+}
+
+static Vec3 satPos(const SatEl& s, double jd) {
+    const double t = jd - 2451545.0;
+    const double L = s.L0 + s.n * t + 0.5 * s.ndot * t * t, w = s.w0 + s.wdot * t;
+    const double M = L - w;
+    double E = M + s.e * std::sin(M);
+    for (int k = 0; k < 8; k++) E -= (E - s.e * std::sin(E) - M) / (1 - s.e * std::cos(E));
+    const double xo = s.a * (std::cos(E) - s.e), yo = s.a * std::sqrt(1 - s.e * s.e) * std::sin(E);
+    return satToEcliptic(s, t, xo, yo);
 }
 
 bool satState(const std::string& moon, double jd, Vec3& pos, Vec3& vel) {
@@ -117,6 +123,17 @@ bool satMeanState(const std::string& moon, double jd, Vec3& pos, Vec3& vel) {
     pos = satPos(*s, jd);
     const double h = 1e-3;   // days
     vel = (satPos(*s, jd + h) - satPos(*s, jd - h)) * (0.5 / h);
+    return true;
+}
+
+bool satEllipse(const std::string& moon, double jd, Vec3& P, Vec3& Q, double& aKm, double& e) {
+    const SatEl* s = jd >= kSatFirstJD && jd <= kSatLastJD ? find(moon) : nullptr;   // the model satPlace uses on that date
+    if (!s) s = meanFind(moon);
+    if (!s) return false;
+    const double t = jd - 2451545.0;
+    P = satToEcliptic(*s, t, 1, 0);   // (the map is linear: the place is xo P + yo Q)
+    Q = satToEcliptic(*s, t, 0, 1);
+    aKm = s->a; e = s->e;
     return true;
 }
 

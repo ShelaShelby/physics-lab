@@ -89,4 +89,16 @@ void cometLocalPath(const CometData& c, double jd, double px, std::vector<Vec3>&
     for (double d : ds) pts.push_back(at(E0 + d));
 }
 
+bool ellipseAxes(const Vec3& r, const Vec3& v, double GM, Vec3& P, Vec3& Q, double& a, double& e) {
+    const double R = length(r), v2 = dot(v, v), rv = dot(r, v);
+    const Vec3 hv = cross(r, v), ev = (r * (v2 - GM / R) - v * rv) * (1.0 / GM);
+    const double h = length(hv), ia = 2 / R - v2 / GM;
+    e = length(ev);
+    if (!(h > 0) || !(ia > 0) || !(e < 1)) return false;
+    a = 1 / ia;
+    P = e > 1e-12 ? ev * (1 / e) : r * (1 / R);
+    Q = cross(hv * (1 / h), P);
+    return true;
+}
+
 }  // namespace orbit

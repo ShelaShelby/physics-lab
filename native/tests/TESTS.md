@@ -158,7 +158,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_5p.py:lit | 17 | DELETE | - | lit buttons: theme repeat of the same rule |
 | check_5q.py:theme | 17 | DELETE | - | the theme list's place at three sizes: pixel layout |
 | check_022s7.py:search | 17 | KEEP | ui_screens | search finds elements, molecules and the other labs |
-| check_orbit_ui.py:ringslant | 16 | KEEP | ui_orbit_card | the rings' opacity against the textbook formulas and the Cassini profile |
+| check_orbit_ui.py:ringslant | 21 (0.98.2: +5, a second run at 2.65 px) | KEEP | ui_orbit_card | the rings' opacity against the textbook formulas and the Cassini profile; 0.98.2: zoomed out to 2-3 px the rings keep the real Sun elevation (the owner's report) |
 | check_molecule.py | 16 | KEEP | ui_molecule | the Molecule Lab draws, picks, saves its settings |
 | check_5r.py:pill | 14 | DELETE | - | pill fills in four themes: pixel look |
 | check_025.py:guide | 14 | DELETE | - | the guide's words: one old fix |

@@ -373,6 +373,62 @@ static void testZeemanMeasuredG() {
     }
 }
 
+// 0.98.2. (1) A term without a matrix (Mode::Linear: each level its own g, no mixing) has a diagonal matrix, so levels of equal M do cross; past a crossing every
+// state keeps its own level: the shift of each component is mu_B B (g_u M_u - g_l M_l) (the linear Zeeman effect, any textbook: Condon & Shortley ch. 16) and,
+// the states being pure |J M>, each component's strength is the same as in a weak field. The term is made here: 3P with J = 1, 2 only (J = 0 missing: Linear),
+// g 3 and 1 (made up for the test, so the M = 1 states cross at mu_B B = 0.25 cm^-1, 0.535 T), to 3S1 (g 2). 0.98.1 gave the J = 1, M = 1 state the
+// energy of J = 2's above the crossing (the k-th lowest state joined the k-th lowest level), so its components moved and changed strength.
+// (2) the 3j symbol is 0 for a negative j and for j - m not a whole number (Edmonds (3.7.3) needs both; 0.98.1 cut the halves in its integer divisions).
+// (3) diracOnNote's 2p gap is the lab's isotope's (defaultN), as the level rows give it (0.98.1: N = 0, a nucleus of protons only).
+static void testFixes0982Atom() {
+    namespace z = atom::zeeman;
+    {
+        z::Term up, lo;
+        up.L = 1; up.S2 = 2; up.J2 = {2, 4}; up.cm = {0.0, 0.5}; up.gLin = {3.0, 1.0}; up.gMeasured = {true, true}; up.mode = z::Mode::Linear; up.name = "test 3P";
+        lo.L = 0; lo.S2 = 2; lo.J2 = {2}; lo.cm = {-20000.0}; lo.gLin = {2.0}; lo.gMeasured = {true}; lo.mode = z::Mode::Linear; lo.name = "test 3S";
+        z::Line L; L.up = up; L.lo = lo; L.upJ2 = 2; L.loJ2 = 2; L.cm0 = 20000; L.nm0 = 500;
+        const double gs = z::gsCodata();
+        const std::vector<z::Component> weak = z::components(L, 0.01, gs);
+        for (const double B : {0.3, 1.0, 2.0, 5.0}) {
+            const double b = B * z::lorentzCmPerT();
+            const std::vector<z::Component> c = z::components(L, B, gs);
+            bool ok = c.size() == weak.size() && !c.empty();
+            double worst = 0;
+            for (const z::Component& x : c) {
+                const double want = b * (3.0 * x.M2u / 2.0 - 2.0 * x.M2l / 2.0);
+                worst = std::max(worst, std::fabs(x.shiftCm - want));
+                double sw = -1;
+                for (const z::Component& w : weak) if (w.M2u == x.M2u && w.M2l == x.M2l) sw = w.strength;
+                ok = ok && std::fabs(x.strength - sw) < 1e-12;
+            }
+            checkTrue("0.98.2 Zeeman Linear: past the M = 1 crossing (" + std::to_string(B) + " T) each component keeps its line, shift and strength (worst shift error " + std::to_string(worst) + " cm-1)", ok && worst < 1e-12);
+        }
+        const std::vector<z::Sub> su = z::sublevels(up, 2.0, gs);
+        int n1 = 0, n2 = 0;
+        bool own = true;
+        for (const z::Sub& x : su) {
+            (x.J2 == 2 ? n1 : n2)++;
+            const double g = x.J2 == 2 ? 3.0 : 1.0, e0 = x.J2 == 2 ? 0.0 : 0.5;
+            own = own && std::fabs(x.cm - (e0 + 2.0 * z::lorentzCmPerT() * g * x.M2 / 2.0)) < 1e-12;
+        }
+        checkTrue("0.98.2 Zeeman Linear: at 2 T J = 1 keeps 3 states and J = 2 keeps 5, each on its own level's line", n1 == 3 && n2 == 5 && own);
+    }
+    checkTrue("0.98.2 threeJ: 0 for j - m not whole (j = 1, m = 1/2)", atom::threeJ(2, 1, 1, 1, -1, 0) == 0 && atom::threeJ(2, 2, 2, 1, -1, 0) == 0);
+    checkTrue("0.98.2 threeJ: 0 for a negative j", atom::threeJ(-2, 2, 0, 0, 0, 0) == 0 && atom::threeJ(2, -2, 0, 0, 0, 0) == 0 && atom::threeJ(0, 0, -2, 0, 0, 0) == 0);
+    checkNum("0.98.2 threeJ: unchanged where it is defined (1 1 0; 0 0 0) = -1/sqrt(3)", atom::threeJ(2, 2, 0, 0, 0, 0), -1 / std::sqrt(3.0), 1e-14);
+    int checked = 0, same = 0;
+    for (int Z = 1; Z <= 110; Z++) {
+        const std::vector<std::string> rows = atom::diracLevelRows(Z, atom::defaultN(Z));
+        for (const std::string& r : rows)
+            if (r.rfind("n = 2 gap", 0) == 0) {
+                checked++;
+                const std::string gap = r.substr(r.find("): ") + 3);
+                if (atom::diracOnNote(Z).find("by " + gap + ")") != std::string::npos) same++;
+            }
+    }
+    checkTrue("0.98.2 Dirac: the On note's 2p gap is the lab's isotope's, as the level rows (" + std::to_string(same) + " of " + std::to_string(checked) + ")", checked == 110 && same == checked);
+}
+
 // the one-electron atom: the term energies are the lab's Dirac levels with the Lamb shift; hydrogen 2p's fine-structure gap; the hyperfine field of 1s
 static void testZeemanOneElectron() {
     namespace z = atom::zeeman;

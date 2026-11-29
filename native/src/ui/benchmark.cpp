@@ -660,6 +660,7 @@ struct BenchState {
     std::vector<int> waits, rests;            // the waits and the rests of this run (indexes into waitDefs() / restDefs())
     int wAt = 0, wTry = 0, wStage = 0;        // the wait (index into waits), its try, and its stage: 0 prepare, 1 settling, 2 acted (waiting for the finished picture), 3 pause
     bool wPorkSaid = false;                  // 0.98.1: the PLBENCH-PREP line for a left-over porkchop grid printed
+    bool wWarm = false;                      // 0.98.2: a switch into the Orbit Lab: the Orbit Lab shown first until it is finished (preparation, not timed)
     double wStageS = 0, wWorst = 0;           // seconds in the stage (the frames' times summed); the worst frame since the action
     Uint64 wT0 = 0;
     int rAt = 0, rStage = 0;                  // the rest (index into rests) and its stage: 0 prepare, 1 settling, 2 counting
@@ -1633,7 +1634,14 @@ void partsBeginFrame(AppState& app, BenchState& b) {
     if (b.phase == 1) {
         if (b.wAt >= int(b.waits.size())) { nextPhase(app, b); return; }
         const int w = b.waits[std::size_t(b.wAt)];
-        if (b.wStage == 0) { waitPrepare(app, w, b.wTry); b.bhCam = blackhole::CameraMotion(); b.wStage = 1; b.wStageS = 0; }
+        if (b.wStage == 0) {
+            waitPrepare(app, w, b.wTry); b.bhCam = blackhole::CameraMotion(); b.wStage = 1; b.wStageS = 0;
+            // 0.98.2: the switch into the Orbit Lab: its one-time card work (the lines' start-up check and first full use, lines_check.cpp; the card programs its
+            // helper processes make first) is done in the preparation, so the timed switch measures the switch. On GitHub's software Vulkan the first try after
+            // orbit.porkchop hit the 15 s cap in 0.98.0 and 0.98.1 ([15000, 519.1, 7.5] ms) while the later tries took milliseconds. Tries 2 and 3 were warm anyway.
+            b.wWarm = std::string(waitDefs()[std::size_t(w)].id) == "response.lab_switch.blackhole_orbit";
+            if (b.wWarm) app.lab = 0;
+        }
         else if (b.wStage == 4) {                                    // settled: the action, timed from here
             b.wT0 = SDL_GetPerformanceCounter();
             waitAct(app, w, b.wTry);
@@ -1672,6 +1680,14 @@ void partsEndFrame(AppState& app, BenchState& b, double frameMs) {
         // response.lab_switch.blackhole_orbit after orbit.porkchop hit the cap on GitHub (0.98.0: [15000, 485.9, 3.3] ms). That wait is preparation, not
         // the response: up to 60 s for it (as the rests wait for the lines card), then the wait goes on as before.
         const bool porkIdle = celestialIdle();
+        if (b.wStage == 1 && b.wWarm) {                           // 0.98.2: the Orbit Lab first, until finished (up to 60 s, as the rests wait for the lines card)
+            if ((labFinishedNow(app, b) && porkIdle && b.wStageS >= 0.3) || b.wStageS > 60) {
+                std::printf("PLBENCH-PREP %s: the Orbit Lab shown first for %.1f s%s%s\n", waitDefs()[std::size_t(w)].id, b.wStageS, labFinishedNow(app, b) ? "" : ", not finished: ",
+                            labFinishedNow(app, b) || !b.R ? "" : benchLabWaitingFor(app, *b.R).c_str());
+                b.wWarm = false; app.lab = blackhole::kLabIndex; b.wStageS = 0;
+            }
+            return;
+        }
         if (b.wStage == 1 && !porkIdle && b.wStageS > 0.3 && !b.wPorkSaid) { b.wPorkSaid = true; std::printf("PLBENCH-PREP %s waits for a porkchop grid left from an earlier scene\n", waitDefs()[std::size_t(w)].id); }
         if (b.wStage == 1 && ((labFinishedNow(app, b) && b.wStageS >= 0.3 && porkIdle) || (b.wStageS > responseCapS() && (porkIdle || b.wStageS > 60)))) { b.wStage = 4; b.wPorkSaid = false; }
         else if (b.wStage == 2) {

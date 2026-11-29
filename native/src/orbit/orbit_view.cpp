@@ -26,6 +26,7 @@
 #include "saturn_profile.h"
 #include "shapes.h"
 #include "moon_sats.h"
+#include "nbody.h"
 #include "moon_orientation.h"
 #include "iau_rotation.h"
 #include "sky.h"
@@ -848,7 +849,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         exposureText = exposureReadout(expName, expAU, other, dOther);
     }
     double bodyLightK = 1;                                // the ball and rings being drawn (set in the bodies' loop)
-    struct SpinCtx { float K[9]; double px, py, pz; };   // K: screen -> planet frame; (px, py, pz): the pole on screen
+    struct SpinCtx { float K[9]; double px, py, pz; Vec3 pole; };   // K: screen -> planet frame; (px, py, pz): the pole on screen; pole: in the ecliptic (0.98.2)
     const double jdNow = sys.julianDay(), jd0 = sys.epochMs / 86400000.0 + 2440587.5;
     const auto spinCtx = [&](const std::string& name, SpinCtx& c) {
         // too fast to see (over 1.2 turns a second while time runs): held still, turned as on the start date
@@ -858,6 +859,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         const Vec3 axes[3] = {f.A, f.B, f.P}, V[3] = {VX, VY, VZ};
         for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) c.K[3 * i + j] = static_cast<float>(dot(V[j], axes[i]));
         c.px = dot(f.P, VX); c.py = dot(f.P, VY); c.pz = dot(f.P, VZ);
+        c.pole = f.P;
         return true;
     };
     // the turning axis as a dashed line through the ball, "+" (0.75.2: was "N") at the end it turns counter-clockwise around (right-hand rule: for Venus and Uranus, which turn backwards, that end is the IAU's SOUTH pole)
@@ -1232,17 +1234,17 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             SpinCtx sc;
             const bool spins = rad > 3 && spinCtx(b.name, sc);     // big enough to see it turn
             const RingSet ringsHere = ringSet(b.name);        // empty for a body without rings
+            // 0.98.2: the rings' plane from the planet's real pole at every size they are drawn (from 1 px); until 0.98.1 a fixed pole and elevation 0.34 below
+            // 4 px (the ball's spin frame was only made above 3 px), so at Saturn's equinox the zoomed-out rings were tilted and lit
+            const bool ringPole = !ringsHere.bands.empty() && (spins || spinCtx(b.name, sc));
             double sunElev = 0.34;                            // the Sun's elevation above the ring plane (sin): from the real pole and the real direction of the Sun
-            if (!ringsHere.bands.empty() && spins) {
-                const Vec3 P = VX * sc.px + VY * sc.py + VZ * sc.pz, toSun = b.pos * (-1.0 / std::max(length(b.pos), 1.0));
-                sunElev = dot(P, toSun) / std::max(length(P), 1e-12);
-            }
+            if (ringPole) sunElev = ringSunSine(sc.pole, b.pos);
             // 0.50 (review item 2): no blue "edge of air" round Earth any more. It was a ring from 0.96 R to 1.16 R, 50 % blue, all the way round (about 1,100 - 1,300 km thick
             // on screen, and lit on the night side too), with no source. The air's scale height is 8.5 km (NSSDC Earth fact sheet, data/nssdc/earthfact.html): under a pixel at
             // every zoom the app has. Removed as 0.49.4 removed the Sun's glow; a computed limb (Rayleigh scattering, sunlit side only) is a ROADMAP line.
             // 0.75.0: the rings' radius unit on the screen: at true scale in 3D focal R / Z (the ball's outline, rad, is focal tan(asin(R / L)): larger close up)
             const double ringR = d3 && TRUE_SCALE ? cam.F * b.radius / q.Z : rad;
-            drawRings(ringsHere, spins ? &sc : nullptr, q, ringR, sun, sunElev, true);
+            drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, true);
             // 0.26: the ball's colour. A planet with a map uses the map (Saturn, Uranus and Neptune have OPAL maps since 0.26, assets/maps/README.md); one without (Venus) its measured colour (render::measuredColour,
             // Mallama et al. 2017); anything else its marker colour.
             int mc[3];
@@ -1270,7 +1272,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                 R.sphere(q.first, q.second, rad, ball, sun.x, sun.y, sun.z, bodyLightK);   // lit from the Sun
                 if (rad > 1) { FarBall fb; fb.x = q.first; fb.y = q.second; fb.r = rad; farOcc.balls.push_back(fb); }   // 0.77.0: a ball drawn without its spin (a circle)
             }
-            drawRings(ringsHere, spins ? &sc : nullptr, q, ringR, sun, sunElev, false);
+            drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, false);
         }
         if (tiny) {   // 0.52.1: in its measured colour where it has one (render::pointColour), as its ball close up; it was the hand-picked marker colour
             int pc[3]; render::pointColour(b.name, b.color, pc);
@@ -1294,14 +1296,26 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         for (std::size_t j = 0; j < b.moons.size(); j++) { disp.push_back(moonDisp(b, j, kf)); maxDisp = std::max(maxDisp, disp.back()); }
         const bool here = (sel.kind == Selection::Body || sel.kind == Selection::Moon) && sel.bodyId == b.id;
         if (!here && maxDisp > 0.15 * distPx) continue;
-        // 0.90.0: the moons' orbits as ellipses (orbit/orbit_lines.h LineEllipse: the circle about the planet, seen tilted, drawn finely enough where it reaches
-        // the picture as the planets' orbits are), all of this planet's in one draw on the card before its moons, else each by the processor before its moon
-        const auto moonEllipse = [&](const MoonPlace& pl) {
+        // 0.90.0: the moons' orbits as ellipses (orbit/orbit_lines.h LineEllipse, drawn finely enough where it reaches the picture as the planets' orbits are),
+        // all of this planet's in one draw on the card before its moons, else each by the processor before its moon.
+        // 0.98.2: each the moon's own Kepler ellipse with the planet at its focus, scaled as the moon's drawn place is (dW over the mean distance), so the moon
+        // is always on it: Earth's Moon the two-body ellipse through its place and velocity (kepler.h ellipseAxes, GM Earth + Moon: JPL, nbody.h), the 13 big
+        // moons the ellipse of their model (moon_sats.h satEllipse), the others their table's e (solar_data.cpp), as moonAt places them. Until 0.98.1 a circle
+        // about the planet through the moon's present distance (dW2), so the drawn orbit grew and shrank with the moon's distance.
+        const auto moonEllipse = [&](const MoonPlace& pl, std::size_t j) {
             LineEllipse el;
             el.F = b.pos;
-            if (pl.realP) { el.P = pl.rh; el.Q = pl.ph; el.a = el.b = pl.dW2; }
-            else { el.P = Vec3{1, 0, 0}; el.Q = Vec3{0, pl.ct, pl.st}; el.a = el.b = pl.dW; }
-            el.e = 0; el.dashed = false;
+            const MoonData& m = *b.moons[j].data;
+            Vec3 P, Qv;
+            double a = 0, e = 0;
+            if (pl.realM && ellipseAxes(sys.moonGeocentric(), sys.moonGeoVelocity(), kRealGMEarthAlone + kRealGMMoon, P, Qv, a, e)) {
+                el.P = P; el.Q = Qv; el.a = a * pl.dW / pl.aM; el.e = e;
+            } else if (pl.realS && satEllipse(m.name, sys.julianDayTDB(), P, Qv, a, e)) {
+                el.P = P; el.Q = Qv; el.a = a * pl.dW / m.aKm; el.e = e;
+            } else if (pl.realP) { el.P = pl.rh; el.Q = pl.ph; el.a = pl.dW2; el.e = 0; }   // (not bound: the circle through the moon, as before)
+            else { el.P = Vec3{1, 0, 0}; el.Q = Vec3{0, pl.ct, pl.st}; el.a = pl.dW; el.e = m.e; }
+            el.b = el.a * std::sqrt(std::max(0.0, 1 - el.e * el.e));
+            el.dashed = false;
             return el;
         };
         const auto moonPass = [&](std::size_t j, int pass, double& width) {
@@ -1316,7 +1330,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             bool ok = true;
             for (std::size_t j = 0; j < b.moons.size() && ok; j++) {
                 const MoonPlace pl = moonAt(b, j, kf);
-                const LineEllipse el = moonEllipse(pl);
+                const LineEllipse el = moonEllipse(pl, j);
                 for (int pass = 0; pass < (pl.fast ? 2 : 1) && ok; pass++) {
                     double wd = 1;
                     const Color c = moonPass(j, pass, wd);
@@ -1332,8 +1346,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             const bool fast = pl0.fast, realM = pl0.realM, realS = pl0.realS;
             const Vec3 rh = pl0.rh, sp = pl0.sp;
             const bool on = sel.kind == Selection::Moon && sel.bodyId == b.id && sel.moon == static_cast<int>(j);
-            if (!moonsCard) {   // the orbit (seen from above, the tilted circle looks like an ellipse), by the processor
-                const LineEllipse el = moonEllipse(pl0);
+            if (!moonsCard) {   // the orbit, by the processor
+                const LineEllipse el = moonEllipse(pl0, j);
                 for (int pass = 0; pass < (fast ? 2 : 1); pass++) {
                     double wd = 1;
                     const Color c = moonPass(j, pass, wd);

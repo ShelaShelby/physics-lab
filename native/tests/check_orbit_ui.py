@@ -479,6 +479,18 @@ def part_ringslant(binary, work):
         check(all(abs(a - b) <= 8 for a, b in zip(ex, ms)), f"ringslant: the {tag} part of the B ring is as bright as the formulas say (expected {[round(c, 1) for c in ex]}, picture {[round(c, 1) for c in ms]}; 8 levels)")
     de = sum(got["near"][0]) - sum(got["far"][0]); dm = sum(got["near"][1]) - sum(got["far"][1])
     check(abs(de) > 30 and (de > 0) == (dm > 0), f"ringslant: the near and far parts differ in brightness as the formulas say (formulas {de:+.0f}, picture {dm:+.0f}, summed over the channels)")
+    # 0.98.2: zoomed out until Saturn is 2 to 3 px across (zoom 1.65 here), the rings keep the real Sun's elevation above their plane (the same mu0 as close up, from
+    # Saturn's IAU pole and the Sun's direction). 0.98.1 used a fixed pole and elevation 0.34 below 4 px (the owner's report, 0.98.2 job).
+    rs = run_app(binary, work, "ringslant_small", {"PL_NEWUI": "on", "PL_SELECT": "Saturn", "PL_3D": "1", "PL_ZOOM": "1.65", "PL_SKYOFF": "1", "PL_RINGS_LOG": "1",
+                                                   "PL_NO_MSAA": "1", "PL_LOG_BODYPX": "1"}, frames=20, size="1920x1080")
+    lf = [l for l in rs.out.splitlines() if l.startswith("PLRINGFRAME ")]
+    bp = [l.split() for l in rs.out.splitlines() if l.startswith("PLBODYPX Saturn ")]
+    if lf and bp:
+        vs = [float(t) for t in lf[-1].replace("|", " ").split()[1:]]
+        rpx = float(bp[-1][4])
+        check(1 <= rpx <= 3 and abs(vs[16] - mu0) < 1e-4, f"ringslant: at {rpx:.2f} px the rings take the real Sun's elevation (mu0 {vs[16]:.6f}, close up {mu0:.6f})")
+    else:
+        check(False, "ringslant: the zoomed-out rings are logged")
 
 def part_flyby(binary, work):
     # 0.75.0: the new benchmark scene orbit.flyby (Saturn from the closest zoom, the camera through the ring plane: lines, rings and rocks cut at the near plane on the

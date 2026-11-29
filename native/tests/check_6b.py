@@ -67,11 +67,17 @@ def part_benchrest(binary, work):
 def part_benchporkchop(binary, work):
     ids = "orbit.porkchop,response.lab_switch.blackhole_orbit,response.sunspot_table"
     r = run_app(binary, work, "b_porkchop", dict(BENCH, PL_BENCH_ONLY=ids), frames=100000, size="880x560", timeout=900)
-    w = [l.split() for l in r.out.splitlines() if l.startswith("PLBENCH-WAIT ")]
+    lines = [l for l in r.out.splitlines() if l.startswith(("PLBENCH-WAIT ", "PLBENCH-PREP "))]
+    w = [l.split() for l in lines if l.startswith("PLBENCH-WAIT ")]
+    ok = True
     for name in ("response.lab_switch.blackhole_orbit", "response.sunspot_table"):
         ms = [float(x[2]) for x in w if x[1] == name]
         # the cap is 15,000 ms; 0.93.0 hit it every time, 0.94.1 takes 2-110 ms here. 5,000 ms leaves room for a slow build machine.
-        check(len(ms) == 3 and max(ms) < 5000 and not any("capped" in " ".join(x) for x in w if x[1] == name), f"{name} finishes after orbit.porkchop ({ms} ms)")
+        good = len(ms) == 3 and max(ms) < 5000 and not any("capped" in " ".join(x) for x in w if x[1] == name)
+        ok = ok and good
+        check(good, f"{name} finishes after orbit.porkchop ({ms} ms)")
+    if not ok:   # 0.98.2: the full lines (a capped one names what the lab waited for), so the GitHub log shows the blocker
+        for l in lines: print("    " + l)
 
 def part_benchrestore(binary, work):
     ids = "ui.settings_open,ui.data_plot,ui.guide_scroll,molecule.vib_density,atom.jump_all,orbit.journey,orbit.earth,blackhole.extreme,ui.resize_blackhole,response.lab_switch.orbit_atom,rest.blackhole_glare"

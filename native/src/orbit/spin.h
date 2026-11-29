@@ -25,6 +25,12 @@ struct SpinFrame {
 bool hasSpin(const std::string& name);                     // Mercury–Neptune, Pluto and the Sun
 double spinRateDegPerDay(const std::string& name);         // negative: turns backwards (Venus, Uranus)
 bool spinFrame(const std::string& name, double jd, SpinFrame& out);
+// 0.98.2: the sine of the Sun's elevation above a planet's equator plane (its rings' plane), + on the side its north pole P points to: P . (-pos) / |pos|, pos the
+// planet's place from the Sun. orbit_view.cpp lights and turns the rings with it at every size they are drawn.
+inline double ringSunSine(const Vec3& pole, const Vec3& planetFromSun) {
+    const double d = length(planetFromSun), p = length(pole);
+    return d > 0 && p > 0 ? -dot(pole, planetFromSun) / (d * p) : 0.0;
+}
 // Turns per real second at a Time speed; above 1.2 it is too fast to see, so it is held still (unless paused).
 double turnsPerSecond(const std::string& name, double tspeed);
 

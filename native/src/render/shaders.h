@@ -1781,21 +1781,31 @@ void stumpff(float z, out float C, out float S) {
     }
 }
 
-// twin: orbit::tail::propagate (comet_tail.cpp), the place only. At most 30 Newton steps, stopped when a step moves chi by less than 1e-6 of it.
+// twin: orbit::tail::propagate (comet_tail.cpp), the place only (dt >= 0: a grain's age). At most 40 Newton steps kept inside the bracket [0, B] (0.98.2, as
+// propagate; a hyperbola cut at sqrt(-z) = 40, where cosh and sinh stay finite in float), stopped when a step moves chi by less than 1e-6 of it.
 vec3 grainPoint(uint i, float dt) {
     uint b = i * 8u;
     vec3 r0 = vec3(el[b], el[b + 1u], el[b + 2u]), v0 = vec3(el[b + 3u], el[b + 4u], el[b + 5u]);
     float mu = el[b + 6u];
     if (!(mu > 0.0)) return r0 + v0 * dt;
     float R0 = length(r0), vr0 = dot(r0, v0) / R0, al = 2.0 / R0 - dot(v0, v0) / mu, sm = sqrt(mu);
-    float x = sm * dt / R0, C = 0.5, S = 1.0 / 6.0;
-    for (int it = 0; it < 30; it++) {
+    float x = sm * dt / R0, C = 0.5, S = 1.0 / 6.0, lo = 0.0;
+    float hi = al > 0.0 ? sm * dt * al + 2.5 / sqrt(al) : 40.0 / sqrt(max(-al, 1.0e-30));
+    if (al < 0.0) {                                            // (the hyperbola's start, as propagate)
+        float q = -2.0 * mu * al * dt / (dot(r0, v0) + sqrt(-mu / al) * (1.0 - R0 * al));
+        if (q > 1.0 && q < 2.0e17) x = sqrt(-1.0 / al) * log(q);   // (log only of a number above 1: below e^40)
+    }
+    x = clamp(x, lo, hi);
+    for (int it = 0; it < 40; it++) {
         float z = al * x * x;
         stumpff(z, C, S);
         float F = R0 * vr0 / sm * x * x * C + (1.0 - al * R0) * x * x * x * S + R0 * x - sm * dt;
         float Fp = R0 * vr0 / sm * x * (1.0 - z * S) + (1.0 - al * R0) * x * x * C + R0;
-        float d = F / Fp;
-        x -= d;
+        if (F < 0.0) lo = x; else hi = x;
+        float xn = x - F / Fp;
+        if (!(xn > lo && xn < hi)) xn = 0.5 * (lo + hi);       // (outside the bracket: halved)
+        float d = xn - x;
+        x = xn;
         if (abs(d) <= 1e-6 * max(1.0, abs(x))) break;
     }
     stumpff(al * x * x, C, S);
@@ -2394,7 +2404,7 @@ SkyRay traceRay(vec3 look) {
         if (df != 0.0) xi -= fx / df;
     }
     float z = sqrt(max(xi, 0.0) * 0.5);
-    float d12 = -A / 2.0 - z * z + B / (4.0 * z), d34 = -A / 2.0 - z * z - B / (4.0 * z);
+    float w = z > 0.0 ? B / (4.0 * z) : 0.0, d12 = -A / 2.0 - z * z + w, d34 = -A / 2.0 - z * z - w;   // (0.98.2: z = 0 where B = 0, rootsOf)
     int sub = 0;
     float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, r21 = 0.0, r31 = 0.0, r41 = 0.0, r32 = 0.0, r42 = 0.0, r43 = 0.0;
     float rk = 1.0, pref = 1.0, AA = 0.0, BB = 0.0, b1 = 0.0, a2 = 0.0, g0 = 0.0;
@@ -2405,7 +2415,7 @@ SkyRay traceRay(vec3 look) {
         float CC = sqrt((a1 - a2) * (a1 - a2) + bb * bb), DD = sqrt((a1 + a2) * (a1 + a2) + bb * bb);
         pref = 2.0 / (CC + DD);
         rk = (DD - CC) * (DD - CC) / ((CC + DD) * (CC + DD));
-        g0 = sqrt((4.0 * a2 * a2 - (CC - DD) * (CC - DD)) / ((CC + DD) * (CC + DD) - 4.0 * a2 * a2));
+        g0 = sqrt((4.0 * a2 * a2 - (CC - DD) * (CC - DD)) / max((CC + DD) * (CC + DD) - 4.0 * a2 * a2, 1e-30));   // (0.98.2: 0 / 0 there: Radial::init)
     } else {
         float s12 = sqrt(d12);
         r1 = -z - s12; r2 = -z + s12; r21 = 2.0 * s12;

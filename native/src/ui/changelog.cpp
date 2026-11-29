@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.98.2", "Fixes: moon orbits, rings far away, comet dust, the black hole's light paths, Zeeman lines",
+     "Orbit Lab: each moon's orbit is drawn as its own ellipse with the planet at one focus, so it no longer grows and shrinks as the moon goes round. "
+     "Zoomed out until a planet is a few pixels across, its rings keep their real tilt and the real Sun's angle (edge-on at Saturn's equinox). Alpha "
+     "Centauri's stars follow Lighting: True sunlight. Comet dust grains pushed hard by sunlight near perihelion always get a place. Black Hole Lab: light "
+     "paths along the hole's special directions and paths that pass close to the spin axis no longer drop out, the moving gas is timed where the light "
+     "meets the thick disc's surface, and a spinning hole's text gives its own photon orbit. Atom Lab: Zeeman lines of levels that do not mix stay on "
+     "their own levels past a crossing, and the Relativity note uses the real isotope's mass."},
     {"0.98.1", "Fixes: honest fits in the Data panel, the Molecule Lab's cloud and potential",
      "Data panel: a fit that stops where no step lowers chi squared but its slope is not zero (a parameter pushed against a value where the model cannot be "
      "worked out) now says it is stuck instead of claiming a result. The confidence band uses each model's exact derivatives, so a parameter that is zero (an "

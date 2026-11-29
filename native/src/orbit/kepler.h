@@ -27,6 +27,12 @@ State keplerState(double a, double e, double I, double node, double peri, double
 // bit for bit (tests/test_orbit.cpp testAlphaCen073 checks both against 0.72.1's numbers). The frame is the elements' own: x, y, z of Rz(node) Rx(I) Rz(peri).
 State keplerState(double a, double e, double I, double node, double peri, double M, double GM);
 
+// 0.98.2: the two-body ellipse through a position r and velocity v about a mass GM (any units that agree): its axes towards the periapsis P and Q in its plane (unit,
+// Q = W x P, W along r x v), its semi-major axis a and eccentricity e, so the orbit is r(E) = P a (cos E - e) + Q a (1 - e^2)^(1/2) sin E. From the eccentricity
+// vector e = ((v^2 - GM / r) r - (r . v) v) / GM and the energy, 1 / a = 2 / r - v^2 / GM (Bate, Mueller & White 1971, ch. 2; as orbitAxes in solar_system.cpp).
+// False when not bound (e >= 1) or r x v = 0. A circle (e below 1e-12): P along r.
+bool ellipseAxes(const Vec3& r, const Vec3& v, double GM, Vec3& P, Vec3& Q, double& a, double& e);
+
 struct CometData;
 // Where a comet is on a given Julian day: its mean anomaly grows by 360° per period,
 // counted from its perihelion date.

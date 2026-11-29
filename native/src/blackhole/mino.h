@@ -49,6 +49,8 @@ struct MinoEnd {
 // the ray seen in direction look by the camera (KerrBL's launch), into its past until it ends; the first o.maxCross crossings of the equator appended to
 // *uCross as u = 1/r (if given)
 MinoEnd traceMino(double a, const Camera& cam, const Vec3& look, const TraceOptions& o, std::vector<double>* uCross = nullptr);
+// 0.98.2: the largest mu^2 = cos^2 theta the ray reaches (its polar turning point nearest the axis, Mu(mu) = 0; 1 for a ray through the axis), 0..1
+double minoMuMax(double a, double b, double q);
 // the rate of the state (for the tests)
 void minoRhs(double a, double b, double q, const double* y, double* dy);
 // the two null conditions, relative to the size of their terms: ((du/ds)^2 - U) and ((dmu/ds)^2 - Mu)

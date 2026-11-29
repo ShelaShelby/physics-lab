@@ -72,6 +72,19 @@ void zeroOf(const Eq& f, int c, const double* y, const double* k1, double h, dou
 
 void minoRhs(double a, double b, double q, const double* y, double* dy) { Eq(a, b, q).rhs(y, dy); }
 
+double minoMuMax(double a, double b, double q) {
+    // Mu(mu) = q - c3 mu^2 - a^2 mu^4 >= 0 on the ray: mu^2 lies between the roots x of a^2 x^2 + c3 x - q = 0, and the larger, x+ = (-c3 + (c3^2 + 4 a^2 q)^(1/2)) / (2 a^2),
+    // is the turning point nearest the axis. 0.98.2: for c3 > 0 the same root as 2 q / (c3 + (c3^2 + 4 a^2 q)^(1/2)) (no difference of near-equal numbers); for c3 <= 0
+    // the first form has none. Until 0.98.1 x+ was taken as 0 for q <= 0, so a vortical ray (q < 0, c3 < 0: both roots positive) that reaches the axis was never
+    // marked nearPole, and for q > 0 with c3 < 0 the second form subtracted near-equal numbers.
+    const double a2 = a * a, c3 = q + b * b - a2, d = c3 * c3 + 4 * a2 * q;
+    double x;
+    if (c3 > 0) x = q > 0 ? 2 * q / (c3 + std::sqrt(d)) : 0.0;
+    else if (a2 > 0) x = (-c3 + std::sqrt(std::max(d, 0.0))) / (2 * a2);
+    else x = 0;   // a = 0 and c3 <= 0: q = b = 0, a radial ray (theta does not change)
+    return std::clamp(x, 0.0, 1.0);
+}
+
 void minoNull(double a, double b, double q, const double* y, double& eu, double& emu) {
     const double u = y[0], m = y[2], A = a * a - a * b, K = (b - a) * (b - a) + q, c3 = q + b * b - a * a;
     const double t1 = (1 + A * u * u) * (1 + A * u * u), t2 = K * u * u * std::fabs(1 - 2 * u + a * a * u * u);
@@ -88,10 +101,7 @@ MinoEnd traceMino(double a, const Camera& cam, const Vec3& look, const TraceOpti
     const double r = ray.y[0], th = ray.y[1], D = r * r - 2 * r + a * a;
     out.b = ray.c[0]; out.q = ray.c[1];
     const Eq f(a, out.b, out.q);
-    {   // the smallest sin^2 theta on the ray: Mu(mu) = 0 at mu^2 = 2 q / (c3 + (c3^2 + 4 a^2 q)^(1/2))
-        const double m2 = f.q > 0 ? 2 * f.q / (f.c3 + std::sqrt(f.c3 * f.c3 + 4 * f.a2 * f.q)) : 0;
-        if (1 - m2 < kMinoPole) { out.nearPole = true; return out; }
-    }
+    if (1 - minoMuMax(a, out.b, out.q) < kMinoPole) { out.nearPole = true; return out; }   // the smallest sin^2 theta on the ray
     double y[N] = {1 / r, D * ray.y[3] / (r * r), std::cos(th), std::sin(th) * ray.y[4], ray.y[2]}, k1[N], yn[N], k7[N], yc[N], kc[N];
     f.rhs(y, k1);
     const double uH = 1 / (horizon(a) + 1e-3);

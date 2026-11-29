@@ -188,7 +188,7 @@ std::string diracOnNote(int Z) {
     // 0.49.3: with the Lamb shift of n = 1, 2 (where the source has it) and the Cloud model setting
     const bool lamb = lambKnown(Z, 2);
     return "On: the levels and lines come from the Dirac equation for one electron round a point nucleus. A level now depends on j as well as n, so lines split, and the split grows with Z (for " + std::string(name(Z)) + ": 2p j = 3/2 above 2p j = 1/2 by " +
-           gapText(lamb ? diracQedEV(Z, 0, 2, 1, 3) - diracQedEV(Z, 0, 2, 1, 1) : diracCorrectionEV(Z, 2, 3) - diracCorrectionEV(Z, 2, 1)) + "). " +
+           gapText(lamb ? diracQedEV(Z, defaultN(Z), 2, 1, 3) - diracQedEV(Z, defaultN(Z), 2, 1, 1) : diracCorrectionEV(Z, 2, 3) - diracCorrectionEV(Z, 2, 1)) + "). " +   // 0.98.2: the lab's isotope (was N = 0)
            (lamb ? "The Lamb shift (QED: self-energy and vacuum polarisation, with the finite size of the nucleus) is added to the levels n = 1 and 2 from Yerokhin & Shabaev, J. Phys. Chem. Ref. Data 44, 033103 (2015), "
                    "computed there for one isotope (" + std::to_string(lambIsotopeA(Z)) + std::string(symbol(Z)) + "): 2s lies above 2p (j = 1/2) by " + gapText(lambShiftEV(Z, 2, 0, 1) - lambShiftEV(Z, 2, 1, 1)) + ". The levels n = 3 and up have no Lamb shift here, "
                  : "No Lamb shift for Z above 110 (the source stops there): 2s and 2p (j = 1/2) have exactly the same energy, ") +

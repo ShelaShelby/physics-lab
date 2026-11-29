@@ -249,7 +249,7 @@ struct Readout {
     double skyShare = 0;                       // the share of the whole sky it covers
     double clockRate = 0;                      // the camera's clock against one far away (1 hour far away = clockRate hours here)
     double blueshift = 0, brightening = 0;     // the starlight's frequency and brightness factors (not drawn)
-    double photonOrbitM = 0;                   // 3 M (kerr.h photonOrbit, a = 0): inside it the shadow covers more than half the sky
+    double photonOrbitM = 0;                   // the prograde circular photon orbit, in the disc's plane (kerr.h photonOrbit(spin, true); 3 M at spin 0, where inside it the shadow covers more than half the sky)
     bool hasPreset = false;
     std::string presetName;
     double earthShadowMuas = 0, ringMuas = 0, ringErr = 0, presetDistPc = 0;

@@ -150,7 +150,11 @@ Roots rootsOf(double a, double lam, double eta) {
         if (df != 0) xi -= f / df;
     }
     const double z = std::sqrt(std::max(xi, 0.0) / 2);
-    const double d12 = -A / 2 - z * z + B / (4 * z), d34 = -A / 2 - z * z - B / (4 * z);
+    // 0.98.2: z = 0 where B = 0 (eta = -(lambda - a)^2: the principal null rays, eta = -a^2 cos^4 theta, lambda = a sin^2 theta), and B / (4 z) was 0 / 0 = NaN.
+    // The factors (r^2 + 2 z r + p)(r^2 - 2 z r + s) of R give w = B / (4 z) with w^2 = (2 z^2 + A / 2)^2 - C (derived here). With B = 0, A = 2 a (a - lambda)
+    // and C = a^2 (lambda - a)^2, so A^2 / 4 = C and w = 0 exactly: the limit taken at z = 0 (the same in kKerrSkyFS)
+    const double w = z > 0 ? B / (4 * z) : 0.0;
+    const double d12 = -A / 2 - z * z + w, d34 = -A / 2 - z * z - w;
     o.b1 = z; o.b2 = -z;
     o.real12 = d12 >= 0; o.real34 = d34 >= 0;
     if (o.real12) { const double s = std::sqrt(d12); o.r[0] = -z - s; o.r[1] = -z + s; } else { o.r[0] = o.r[1] = -z; o.a2 = std::sqrt(-d12); }
@@ -177,7 +181,10 @@ struct Radial {
             CC = std::sqrt((a1 - a2) * (a1 - a2) + bb * bb); DD = std::sqrt((a1 + a2) * (a1 + a2) + bb * bb);
             pref = 2 / (CC + DD);
             kc2 = (DD - CC) * (DD - CC) / ((CC + DD) * (CC + DD));
-            g0 = std::sqrt((4 * a2 * a2 - (CC - DD) * (CC - DD)) / ((CC + DD) * (CC + DD) - 4 * a2 * a2));
+            // 0.98.2: a1 = a2 and b1 = b2 (the B = 0 rays above: R = ((r + b1)^2 + a2^2)^2) make both of g0's parts 0 (0 / 0 = NaN). There k = 0 (kc2 = 1): the
+            // integrand of the substitution is constant, so any turn g0 of its angle is exact; g0 = 0 (x = tan of the angle, I0 = atan(x) / a2)
+            const double gd = (CC + DD) * (CC + DD) - 4 * a2 * a2;
+            g0 = gd > 0 ? std::sqrt(std::max(4 * a2 * a2 - (CC - DD) * (CC - DD), 0.0) / gd) : 0.0;
         } else {
             r1 = o.r[0]; r2 = o.r[1];
             if (!o.real34) {
@@ -491,7 +498,6 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
     for (int i = 0; i < nc; i++) {
         const double r = rad.rOf(taus[i], rad.sub == 4 ? Fc : Fc, nuR);
         if (!(r > 0) || !std::isfinite(r)) break;
-        if (timed) phiTimeAt(pol, rad, ci, a, lam, cam.phi, Fc, nuR, taus[i], out.phi[out.nCross], out.t[out.nCross]);
         // 0.95.0: the slope dr/dPsi = (dr/dtau) / sq and, asked for, the surface hit (THE DISC'S SURFACE, kerr_closed.h)
         const int k = out.nCross;
         out.tauS[k] = taus[i];
@@ -501,6 +507,9 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
             const double dt = surfaceHitMino(r, taus[i], out.slope[k], out.cn, pol.sq, pol.kc2, *surf->height, *surf, rAt, &rcx, rh, zh);
             if (dt > 0) { const double R = std::sqrt(std::max(rh * rh - zh * zh, 0.0)); out.uS[k] = R > 0 ? 1 / R : 0; out.zS[k] = zh; out.tauS[k] = taus[i] - dt; }
         }
+        // 0.98.2: the moving gas's phi and t where the ray meets the gas: at the surface hit (tauS) when the disc has a thickness, else at the crossing. Until 0.98.1
+        // at the crossing always (the gas at the surface's place was given the plane's phi and t). (kKerrSkyFS still takes them at the crossing: ROADMAP)
+        if (timed) phiTimeAt(pol, rad, ci, a, lam, cam.phi, Fc, nuR, out.tauS[k], out.phi[k], out.t[k]);
         out.u[out.nCross++] = 1 / r;
     }
     double mu, dmu, G;

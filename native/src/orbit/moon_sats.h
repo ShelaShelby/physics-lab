@@ -26,6 +26,10 @@ bool satMeanState(const std::string& moon, double jdTDB, Vec3& posKm, Vec3& velK
 // The place the app draws: the real one (satState) from 1800 to 2100, else JPL's mean elements (satMeanState). `real` tells which. False if not one of the 13.
 bool satPlace(const std::string& moon, double jdTDB, Vec3& posKm, Vec3& velKmPerDay, bool* real = nullptr);
 
+// 0.98.2: the ellipse the moon is on at jdTDB in the model satPlace uses (the fit 1800-2100, else JPL's mean elements): the place is exactly
+// P a (cos E - e) + Q a (1 - e^2)^(1/2) sin E (km, from the planet's centre, ecliptic J2000), P towards the periapsis, Q in the plane. False if not one of the 13.
+bool satEllipse(const std::string& moon, double jdTDB, Vec3& P, Vec3& Q, double& aKm, double& e);
+
 // One row of JPL's table as printed (the strings keep their rounding), and how this lab reads it (see moon_jpl_elements.inc).
 struct SatTableRow {
     const char *name, *frame, *a, *e, *w, *M, *i, *node, *P, *Pw, *Pn, *ra, *dec;   // km, -, deg, deg, deg, deg, days, years, years, deg, deg
