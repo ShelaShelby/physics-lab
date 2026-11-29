@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "molecule/molecule.h"
+#include "molecule/surface_draw.h"
+#include "render/shading.h"
 
 using namespace molecule;
 
@@ -575,7 +577,40 @@ static void testDefaultViews0521() {
     check(rest, "the other 13 molecules keep the general default view");
 }
 
+// 0.98.0 (28 Nov review), WRITTEN BEFORE the code: the Density surface's colours (molecule/surface_draw.h surfaceColours, the processor's twin of kSurfaceCS) are
+// Lambert's law in linear light, lit from the viewer, two-sided: the decoded value is the colour's own light times |cos| of the angle between the normal and the
+// line of sight (render/shading.h shadeEncoded). So a face seen straight on has its own colour, a face seen edge-on is black, and no value is above the colour
+// (energy: a surface sends back at most the light it gets). 0.68.0 had a flat 62 % floor and a white highlight added in sRGB values.
+static void testSurfaceLight() {
+    dens::Mesh M;
+    const double ns[5][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {0.6, 0, 0.8}, {0, -0.28, 0.96}};
+    for (const auto& n : ns) { for (int k = 0; k < 3; k++) { M.p.push_back(0.f); M.n.push_back(static_cast<float>(n[k])); } M.value.push_back(0.f); }
+    const double R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const render::Color plain{0.5f, 0.7f, 0.2f, 1};
+    SurfaceCpu o;
+    surfaceColours(M, R, false, 1.0, plain, o);
+    check(o.vc.size() == 5, "surface light: a colour per vertex");
+    const double dec[3] = {render::srgbDecode(plain.r), render::srgbDecode(plain.g), render::srgbDecode(plain.b)};
+    for (int v = 0; v < 5 && o.vc.size() == 5; v++) {
+        const double d = std::fabs(ns[v][2]);
+        const double got[3] = {o.vc[v].r, o.vc[v].g, o.vc[v].b};
+        for (int c = 0; c < 3; c++) {
+            const double base = c == 0 ? plain.r : c == 1 ? plain.g : plain.b;
+            check(std::fabs(render::srgbDecode(got[c]) - dec[c] * d) <= 2e-6, "surface light: decoded value = the colour's light x |cos| (vertex " + std::to_string(v) + ", channel " + std::to_string(c) + ": " + f(got[c]) + ")");
+            check(got[c] <= base + 1e-6, "surface light: never brighter than its own colour (vertex " + std::to_string(v) + ")");
+        }
+    }
+    check(o.vc.size() == 5 && o.vc[2].r == 0 && o.vc[2].g == 0 && o.vc[2].b == 0, "surface light: a face seen edge-on is black (no flat floor)");
+    // the potential's colours are lit the same way
+    M.value.assign(5, -0.5f);
+    surfaceColours(M, R, true, 1.0, plain, o);
+    const render::Color pc = surfacePotColour(-0.5);
+    check(o.vc.size() == 5 && std::fabs(o.vc[0].r - pc.r) < 1e-6 && std::fabs(render::srgbDecode(o.vc[3].g) - 0.8 * render::srgbDecode(pc.g)) < 2e-6,
+          "surface light: the potential's colour, lit by Lambert's law in linear light");
+}
+
 int main() {
+    testSurfaceLight();
     testDefaultViews0521();
     testCccbdbPages();
     testPrettyFormula();

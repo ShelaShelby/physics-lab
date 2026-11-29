@@ -1,21 +1,25 @@
-# 0.97.3: physics fixes from the 28 Nov review (Atom, Black Hole, Orbit) and the cardpic CI timeout (28 Nov 2026)
+# 0.98.0: light fixes from the 28 Nov review (Saturn's rings in linear light, Earth's terminator, star and molecule shading) (29 Nov 2026)
 
 ## What changed
-- Atom: `hf.cpp` evalPart now divides the stored GRASP2018 P(r), Q(r) by r (multipoles.py integrates P^2 + Q^2 dr to 1). Before, every GRASP density had an extra r^2. radialR divides by electronsIn (focc), so natural orbitals under 0.5 electron are finite. The prep grid reaches the stored grid's 400 bohr (helium Rydberg levels). graspShape now divides D_k by the true D_0.
-- Black Hole: `hot::farFluxJy` sums chi over [0, 2 pi). chi -> -chi flips B at fixed A, which swaps the near and far sides. nchi now counts the whole turn. kDrawn stays false.
-- Orbit, Lambert: the Eq. (30) exponent is log 2 / log(T1/T00) (checked in the saved Izzo text). Near x = 1 the derivatives are exact Taylor terms of Battin's series. S.ok needs the time of flight met to 1e-10. The GPU porkchop shader got the same exponent fix.
-- Orbit, drift: new nbodyEnergy1PN and nbodyAngularMomentum1PN, the constants of the 1PN test-body Lagrangian. sympy check: its Euler-Lagrange equation is IERS eq. 10.12 to O(1/c^2). driftCheck uses them for Accurate with gr. The Data panel caption says so.
-- CI: check_molecule.py cardpic split into cardpic (water) and cardpicbenzene, both in ui_molecule_card (CMakeLists.txt, TESTS.md).
+- Rings: the GPU draws them into the picture's R8G8B8A8_SRGB view (mutable image, format list), premultiplied: I = E + (1 - alpha) I_bg in linear light. The 4-sample average is in linear light. The CPU picture and the processor's triangles use the same model (orbit/ring_light.h). The multisampled picture is now resolved once, at endPicture.
+- Rings: light = albedo x shine (an opaque ring lit and seen face-on sends back its albedo). The second albedo / 0.5 and the light / alpha cap are gone. The tint's luminance is divided out. Single scattering and the even phase function are stated in About and Learn.
+- Earth's air: its own light uses the flat column's sunlight path 1/mu0, so it is P/4 mu0 X / (1 + mu0 X) (1 - T) and goes to 0 at the terminator. The ground keeps the shell's X0 + X. CPU (shading.h) and GPU (kPlanetFS) changed together.
+- Alpha Centauri's stars (kFragmentShader mode 3): Eddington's grey limb darkening 0.4 + 0.6 mu in linear light (render/shading.h starLimbEddington).
+- Molecule Lab: space-filling balls (kBlobFS kind 9) and the Density surface (kSurfaceCS, surface_draw.h) are Lambert in linear light, lit from the viewer. No Phong highlights, no 62 % floor.
 
 ## Tests run
-- New checks failed on the old build: Atom 4 (density off by up to 100 %, <r> by 94x, R infinite, |D_k|/((2k+1)D_0) up to 99.6), Black Hole 1 (4.55 against 4.72 Jy), nbody 3 (drift check reported the Nobili-Roxburgh 2.9e-9). The Lambert API checks (startX, timeOfFlightDerivs) did not compile on it.
-- New build: density within 1.6e-6, <r> 2.3e-6, shape ratio 0.33. Lambert near x = 1: 15 of 15 solved, T to 9e-16. 1PN energy 6.3e-12, L 3.3e-12 (9 bodies). Sun and Mercury: 3.0e-13 and 1.7e-13.
-- `check.sh job`: 18 quick tests and ui_smoke passed. By hand: check_molecule.py cardpic passed (48 s), cardpicbenzene passed (45 s).
-- check_sources.py: the checkout is sparse (data/celestial only), so other files are reported missing. data/celestial has no problem.
+- New checks failed on the old build: molecule_tests 26 (the surface's 0.62 floor and highlight). Old earthAirLight at mu0 = 1e-6 kept 0.0042-0.0047 at the disc centre and 0.053-0.056 at mu 0.05 (a step). The ring and star checks use new functions and did not compile on it.
+- orbit_tests 3207 checks, 0 failed. molecule_tests passed. glsl_shaders passed.
+- vk_compare_tests (vulkanTwins rings, surface): rings 1, 2, 4, 0, 1 pixels over 8 levels in the five views (limit 1 %). Surface colours within 6e-7. 0 validation errors.
+- By hand: check_orbit_ui.py ringslant (near 119/108/85 against 119/108/85, far within 3 levels), rings, planets (Earth 162 of 61,456 over 8 levels); check_molecule.py cardsurface and the default parts (19 checks) passed.
+- `check.sh job`: 18 quick tests and ui_smoke passed (0 validation errors). check_sources skipped (no sources touched).
+- Hardware: run pc_tests.ps1 on the owner's PC on the 0.98.0 release (the rings' sRGB view and the surface shaders on Radeon, 255 Hz in orbit.saturn_real_fast and molecule.density).
 
 ## Not done
-- The GPU porkchop shader still keeps unconverged cells (ROADMAP). Hardware: run pc_tests.ps1 for the porkchop shader (one changed line).
+- No GPU picture test for the star disc and the space-filling balls (no CPU twin of those draws). Their shader text is checked in orbit_tests.
+- The fact sheet does not define its ring albedo. The app takes it as an opaque ring's face-on reflectance (ROADMAP, source needed).
 
 ## References changed on purpose
-- test_blackhole.cpp testHotSpectrum: the four readings' fluxes now come from the full chi range: 4.74 Jy / 0.161 mJy, 2.23 / 0.0416, 21.7 / 2.88, 14.3 / 0.733 (0.80.0's came from the doubled half). The flux-grid test passes nchi 48 and 96 for the same chi spacing.
-- test_atom0910.inc: the Na 3d and Mg level 1 Slice dot hashes are now 0.97.3's. These GRASP clouds' radii changed with the fix.
+- test_rings075.inc and test_review0752.inc: a band's light is albedo x shine (was albedo / 0.5 x shine), uncapped. The far-camera levels are encode(tint x light) over black. saturnDrawnBandsFlat (test-only) no longer merges bins: a merge's 0.004 is 13 levels near black in linear light.
+- check_orbit_ui.py ringslant: the expected pixel is the linear light, encoded once (was alpha x the encoded tint x min(1, k)).
+- test_review085.inc R1: the rings' shader text check looks for "(shine * uLightK)".

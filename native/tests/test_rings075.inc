@@ -4,7 +4,7 @@
 //     put in space from the screen the way a pinhole does (depth away from the camera), not through the app's ring formulas;
 //  2) a pixel's ring point and slant: the pixel's ray from the camera meets the ring plane where the vectors say;
 //  3) a band's opacity at a pixel is the area mean of 1 - exp(-tau / mu) over the measurements of the saved Cassini profile (the data the app reads) at THAT
-//     pixel's mu, and its light the mean of albedo / 0.5 x the single-scattering formulas (Chandrasekhar 1960) written out here; limit: the area weights of the
+//     pixel's mu, and its light the mean of albedo x the single-scattering formulas (0.98.0; 0.75.1: albedo / 0.5 x) (Chandrasekhar 1960) written out here; limit: the area weights of the
 //     profile's 10 km steps (9.96 to 10.04 km) against the equal weights the card uses, at most 0.4 % of a term's range: 0.004 (blocked, range 1) and 0.012 (light);
 //  4) the far-camera limit: from 400 radii away (mu nearly the same everywhere) each pixel's colour is 0.75.0's (one mu for the whole system) within 8 levels
 //     in at least 99 % of the ring pixels (the card check's limit).
@@ -114,15 +114,15 @@ static void testRings075() {
                         sb += w * (1 - std::exp(-tau / mu));
                         const double sh = c.f.sunlit ? mu0 / (mu0 + mu) * (1 - std::exp(-tau * (1 / mu + 1 / mu0))) / 0.5
                                                      : (std::fabs(mu0 - mu) < 1e-9 ? tau / mu * std::exp(-tau / mu) / 0.5 : mu0 / (mu0 - mu) * (std::exp(-tau / mu0) - std::exp(-tau / mu)) / 0.5);
-                        ss += w * albedo(rg::saturnProfileKm(j)) / 0.5 * sh;
+                        ss += w * albedo(rg::saturnProfileKm(j)) * sh;   // 0.98.0: albedo x shine (an opaque ring lit and seen face-on sends back its albedo); 0.75.1 had albedo / 0.5
                         ws += w;
                     }
                     sb /= ws; ss /= ws;
                     const RingValue v = ringBandValue(c.f, *band, ringMu(c.f, q));
-                    const double aWant = sb * band->cover, sWant = ss * band->cover, aGot = v.alpha, sGot = double(v.alpha) * v.k;
-                    // the light is alpha x k, k capped at 1 (the full tint): compare where it is not capped
+                    const double aWant = sb * band->cover, sWant = ss * band->cover, aGot = v.alpha, sGot = v.light;
+                    // 0.98.0: the light itself, never capped (0.75.1 capped light / opacity at 1 and compared only where it was not)
                     worstB = std::max(worstB, std::fabs(aGot - aWant));
-                    if (aWant > 1e-3 && sWant / aWant < 1) worstS = std::max(worstS, std::fabs(sGot - sWant));
+                    worstS = std::max(worstS, std::fabs(sGot - sWant));
                     compared++;
                     (void)km;
                 }
@@ -131,7 +131,7 @@ static void testRings075() {
         std::printf("   rings: %ld pixels compared; the largest difference from the area mean: opacity %.5f, light %.5f\n", compared, worstB, worstS);
         check(compared > 500, "rings: enough pixels fell on the bands (" + std::to_string(compared) + ")");
         check(worstB <= 0.004, "rings: a band's opacity at a pixel is the area mean of 1 - exp(-tau / mu) at that pixel's mu (limit 0.004, got " + std::to_string(worstB) + ")");
-        check(worstS <= 0.012, "rings: a band's light at a pixel is the mean of albedo / 0.5 x shine at that pixel's mu (limit 0.012, got " + std::to_string(worstS) + ")");
+        check(worstS <= 0.012, "rings: a band's light at a pixel is the mean of albedo x shine at that pixel's mu (limit 0.012, got " + std::to_string(worstS) + ")");
     }
     // ---- 4) the far-camera limit: from 400 radii, 0.75.0's one slant gives the same colours within the card check's limit ----
     {
@@ -154,14 +154,77 @@ static void testRings075() {
             for (const RingBand& b : flat) if (rad >= b.a0 && rad < b.a1) { ob = &b; break; }
             if (!nb && !ob) continue;
             const RingValue nv = nb ? ringBandValue(c.f, *nb, ringMu(c.f, q)) : RingValue{0, 0, true};
-            const double oa = ob ? ob->alpha : 0, ok = ob ? ob->k : 0;
-            const auto level = [](double a, double k, int ch) { return int(std::lround(std::clamp(a * render::shadeEncoded(kRingTint[ch], k), 0.0, 1.0) * 255)); };
+            const double ol = ob ? ob->light : 0;
+            // 0.98.0: over black the drawn value is the encoded light (the tint, its luminance 1, times the light), in linear light
+            const auto level = [](double light, int ch) { return int(std::lround(render::srgbEncode(ringTintLinear(ch) * light) * 255)); };
             int d = 0; bool any = false;
-            for (int ch = 0; ch < 3; ch++) { const int a = level(nv.alpha, nv.k, ch), b = level(oa, ok, ch); d = std::max(d, std::abs(a - b)); any = any || a || b; }
+            for (int ch = 0; ch < 3; ch++) { const int a = level(nv.light, ch), b = level(ol, ch); d = std::max(d, std::abs(a - b)); any = any || a || b; }
             if (!any) continue;
             ring++; over += d > 8; worst = std::max(worst, d);
         }
         std::printf("   rings, far camera (400 radii): %ld ring pixels, %ld over 8 levels from 0.75.0's one slant, the largest %d\n", ring, over, worst);
         check(ring > 5000 && over * 100 <= ring, "rings: from 400 radii away the picture is 0.75.0's within the card check's limit (at most 1 % over 8 levels)");
+    }
+    // ---- 5) 0.98.0 (28 Nov review), WRITTEN BEFORE the code: the rings' light in linear light ----
+    // A ring layer sends its own light E and lets through (1 - alpha) of what is behind it (radiative transfer through a slab: the background's light is
+    // dimmed by exp(-tau / mu), the layer adds what it scatters), so the picture's LINEAR value is I_out = E + (1 - alpha) I_bg, and only then encoded.
+    // 0.97's pipeline mixed the sRGB-encoded values instead (the window's 8-bit picture, blend src alpha): a thin ring over a dark background lost light.
+    {
+        const auto dec = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+        // the tint carries the hue only: its luminance (ITU-R BT.709 weights, the sRGB primaries) is 1, so the light alone sets the brightness
+        const double Y = 0.2126 * ringTintLinear(0) + 0.7152 * ringTintLinear(1) + 0.0722 * ringTintLinear(2);
+        near(Y, 1.0, 1.0, 1e-12, "rings: the tint's luminance is 1 (the light sets the brightness)");
+        for (int c = 0; c < 3; c++) near(ringTintLinear(c) / ringTintLinear(1), dec(kRingTint[c]) / dec(kRingTint[1]), 1.0, 1e-12, "rings: the tint's hue is the drawn tint's, in linear light");
+        // an opaque ring lit and seen face-on sends back its albedo (the light's unit: a white Lambert surface lit straight on, the planets' unit, render/shading.h)
+        RingFrame f = ringFrame(640, 400, 200, 0, 0, 1, nullptr, 1.0, 0, 0, 1);
+        f.mu0 = 1; f.sunlit = true;
+        RingBand opaque; opaque.a0 = 1.5; opaque.a1 = 2.0; opaque.tauBand = true; opaque.tau = 60; opaque.albedo = 0.5; opaque.cover = 1;
+        near(ringBandValue(f, opaque, 1.0).light, 0.5, 1.0, 1e-9, "rings: an opaque ring of albedo 0.5, lit and seen face-on, sends back 0.5 (not 1: 0.97 scaled the albedo by 1 / 0.5 again)");
+        near(ringBandValue(f, opaque, 1.0).alpha, 1.0, 1.0, 1e-9, "rings: an opaque ring blocks everything behind it");
+        // a thin ring (the C ring's tau 0.08, albedo 0.21, seen at mu 0.4, lit at mu0 0.3): its light uncapped, mu0 / (mu0 + mu) (1 - exp(-tau (1/mu + 1/mu0))) / 0.5 x albedo
+        RingBand thin = opaque; thin.tau = 0.08; thin.albedo = 0.21;
+        f.mu0 = 0.3;
+        const RingValue tv = ringBandValue(f, thin, 0.4);
+        const double want = 0.21 * 0.3 / 0.7 * (1 - std::exp(-0.08 * (1 / 0.4 + 1 / 0.3))) / 0.5;
+        near(tv.light, want, 1.0, 1e-6, "rings: a thin ring's light is the single-scattering formula times its albedo, uncapped");
+        near(tv.alpha, 1 - std::exp(-0.08 / 0.4), 1.0, 1e-6, "rings: a thin ring blocks 1 - exp(-tau / mu)");
+        // over a known background (sRGB 0.35, 0.45, 0.60) the picture is encode(E + (1 - alpha) decode(bg)) in every channel
+        const double bg[3] = {0.35, 0.45, 0.60};
+        const RingLight L = ringLightOf(tv.alpha, tv.light, true, 1.0);
+        double out[3] = {dec(bg[0]), dec(bg[1]), dec(bg[2])};
+        ringOver(out, L);
+        double lumOut = 0, lumBg = 0;
+        for (int c = 0; c < 3; c++) {
+            const double I = ringTintLinear(c) * want + (1 - tv.alpha) * dec(bg[c]);
+            near(out[c], I, 1.0, 1e-6, "rings over a background: I_out = I_ring + (1 - alpha) I_bg in linear light (channel " + std::to_string(c) + ")");
+            const double w = c == 0 ? 0.2126 : c == 1 ? 0.7152 : 0.0722;
+            lumOut += w * out[c]; lumBg += w * dec(bg[c]);
+        }
+        near(lumOut - (1 - tv.alpha) * lumBg, want, 1.0, 1e-6, "rings: the luminance the ring adds is its light (nothing lost to sRGB blending)");
+        {   // 0.97's way (the encoded colour blended by alpha in encoded values) loses light here: the test above tells them apart
+            double old = 0;
+            for (int c = 0; c < 3; c++) {
+                const double k = std::min(1.0, want / tv.alpha), col = render::srgbEncode(dec(kRingTint[c]) * k);
+                const double w = c == 0 ? 0.2126 : c == 1 ? 0.7152 : 0.0722;
+                old += w * dec(col * tv.alpha + bg[c] * (1 - tv.alpha));
+            }
+            check(std::fabs(old - lumOut) > 0.005, "rings: blending encoded values gives a different light (" + std::to_string(old) + " against " + std::to_string(lumOut) + ")");
+        }
+        // the shadowed part: no light of its own, still blocks
+        const RingLight Ls = ringLightOf(tv.alpha, tv.light, false, 1.0);
+        double sh[3] = {dec(bg[0]), dec(bg[1]), dec(bg[2])};
+        ringOver(sh, Ls);
+        for (int c = 0; c < 3; c++) near(sh[c], (1 - double(tv.alpha)) * dec(bg[c]), 1.0, 1e-9, "rings: in the planet's shadow a ring only dims what is behind it");
+        // the 4 samples of a pixel (the card's own anti-aliasing, kRingsMainFSPart): their mean light and mean opacity, so the pixel is the mean of the 4
+        // samples' pictures in linear light (the multisampled picture's average)
+        const RingLight s4[4] = {ringLightOf(0.9, 0.45, true, 1.0), ringLightOf(0.05, 0.03, true, 1.0), ringLightOf(0, 0, true, 1.0), ringLightOf(0.6, 0.2, false, 1.0)};
+        const RingLight m = ringAverage4(s4);
+        double px[3] = {dec(bg[0]), dec(bg[1]), dec(bg[2])};
+        ringOver(px, m);
+        for (int c = 0; c < 3; c++) {
+            double mean = 0;
+            for (const RingLight& q : s4) { double o[3] = {dec(bg[0]), dec(bg[1]), dec(bg[2])}; ringOver(o, q); mean += o[c] / 4; }
+            near(px[c], mean, 1.0, 1e-12, "rings: the 4 samples' average is the mean of their linear pictures (channel " + std::to_string(c) + ")");
+        }
     }
 }

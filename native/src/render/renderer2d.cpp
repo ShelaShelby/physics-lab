@@ -427,6 +427,20 @@ void Renderer2D::beginSoftLayer(float scale) {
     segments_.push_back(sg);
 }
 
+void Renderer2D::beginLinearLight() {   // 0.98.0
+    closeTriangles();
+    Segment sg{};
+    sg.kind = Kind::LinearBegin;
+    segments_.push_back(sg);
+}
+
+void Renderer2D::endLinearLight() {
+    closeTriangles();
+    Segment sg{};
+    sg.kind = Kind::LinearEnd;
+    segments_.push_back(sg);
+}
+
 void Renderer2D::beginCloudLayer() {
     PL_KIND(kdCloudLayer);
     closeTriangles();

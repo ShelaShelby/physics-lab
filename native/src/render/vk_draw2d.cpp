@@ -31,6 +31,9 @@ namespace render {
 namespace {
 
 constexpr VkFormat kRgba8 = VK_FORMAT_R8G8B8A8_UNORM;   // the window, the soft layer, the grey picture
+constexpr VkFormat kSrgb8 = VK_FORMAT_R8G8B8A8_SRGB;    // 0.98.0: the picture's second view, for the draws in linear light (beginLinear)
+bool linearPass(VkDraw2D::Pass p) { return p == VkDraw2D::kPassMsL || p == VkDraw2D::kPass8L; }
+bool msPass(VkDraw2D::Pass p) { return p == VkDraw2D::kPassMs || p == VkDraw2D::kPassMsL; }
 
 std::string readString(const std::uint32_t* w, std::size_t maxWords) {
     std::string s;
@@ -164,10 +167,17 @@ bool VkDraw2D::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host
     return true;
 }
 
-bool VkDraw2D::makeImage(int w, int h, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags usage, int mips, Img& im, const char* what) {
+bool VkDraw2D::makeImage(int w, int h, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags usage, int mips, Img& im, const char* what, bool srgbToo) {
     im = Img();
     VkImageCreateInfo ii{};
     ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    // 0.98.0: srgbToo: the image also gets an R8G8B8A8_SRGB view (mutable format, with the list of its two formats so drivers can keep it compressed)
+    const VkFormat both[2] = {f, kSrgb8};
+    VkImageFormatListCreateInfo fl{};
+    fl.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO;
+    fl.viewFormatCount = 2;
+    fl.pViewFormats = both;
+    if (srgbToo) { ii.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT; ii.pNext = &fl; }
     ii.imageType = VK_IMAGE_TYPE_2D;
     ii.format = f;
     ii.extent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
@@ -200,6 +210,10 @@ bool VkDraw2D::makeImage(int w, int h, VkFormat f, VkSampleCountFlagBits s, VkIm
     vi.subresourceRange.levelCount = static_cast<uint32_t>(mips);
     vi.subresourceRange.layerCount = 1;
     if (!c_.check(vkCreateImageView(c_.device, &vi, nullptr, &im.view), what)) { im.view = VK_NULL_HANDLE; dropImage(im); return false; }
+    if (srgbToo) {
+        vi.format = kSrgb8;
+        if (!c_.check(vkCreateImageView(c_.device, &vi, nullptr, &im.srgbView), what)) { im.srgbView = VK_NULL_HANDLE; dropImage(im); return false; }
+    }
     im.w = w; im.h = h;
     return true;
 }
@@ -217,9 +231,9 @@ void VkDraw2D::dropImage(Img& i) {
     if (i.img == VK_NULL_HANDLE && i.m == VK_NULL_HANDLE) return;
     const VkDevice dev = c_.device;
     const VkImage im = i.img;
-    const VkImageView v = i.view;
+    const VkImageView v = i.view, v2 = i.srgbView;
     const VkDeviceMemory mm = i.m;
-    garbage_.push_back({frameNo_, [dev, im, v, mm] { if (v) vkDestroyImageView(dev, v, nullptr); if (im) vkDestroyImage(dev, im, nullptr); if (mm) vkFreeMemory(dev, mm, nullptr); }});
+    garbage_.push_back({frameNo_, [dev, im, v, v2, mm] { if (v) vkDestroyImageView(dev, v, nullptr); if (v2) vkDestroyImageView(dev, v2, nullptr); if (im) vkDestroyImage(dev, im, nullptr); if (mm) vkFreeMemory(dev, mm, nullptr); }});
     i = Img();
 }
 void VkDraw2D::collect() {
@@ -293,7 +307,7 @@ VkPipeline VkDraw2D::makePipeline(int prog, Blend b, Pass p, VkShaderModule vs, 
     rs.lineWidth = 1.0f;
     VkPipelineMultisampleStateCreateInfo ms{};
     ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = p == kPassMs ? static_cast<VkSampleCountFlagBits>(samples_) : VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = msPass(p) ? static_cast<VkSampleCountFlagBits>(samples_) : VK_SAMPLE_COUNT_1_BIT;
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     ba.colorBlendOp = ba.alphaBlendOp = VK_BLEND_OP_ADD;
@@ -329,7 +343,7 @@ VkPipeline VkDraw2D::makePipeline(int prog, Blend b, Pass p, VkShaderModule vs, 
     gi.pColorBlendState = &cb;
     gi.pDynamicState = &ds;
     gi.layout = prog == kLine || prog == kSurf ? linesLayout_ : layout_;
-    const VkFormat fmt = p == kPassF ? floatFormat_ : kRgba8;           // 0.63.0: dynamic rendering: the pass's format in place of a render pass
+    const VkFormat fmt = p == kPassF ? floatFormat_ : linearPass(p) ? kSrgb8 : kRgba8;   // 0.63.0: dynamic rendering: the pass's format in place of a render pass
     VkPipelineRenderingCreateInfo ri{};
     ri.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     ri.colorAttachmentCount = 1;
@@ -399,6 +413,10 @@ bool VkDraw2D::init(const VkDevCtx& c, VkFormat windowFormat, int samples, std::
             if (floatFormat_ == VK_FORMAT_UNDEFINED && (fp.optimalTilingFeatures & needF) == needF) floatFormat_ = f;
         }
         if (floatFormat_ == VK_FORMAT_UNDEFINED) { ok = false; why = "no float format can be drawn into with blending here (the electron cloud's layer)"; }
+        // 0.98.0: the picture's sRGB view (beginLinear) must be drawn into with blending (mandatory for R8G8B8A8_SRGB in the Vulkan spec; queried all the same)
+        vkGetPhysicalDeviceFormatProperties(c_.phys, kSrgb8, &fp);
+        const VkFormatFeatureFlags needS = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+        if (ok && (fp.optimalTilingFeatures & needS) != needS) { ok = false; why = "R8G8B8A8_SRGB cannot be drawn into with blending here (the rings' linear light)"; }
         floatText_ = floatFormat_ == VK_FORMAT_R32G32B32A32_SFLOAT ? "R32G32B32A32_SFLOAT" : "R16G16B16A16_SFLOAT (32-bit float cannot blend on this card)";
     }
     // (0.63.0: no render passes: dynamic rendering, beginPass)
@@ -432,6 +450,9 @@ bool VkDraw2D::init(const VkDevCtx& c, VkFormat windowFormat, int samples, std::
         };
         ok = want(kTri, kNormal) && want(kPlanet, kNormal) && want(kSquare, kNormal) && want(kBlob, kNormal) && want(kBlob, kAdditive) && want(kMesh, kNormal) &&
              want(kComposite, kPremul) && want(kComposite, kOneOne) && want(kGray, kNoBlend) && want(kComposite, kNoBlend);   // (0.62.0: the bent picture laid over)
+        // 0.98.0: the triangles in linear light (the processor's rings: beginLinear), premultiplied, through the picture's sRGB view
+        for (const Pass ps : {kPassMsL, kPass8L})
+            if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[kTri].pipe[ps][kPremul] = makePipeline(kTri, kPremul, ps, mod[pair[kTri][0]], mod[pair[kTri][1]]))) ok = false;
         if (!ok) why = "a pipeline could not be made";
     }
     for (VkShaderModule m : mod) if (m) vkDestroyShaderModule(c_.device, m, nullptr);
@@ -576,8 +597,8 @@ bool VkDraw2D::targetsFor(Targets& t, int w, int h, int s) {
     dropImage(t.ms); dropImage(t.pic); dropImage(t.gray);
     t = Targets();
     const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;   // (0.69.0: the copy's source)
-    bool ok = makeImage(w, h, kRgba8, VK_SAMPLE_COUNT_1_BIT, use, 1, t.pic, "the picture");   // (0.89.0: the grey picture is made when first drawn, endPicture)
-    if (ok && s > 1) ok = makeImage(w, h, kRgba8, static_cast<VkSampleCountFlagBits>(s), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 1, t.ms, "the multisampled picture");
+    bool ok = makeImage(w, h, kRgba8, VK_SAMPLE_COUNT_1_BIT, use, 1, t.pic, "the picture", true);   // (0.89.0: the grey picture is made when first drawn, endPicture; 0.98.0: with its sRGB view)
+    if (ok && s > 1) ok = makeImage(w, h, kRgba8, static_cast<VkSampleCountFlagBits>(s), VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 1, t.ms, "the multisampled picture", true);
     if (!ok) { failed_ = true; return false; }
     t.w = w; t.h = h; t.s = s;
     return true;
@@ -608,7 +629,7 @@ void VkDraw2D::beginPass(Pass p, Img& color, Img* resolve, int w, int h, bool cl
     }
     VkRenderingAttachmentInfo at{};
     at.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    at.imageView = color.view;
+    at.imageView = linearPass(p) && color.srgbView ? color.srgbView : color.view;   // (0.98.0: the linear passes draw through the sRGB view)
     at.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     at.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -643,6 +664,11 @@ void VkDraw2D::endPass() {
     const VkPipelineStageFlags2 after = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     const VkAccessFlags2 reads = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     Img* sampled = passResolve_ ? passResolve_ : passColor_;
+    if (!passResolve_ && msPass(pass_)) {                                    // 0.98.0: the multisampled picture without a resolve stays an attachment (never sampled):
+        vkMemoryBarrier2(cmd_, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,   // its writes before the next pass's reads
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        sampled = nullptr;
+    }
     if (sampled) {
         vkImageBarrier2(cmd_, sampled->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, after, reads);
@@ -683,7 +709,8 @@ bool VkDraw2D::beginPicture(int w, int h, const float clear[4], bool oneSample, 
         if (!c_.check(vkCreateDescriptorPool(c_.device, &pi, nullptr, &s.pool), "vkCreateDescriptorPool (renderer2d)")) { s.pool = VK_NULL_HANDLE; s.poolSets = 0; failed_ = true; return false; }
     } else if (!c_.check(vkResetDescriptorPool(c_.device, s.pool, 0), "vkResetDescriptorPool")) { failed_ = true; return false; }
     if (s.linesPool && !c_.check(vkResetDescriptorPool(c_.device, s.linesPool, 0), "vkResetDescriptorPool (lines)")) { failed_ = true; return false; }
-    beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? t.pic : t.ms, oneSample_ ? nullptr : &t.pic, w, h, true, clear);
+    beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? t.pic : t.ms, nullptr, w, h, true, clear);   // (0.98.0: resolved once, at endPicture)
+    inLinear_ = false;
     return true;
 }
 
@@ -699,6 +726,7 @@ VkDeviceSize VkDraw2D::put(const void* data, std::size_t bytes) {
 void VkDraw2D::beginLayer(bool hdr, int w, int h) {
     if (!cur_ || failed_) return;
     endPass();
+    inLinear_ = false;
     Layer& l = hdr ? hdr_ : soft_;
     if (!layerFor(l, hdr, w, h)) return;
     const float zero[4] = {0, 0, 0, 0};
@@ -711,7 +739,21 @@ void VkDraw2D::endLayer() {
     if (!cur_ || failed_ || !inLayer_) return;
     endPass();
     inLayer_ = false;
-    beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? cur_->pic : cur_->ms, oneSample_ ? nullptr : &cur_->pic, cur_->w, cur_->h, false, nullptr);
+    beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? cur_->pic : cur_->ms, nullptr, cur_->w, cur_->h, false, nullptr);   // (0.98.0: resolved once, at endPicture)
+}
+
+// 0.98.0 (28 Nov review): the picture through its sRGB view, so the GPU's blend is in linear light (vk_draw2d.h)
+void VkDraw2D::beginLinear() {
+    if (!cur_ || failed_ || !inPass_ || inLayer_ || inLinear_) return;
+    endPass();
+    beginPass(oneSample_ ? kPass8L : kPassMsL, oneSample_ ? cur_->pic : cur_->ms, nullptr, cur_->w, cur_->h, false, nullptr);
+    inLinear_ = true;
+}
+void VkDraw2D::endLinear() {
+    if (!cur_ || failed_ || !inLinear_) return;
+    endPass();
+    inLinear_ = false;
+    beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? cur_->pic : cur_->ms, nullptr, cur_->w, cur_->h, false, nullptr);
 }
 
 void VkDraw2D::composite(bool hdr, Blend b) {
@@ -874,10 +916,13 @@ bool VkDraw2D::addProgram(Prog p, std::string& why) {
     prog_[p].blk[0] = vs.block;
     prog_[p].blk[1] = fs.block;
     for (const Pass ps : {kPassMs, kPass8, kPassF}) {
-        if (!ok || (ps == kPassMs && samples_ == 1)) continue;
+        if (!ok || (ps == kPassMs && samples_ == 1) || p == kRings) continue;
         for (const Blend b : {kNormal, kAdditive})
-            if (ok && ((p != kRings && p != kLine && p != kSurf) || b == kNormal) && !((p == kLine || p == kSurf) && ps == kPassF) && !(prog_[p].pipe[ps][b] = makePipeline(p, b, ps, mod[0], mod[1]))) { ok = false; why = "vkCreateGraphicsPipelines failed"; }
+            if (ok && ((p != kLine && p != kSurf) || b == kNormal) && !((p == kLine || p == kSurf) && ps == kPassF) && !(prog_[p].pipe[ps][b] = makePipeline(p, b, ps, mod[0], mod[1]))) { ok = false; why = "vkCreateGraphicsPipelines failed"; }
     }
+    if (p == kRings)                                                         // 0.98.0: the rings only in linear light (beginLinear), premultiplied: E + (1 - alpha) I_bg
+        for (const Pass ps : {kPassMsL, kPass8L})
+            if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[p].pipe[ps][kPremul] = makePipeline(p, kPremul, ps, mod[0], mod[1]))) { ok = false; why = "vkCreateGraphicsPipelines failed"; }
     for (VkShaderModule m : mod) if (m) vkDestroyShaderModule(c_.device, m, nullptr);
     if (!ok) for (auto& row : prog_[p].pipe) for (VkPipeline& pl : row) if (pl) { vkDestroyPipeline(c_.device, pl, nullptr); pl = VK_NULL_HANDLE; }
     spirvBytes_ += ok ? vc.bytes : 0;
@@ -993,8 +1038,13 @@ void VkDraw2D::endPicture(bool gray) {
     if (!cur_) return;
     if (inLayer_) endLayer();                                                // (a layer left open: closed)
     endPass();
+    inLinear_ = false;
     usedGray_ = false;
     if (failed_) return;
+    if (!oneSample_) {                                                       // 0.98.0: the multisampled picture resolved once, here (a pass with no draws: the resolve is at its end)
+        beginPass(kPassMs, cur_->ms, &cur_->pic, cur_->w, cur_->h, false, nullptr);
+        endPass();
+    }
     if (gray) {                                                              // the picture drawn into its own image, then copied over in grey (kGrayFS)
         // 0.89.0: that image is made the first time a picture of this size is greyed, not with every new size (ui.resize_blackhole: one image less a size)
         const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;

@@ -11,6 +11,7 @@
 #include "molecule/density.h"
 #include "molecule/depth_order.h"
 #include "render/renderer2d.h"
+#include "render/shading.h"
 
 namespace molecule {
 
@@ -46,22 +47,20 @@ inline void surfacePlace(const dens::Mesh& M, const double R[9], double px, doub
     depthOrder(o.tz, o.order, o.key, o.key2, o.tmp);     // 0.66.0: a radix sort, equal depths by triangle number (molecule/depth_order.h)
 }
 
-// colours: the vertex's base colour (potential or plain) times a light, with a little white highlight. 0.46.6 (outside review: CO2's two oxygens and water's
-// two hydrogens came out in different colours): the light comes from the viewer (it was from the upper left), so two parts that are mirror images by symmetry
-// are always lit the same, and the highlight no longer bleaches one side of the potential's colours
+// colours: Lambert's law in linear light, lit from the viewer, two-sided. 0.46.6 (outside review: CO2's two oxygens and water's two hydrogens came out in
+// different colours): the light comes from the viewer, so two parts that are mirror images by symmetry are always lit the same. 0.98.0 (28 Nov review): the
+// vertex's colour (potential or plain, sRGB) decoded, times d = |cos| of the angle between its normal and the line of sight, encoded (render/shading.h
+// shadeEncoded): a face seen straight on has its own colour, one seen edge-on is black, none is brighter than its colour. Until 0.97 the colour was times
+// 0.62 + 0.38 d plus a white highlight 0.15 d^24, in sRGB values (no source). The GPU twin is kSurfaceCS (render/shaders.h).
 inline void surfaceColours(const dens::Mesh& M, const double R[9], bool pot, double potRange, render::Color plain, SurfaceCpu& o) {
     const std::size_t nv = M.p.size() / 3;
     o.vc.resize(nv);
-    const double lx = 0, ly = 0, lz = 1;                      // towards the light, view space
-    const double ll = std::sqrt(lx * lx + ly * ly + lz * lz);
     for (std::size_t v = 0; v < nv; v++) {
         const double nx = M.n[3 * v], ny = M.n[3 * v + 1], nz = M.n[3 * v + 2];
-        const double vx = R[0] * nx + R[1] * ny + R[2] * nz, vy = R[3] * nx + R[4] * ny + R[5] * nz, vz = R[6] * nx + R[7] * ny + R[8] * nz;
-        const double d = std::fabs(vx * lx + vy * ly + vz * lz) / ll;   // (two-sided: the inner side is lit too)
-        const double hl = std::pow(std::max(0.0, d), 24) * 0.15;
+        const double vz = R[6] * nx + R[7] * ny + R[8] * nz;   // the normal's part along the line of sight (view space z: towards the viewer)
+        const double d = std::min(std::fabs(vz), 1.0);          // (two-sided: the inner side is lit too)
         const render::Color base = pot ? surfacePotColour(M.value[v] / potRange) : plain;
-        const float k = static_cast<float>(0.62 + 0.38 * d);   // (a soft light: the colours stay readable against the scale)
-        o.vc[v] = {std::min(1.0f, base.r * k + static_cast<float>(hl)), std::min(1.0f, base.g * k + static_cast<float>(hl)), std::min(1.0f, base.b * k + static_cast<float>(hl)), 1};
+        o.vc[v] = {static_cast<float>(render::shadeEncoded(base.r, d)), static_cast<float>(render::shadeEncoded(base.g, d)), static_cast<float>(render::shadeEncoded(base.b, d)), 1};
     }
 }
 

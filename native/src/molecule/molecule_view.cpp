@@ -75,7 +75,7 @@ void MoleculeView::draw(render::Renderer2D& r, ImDrawList* text, double uiScale,
             Blob b{};
             b.x = static_cast<float>(p.x); b.y = static_cast<float>(p.y); b.r = static_cast<float>(p.r); b.kind = 9;
             b.fx = static_cast<float>(spheres_.size()); b.fy = static_cast<float>(p.depth * s); b.f0 = chosen ? 2.0f : 1.2f;
-            b.c0 = chosen ? accent : outline; b.c1 = cpk(el); b.c2 = cpk(el, 0.42f);
+            b.c0 = chosen ? accent : outline; b.c1 = cpk(el); b.c2 = cpk(el, 0.42f);   // (0.98.0: the shader lights c1 by Lambert in linear light; c2 is no longer read)
             spheres_.push_back(b);
             if (chosen) {                                  // the clicked atom: the accent ring as before, drawn after all the balls
                 Blob g{};

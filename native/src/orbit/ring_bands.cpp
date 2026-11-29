@@ -34,14 +34,13 @@ const std::vector<RingBand>& saturnDrawnBandsFlat(double eqKm, double r, double 
     static std::vector<RingBand> drawn;
     drawn.clear();
     const double kmPx = eqKm / r, span = rings::saturnProfileKm(rings::saturnProfileCount() - 1) - rings::saturnProfileKm(0);
-    for (const rings::ProfileBin& pb : rings::saturnProfileBins(std::max({10.0, kmPx, span / 700}), mu, mu0, sunlitFace)) {
+    for (const rings::ProfileBin& pb : rings::saturnProfileBins(std::max({10.0, kmPx, span / 700}), mu, mu0, sunlitFace, 0.0)) {   // (0.98.0: no merging: in linear light a merge's 0.004 is 13 levels near black)
         const double rin = pb.innerKm / eqKm, rout = pb.outerKm / eqKm, mid = 0.5 * (rin + rout);
         const double wPx = (rout - rin) * r, drawPx = std::max(wPx, 1.0), cover = wPx / drawPx;
         const float alpha = static_cast<float>(pb.blocked * cover);
         const double shine = pb.shine * cover;
         if (alpha < 0.002f && shine < 0.002) continue;
-        const float k = static_cast<float>(alpha > 1e-6f ? std::min(1.0, shine / alpha) : 0.0);
-        drawn.push_back({mid - 0.5 * drawPx / r, mid + 0.5 * drawPx / r, alpha, k});
+        drawn.push_back({mid - 0.5 * drawPx / r, mid + 0.5 * drawPx / r, alpha, static_cast<float>(shine)});
     }
     for (std::size_t i = 1; i < drawn.size(); i++) drawn[i].a0 = std::max(drawn[i].a0, drawn[i - 1].a1);
     drawn.erase(std::remove_if(drawn.begin(), drawn.end(), [](const RingBand& b) { return !(b.a1 > b.a0); }), drawn.end());
@@ -63,12 +62,12 @@ std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, dou
 }
 
 RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu) {
-    if (b.tauBand) {   // 0.75.2: the other giants' rings: the same formulas as the single slant of 0.75.1 (blocked share 1 - exp(-tau / mu), light albedo / 0.5 x the single-scattering shine) at this point's mu
+    if (b.tauBand) {   // 0.75.2: the other giants' rings: the same formulas as the single slant of 0.75.1 (blocked share 1 - exp(-tau / mu), light albedo x the single-scattering shine) at this point's mu
         const float alpha = static_cast<float>(rings::blocked(b.tau, mu) * b.cover);
-        const double shine = b.albedo / 0.5 * rings::shine(b.tau, mu, f.mu0, f.sunlit) * b.cover;
+        const double shine = b.albedo * rings::shine(b.tau, mu, f.mu0, f.sunlit) * b.cover;   // 0.98.0: albedo x shine (orbit/ring_light.h; until 0.97 albedo / 0.5 x)
         RingValue v;
         v.alpha = alpha; v.faint = alpha < 0.002f && shine < 0.002;
-        v.k = static_cast<float>(alpha > 1e-6f ? std::min(1.0, shine / alpha) : 0.0);
+        v.light = static_cast<float>(shine);
         return v;
     }
     const rings::ProfileBin m = rings::saturnGroupMeans(b.i0, b.n, mu, f.mu0, f.sunlit);
@@ -76,7 +75,7 @@ RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu) {
     const double shine = m.shine * b.cover;
     RingValue v;
     v.alpha = alpha; v.faint = alpha < 0.002f && shine < 0.002;
-    v.k = static_cast<float>(alpha > 1e-6f ? std::min(1.0, shine / alpha) : 0.0);   // drawn colour x opacity = the light
+    v.light = static_cast<float>(shine);   // 0.98.0: the light itself, never capped (until 0.97: light / opacity capped at 1)
     return v;
 }
 

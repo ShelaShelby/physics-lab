@@ -351,6 +351,8 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (sg.hdr) V.beginLayer(true, fbW, fbH);                          // 0.40: the cloud's float picture, the screen's size
             else V.beginLayer(false, std::max(1, static_cast<int>(std::ceil(fbW * layerScale_))), std::max(1, static_cast<int>(std::ceil(fbH * layerScale_))));
             break;
+        case Kind::LinearBegin: V.beginLinear(); break;                       // 0.98.0: the triangles in linear light (premultiplied)
+        case Kind::LinearEnd: V.endLinear(); break;
         case Kind::LayerEnd:
             V.endLayer();
             V.composite(sg.hdr, sg.hdr && sg.additive ? VkDraw2D::kOneOne : VkDraw2D::kPremul);   // summed light added / premultiplied over
@@ -455,7 +457,10 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             const float px = fbW > 0 ? static_cast<float>(width_ / fbW) : 1.0f;
             V.setI(VkDraw2D::kRings, "uAA", &aa, 1);
             V.setF(VkDraw2D::kRings, "uPx", &px, 1);
-            V.draw(VkDraw2D::kRings, VkDraw2D::kNormal, vb, sg.first, sg.count);
+            const bool was = V.linear();                                         // 0.98.0: in linear light (the picture's sRGB view), premultiplied: E + (1 - alpha) I_bg
+            if (!was) V.beginLinear();
+            if (V.linear()) V.draw(VkDraw2D::kRings, VkDraw2D::kPremul, vb, sg.first, sg.count);   // (not in a layer: the rings are never drawn in one)
+            if (!was) V.endLinear();
             break;
         }
         case Kind::Planet: {
@@ -533,7 +538,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setI(VkDraw2D::kTri, "uMaskOn", maskOn ? &maskOn : &zero, 1);
             V.setI(VkDraw2D::kTri, "uMaskOrigin", origin, 2);
             if (maskOn) V.setExternal(0, vkbh_->mask());
-            V.draw(VkDraw2D::kTri, VkDraw2D::kNormal, vb, sg.first, sg.count, 0, 0, 0, maskOn ? -3 : 0);
+            V.draw(VkDraw2D::kTri, V.linear() ? VkDraw2D::kPremul : VkDraw2D::kNormal, vb, sg.first, sg.count, 0, 0, 0, maskOn ? -3 : 0);   // (0.98.0: in linear light, premultiplied)
             break;
         }
         case Kind::Squares: {

@@ -125,6 +125,11 @@ public:
     void rect(double x, double y, double w, double h, Color c);
     void line(double x0, double y0, double x1, double y1, double width, Color c);
     void triangle(double x0, double y0, Color c0, double x1, double y1, Color c1, double x2, double y2, Color c2);
+    // 0.98.0 (28 Nov review): the triangles between these two are in LINEAR light, premultiplied (rgb: the light itself, a: the share of the background
+    // blocked): the picture becomes rgb + (1 - a) x the picture, blended in linear light (Vulkan: the picture's sRGB view, render/vk_draw2d.h beginLinear).
+    // Only triangles (Saturn's rings on the processor's path, orbit/ring_light.h); not inside a layer.
+    void beginLinearLight();
+    void endLinearLight();
     void disc(double x, double y, double r, Color c);                       // flat round dot, smooth edge
     void ring(double x, double y, double r, double width, Color c);         // circle outline
     void sphere(double x, double y, double r, Color c, double lightX, double lightY, double lightZ, double lightK = 1.0);  // a ball lit from the unit direction (right, down, towards you) on screen; 0.85.0: lightK the sunlight factor (PlanetLight::k)
@@ -149,7 +154,7 @@ public:
     void sunBall(double x, double y, double r, const float* K, const float* spots, int nSpots, const SunSurface* surf = nullptr);
     static constexpr int kMaxSunSpots = 64;
     static constexpr int kSunPhotoSlot = 31;    // 0.94.0: the photo's texture (VkDraw2D map slots 0-31; the maps use 1-18)
-    void sunDisc(double x, double y, double r, Color c);                    // the Sun: brighter middle, darker edge
+    void sunDisc(double x, double y, double r, Color c);                    // a star's disc (Alpha Centauri): 0.98.0: Eddington's grey limb darkening in linear light (kFragmentShader mode 3)
     void fadeDisc(double x, double y, double r, Color c);                   // a soft dot: full colour in the middle, fading to nothing at radius r
 
     // Many small squares of one colour, drawn with ONE instanced draw call (used for the belts'
@@ -422,7 +427,7 @@ public:
     bool glareBusy() const { return vk_ && vkGlareBusy_; }   // (0.62.0: Vulkan's mirrored each frame)   // 0.55.5: an asynchronous glare is under way   // how many times the bent sky was drawn anew (the rest of the frames reused it)
 
 private:
-    enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface };
+    enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
     struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float albedoK = 1.0f; float lightK = 1.0f; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;

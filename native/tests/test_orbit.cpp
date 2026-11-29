@@ -686,6 +686,21 @@ static void testVisuals0512() {
         check(render::earthAirLight(2, 0, 1, 1, -1) > render::earthAirLight(1, 0, 1, 1, -1) && render::earthAirLight(1, 0, 1, 1, -1) > render::earthAirLight(0, 0, 1, 1, -1),
               "a black sea under the air looks blue (Rayleigh)");
         check(render::earthAirLight(0, 0.3, 0, 1, -1) == 0, "Earth's night side: no sunlight to scatter");
+        // 0.98.0 (28 Nov review), WRITTEN BEFORE the code: the terminator. In single scattering the light of a lit layer is P/4 x (1/mu) / (1/mu0 + 1/mu) x (1 - T)
+        // (Chandrasekhar 1960), which goes to 0 with mu0 (the sunlight's path through the layer grows as 1/mu0). So the day side's value must meet the night
+        // side's 0 at the terminator with no step: at the disc's centre (mu = 1) and near the limb (mu = 0.3, 0.05), for a black sea and a bright ground.
+        // 0.51.2 put the shell's finite air mass X0 = airMass(mu0) in place of 1/mu0, so the air kept X / (X0 + X) of its light at mu0 -> 0+ (about 1/40 at
+        // the centre, about 1/2 near the limb) and then dropped to 0: a bright line along the terminator.
+        for (int c = 0; c < 3; c++)
+            for (double mu : {1.0, 0.3, 0.05})
+                for (double rho : {0.0, 0.3}) {
+                    const double day = render::earthAirLight(c, rho, 0.5, mu, -0.5), e3 = render::earthAirLight(c, rho, 1e-3, mu, 0.0), e6 = render::earthAirLight(c, rho, 1e-6, mu, 0.0);
+                    check(day > 0 && e6 >= 0 && e6 <= 1e-4 * day && e6 <= e3 && e3 <= 0.05 * day,
+                          "Earth's air: no step at the terminator (channel " + std::to_string(c) + ", mu " + std::to_string(mu) + ", ground " + std::to_string(rho) +
+                          "): day " + std::to_string(day) + ", mu0 1e-3 " + std::to_string(e3) + ", mu0 1e-6 " + std::to_string(e6));
+                    // and the light falls at least as fast as mu0 (the textbook factor mu0 / (mu0 + mu) and the ground's mu0 T)
+                    check(e6 <= 2e-3 * e3 + 1e-12, "Earth's air: the light near the terminator falls in proportion to mu0 (" + std::to_string(e3) + " at 1e-3, " + std::to_string(e6) + " at 1e-6)");
+                }
         double tab[3 * render::kAirTableN];
         for (int i = 0; i < render::kAirTableN; i++) for (int c = 0; c < 3; c++) tab[3 * i + c] = render::airTransmit(c, render::airTableM(i));
         double worst = 0;
@@ -739,6 +754,35 @@ static void testShading050() {
     { const double g = std::exp(-1.0), ci = 0.5, ce = 0.8; near(render::mcewenLunar(ci, ce, 60.0), (1 - g) * ci + g * 2 * ci / (ci + ce), 1.0, 1e-12, "phase 60 deg: McEwen's weight exp(-1)"); }
     check(render::mcewenLunar(-0.1, 0.5, 30) == 0 && render::mcewenLunar(0.5, -0.1, 30) == 0, "lunar law: 0 on the night side and on the far side");
     check(std::string(render::kPlanetFS).find("exp(-phi / 60.0)") != std::string::npos, "planet shader: the Moon uses McEwen's lunar function");
+    // 0.98.0 (28 Nov review), WRITTEN BEFORE the code: a star's disc (Alpha Centauri A, B, Proxima: kFragmentShader mode 3) by the grey atmosphere's limb
+    // darkening in the Eddington approximation: the source function S(tau) = (3/4) F (tau + 2/3) gives I(0, mu) = int S exp(-tau / mu) dtau / mu = (3/4) F (mu + 2/3),
+    // so I(mu) / I(1) = (2 + 3 mu) / 5: 1 at the centre, 0.4 at the edge, and the disc's mean int 2 mu I dmu = 4/5 (worked out again here). In linear light.
+    near(render::starLimbEddington(1.0), 1.0, 1.0, 1e-15, "star disc: the centre is the star's own colour");
+    near(render::starLimbEddington(0.0), 0.4, 1.0, 1e-15, "star disc: the edge is 2/5 of the centre (grey atmosphere, Eddington)");
+    {
+        double s = 0;
+        const int n = 200000;
+        for (int i = 0; i < n; i++) { const double mu = (i + 0.5) / n; s += 2 * mu * render::starLimbEddington(mu) / n; }
+        near(s, 0.8, 1.0, 1e-9, "star disc: the mean over the disc is 4/5 of the centre (Eddington's grey atmosphere)");
+    }
+    {   // the shader's twin (mode 3): its text uses the same law in linear light and none of 0.85.0's painted bands (the lab's own blend of hot and rim colours)
+        const std::string s = render::kFragmentShader;
+        const std::size_t a = s.find("if (mode == 3)"), b = s.find("if (mode == 5)");
+        const std::string m3 = a != std::string::npos && b != std::string::npos ? s.substr(a, b - a) : "";
+        check(m3.find("0.4 + 0.6 * mu") != std::string::npos && m3.find("srgbDecode") != std::string::npos && m3.find("srgbEncode") != std::string::npos && m3.find("0.47, 0.16") == std::string::npos,
+              "star disc shader: Eddington's limb darkening (0.4 + 0.6 mu) in linear light, no painted colour bands");
+    }
+    // 0.98.0: the Molecule Lab's space-filling balls (kBlobFS kind 9) and Density surface (kSurfaceCS): Lambert in linear light (render/shading.h shadeEncoded),
+    // no Phong highlights, no flat 62 % floor
+    {
+        const std::string bl = render::kBlobFS, sf = render::kSurfaceCS;
+        const std::size_t a = bl.find("if (kind == 9)"), b = bl.find("if (kind == 2)");
+        const std::string k9 = a != std::string::npos && b != std::string::npos ? bl.substr(a, b - a) : "";
+        check(!k9.empty() && k9.find("reflect(") == std::string::npos && k9.find("smoothstep(0.0, 0.8") == std::string::npos && k9.find("sphDecode") != std::string::npos && k9.find("sphEncode") != std::string::npos,
+              "space-filling balls: Lambert in linear light (no Phong highlight, no gradient in sRGB values)");
+        check(sf.find("0.62 + 0.38") == std::string::npos && sf.find("pow(max(0.0, d), 24.0)") == std::string::npos && sf.find("surfDecode") != std::string::npos,
+              "Density surface shader: Lambert in linear light (no 62 % floor, no highlight)");
+    }
     const std::string fs = render::kFragmentShader, pfs = render::kPlanetFS;
     for (const std::string* t : {&fs, &pfs}) {
         check(t->find("0.12 + 0.88") == std::string::npos && t->find("pow(lit, 12.0)") == std::string::npos, "shader: no ambient floor and no white highlight");

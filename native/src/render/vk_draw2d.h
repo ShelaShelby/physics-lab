@@ -71,7 +71,8 @@ class VkDraw2D {
 public:
     enum Prog { kTri, kPlanet, kSquare, kBlob, kMesh, kComposite, kGray, kCloud, kMolDot, kRings, kLine, kSurf, kProgCount };   // 0.61.0: kCloud (kCloudVS), kMolDot (kMolDotVS), with kBlobFS; 0.64.0: kRings (kVertexShader, kRingsFS); 0.68.0: kLine (kLinesVS, kFragmentShader), kSurf (kSurfaceVS, kFragmentShader)
     enum Blend { kNoBlend, kNormal, kAdditive, kPremul, kOneOne, kBlendCount };   // as Renderer2D::end: normalBlend; additive blobs; premultiplied over; GL_ONE, GL_ONE
-    enum Pass { kPassMs, kPass8, kPassF, kPassCount };                        // the picture (S samples), an 8-bit picture of 1 sample, the cloud's float picture
+    enum Pass { kPassMs, kPass8, kPassF, kPassMsL, kPass8L, kPassCount };     // the picture (S samples), an 8-bit picture of 1 sample, the cloud's float picture;
+                                                                              // 0.98.0: the first two through their sRGB views (beginLinear: the GPU blends in linear light)
 
     ~VkDraw2D();
     // the shaders (their uniform blocks read from the SPIR-V), the passes, the pipelines (every program x blend x pass used), the samplers and the white
@@ -102,6 +103,12 @@ public:
     void beginLayer(bool hdr, int w, int h);                                // the soft layer (8 bits) or the cloud's float layer, cleared to 0
     void endLayer();                                                        // back to the picture (its pixels kept)
     void composite(bool hdr, Blend b);                                      // the layer laid over the picture (kComposite)
+    // 0.98.0 (28 Nov review): draws between beginLinear and endLinear go into the picture through its R8G8B8A8_SRGB view (the same image: mutable format with
+    // a format list), so the blend decodes the picture, blends in linear light and encodes again; their colours are LINEAR. Only kTri and kRings, kPremul.
+    // In a layer they do nothing (the draws then blend as the layer's). Saturn's rings (orbit/ring_light.h): I_out = E + (1 - alpha) I_bg in linear light.
+    void beginLinear();
+    void endLinear();
+    bool linear() const { return inLinear_; }
     // uniforms by name (kept per program until changed): a name the program does not use is ignored
     void setF(Prog p, const char* name, const float* v, int comps, int count = 1);
     void setI(Prog p, const char* name, const int* v, int comps, int count = 1);
@@ -119,7 +126,7 @@ public:
     // kCloud and kMolDot are made when their card program is first built (their own guarded steps, render/vk_card.cpp), not at init: false, why says it
     // (0.64.0: kRings too, Saturn's rings per pixel, the normal blend only)
     bool addProgram(Prog p, std::string& why);
-    bool hasProgram(Prog p) const { return prog_[p].pipe[kPass8][kNormal] != VK_NULL_HANDLE; }
+    bool hasProgram(Prog p) const { return prog_[p].pipe[kPass8][kNormal] != VK_NULL_HANDLE || prog_[p].pipe[kPass8L][kPremul] != VK_NULL_HANDLE; }
     // a buffer or other object that a frame on the card may still use: f() is called once the frames up to this one are done
     void later(std::function<void()> f) { garbage_.push_back({frameNo_, std::move(f)}); }
     // meshes (render/mesh.h MeshVertex), kept on the card
@@ -140,7 +147,8 @@ public:
     void dropShot();                                                        // Save image's own images (after its picture was used)
 
     struct Buf { VkBuffer b = VK_NULL_HANDLE; VkDeviceMemory m = VK_NULL_HANDLE; void* map = nullptr; VkDeviceSize size = 0; };
-    struct Img { VkImage img = VK_NULL_HANDLE; VkDeviceMemory m = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; int w = 0, h = 0; VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED; };
+    struct Img { VkImage img = VK_NULL_HANDLE; VkDeviceMemory m = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; int w = 0, h = 0; VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+                 VkImageView srgbView = VK_NULL_HANDLE; };   // 0.98.0: the picture's sRGB view (makeImage srgbToo)
     struct Member { std::uint32_t offset = 0, arrayStride = 0, matrixStride = 0; };
     struct Block { std::uint32_t size = 0; std::map<std::string, Member> m; std::vector<std::uint8_t> data; };
     struct Shader { std::map<std::string, int> in, out; Block block; int blockBinding = -1, samplerBinding = -1; std::vector<int> storage; std::map<std::string, int> samplers; };   // (0.62.0: every texture by name)   // (reflection of one stage; 0.61.0: its storage buffers' bindings)
@@ -154,7 +162,7 @@ private:
     struct Mesh { Buf buf; bool used = false; };
 
     bool makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host, Buf& b, const char* what);
-    bool makeImage(int w, int h, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags usage, int mips, Img& i, const char* what);
+    bool makeImage(int w, int h, VkFormat f, VkSampleCountFlagBits s, VkImageUsageFlags usage, int mips, Img& i, const char* what, bool srgbToo = false);
     void dropBuffer(Buf& b);                                                // kept until the frames that may use it are done
     void dropImage(Img& i);
     void collect();                                                          // what is no longer used, destroyed
@@ -189,7 +197,7 @@ private:
     std::vector<std::pair<std::uint64_t, std::function<void()>>> garbage_;
     Targets screen_, shot_, *cur_ = nullptr;
     Layer soft_, hdr_;
-    bool inPass_ = false, inLayer_ = false, layerHdr_ = false, oneSample_ = false;
+    bool inPass_ = false, inLayer_ = false, layerHdr_ = false, oneSample_ = false, inLinear_ = false;
     Pass pass_ = kPassMs;
     int passW_ = 0, passH_ = 0;
     VkDeviceSize vbBound_ = ~VkDeviceSize(0);

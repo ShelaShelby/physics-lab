@@ -876,7 +876,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     // The rings of the giant planets (0.26): half behind the ball (back) and half in front, in the planet's equator, tilted with its real axis.
     // Saturn: NASA's Saturnian Rings Fact Sheet (orbit/saturn_rings.h); Jupiter, Uranus, Neptune: NASA's ring fact sheets (orbit/giant_rings.h).
     // Each ring stops 1 - exp(-tau / mu) of the light behind it, seen at mu = |sin(elevation)|, and is as bright as its albedo (Saturn's B ring,
-    // 0.5, is the full tint; the beige tint itself is drawn, not measured). A ring narrower than a pixel is drawn one pixel wide with its
+    // 0.5, sends back 0.5 of the light, 0.98.0; the beige tint itself is drawn, not measured). A ring narrower than a pixel is drawn one pixel wide with its
     // coverage (true width / drawn width) folded into its opacity. Where the planet's shadow falls on a ring (the ray from the ring to the Sun,
     // the same light direction as the planet's shading, meets the ball) the ring gets no sunlight and is drawn black (it still stops light).
     struct RingSet { double eqKm; std::vector<rings::Band> bands; const char* name = ""; bool profile = false; };   // profile (0.51.2): Saturn, drawn from Cassini's profile
@@ -894,8 +894,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     // Brightness (0.26): a ring is a thin layer of particles, so its light is worked out with the single-scattering formulas for a slab of
     // optical depth tau (Chandrasekhar 1960, Radiative Transfer), seen at mu = |sin(elevation of the viewer)| and lit at mu0 = |sin(elevation of
     // the real Sun)| above the ring plane: on the sunlit face, mu0 / (mu0 + mu) (1 - exp(-tau (1/mu + 1/mu0))); seen from the dark face, the light
-    // that comes through, mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)). Scaled by the albedo / 0.5 so that an opaque ring of albedo 0.5 seen
-    // face-on in full sunlight (formula value 0.5) is the full tint. So the thick B ring is bright from the sunlit side and dark from the other,
+    // that comes through, mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)). 0.98.0: times the albedo, so an opaque ring seen face-on in full sunlight
+    // sends back its albedo (orbit/ring_light.h; until 0.97 the albedo / 0.5 made an opaque ring of albedo 0.5 the full tint). So the thick B ring is bright from the sunlit side and dark from the other,
     // where the thin C ring and the Cassini Division glow, and every ring fades when the Sun is in the ring plane (Saturn's equinox, May 2025).
     // sunElev: sin of the real Sun's elevation above the ring plane (signed: + on the side the pole points to).
     // 0.75.0: pq, the planet's place (3D: the rings are put on the screen through the pinhole: ring_draw.h RingFrame zr, wn), r its rings' radius unit on the screen
@@ -936,14 +936,18 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (back) farOcc.rings.push_back({fr, drawn});   // 0.77.0: what dims a far marker behind the rings
         // 0.64.0: Saturn's rings on the graphics card (Vulkan; render/shaders.h kRingsFS: the same chords, bands and shadow per pixel) once its start-up check passed
         if (rs.profile && drawRingsOnCard(R, fr, drawn, back, W, H, bodyLightK)) return;
+        // 0.98.0 (28 Nov review): the processor's triangles in linear light as the card's rings (orbit/ring_light.h): each corner's colour is its own light
+        // (premultiplied, linear) and its opacity, drawn between beginLinearLight and endLinearLight (the picture's sRGB view, premultiplied blend), so the
+        // picture is E + (1 - alpha) I_bg in linear light
+        R.beginLinearLight();
         for (const RingBand& b : drawn) {
             // 0.50 (review item 7): ONE drawn tint (0.91, 0.83, 0.66) for every ring system (Saturn's, Jupiter's, Uranus's, Neptune's): not measured. The Cassini VIMS
             // papers found (Filacchione et al. 2012, arXiv:1203.6230; Hedman et al. 2013, arXiv:1210.4727) only plot the spectra; no table to compute a colour from.
-            // Learn says so; ROADMAP: source needed.
-            // 0.50 (review item 3): the ring's light k multiplies the tint in LINEAR light (the tint decoded with IEC 61966-2-1), then the result is encoded (render/shading.h)
-            const double kk = b.k * bodyLightK;                // 0.85.0: times the sunlight factor
-            const Color litC{static_cast<float>(render::shadeEncoded(kRingTint[0], kk)), static_cast<float>(render::shadeEncoded(kRingTint[1], kk)), static_cast<float>(render::shadeEncoded(kRingTint[2], kk)), b.alpha};
-            const Color darkC{0, 0, 0, b.alpha};
+            // Learn says so; ROADMAP: source needed. 0.98.0: its luminance divided out (ringTintLinear): the light sets the brightness, the tint the hue.
+            const auto colourOf = [&](float alpha, double light, bool lit) {   // 0.85.0: times the sunlight factor
+                const RingLight L = ringLightOf(alpha, light, lit, bodyLightK);
+                return Color{static_cast<float>(L.e[0]), static_cast<float>(L.e[1]), static_cast<float>(L.e[2]), alpha};
+            };
             if (b.i0 >= 0 || b.tauBand) {   // 0.75.1: a profile band (0.75.2: and a band of the other giants' rings) on the processor's path: its opacity and light worked out at each corner's own slant, blended across the triangle
                 ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double* q0, const double* q1, const double* q2) {
                     const double* qs[3] = {q0, q1, q2};
@@ -952,19 +956,19 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                     for (int c = 0; c < 3; c++) {
                         const RingValue v = ringBandValue(fr, b, ringMu(fr, qs[c]));
                         faint = faint && v.faint;
-                        const double vk = v.k * bodyLightK;
-                        cc[c] = lit ? Color{static_cast<float>(render::shadeEncoded(kRingTint[0], vk)), static_cast<float>(render::shadeEncoded(kRingTint[1], vk)), static_cast<float>(render::shadeEncoded(kRingTint[2], vk)), v.alpha}
-                                    : Color{0, 0, 0, v.alpha};
+                        cc[c] = colourOf(v.alpha, v.light, lit);
                     }
                     if (!faint) R.triangle(x0, y0, cc[0], x1, y1, cc[1], x2, y2, cc[2]);
                 });
                 continue;
             }
+            const Color litC = colourOf(b.alpha, b.light, true), darkC = colourOf(b.alpha, b.light, false);
             ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double*, const double*, const double*) {
                 const Color& cc = lit ? litC : darkC;
                 R.triangle(x0, y0, cc, x1, y1, cc, x2, y2, cc);
             });
         }
+        R.endLinearLight();
     };
 
     // ---- the Sun ----

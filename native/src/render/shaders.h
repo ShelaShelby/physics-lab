@@ -54,11 +54,9 @@ void main() {
         fragColor = vec4(c, vColor.a * edge);
         return;
     }
-    if (mode == 3) {                                         // a star's disc: hot middle, darker edge (the lab's own blend, NOT a measured law). 0.85.0: Alpha Centauri's stars only; the Sun is kPlanetFS uMode 4 (Neckel & Labs 1994)
-        vec3 hot = mix(vColor.rgb, vec3(1.0, 1.0, 0.94), 0.6);
-        vec3 rim = mix(vColor.rgb, vec3(0.47, 0.16, 0.0), 0.45);
-        vec3 c = d < 0.55 ? mix(hot, vColor.rgb, d / 0.55) : d < 0.9 ? mix(vColor.rgb, mix(vColor.rgb, vec3(0.47, 0.16, 0.0), 0.2), (d - 0.55) / 0.35)
-                                                       : mix(mix(vColor.rgb, vec3(0.47, 0.16, 0.0), 0.2), rim, (d - 0.9) / 0.1);
+    if (mode == 3) {                                         // a star's disc (0.85.0: Alpha Centauri's stars only; the Sun is kPlanetFS uMode 4, Neckel & Labs 1994).
+        float mu = sqrt(max(1.0 - d * d, 0.0));              // 0.98.0: the grey atmosphere's limb darkening, Eddington's I(mu) / I(1) = 0.4 + 0.6 mu, in linear light
+        vec3 c = srgbEncode(srgbDecode(vColor.rgb) * (0.4 + 0.6 * mu));   // (C++ twin render/shading.h starLimbEddington; 0.85.0's hot middle and red rim were the lab's own bands)
         fragColor = vec4(c, vColor.a * edge);
         return;
     }
@@ -158,6 +156,9 @@ uniform float uFuzz[17];
 uniform vec4 uSph[64];                      // 0.40, kind 9: every sphere of the draw (Renderer2D::spheres): x, y (points), z (points, towards the viewer), r (points)
 uniform int uSphN;
 out vec4 fragColor;
+// 0.98.0: IEC 61966-2-1 (sRGB) transfer functions for kind 9; C++ twin render/shading.h (srgbDecode, srgbEncode)
+vec3 sphDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 sphEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
 void main() {
     int kind = int(vPosKind.w + 0.5);
     if (kind == 9) {                                         // 0.40: a sphere with a true depth at every pixel (the Molecule Lab's Space-filling). The pixel is dropped where
@@ -182,12 +183,11 @@ void main() {
             if (m < 0.0 || (m == 0.0 && j > me)) discard;   // the other sphere is nearer here
             if (m < 4.0) seam = min(seam, m / max(length(gi + q / max(hj, 1e-3)), 1e-3));   // (only where the two surfaces nearly meet: far behind, the other's steep edge is no seam)
         }
-        vec3 n = vec3(vLocal, nz);                           // screen x right, y down, z towards the viewer
-        vec3 L = normalize(vec3(-0.45, -0.55, 0.70));        // the light, from the upper left in front (a drawing choice, as the old gradient)
-        float diff = max(dot(n, L), 0.0);
-        vec3 c = mix(vC2.rgb, vC1.rgb, smoothstep(0.0, 0.8, diff));
-        c = mix(c, mix(vC1.rgb, vec3(1.0), 0.6), 0.75 * pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 6.0));   // the broad shine (as the old gradient's light centre)
-        c = mix(c, vec3(1.0), 0.35 * pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0));
+        // 0.98.0 (28 Nov review): Lambert's law in linear light, the light from the viewer (as the Density surface's, molecule/surface_draw.h: mirror-image atoms
+        // are lit the same): the element's colour (vC1, sRGB) decoded, times cos of the angle between the normal (vLocal, nz) and the line of sight, which is nz,
+        // then encoded (C++ twin render/shading.h shadeEncoded). Never brighter than the colour itself, no floor. Until 0.97 a gradient between two sRGB colours
+        // and two Phong highlights (a drawing choice, no source).
+        vec3 c = sphEncode(sphDecode(vC1.rgb) * nz);
         float line = min((1.0 - d) * r, seam), w = vFocal.z;  // the outline (vC0, w points wide): along the edge and along the meeting curves
         float o = 1.0 - smoothstep(w - 0.5, w + 0.5, line);
         fragColor = vec4(mix(c, vC0.rgb, o * vC0.a), edge);
@@ -604,8 +604,8 @@ void main() {
         vec3 airL = vec3(0.0);
         if (mu0 > 0.0 && mu > 0.0) {
             float X0 = airMass(mu0), X = airMass(mu), cs = -L.z;
-            vec3 T = airT(X0 + X);
-            airL = c * mu0 * T + 0.75 * (1.0 + cs * cs) / 4.0 * X / (X0 + X) * (vec3(1.0) - T);
+            vec3 T = airT(X0 + X), Ts = airT(1.0 / mu0 + X);   // 0.98.0: the air's own light on the flat column's sunlight path 1/mu0, so it meets the night side at the terminator
+            airL = c * mu0 * T + 0.75 * (1.0 + cs * cs) / 4.0 * (mu0 * X / (1.0 + mu0 * X)) * (vec3(1.0) - Ts);
         }
         float ringF = mu0 > 0.0 ? lit / mu0 : 0.0;
         fragColor = vec4(srgbEncode(srgbDecode(uSpace) + airL * ringF * sunF * uLightK), vColor.a * edge);
@@ -3318,9 +3318,9 @@ void main() {
 // 0.64.0: Saturn's rings per pixel on the graphics card (Vulkan), the processor's triangles (orbit/ring_draw.h ringTriangles) as the reference: the same
 // 128 angular steps with straight chords (a pixel's radius is measured along its step's middle direction and divided by cos(half a step), so the chords'
 // edges are the processor's), the same half (the step's middle towards you or away), the same drawn bands (inner and outer edge in planet radii, opacity,
-// light k: uBands, sorted) and the planet's shadow (F < 0, as ringShadowF, at the pixel's own point of the ring plane). The colour: the tint times k in
-// linear light, encoded (render/shading.h shadeEncoded); black in the shadow. kRingsFS draws it (kVertexShader's vUV holds the point); kRingsProbeCS gives
-// the same function at listed points (the start-up check and the tests: orbit/ring_check.h).
+// light: uBands, sorted) and the planet's shadow (F < 0, as ringShadowF, at the pixel's own point of the ring plane). 0.98.0: ringAt gives the ring's own
+// light in linear light and its blocked share (orbit/ring_light.h), no light in the shadow; kRingsFS draws it premultiplied through the picture's sRGB view
+// (render/vk_draw2d.h beginLinear), kRingsProbeCS gives the same function at listed points (the start-up check and the tests: orbit/ring_check.h).
 static const char* const kRingsHeadFSPart = R"(#version 330 core
 in vec2 vUV;
 in vec4 vColor;
@@ -3359,7 +3359,6 @@ uniform vec2 uPP;           // 0.75.0: the pinhole camera (orbit/ring_draw.h Rin
 uniform float uZr;          // in front of the camera; 0: the flat map) and the near plane over that distance
 uniform float uWn;
 vec3 ringDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-vec3 ringEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
 float ringShadow(vec3 q) {
     vec3 qb = vec3(dot(uK0, q), dot(uK1, q), dot(uK2, q) / uSz);
     float LL = dot(uLb, uLb);
@@ -3426,16 +3425,20 @@ vec4 ringAt(vec2 p) {
             float phi = abs(x) < 1e-3 ? 1.0 + 0.5 * x + x * x * (1.0 / 6.0) : (exp(x) - 1.0) / x;
             sh = tau * imu * exp(-tau * imu) * phi;
         }
-        ss += alb * 4.0 * sh;                       // (albedo / 0.5 and the formula's / 0.5)
+        ss += alb * 2.0 * sh;                       // (0.98.0: albedo x the formula / 0.5, orbit/ring_light.h; until 0.97 albedo / 0.5 x it)
     }
     float alpha = sb / float(n) * b.w, shine = ss / float(n) * b.w;
-    float k = alpha > 1e-6 ? min(1.0, shine / alpha) : 0.0;
-    vec3 col = F >= 0.0 ? ringEncode(ringDecode(uTint) * k * uLightK) : vec3(0.0);   // 0.85.0: times the sunlight factor (R1)
-    return vec4(col, alpha);
+    // 0.98.0 (28 Nov review): the ring's own light in LINEAR light, never capped (orbit/ring_light.h ringLightOf): the tint (sRGB) decoded and divided by its
+    // luminance, times the light and the sunlight factor (R1); 0 in the planet's shadow. The draw blends it premultiplied into the picture's sRGB view:
+    // E + (1 - alpha) I_bg in linear light. Until 0.97: the encoded tint x min(1, light / alpha), blended by alpha in sRGB values.
+    vec3 tl = ringDecode(uTint);
+    tl /= dot(tl, vec3(0.2126, 0.7152, 0.0722));
+    vec3 e = F >= 0.0 ? tl * (shine * uLightK) : vec3(0.0);
+    return vec4(e, alpha);
 }
 )";
 static const char* const kRingsMainFSPart = R"(
-uniform int uAA;            // 1: the picture with 4 samples: the function at the 4 sample places, averaged as their blend would be (the triangles' multisampling)
+uniform int uAA;            // 1: the picture with 4 samples: the function at the 4 sample places, averaged in linear light (the triangles' multisampling)
 uniform float uPx;          // points per pixel
 void main() {
     vec4 c = ringAt(vUV);
@@ -3445,7 +3448,7 @@ void main() {
         vec4 s3 = ringAt(vUV + vec2(-0.375, 0.125) * uPx), s4 = ringAt(vUV + vec2(0.125, 0.375) * uPx);
         float a = 0.25 * (s1.a + s2.a + s3.a + s4.a);
         if (a <= 0.0) discard;
-        s0.rgb = (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) / (4.0 * a);
+        s0.rgb = 0.25 * (s1.rgb + s2.rgb + s3.rgb + s4.rgb);   // 0.98.0: the mean light and the mean blocked share (orbit/ring_light.h ringAverage4): the mean of the 4 samples' pictures in linear light
         s0.a = a;
         fragColor = s0;
         return;
@@ -4208,6 +4211,9 @@ uniform vec4 uS;
 uniform vec4 uPlain;
 shared uvec2 sk[512];
 bool after(uvec2 a, uvec2 b) { return a.x > b.x || (a.x == b.x && a.y > b.y); }
+// 0.98.0: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
+vec3 surfDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+vec3 surfEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
 vec3 potColour(float t) {
     float c = clamp(t, -1.0, 1.0);
     vec3 e = c < 0.0 ? vec3(0.86, 0.16, 0.13) : vec3(0.15, 0.36, 0.90);
@@ -4259,12 +4265,10 @@ void main() {
         float sy = uCam.w - (uR1.x * p.x + uR1.y * p.y + uR1.z * p.z + uCam.y) * uS.x;
         float sz = uR2.x * p.x + uR2.y * p.y + uR2.z * p.z;
         float vz = uR2.x * n.x + uR2.y * n.y + uR2.z * n.z;
-        float d = abs(vz);
-        float hl = pow(max(0.0, d), 24.0) * 0.15;
+        float d = min(abs(vz), 1.0);
         vec3 base = uS.z > 0.5 ? potColour(p.w / uS.y) : uPlain.rgb;
-        float k = 0.62 + 0.38 * d;
         vert[2u * g] = vec4(sx, sy, sz, 0.0);
-        vert[2u * g + 1u] = vec4(min(vec3(1.0), base * k + vec3(hl)), 1.0);
+        vert[2u * g + 1u] = vec4(surfEncode(surfDecode(base) * d), 1.0);   // 0.98.0: Lambert in linear light (molecule/surface_draw.h surfaceColours)
         return;
     }
     if (uStep == 1) {

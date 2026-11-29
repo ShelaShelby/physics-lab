@@ -15,15 +15,23 @@
 namespace orbit {
 
 namespace {
-void blend(float* c, const float* col, float a) { for (int i = 0; i < 3; i++) c[i] = c[i] * (1 - a) + col[i] * a; }
+// 0.98.0: the picture in linear light, then encoded once (orbit/ring_light.h); bg: the sRGB colour behind (nullptr: black)
+void linearStart(std::vector<double>& lin, std::size_t n, const float* bg) {
+    lin.assign(3 * n, 0.0);
+    if (bg) for (std::size_t i = 0; i < n; i++) for (int c = 0; c < 3; c++) lin[3 * i + std::size_t(c)] = render::srgbDecode(bg[c]);
+}
+void encodeAll(const std::vector<double>& lin, std::vector<float>& rgb) {
+    rgb.resize(lin.size());
+    for (std::size_t i = 0; i < lin.size(); i++) rgb[i] = static_cast<float>(render::srgbEncode(lin[i]));
+}
 }  // namespace
 
-void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int w, int h, std::vector<float>& rgb) {
-    rgb.assign(std::size_t(3) * std::size_t(w) * std::size_t(h), 0.f);
+void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int w, int h, std::vector<float>& rgb, const float* bg) {
+    const std::size_t n = std::size_t(w) * std::size_t(h);
+    std::vector<double> lin;
+    linearStart(lin, n, bg);
     for (int half = 0; half < 2; half++)
         for (const RingBand& b : bands) {
-            float lit[3] = {float(render::shadeEncoded(kRingTint[0], b.k)), float(render::shadeEncoded(kRingTint[1], b.k)), float(render::shadeEncoded(kRingTint[2], b.k))};
-            const float dark[3] = {0, 0, 0};
             ringTriangles(f, b, half == 0, w, h, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool isLit, const double*, const double*, const double*) {
                 const double area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
                 if (area == 0) return;
@@ -35,31 +43,33 @@ void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int 
                         const double px = x + 0.5, py = y + 0.5;
                         const double e0 = s * ((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)), e1 = s * ((x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)), e2 = s * ((x0 - x2) * (py - y2) - (y0 - y2) * (px - x2));
                         if (!(e0 >= 0 && e1 >= 0 && e2 >= 0)) continue;
-                        float alpha = b.alpha;
-                        const float* col = isLit ? lit : dark;
-                        float own[3];
+                        double alpha = b.alpha, light = b.light;
                         if (b.i0 >= 0) {   // 0.75.1: a profile band: its opacity and light at this pixel's own slant (the pixel's line of sight meets the plane at q)
                             double q[3];
                             if (!ringPointAtPixel(f, px, py, q)) continue;
                             const RingValue v = ringBandValue(f, b, ringMu(f, q));
-                            alpha = v.alpha;
-                            for (int k = 0; k < 3; k++) own[k] = isLit ? float(render::shadeEncoded(kRingTint[k], v.k)) : 0.f;
-                            col = own;
+                            alpha = v.alpha; light = v.light;
                         }
-                        blend(&rgb[std::size_t(3) * (std::size_t(y) * std::size_t(w) + std::size_t(x))], col, alpha);
+                        ringOver(&lin[std::size_t(3) * (std::size_t(y) * std::size_t(w) + std::size_t(x))], ringLightOf(alpha, light, isLit, 1.0));
                     }
             });
         }
+    encodeAll(lin, rgb);
 }
 
-void ringPictureCard(const std::vector<float>& back, const std::vector<float>& front, int w, int h, std::vector<float>& rgb) {
+void ringPictureCard(const std::vector<float>& back, const std::vector<float>& front, int w, int h, std::vector<float>& rgb, const float* bg) {
     const std::size_t n = std::size_t(w) * std::size_t(h);
-    rgb.assign(3 * n, 0.f);
-    if (back.size() < 4 * n || front.size() < 4 * n) return;
-    for (std::size_t i = 0; i < n; i++) {
-        blend(&rgb[3 * i], &back[4 * i], back[4 * i + 3]);
-        blend(&rgb[3 * i], &front[4 * i], front[4 * i + 3]);
-    }
+    std::vector<double> lin;
+    linearStart(lin, n, bg);
+    if (back.size() < 4 * n || front.size() < 4 * n) { rgb.assign(3 * n, 0.f); return; }
+    for (std::size_t i = 0; i < n; i++)
+        for (const std::vector<float>* half : {&back, &front}) {   // the probe's answers: the light (linear) and the blocked share
+            RingLight L;
+            for (int c = 0; c < 3; c++) L.e[c] = (*half)[4 * i + std::size_t(c)];
+            L.a = (*half)[4 * i + 3];
+            ringOver(&lin[3 * i], L);
+        }
+    encodeAll(lin, rgb);
 }
 
 RingCompare compareRingPictures(const std::vector<float>& cpu, const std::vector<float>& card, int w, int h) {

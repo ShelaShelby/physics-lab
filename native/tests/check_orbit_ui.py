@@ -352,7 +352,7 @@ def part_ringslant(binary, work):
     # Cassini profile (src/orbit/saturn_profile.inc, the data the app reads), by the textbook pinhole and single-scattering arithmetic, not the app's functions: for a block of
     # 9 x 9 pixels at the B ring's near-most and far-most lit points that are on the picture, each pixel's ray meets the ring plane (the plane's normal n, the camera at the origin:
     # mu = |n . P| / |P|), its band's opacity is the mean of 1 - exp(-tau / mu) and its light the mean of albedo / 0.5 x the Chandrasekhar slab (blocked over the band's
-    # 10 km measurements), the colour the tint x light in linear light, the picture's black between. Limits (written before the first look): the mean of a block within 8 levels
+    # 10 km measurements), the colour the tint x light in linear light, the picture's black between (0.98.0: the light itself, uncapped, the tint's luminance 1). Limits (written before the first look): the mean of a block within 8 levels
     # in each channel of the picture's (the card check's level), the two blocks' slants over 20 % apart, and the brighter of the two the one the formulas make brighter.
     import math, re, bisect
     inc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "orbit", "saturn_profile.inc")).read()
@@ -367,6 +367,7 @@ def part_ringslant(binary, work):
     def dec(c): return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
     def enc(l): l = min(max(l, 0.0), 1.0); return 12.92 * l if l <= 0.0031308 else 1.055 * l ** (1 / 2.4) - 0.055
     TINT = (0.91, 0.83, 0.66)
+    TY = 0.2126 * dec(TINT[0]) + 0.7152 * dec(TINT[1]) + 0.0722 * dec(TINT[2])   # the tint's luminance (ITU-R BT.709 weights)
     env = {"PL_NEWUI": "on", "PL_SELECT": "Saturn", "PL_3D": "1", "PL_ZOOM": "3.7", "PL_SKYOFF": "1", "PL_RINGS_LOG": "1", "PL_NO_MSAA": "1", "PL_LOG_BODYPX": "1",
            "PL_SCRIPT": "10:view=3.7,1.25,4.4"}   # (8.6 degrees above the ring plane, the Sun behind the camera: the lit face, the rings across the lower left)
     r = run_app(binary, work, "ringslant", env, frames=50, size="1920x1080")   # (wide: the rings fall in the free part of the picture, left of the cards)
@@ -436,11 +437,11 @@ def part_ringslant(binary, work):
                     sb += 1 - math.exp(-t / mu)
                     sh = (mu0 / (mu0 + mu) * (1 - math.exp(-t * (1 / mu + 1 / mu0))) if sunlit else
                           (t / mu * math.exp(-t / mu) if abs(mu0 - mu) < 1e-9 else mu0 / (mu0 - mu) * (math.exp(-t / mu0) - math.exp(-t / mu)))) / 0.5
-                    ss += alb(km[m]) / 0.5 * sh
+                    ss += alb(km[m]) * sh                # 0.98.0: albedo x shine (an opaque ring lit and seen face-on sends back its albedo; 0.75.1: albedo / 0.5 x)
                 alpha, light = sb / (j - i) * cov, ss / (j - i) * cov
-                k = min(1.0, light / alpha) if alpha > 1e-6 else 0.0
                 lit = shadow(q) >= 0
-                return tuple(255 * alpha * (enc(dec(c) * k) if lit else 0.0) for c in TINT), alpha
+                # 0.98.0: in linear light over the picture's black, E + (1 - alpha) 0, encoded once; the tint's luminance divided out (orbit/ring_light.h)
+                return tuple(255 * enc(dec(c) / TY * light if lit else 0.0) for c in TINT), alpha
         return (0.0, 0.0, 0.0), 0.0
     # the near-most and far-most points of the B ring (1.54 to 1.93 radii) that are on the picture clear of the panels and bars, lit, and (so the planet behind does not show
     # through) opaque in every pixel of their 9 x 9 block (opacity over 0.95 by the formulas)

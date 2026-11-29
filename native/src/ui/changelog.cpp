@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.98.0", "Light fixes: Saturn's rings in linear light, Earth's day-night line, star and molecule shading",
+     "Orbit Lab: Saturn's rings add their own light to what shows through them in linear light, so the thin C ring and the Cassini Division keep their true "
+     "brightness against the planet, and the rings' smooth edges are mixed in linear light too. An opaque ring lit and seen face-on now sends back its measured "
+     "albedo (it was counted twice), and a ring's light is no longer capped. Earth's blue air fades smoothly into the day-night line instead of ending in a bright "
+     "step. Alpha Centauri's stars: their edges darken by the grey atmosphere's law (0.4 + 0.6 cos) in place of painted bands. Molecule Lab: the space-filling "
+     "balls and the Density surface are lit by Lambert's law in linear light, with no plastic highlights and no flat grey floor."},
     {"0.97.3", "Physics fixes: GRASP clouds, Lambert near the parabola, the relativity drift check",
      "Atom Lab: the many-electron clouds computed with GRASP2018 (the jump atoms) now have their true size and shape. Their stored orbitals were read with an extra "
      "factor r squared, which pushed every cloud outward and made its mean radius too large. Orbit Lab: transfers whose flight time is at or near a parabola's are "

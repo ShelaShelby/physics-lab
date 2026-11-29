@@ -108,7 +108,7 @@ static void testReview085() {
         // the shaders carry the factor: the planet, the lit ball (the light's length) and the rings
         check(std::string(render::kPlanetFS).find("* sunF * uLightK") != std::string::npos, "R1: kPlanetFS multiplies the light by uLightK");
         check(std::string(render::kFragmentShader).find("float lit = max(dot(n, L), 0.0) * kL;") != std::string::npos, "R1: the lit ball (mode 2) multiplies by its light's length");
-        check(std::string(render::kRingsPart).find("* k * uLightK") != std::string::npos, "R1: the rings' shader multiplies by uLightK");
+        check(std::string(render::kRingsPart).find("(shine * uLightK)") != std::string::npos, "R1: the rings' shader multiplies by uLightK");   // (0.98.0: the light itself, no longer k)
     }
     // ---------------- R2: the Sun's edge, Neckel & Labs 1994 ----------------
     {

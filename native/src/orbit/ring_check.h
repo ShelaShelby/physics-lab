@@ -7,7 +7,7 @@
 // THE CHECK (limits written before any card's result was looked at): three views (the orbit.saturn set-up's kind of view, the rings almost edge-on, the
 // planet's shadow across the rings; 0.75.0: a fourth, the 3D pinhole camera 1.5 radii from the middle and 4 degrees above the ring plane, the rings' near
 // part cut at the near plane, with the same limit, written before its result was looked at), each a 400 x 250 picture of one sample per pixel (multisampling off): the processor's triangles (orbit/ring_draw.h,
-// rasterised here at the pixel centres and blended over black, back half then front half) against the card's function at the same pixel centres (the
+// rasterised here at the pixel centres and blended over black in linear light (0.98.0), back half then front half) against the card's function at the same pixel centres (the
 // probe), 8-bit values. A view passes when at most 1 % of its ring pixels (a pixel either side covers) differ by more than 8 levels in a channel.
 #pragma once
 
@@ -23,8 +23,10 @@ namespace orbit {
 
 // the processor's picture of one ring system over black (both halves), w x h pixels of one sample, RGB 0..1 (3 floats a pixel, rows from the top); and
 // the card's from its probe's answers (4 floats a pixel for the back half, then the front half). Shared by the start-up check and the tests.
-void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int w, int h, std::vector<float>& rgb);
-void ringPictureCard(const std::vector<float>& back, const std::vector<float>& front, int w, int h, std::vector<float>& rgb);
+// 0.98.0: both in linear light (orbit/ring_light.h: E + (1 - alpha) I_bg), encoded once; bg: the sRGB colour behind the rings (nullptr: black). The probe's
+// answers are the light (linear) and the blocked share.
+void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int w, int h, std::vector<float>& rgb, const float* bg = nullptr);
+void ringPictureCard(const std::vector<float>& back, const std::vector<float>& front, int w, int h, std::vector<float>& rgb, const float* bg = nullptr);
 struct RingCompare { long ringPixels = 0, over8 = 0; int worst = 0; bool ok() const { return ringPixels > 0 && over8 * 100 <= ringPixels; } };
 RingCompare compareRingPictures(const std::vector<float>& cpu, const std::vector<float>& card, int w, int h);
 // the check's four views (a picture of w x h points)

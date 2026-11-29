@@ -126,15 +126,29 @@ inline double airTransmit(int c, double m) {
 // angle (between the sunlight's direction of travel and the direction to the viewer). The air in single scattering (Chandrasekhar 1960, Radiative
 // Transfer: the same thin-layer formula as the rings, saturn_rings.h shine): the surface's light dimmed on the way in and out, rho mu0 exp(-tau m),
 // plus the light the air scatters towards you, P(Theta) / 4 * mu0 / (mu0 + mu) * (1 - exp(-tau m)), with Rayleigh's phase function
-// P = 3/4 (1 + cos^2 Theta) and m = 1/mu0 + 1/mu. Here 1/mu0 and 1/mu are the shell's air masses (airMass) and mu0 / (mu0 + mu) is X / (X0 + X).
+// P = 3/4 (1 + cos^2 Theta) and m = 1/mu0 + 1/mu. The surface's light uses the shell's air masses (airMass) on both paths: X0 + X.
+// 0.98.0 (28 Nov review): the air's own light is the layer integral int_0^tau exp(-t / mu0) exp(-t / mu) dt / mu over the column above the point, the
+// sunlight's path to depth t being t / mu0 (the column lit as a flat layer) and the view's t X / tau (the shell's exact chord): P / 4 X / (1/mu0 + X)
+// (1 - T(1/mu0 + X)). It goes to 0 with mu0 (the factor mu0 X / (1 + mu0 X)), so the day side meets the night side's 0 at the terminator. 0.51.2 used X0
+// in place of 1/mu0, which kept X / (X0 + X) of the light (1/40 at the disc's centre, 1/2 near the limb) up to the terminator and then dropped to 0: a
+// bright step. Its limit: near the terminator the real shell's upper air is still in sunlight (twilight); that light is left out here, on both sides.
 // Left out (the app says so): light scattered more than once (it adds more blue, mostly near the edge), the light the surface sends back up into the
 // air, the air's glow beyond the edge of the disc (a few kilometres: under a pixel), twilight beyond the terminator, ozone, aerosols and clouds.
+// The GPU twin is kPlanetFS (render/shaders.h, uAir): its transmission comes from the table below, which stops at twice the horizon's air mass (beyond
+// it the shader holds the last row: only within a few degrees of the terminator; tests/check_orbit_ui.py planets compares the two pictures).
 inline double earthAirLight(int c, double rho, double mu0, double mu, double cosScat, double k = kEarthAirK) {
     if (mu0 <= 0 || mu <= 0) return 0;
     const double X0 = airMass(mu0, k), X = airMass(mu, k), T = airTransmit(c, X0 + X);
+    const double ms = 1 / mu0 + X, Ts = airTransmit(c, ms);
     const double P = 0.75 * (1 + cosScat * cosScat);
-    return rho * mu0 * T + P / 4 * X / (X0 + X) * (1 - T);
+    return rho * mu0 * T + P / 4 * (mu0 * X / (1 + mu0 * X)) * (1 - Ts);
 }
+
+// 0.98.0 (28 Nov review): a star's disc (Alpha Centauri A, B, Proxima; kFragmentShader mode 3): the grey atmosphere's limb darkening in the Eddington
+// approximation. Its source function S(tau) = (3/4) F (tau + 2/3) gives the emergent I(0, mu) = int S exp(-tau / mu) dtau / mu = (3/4) F (mu + 2/3), so
+// I(mu) / I(1) = (2 + 3 mu) / 5 = 0.4 + 0.6 mu (mu: cos of the angle from the disc's centre). Its limits: grey (the same at every wavelength, so the
+// edge is not redder), plane-parallel, local thermodynamic equilibrium. Real stars' laws differ by wavelength (the Sun's: render/sun_limb.h).
+inline double starLimbEddington(double mu) { mu = std::clamp(mu, 0.0, 1.0); return 0.4 + 0.6 * mu; }
 
 // The table the planet shader reads (kPlanetFS uAirT): airTransmit at kAirTableN path lengths m, evenly spaced in ln m from 2 (Sun and viewer overhead)
 // to twice the horizon's air mass; the shader interpolates linearly in ln m (airTableLookup, its twin; tests/test_orbit.cpp checks it against airTransmit).

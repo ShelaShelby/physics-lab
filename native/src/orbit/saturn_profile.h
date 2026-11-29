@@ -16,7 +16,7 @@ double saturnProfileTau(int i);     // normal optical depth of bin i (0 where th
 double saturnAlbedoAt(double rKm);  // the NSSDC fact sheet's middle albedo of the ring region at this radius (saturn_rings.h; D ring: C's; beyond A: the F ring's)
 
 // The profile averaged over bins at least wKm wide (adjacent bins whose blocked share and light differ by under tol are merged): each bin's blocked share
-// (1 - exp(-tau / mu), averaged over the 10 km bins in it) and light (albedo / 0.5 x shine(tau, mu, mu0, sunlitFace), averaged): area averages, so a
+// (1 - exp(-tau / mu), averaged over the 10 km bins in it) and light (albedo x shine(tau, mu, mu0, sunlitFace), averaged; 0.98.0, until 0.97 albedo / 0.5 x): area averages, so a
 // bin drawn wide shows the same total light as the fine structure in it.
 struct ProfileBin { double innerKm, outerKm, blocked, shine; };
 std::vector<ProfileBin> saturnProfileBins(double wKm, double mu, double mu0, bool sunlitFace, double tol = 0.004);
@@ -26,7 +26,7 @@ std::vector<ProfileBin> saturnProfileBins(double wKm, double mu, double mu0, boo
 // ringMu) takes the mean over its group's measurements at that slant: the card's loop (kRingsFS) and the processor's reference are this function.
 struct ProfileGroup { int i0, n; double innerKm, outerKm; };
 std::vector<ProfileGroup> saturnProfileGroups(double wKm);
-// The mean over measurements i0 .. i0 + n - 1 of the blocked share 1 - exp(-tau / mu) and of the light (albedo / 0.5 x shine(tau, mu, mu0, sunlitFace)): every
+// The mean over measurements i0 .. i0 + n - 1 of the blocked share 1 - exp(-tau / mu) and of the light (albedo x shine(tau, mu, mu0, sunlitFace); 0.98.0): every
 // measurement counts alike (they are 10 km apart to within 0.04 km, so the area weights saturnProfileBins uses differ from these by under 0.4 % of a term).
 ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace);
 // The measurement indices where the albedo's ring region changes (the first measurement of the B ring, the Cassini Division, the A ring and beyond it) and the

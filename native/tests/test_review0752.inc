@@ -171,15 +171,15 @@ static void testReview0752() {
                         const RingValue v = ringBandValue(f, b, ringMu(f, q));
                         const double aWant = (1 - std::exp(-b.tau / mu)) * b.cover;
                         const double sh = f.mu0 / (f.mu0 + mu) * (1 - std::exp(-b.tau * (1 / mu + 1 / f.mu0))) / 0.5;     // single scattering, sunlit face
-                        const double sWant = b.albedo / 0.5 * sh * b.cover;
-                        const double sGot = double(v.alpha) * v.k;
+                        const double sWant = b.albedo * sh * b.cover;   // 0.98.0: albedo x shine (0.75.2: albedo / 0.5 x)
+                        const double sGot = v.light;
                         worst = std::max(worst, std::fabs(v.alpha - aWant));
-                        if (aWant > 1e-3 && sWant / aWant < 1) worst = std::max(worst, std::fabs(sGot - sWant));
+                        worst = std::max(worst, std::fabs(sGot - sWant));
                         compared++;
                     }
                 }
             }
-            check(compared > 0 && worst < 1e-5, std::string(planet) + ": each band's opacity and light at a point's own mu are 1 - exp(-tau / mu) and albedo / 0.5 x the single-scattering light (worst " + std::to_string(worst) + ")");
+            check(compared > 0 && worst < 1e-5, std::string(planet) + ": each band's opacity and light at a point's own mu are 1 - exp(-tau / mu) and albedo x the single-scattering light (worst " + std::to_string(worst) + ")");
             // the slant differs across the system: close up, the outer band (larger radius, flatter) is more opaque than the same tau seen face-on
             const RingBand& outer = bands.back();
             const double qIn[3] = {0.01, 0, 0}, qOut[3] = {2.5, 0, 0};
@@ -202,10 +202,10 @@ static void testReview0752() {
                 for (const RingBand& b : bands) {
                     if (!(rad >= b.a0 && rad < b.a1)) continue;
                     const RingValue nv = ringBandValue(f, b, ringMu(f, q));
-                    const double oa = rg::blocked(b.tau, mu1) * b.cover, os = b.albedo / 0.5 * rg::shine(b.tau, mu1, f.mu0, f.sunlit) * b.cover, ok = oa > 1e-6 ? std::min(1.0, os / oa) : 0.0;
-                    const auto level = [](double a, double k, int ch) { return int(std::lround(std::clamp(a * render::shadeEncoded(kRingTint[ch], k), 0.0, 1.0) * 255)); };
+                    const double os = b.albedo * rg::shine(b.tau, mu1, f.mu0, f.sunlit) * b.cover;   // 0.98.0: the light over black, in linear light
+                    const auto level = [](double light, int ch) { return int(std::lround(render::srgbEncode(ringTintLinear(ch) * light) * 255)); };
                     int d = 0; bool any = false;
-                    for (int ch = 0; ch < 3; ch++) { const int x = level(nv.alpha, nv.k, ch), y = level(oa, ok, ch); d = std::max(d, std::abs(x - y)); any = any || x || y; }
+                    for (int ch = 0; ch < 3; ch++) { const int x = level(nv.light, ch), y = level(os, ch); d = std::max(d, std::abs(x - y)); any = any || x || y; }
                     if (!any) continue;
                     ring++; over += d > 8;
                 }

@@ -5,10 +5,9 @@
 
 #include "orbit/giant_rings.h"
 #include "orbit/ring_draw.h"
+#include "orbit/ring_light.h"
 
 namespace orbit {
-
-constexpr double kRingTint[3] = {0.91, 0.83, 0.66};      // 0.50 (review item 7): ONE drawn tint for every ring system, not measured (orbit_view.cpp)
 
 // Saturn's drawn bands from Cassini's profile (orbit/saturn_profile.h) for a planet of r points: groups of whole 10 km measurements at least a pixel wide (and at
 // most 700 over the profile), each with its place (planet radii; a narrow one widened to a pixel, none overlapping), its measurements (i0, n) and the share of its
@@ -20,9 +19,9 @@ const std::vector<RingBand>& saturnDrawnBandsFlat(double eqKm, double r, double 
 // 0.75.2: the drawn bands of Jupiter's, Uranus's or Neptune's rings for a planet of r points (giant_rings.h; a narrow ring widened to a pixel, a band too faint to show left out):
 // each carries its tau and albedo (tauBand) and takes each point's own slant through ringBandValue, as Saturn's do
 std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, double eqKm, double r);
-// a band's opacity (blocked share x cover) and light k at the slant mu, with the Sun's mu0 and face of f (f.mu0, f.sunlit); k: drawn colour x opacity = the light;
-// faint: both under 0.002 (nothing to see)
-struct RingValue { float alpha, k; bool faint; };
+// a band's opacity (blocked share x cover) and light at the slant mu, with the Sun's mu0 and face of f (f.mu0, f.sunlit); light: albedo x shine x cover, in the
+// planets' unit (orbit/ring_light.h; 0.98.0: never capped; until 0.97 k = light / opacity capped at 1); faint: both under 0.002 (nothing to see)
+struct RingValue { float alpha, light; bool faint; };
 RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu);
 
 }  // namespace orbit

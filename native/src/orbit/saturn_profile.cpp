@@ -38,12 +38,14 @@ std::vector<ProfileGroup> saturnProfileGroups(double wKm) {
     return out;
 }
 
+// 0.98.0 (28 Nov review): a measurement's light is albedo x shine (orbit/ring_light.h: an opaque ring lit and seen face-on sends back its albedo); until 0.97
+// albedo / 0.5 x shine, which made an opaque ring of albedo 0.5 the full tint
 ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace) {
     double sb = 0, ss = 0;
     for (int j = i0; j < i0 + n; j++) {
         const double tau = kSatProfileTau[j];
         sb += blocked(tau, mu);
-        ss += saturnAlbedoAt(kSatProfileKm[j]) / 0.5 * shine(tau, mu, mu0, sunlitFace);
+        ss += saturnAlbedoAt(kSatProfileKm[j]) * shine(tau, mu, mu0, sunlitFace);
     }
     return {edgeLo(i0), edgeHi(i0 + n - 1), sb / n, ss / n};
 }
@@ -70,7 +72,7 @@ std::vector<ProfileBin> saturnProfileBins(double wKm, double mu, double mu0, boo
         while (j < n && (j == i || edgeHi(j) - r0 <= wKm)) {
             const double w = edgeHi(j) - edgeLo(j), tau = kSatProfileTau[j];
             sb += w * blocked(tau, mu);
-            ss += w * saturnAlbedoAt(kSatProfileKm[j]) / 0.5 * shine(tau, mu, mu0, sunlitFace);
+            ss += w * saturnAlbedoAt(kSatProfileKm[j]) * shine(tau, mu, mu0, sunlitFace);
             wsum += w; j++;
         }
         const ProfileBin b{r0, edgeHi(j - 1), sb / wsum, ss / wsum};
