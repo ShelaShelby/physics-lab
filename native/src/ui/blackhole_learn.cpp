@@ -155,7 +155,9 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "because the inner rings go round faster.") +
         p("<b>What is a model.</b> No telescope has seen the face of such a disc. The bright clump is the model astronomers fit to the flares of Sagittarius A* "
           "(Broderick and Loeb 2006; GRAVITY Collaboration 2018; Wielgus et al. 2022): its place, size and brightness are the lab's choices, and it keeps its "
-          "shape as in that model, where real gas would shear it into an arc. The streaks follow computer simulations of magnetised discs: magnetic "
+          "shape as in that model, where real gas would shear it into an arc. Its size is measured along the disc's middle plane, also where the disc is drawn "
+          "thick (the model's spot sits in that plane; up at the thick surface it would be a little dimmer), and round a spinning hole the gas's place and time "
+          "are those where the light crosses the middle plane, a few GM/c² of travel from the surface. The streaks follow computer simulations of magnetised discs: magnetic "
           "turbulence makes long thin filaments, tilted about 15° from the orbit and trailing (Guan et al. 2009), about 25° long (Schnittman, Krolik and Hawley 2006) "
           "and 0.18 of that across (Guan et al.); the lab draws them as a random field with that shape (Lee and Gammie 2021), renewed every 0.3 of an orbit "
           "(Schnittman et al.). Where each streak is, is drawn at random; their strength is set so that the ring from 6 to 10 GM/c² flickers by the 43.8 % of "

@@ -57,6 +57,10 @@ void Clump::init() {
     gpp = m.varpi * m.varpi + uph * uph;           // g_phph + u_phi^2
     omega = gasOmega(rc, a);
 }
+// 0.99.1: the distance is the one on the thin disc's face (dtheta = 0), also where the picture shows the thick disc's surface |z| = h(R). There BL06 (5)
+// would add g_thth dtheta^2 (dtheta from the equator to the surface: a dimmer clump where the disc is thick). Kept out: kKerrSkyFS (kGasPart) would need
+// the height table and an atan per crossing, 1,108 bytes inlined with 253 left in its size limit (tests/check_shaders.py), and the card's check
+// (sky_card.cpp) holds the card to this function. The shader also takes phi and t at the plane's crossing, not at the surface (ROADMAP).
 double Clump::density(double r, double phi, double tEmit) const {
     const double dr = r - rc, dp = std::remainder(phi - phi0 - omega * tEmit, 2 * kPi);
     return std::exp(-(grr * dr * dr + gpp * dp * dp) / (2 * RS * RS));

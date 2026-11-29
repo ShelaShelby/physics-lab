@@ -132,6 +132,11 @@ double zhuQ(double r, double a) {                                               
 }
 double zhuRF(double r, double a) { return (1 - 2 / r + a * a / (r * r)) / (1 - 3 / r + 2 * a / (r * std::sqrt(r))); }   // (B1d)
 bool heightOn(double a) { return a > -1 && a < 1; }
+// 0.99.1: why h(r) uses the generated flux F (flux()) and not F + F_o with the returning light F_o (temperature(), fluxOut()). Zhu App. B's vertical
+// balance is the disc's own: the heat made by the viscous stress between the midplane and the surface flows out through the column, and that flux F
+// sets the radiation pressure's support (h_rad = kappa F / (2 c Q)) and the midplane temperature ((B1c), (B1d)). The returning light arrives from
+// outside and is taken up at the surface: it adds to the light the surface sends, but none of it flows out through the column, so it is not in Zhu's
+// balance. Its push on the surface and the surface layer it heats need a vertical structure with irradiation, which this model does not have (ROADMAP).
 double DiscPhys::heightRad(double r) const {
     if (!heightOn(aSigned) || !(r > discInner(aSigned))) return 0;
     const double rg = gravRadiusM(massSun);

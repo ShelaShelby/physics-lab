@@ -261,6 +261,11 @@ def precision_sky(binary, work):
         tp, gp = int(x["timepx"]), int(x["gaspx"])
         check(tp > 0 and int(x["timebad"]) * 10000 <= tp and gp > 0 and x["gasbad"] == "0",
               f"{w}: the moving gas: phi {x['phi']}, t {x['t']} ({x['timebad']} of {tp} over), factor and clump {x['gas']} ({x['gasbad']} of {gp} over)")
+    # 0.99.1: the grazing thick disc's moving gas (sky_card.cpp PLBHSKYGRAZE; limits fixed before looking): grazing first images whose surface hit is on the
+    # disc while their plane crossing is outside the timed radii exist, every one of them gets the moving gas on the card (0.99.0: none did), no value is NaN
+    gz = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYGRAZE ")]
+    check(bool(gz) and int(gz[0]["graze"]) > 0 and gz[0]["miss"] == "0" and gz[0]["nan"] == "0",
+          f"the grazing thick disc at spin: every grazing first image gets the moving gas on the card, no NaN ({gz[:1]})")
     c = [ln for ln in r.out.splitlines() if ln.startswith("PLBHSKYCHECK ")]
     check(bool(c) and " ok=1 " in c[0], f"the sky's start-up check passes on this renderer ({c[:1]})")
     # 0.58.0: the start-up check's light, both Light modes (sky_card.h skyLightCompare: each pixel within its limit derived from the shader's operations)

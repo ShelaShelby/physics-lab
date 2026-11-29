@@ -1,24 +1,21 @@
-# 0.99.0: Black Hole Lab tone gamut, black-body table, linear sky, spinning shadow height (29 Nov 2026)
+# 0.99.1: Black Hole Lab Kerr principal null rays and grazing thick-disc moving gas (29 Nov 2026)
 
 ## What changed
-- Tone curve (tone.cpp toneScaled, toneRGB in kLensFS, kKerrFS, kKerrSkyFS, kGlareAddFS): past the gamut the colour moves towards D65 white at its shown luminance min(L_d, 1). The shown luminance no longer depends on colour. 0.98.3 divided by the largest channel: 10^7 K stayed at 0.449 of the white.
-- Black body (disc.cpp blackBodyLinear): a negative channel is removed by moving towards D65 white at the same luminance, not by clipping (+58 % light at 300 K before).
-- The card's colour table (disc.h cardColourTable, moved from sky_card.cpp, with cardColour): 2048 nodes of (channels / Y, ln Y), read by kDiscLightPart bbAt as blackBodyLinearFast does. 512 raw RGB nodes were 49 % off at 303 K. 512 nodes of the new form were 0.51 % off, so 2048 (0.044 %).
-- Sky (kLensFS, kKerrFS, kKerrSkyFS; CPU twin tone.h skyBehind): decS(c) * uBright * cover. No texture format change, so the Orbit Lab's Map::Sky is untouched.
-- Spinning shadow height (lab.cpp makeSpinShadow): highest to lowest edge point on the picture (128 azimuths, then golden-section search). The chord at chi = 0, pi was 9 % low at spin 0.99 side-on.
-- kKerrSkyFS size: the uMode 12 probe now uses the picture's own toneRGB call (one inlined copy). 101,080 bytes, 121 under the limit (89 before).
+- Principal null rays (B = 0, eta = -(lambda - a)^2): A^2 + 4 a^2 eta = 2 a^2 B, so u+ = u-. Polar::init and kKerrSkyFS now keep theta fixed there, as at eta = 0. Before, rounding gave sqrt of a negative number or 0 / 0: a lost ray (a black pixel on the GPU, no state on the CPU).
+- Radial::timeInts at g0 = 0 (case (4), R = ((r + b1)^2 + a2^2)^2): I1 = -ln cos phi - b1 F, I2 = a2 (tan phi - phi) + 2 b1 ln cos phi + b1^2 F (derived here). Before, Q = a2 / g0 divided by 0. New closedStateOf takes the constants directly.
+- kKerrSkyFS: the moving gas is timed by rS after the surface's sets (it 12): the crossing's r, or the surface hit's R where there is one (kerr_closed.h gasTimedRadius). Before, the plane crossing's r at it 8 decided, so grazing rays kept the still light. g0 is held to [0, 1e18] (no NaN, no overflow). rS now holds 4 entries: 100,948 bytes inlined, 253 under the limit (121 before).
+- Cleanups: the redundant `rad.sub == 4 ? Fc : Fc` removed. disc.cpp says why h(r) uses the generated flux, gas.cpp why the clump keeps the plane's distance. The guide's "What is a model" states that limit.
 
 ## Tests run
-- New testBlackHole0990 (16 checks): 12 failed on 0.98.3's rules (cardColour and skyBehind first written in the old rules). Now blackhole 1273 checks, 0 failed.
-- check_shaders.py: 47 shaders, 0 failed. `check.sh job`: 18 quick tests and ui_smoke passed.
-- By hand: check_blackhole.py open (8), spin (19), disc (30), sky (26), precisioncard (23) passed. toneCompare GPU against CPU: worst 0.09 % of pixels over 8 levels (closespin; limit 1 %). The light check (new table): 0 bad of 3840 + 3840.
-- Hardware: run pc_tests.ps1 on the owner's PC on the 0.99.0 release. kKerrSkyFS, kKerrFS, kLensFS and kGlareAddFS changed. The readout's height adds about 50 edge searches on its worker.
+- New testKerrFixes0991: 90 of 108 principal-ray points and the exact B = 0 ray failed on 0.99.0. Now closedStateAt = mino.h's equations by RK4 (worst 4.4e-9, limit 1e-7), and the exact ray's r, t (tortoise coordinate) and |phi| agree to 1e-12. blackhole: 1277 checks, 0 failed.
+- New PLBHSKYGRAZE (check_blackhole.py sky): 0.99.0's shader left all 111 grazing pixels untimed. Now 0 of 111, no NaN.
+- check_blackhole.py sky (27), spin (19), gasrow (13), precisioncard (23): 0 failed. toneCompare: worst 0.09 % of pixels over 8 levels (limit 1 %). check_shaders.py: 47 shaders, 0 failed. `check.sh job`: 18 quick tests and ui_smoke passed.
+- Hardware: run pc_tests.ps1 on the owner's PC on the 0.99.1 release (kKerrSkyFS changed).
 
 ## Not done
-- tools/star_colour.py still clips at 0 (ROADMAP). The spinning sky's uMode 11 probe still inlines a second lightOfT (1,288 bytes, ROADMAP).
-- The sky map is still filtered in encoded values before decoding (textureGrad on a UNORM map). An sRGB view of Map::Sky would change the Orbit Lab too.
+- The GPU's g0 = 0 time integrals: 388 to 408 bytes in three forms, 253 left (stop rule). Such a crossing keeps the still light (t = -1). ROADMAP.
+- The clump's g_thth dtheta^2 term at the surface: 1,108 bytes in kKerrSkyFS. Documented instead (gas.cpp, guide). ROADMAP.
+- The GPU still takes the gas's phi and t at the plane crossing (ROADMAP).
 
 ## References changed on purpose
-- testTone "chromaticity kept": now only for outputs inside the gamut (13 colours, two more scales). Past it the hue's line is kept, not the chromaticity.
-- testSpinLab: shadowHighDeg was the chi = 0, pi chord. It is now at least that chord. testBlackHole0990 checks it against 4096 azimuths.
-- sky_card.cpp skyLightCompare: the reference is the new table form. Its limit adds ln Y's mix and exp error ((7 + 5 |ln Y|) u, derived before running).
+- None.

@@ -118,5 +118,12 @@ bool closedRadialIntegrals(double a, double lambda, double eta, double rs, doubl
 // took from there to the camera (t_camera - t, M)
 struct ClosedState { double r = 0, mu = 0, phi = 0, t = 0; int sub = 0; bool vortical = false; };
 bool closedStateAt(double a, const Camera& cam, const Vec3& look, double tau, ClosedState& st);
+// 0.99.1, for the tests: the same from the camera's r, theta, phi, the ray's constants lambda, eta, its p_theta there and the signs nu_r, nu_theta
+// (kerr_closed.h THE RAY IN MINO TIME): a ray with B = 0 exactly (no launch's rounding)
+bool closedStateOf(double a, double rc, double th, double camPhi, double lam, double eta, double pth, double nuR, double nuTh, double tau, ClosedState& st);
+// 0.99.1: the radius that decides whether crossing k gets the moving gas's phi and t (kKerrSkyFS's tOn against uTimeR): the surface hit's R where the ray
+// meets the thick disc's surface (k < kSurfaceOrders, uS > 0), else the plane crossing's r. 0.99.0's shader took the plane crossing's r always: a grazing ray
+// whose surface hit is on the disc but whose crossing is far outside it kept the still disc's light
+inline double gasTimedRadius(const ClosedEnd& e, int k) { return k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : (e.u[k] > 0 ? 1 / e.u[k] : 0); }
 
 }  // namespace blackhole

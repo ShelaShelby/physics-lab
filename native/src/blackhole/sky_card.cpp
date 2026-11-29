@@ -12,6 +12,7 @@
 #include "blackhole/elliptic.h"
 #include "blackhole/kerr.h"
 #include "blackhole/kerr_closed.h"
+#include "blackhole/lab.h"
 #include "blackhole/looks.h"
 #include "blackhole/low_priority.h"
 #include "blackhole/spin.h"
@@ -434,6 +435,50 @@ void skyCompareHook(render::Renderer2D& R) {
             const SkyCompare m = skyCompare(c, probe, kSkyDirLimit, kSkyRLimit);
             std::printf("PLBHSKYPIC %s\n", skyCompareText(c, m).c_str());
         }
+    }
+    // 0.99.1, the grazing thick disc's moving gas (test_blackhole.cpp testKerrFixes0991 part 2): the feeding preset at the top spin, 20 M, 5 degrees above the
+    // plane (toneCompare's thick99), with its surface. Counted: pixels whose first disc image (the card's order = traceClosed's, at its surface hit's R,
+    // kerr_closed.h gasTimedRadius, 1e-3 or more inside the disc and the timed radii) has its plane crossing outside the timed radii (graze), those the card
+    // left untimed (miss: uMode 5's t < 0, 0.99.0's rule), and any probe value not finite (nan). The limits, fixed before looking: graze > 0, miss 0, nan 0.
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop);
+        const SkyCase c{"graze", s.spin, 20, 85 * kPi / 180, 320, 200, 200 / (60 * kPi / 180), discInner(s.spin), s.outer};
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        DiscGeom g;
+        g.rIn = c.rIn; g.rOut = c.rOut; g.height = &ht;
+        render::Renderer2D::LensSky L = skyProbeLens(c);
+        L.hgt = &ht.h;
+        L.hgtR[0] = static_cast<float>(ht.ln0); L.hgtR[1] = static_cast<float>(ht.dln); L.hgtR[2] = static_cast<float>(ht.h.size()); L.hgtR[3] = 1;
+        L.hgtVersion = 0x991u;                                                // (even: never a lab table's, blackhole_view.cpp heightFields sets the low bit)
+        std::vector<float> probe;
+        R.skyProbe(L, c.w, c.h, false, &probe);
+        long graze = 0, miss = 0, nan = 0;
+        for (float v : probe) if (!std::isfinite(v)) nan++;
+        const int w = c.w, h = c.h;
+        const double lo = L.timeR[0], hi = L.timeR[1], cx = std::round(w / 2.0), cy = h - std::round(h / 2.0);
+        const Camera cam{c.r, c.th, 0};
+        const auto inside = [](double r, double a, double b) { return r >= a * (1 + 1e-3) && r <= b * (1 - 1e-3); };
+        if (probe.size() >= static_cast<std::size_t>(32) * w * h)
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++) {
+                    const double ox = i + 0.5 - cx, oy = j + 0.5 - cy, d = std::hypot(ox, oy), th = std::min(d / c.K, kPi);
+                    const double chi = std::atan2(d > 0 ? -ox / d : 0, d > 0 ? oy / d : 1);
+                    const ClosedEnd e = traceClosed(c.a, cam, lookAt(th, chi), kClosedCross, true, &g);
+                    int ro = -1;
+                    for (int k = 0; k < e.nCross && k < 4; k++) { const double r = gasTimedRadius(e, k); if (r >= c.rIn && r <= c.rOut) { ro = k; break; } }
+                    if (ro < 0 || ro >= kSurfaceOrders || !(e.uS[ro] > 0)) continue;
+                    const double R = gasTimedRadius(e, ro), rx = 1 / e.u[ro];
+                    const float* p2 = &probe[(static_cast<std::size_t>(j) * 4 * w + w + i) * 4];
+                    const float* p5 = &probe[(static_cast<std::size_t>(h + j) * 4 * w + 3 * w + i) * 4];
+                    if (!inside(R, c.rIn, c.rOut) || !inside(R, lo, hi) || (rx >= lo && rx <= hi)) continue;
+                    if (std::lround(p2[0]) != ro || std::fabs(p2[1] / R - 1) > 1e-3) continue;   // (the same image at the same place on the card)
+                    graze++;
+                    if (!(p5[1] >= 0)) miss++;
+                }
+        std::printf("PLBHSKYGRAZE case=%s a=%g dist=%g graze=%ld miss=%ld nan=%ld px=%zu\n", c.name, c.a, c.r, graze, miss, nan, probe.size() / 4);
     }
     {   std::vector<float> a, b;
         R.skyProbe(skyProbeLens(skyCheckCase(0)), kSkyCheckW, kSkyCheckH, false, &a);

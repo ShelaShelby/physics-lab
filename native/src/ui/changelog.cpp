@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.1", "Black Hole Lab: moving gas at the thick disc's edges, light along the spin's own directions",
+     "Round a spinning black hole, light that skims the thick disc's surface near its inner or outer edge now shows the moving streaks and the "
+     "clump. Until now these rays showed a still, flat strip there: the graphics card decided by the point where the light crossed the disc's middle "
+     "plane, which for a skimming ray can lie far outside the disc. Light that travels at a fixed angle from the spin axis (along the hole's two "
+     "special \"principal\" directions) is now followed exactly, by the graphics card and the processor. Until now such rays could come out as a lost "
+     "black pixel or a number that is not a number. The clump is still measured along the disc's middle plane, not up to its thick surface (said in the "
+     "guide's limits)."},
     {"0.99.0", "Black Hole Lab: brighter highlights, softer shadow edge, the spinning shadow's height",
      "In the Real look, the hottest parts of a feeding black hole's disc, on the side coming towards you, now fade smoothly to white, as in an "
      "over-exposed photo. Until now they were drawn a flat pale blue, darker than cooler and dimmer parts of the disc. The coolest parts of a disc keep "

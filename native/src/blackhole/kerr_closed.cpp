@@ -66,6 +66,9 @@ struct Polar {
             gscale = 1 / sq;
             return std::isfinite(F0) && std::isfinite(G0);
         }
+        // 0.99.1: B = 0 (eta = -(lambda - a)^2, the principal null rays): A^2 + 4 a^2 eta = 2 a^2 B = 0, u+ = u- (a double root, theta stays at theta_c; test_blackhole.cpp
+        // testKerrFixes0991). Rounding makes it 1e-16 either side: 0 or below took sqrt of a negative number (NaN) or 0 / 0 in Upsilon_0. Then theta stays where it is (flat)
+        if (eta < 0 && !(A * A + 4 * a * a * eta > 0)) { flat = true; return true; }
         if (eta < 0) {
             vort = true;
             h = cth >= 0 ? 1 : -1;
@@ -335,6 +338,13 @@ struct Radial {
             const double p1 = W * R1(al, s, c);
             i1 = q * F + p1;
             i2 = q * q * F + 2 * q * p1 + sab * W * W * R2(al, s, c);
+        } else if (g0 == 0) {
+            // 0.99.1: g0 = 0 (B = 0, Radial::init: R = ((r + b1)^2 + a2^2)^2, k = 0): Q = a2 / g0 divided by 0. Here r = a2 tan(phi) - b1 (rOf) and
+            // dr / sqrt R = dphi / a2, so (derived here) I1 = Int (a2 tan phi - b1) dphi / a2 = -ln cos phi - b1 F and
+            // I2 = Int (a2 tan phi - b1)^2 dphi / a2 = a2 (tan phi - phi) + 2 b1 ln cos phi + b1^2 F (F = phi / a2; |phi| < pi/2 on the path: cos phi > 0)
+            const double lc = std::log(std::fabs(c));
+            i1 = -lc - b1 * F;
+            i2 = a2 * (s / c - Fu) + 2 * b1 * lc + b1 * b1 * F;
         } else {
             const double Q = a2 / g0 - b1, P = a2 * (1 + g0 * g0) / g0, p1 = pref * P * S1(g0, s, c);
             i1 = Q * F - p1;
@@ -496,7 +506,7 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
     const auto rAt = [](double t, const void* c) { const Rc& q = *static_cast<const Rc*>(c); return q.rad->rOf(t, q.Fc, q.nu); };
     const bool surface = surf && surf->height && surf->height->on() && typeA;
     for (int i = 0; i < nc; i++) {
-        const double r = rad.rOf(taus[i], rad.sub == 4 ? Fc : Fc, nuR);
+        const double r = rad.rOf(taus[i], Fc, nuR);
         if (!(r > 0) || !std::isfinite(r)) break;
         // 0.95.0: the slope dr/dPsi = (dr/dtau) / sq and, asked for, the surface hit (THE DISC'S SURFACE, kerr_closed.h)
         const int k = out.nCross;
@@ -543,8 +553,10 @@ bool closedStateAt(double a, const Camera& cam, const Vec3& look, double tau, Cl
     const KerrBL ch(a);
     Ray ray;
     if (!ch.launch(cam, look, ray)) return false;
-    const double rc = ray.y[0], th = ray.y[1], pr = ray.y[3], pth = ray.y[4], lam = ray.c[0], eta = ray.c[1];
-    const double nuR = pr > 0 ? -1 : 1, nuTh = pth > 0 ? -1 : 1;
+    return closedStateOf(a, ray.y[0], ray.y[1], cam.phi, ray.c[0], ray.c[1], ray.y[4], ray.y[3] > 0 ? -1 : 1, ray.y[4] > 0 ? -1 : 1, tau, st);
+}
+
+bool closedStateOf(double a, double rc, double th, double camPhi, double lam, double eta, double pth, double nuR, double nuTh, double tau, ClosedState& st) {
     Polar pol;
     Radial rad;
     if (!pol.init(a, lam, eta, th, pth, nuTh) || !rad.init(a, lam, eta, rc)) return false;
@@ -554,7 +566,7 @@ bool closedStateAt(double a, const Camera& cam, const Vec3& look, double tau, Cl
     st.r = rad.rOf(tau, Fc, nuR);
     double dmu, G;
     pol.at(tau, std::sin(th), st.mu, dmu, G);
-    phiTimeAt(pol, rad, camInts(rad, Fc, nuR), a, lam, cam.phi, Fc, nuR, tau, st.phi, st.t);
+    phiTimeAt(pol, rad, camInts(rad, Fc, nuR), a, lam, camPhi, Fc, nuR, tau, st.phi, st.t);
     st.sub = rad.sub;
     st.vortical = pol.vort;
     return std::isfinite(st.r + st.mu + st.phi + st.t);

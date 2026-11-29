@@ -4639,6 +4639,148 @@ static void testCameraOutsideDisc094() {
     }
 }
 
+// 0.99.1: the Kerr principal null rays and the grazing thick disc's moving gas. Each part failed on 0.99.0.
+// 1. B = 0 (eta = -(lambda - a)^2, lambda < a): then (1 - u) Theta(u) = -a^2 (u - u0)^2 with u0 = (a - lambda) / a (GLa (18), derived here from A = 2 a (a - lambda)),
+//    so the polar motion has a double root and theta stays at theta_c = arccos(u0^(1/2)): the principal null rays, lambda = a sin^2 theta_c,
+//    eta = -a^2 cos^4 theta_c. R(r) = (r^2 + a^2 - a lambda)^2 (B = 0). The camera's two such rays (into the hole and out to the sky) are found by
+//    bisection on lambda along its rows chi = +-pi/2 (p_theta = 0 there). closedStateAt at three Mino times against mino.h's own equations (minoRhs, u'' and
+//    mu'' in s) followed by fourth-order Runge-Kutta, with the far time dt/ds of gas.h KerrBLt ((r^2 + a^2) P / Delta + a (lambda - a sin^2 theta), times
+//    rho^2 for the Mino time). The same steps on an ordinary ray first (the reference's own check). 0.99.0: no finite state (the polar root
+//    (A^2 + 4 a^2 eta)^(1/2) of 0 or below rounding, and case (4)'s Q = a2 / g0 with g0 = 0).
+// 2. Grazing rays of the thick disc at spin (spin 0.99, 20 M, 5 degrees above the plane, as toneCompare's thick99): some meet the disc's surface at R in
+//    [r_in, r_out] while their plane crossing lies outside the radii the sky shader times (0.8 r_in, 1.25 r_out; blackhole_view.cpp, sky_card.cpp).
+//    kKerrSkyFS (0.99.0) chose the timed crossings by the plane's radius, so these kept the still disc's light. The rule is now kerr_closed.h
+//    gasTimedRadius (the surface hit's R where there is one), the shader's since 0.99.1; checked on the card by check_blackhole.py sky (PLBHSKYGRAZE).
+//    Here: such rays exist, the rule keeps them, and their phi and t at the surface hit are finite and closedStateAt's.
+static void testKerrFixes0991() {
+    {   // 1
+        // the reference: (u, du/ds, mu, dmu/ds, phi, t) in s by RK4 (mino.h: du/ds = u^2 Delta p_r, dmu/ds = sin theta p_theta at the launch)
+        const auto refAt = [](double a, const Camera& cam, const Vec3& look, double tau, double* y, int n) {
+            const KerrBL ch(a);
+            Ray ray;
+            if (!ch.launch(cam, look, ray)) return false;
+            const double rc = ray.y[0], th = ray.y[1], b = ray.c[0], q = ray.c[1], u0 = 1 / rc, D = rc * rc - 2 * rc + a * a;
+            y[0] = u0; y[1] = u0 * u0 * D * ray.y[3]; y[2] = std::cos(th); y[3] = std::sin(th) * ray.y[4]; y[4] = cam.phi; y[5] = 0;
+            const auto f = [&](const double* s, double* d) {
+                minoRhs(a, b, q, s, d);
+                const double r = 1 / s[0], m2 = s[2] * s[2], Dl = r * r - 2 * r + a * a, P = r * r + a * a - a * b;
+                d[5] = (r * r + a * a) * P / Dl + a * (b - a * (1 - m2));
+            };
+            const double hs = tau / n;
+            for (int i = 0; i < n; i++) {
+                double k1[6], k2[6], k3[6], k4[6], t[6];
+                f(y, k1);
+                for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k1[j];
+                f(t, k2);
+                for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k2[j];
+                f(t, k3);
+                for (int j = 0; j < 6; j++) t[j] = y[j] + hs * k3[j];
+                f(t, k4);
+                for (int j = 0; j < 6; j++) y[j] += hs / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]);
+            }
+            return true;
+        };
+        const auto diffOf = [&](double a, const Camera& cam, const Vec3& look, double tau, bool& fin) {
+            ClosedState st;
+            double y[6];
+            fin = closedStateAt(a, cam, look, tau, st) && std::isfinite(st.r + st.mu + st.phi + st.t);
+            if (!fin || !refAt(a, cam, look, tau, y, 20000)) return 1e9;
+            return std::max({std::fabs(st.r * y[0] - 1), std::fabs(st.mu - y[2]), std::fabs(std::remainder(st.phi - y[4], 2 * kPi)), std::fabs(st.t - y[5]) / std::max(1.0, y[5])});
+        };
+        {   // the reference's own check: an ordinary ray (type A, case (2)) at spin 0.9 from 20 M
+            const Camera cam{20, 1.2, 0};
+            bool fin = false;
+            double worst = 0;
+            for (double tau : {0.01, 0.03, 0.05}) worst = std::max(worst, diffOf(0.9, cam, lookAt(0.6, 0.7), tau, fin));
+            check(fin && worst < 1e-8, "0.99.1: the RK4 reference on mino.h's equations = closedStateAt on an ordinary ray (worst " + f(worst) + ")");
+        }
+        int rays = 0, bad = 0;
+        double worst = 0, worstB = 0;
+        for (const double a : {0.5, 0.9, 0.99})
+            for (const double thc : {0.7, 1.2, 2.3})
+                for (const double rc : {8.0, 20.0}) {
+                    const Camera cam{rc, thc, 0};
+                    const KerrBL ch(a);
+                    const double target = a * std::sin(thc) * std::sin(thc);
+                    double chi = kPi / 2;
+                    {   Ray r1; ch.launch(cam, lookAt(kPi / 2, chi), r1); if (r1.c[0] < 0) chi = -kPi / 2; }
+                    const auto lamAt = [&](double psi) { Ray rr; ch.launch(cam, lookAt(psi, chi), rr); return rr.c[0] - target; };
+                    // the peak of lambda on the row, then a root on each side of it (into the hole, out to the sky)
+                    double pk = kPi / 2, best = -1e300;
+                    for (int k = 1; k < 2000; k++) { const double p = kPi * k / 2000, v = lamAt(p); if (v > best) { best = v; pk = p; } }
+                    for (int side = 0; side < 2; side++) {
+                        double lo = side == 0 ? 1e-9 : pk, hi = side == 0 ? pk : kPi - 1e-9;
+                        const double slo = lamAt(lo);
+                        if (slo * lamAt(hi) > 0) { bad++; continue; }
+                        for (int it = 0; it < 200; it++) { const double mid = 0.5 * (lo + hi); if (lamAt(mid) * slo > 0) lo = mid; else hi = mid; }
+                        const Vec3 look = lookAt(0.5 * (lo + hi), chi);
+                        Ray rr;
+                        ch.launch(cam, look, rr);
+                        const double lam = rr.c[0], eta = rr.c[1];
+                        worstB = std::max(worstB, std::fabs(eta + (lam - a) * (lam - a)));
+                        // its Mino time to r+ + 0.5 (into the hole) or to 10 r_c (out): Int dr / (r^2 + c^2), c^2 = a^2 - a lambda (R = (r^2 + c^2)^2)
+                        const double c = std::sqrt(a * a - a * lam), r1 = side == 0 ? horizon(a) + 0.5 : 10 * rc;
+                        const double span = std::fabs(std::atan(r1 / c) - std::atan(rc / c)) / c;
+                        for (double fr : {0.25, 0.5, 1.0}) {
+                            bool fin = false;
+                            const double d = diffOf(a, cam, look, fr * span, fin);
+                            rays++;
+                            worst = std::max(worst, d);
+                            if (!(d < 1e-7)) bad++;
+                        }
+                    }
+                }
+        check(rays == 108 && bad == 0 && worstB < 1e-12, "0.99.1: principal null rays (B = 0, lambda < a): closedStateAt finite and = mino.h's equations (" + std::to_string(rays) +
+              " points, " + std::to_string(bad) + " bad, worst " + f(worst) + ", |B / 2| at most " + f(worstB) + ")");
+        // the exact case (no rounding in B): a = 0.5, lambda = 0.25, eta = -0.0625 (0.98.2's roots test), the radial integrals' g0 = 0 at Q = a2 / g0
+        const double a = 0.5, lam = 0.25, eta = -0.0625;
+        ClosedState st;
+        const bool ok = closedStateOf(a, 10, std::acos(std::sqrt(0.5)), 0, lam, eta, 0, -1, 1, 0.05, st);   // (nu_r = -1: inward into its past)
+        // and on it (lambda = a sin^2 theta_c: the a (lambda - a sin^2 theta) terms vanish, dtau = dr / (r^2 + c^2)) dt/dr = (r^2 + a^2) / Delta: t is the
+        // difference of the tortoise coordinate r* = r + (2 r+ / (r+ - r-)) ln(r - r+) - (2 r- / (r+ - r-)) ln(r - r-) (M = 1); |dphi/dr| = a / Delta:
+        // |phi| = (a / (r+ - r-)) |[ln((r - r+) / (r - r-))]| between the two radii
+        const double c = std::sqrt(0.125), rWant = c * std::tan(std::atan(10 / c) - c * 0.05), rp = horizon(a), rm = 2 - rp;
+        const auto rStar = [&](double r) { return r + 2 * rp / (rp - rm) * std::log(r - rp) - 2 * rm / (rp - rm) * std::log(r - rm); };
+        const auto lnq = [&](double r) { return std::log((r - rp) / (r - rm)); };
+        const double tWant = rStar(10) - rStar(rWant), phWant = a / (rp - rm) * std::fabs(lnq(10) - lnq(rWant));
+        check(ok && std::fabs(st.r / rWant - 1) < 1e-13 && std::fabs(st.t / tWant - 1) < 1e-12 && std::fabs(std::fabs(st.phi) / phWant - 1) < 1e-12,
+              "0.99.1: B = 0 exactly: closedStateOf finite, r = c tan(atan(r_c / c) - c tau), t the tortoise coordinate's difference, |phi| (r " + f(st.r) + " / " + f(rWant) +
+              ", t " + f(st.t) + " / " + f(tWant) + ", phi " + f(st.phi) + " / " + f(phWant) + ")");
+    }
+    {   // 2
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop); setDistance(s, 20);
+        s.pitch = 85 * kPi / 180;
+        DiscGeom g;
+        g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const Camera cam{s.dist, s.pitch, 0};
+        const double lo = 0.8 * g.rIn, hi = 1.25 * g.rOut;
+        int graze = 0, kept = 0, bad = 0;
+        for (int i = 0; i < 400; i++)
+            for (int j = 0; j < 24; j++) {
+                const Vec3 look = lookAt(0.02 + 1.2 * i / 400.0, 2 * kPi * j / 24.0);
+                const ClosedEnd e = traceClosed(s.spin, cam, look, kClosedCross, true, &g);
+                for (int k = 0; k < e.nCross && k < kSurfaceOrders; k++) {
+                    if (!(e.uS[k] > 0)) continue;
+                    const double R = 1 / e.uS[k], rx = 1 / e.u[k];
+                    if (!(R >= g.rIn && R <= g.rOut) || (rx >= lo && rx <= hi)) continue;
+                    graze++;
+                    const double tr = gasTimedRadius(e, k);
+                    if (tr >= lo && tr <= hi) kept++;
+                    ClosedState st;
+                    if (!closedStateAt(s.spin, cam, look, e.tauS[k], st) || !std::isfinite(e.phi[k] + e.t[k]) ||
+                        std::fabs(std::remainder(e.phi[k] - st.phi, 2 * kPi)) > 1e-9 || std::fabs(e.t[k] - st.t) > 1e-9 * std::max(1.0, st.t)) bad++;
+                }
+            }
+        check(graze > 0 && kept == graze && bad == 0, "0.99.1: grazing rays meet the thick disc's surface inside it with their plane crossing outside the timed radii (" +
+              std::to_string(graze) + "); timed by the surface hit (" + std::to_string(kept) + "), phi and t there finite and closedStateAt's (" + std::to_string(bad) + " not)");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -4646,6 +4788,7 @@ int main() {
         if (!std::strcmp(only, "real")) { testColourCorrection087(); testLimb087(); testReturning087(); }   // 0.87.0: the disc's real light
         if (!std::strcmp(only, "surface")) testDiscSurface();
         if (!std::strcmp(only, "fix0982")) testKerrFixes0982();
+        if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
@@ -4714,6 +4857,7 @@ int main() {
     testHotColour();
     testClosedTime();
     testKerrFixes0982();
+    testKerrFixes0991();
     testTimedOnRequest();
     testAllLight();
     testTone();

@@ -2387,8 +2387,8 @@ SkyRay traceRay(vec3 look) {
         ps0 = -nu * s0; pc0 = sqrt(clamp(c02, 0.0, 1.0));
         noG = !(pnc > 0.0);
         gscale = 1.0 / sq;
-    } else if (eta < 0.0) {
-        vort = true;
+    } else if (eta < 0.0 && root > 0.0) {             // 0.99.1: root 0 or NaN (B = 0, the principal null rays: A^2 + 4 a^2 eta = 2 a^2 B, Polar::init):
+        vort = true;                                  //   theta stays, as at eta = 0 (0.99.0: 0 / 0 made the ray lost, a black pixel)
         h = cth >= 0.0 ? 1.0 : -1.0;
         float u2 = -2.0 * a * a * eta / (A + root);
         um = u2 / (a * a); up = -eta / u2; sq = sqrt(u2); pk = up / um; pn = (up - um) / (1.0 - um); pnc = (1.0 - up) / (1.0 - um);
@@ -2422,7 +2422,8 @@ SkyRay traceRay(vec3 look) {
         float CC = sqrt((a1 - a2) * (a1 - a2) + bb * bb), DD = sqrt((a1 + a2) * (a1 + a2) + bb * bb);
         pref = 2.0 / (CC + DD);
         rk = (DD - CC) * (DD - CC) / ((CC + DD) * (CC + DD));
-        g0 = sqrt((4.0 * a2 * a2 - (CC - DD) * (CC - DD)) / max((CC + DD) * (CC + DD) - 4.0 * a2 * a2, 1e-30));   // (0.98.2: 0 / 0 there: Radial::init)
+        // (0.98.2: 0 / 0 there, Radial::init. 0.99.1: a negative ratio by rounding gave NaN, and a numerator over 1e-30 up to 1e15: held to [0, 1e18])
+        g0 = min(sqrt(max((4.0 * a2 * a2 - (CC - DD) * (CC - DD)) / max((CC + DD) * (CC + DD) - 4.0 * a2 * a2, 1e-30), 0.0)), 1e18);
     } else {
         float s12 = sqrt(d12);
         r1 = -z - s12; r2 = -z + s12; r21 = 2.0 * s12;
@@ -2522,9 +2523,10 @@ SkyRay traceRay(vec3 look) {
     float Dh = 0.0, D0 = 0.0, ca1 = 0.0, ca2 = 0.0, cap = 0.0, cam = 0.0;
     int nx = 0;
     bool bad = false;
-    // 0.95.0, the disc's surface (kerr_closed.cpp surfaceHitMino): per crossing c < 2 its phi, whether it is still followed, its Mino time back (dtS) and R
-    float phiS[2]; bool sOn[2]; float rS[2]; float dtS = 0.0, rqS = 1.0, RqS = 1.0;
-    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = -1.0; }
+    // 0.95.0, the disc's surface (kerr_closed.cpp surfaceHitMino): per crossing c < 2 its phi, whether it is still followed, its Mino time back (dtS) and R.
+    // 0.99.1: rS per crossing (4): the crossing's r, then the surface hit's R where there is one (kerr_closed.h gasTimedRadius): its u, and its moving gas
+    float phiS[2]; bool sOn[2]; float rS[4]; float dtS = 0.0, rqS = 1.0, RqS = 1.0;
+    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = 0.0; rS[c + 2] = 0.0; }
     bool surfOn = uHgtR.w > 0.5 && !eq0 && !vort && up > 0.0;
     float Cs = sqrt(max(up, 0.0)), sMaxS = sin(1.2);   // (u+^(1/2); kerr_closed.h kSurfaceMaxSpin)
     // 0.95.0, THE INTEGRALS BY AMPLITUDE (Part A of 0.95.0): each iteration takes one SET, the integrals of one amplitude, by ONE call of ellFP (one Carlson
@@ -2636,7 +2638,7 @@ SkyRay traceRay(vec3 look) {
                 if (sub == 4) { float sa = sin(am), ca = cos(am); rr = a2 * (sa - g0 * ca) / (ca + g0 * sa) - b1; }   // (tan(am - atan g0), as a quotient: no atan)
                 else if (sub == 3) { float cn = cos(am); rr = ((BB * r2 - AA * r1) + (BB * r2 + AA * r1) * cn) / ((BB - AA) + (BB + AA) * cn); }
                 else { float s2 = sin(am) * sin(am); rr = sub == 1 ? (r2 * r31 - r1 * r32 * s2) / (r31 - r32 * s2) : (r4 * r31 - r3 * r41 * s2) / (r31 - r41 * s2); }
-                if (!srf) { amc[it - 5] = am; rx[it - 5] = rr; }
+                if (!srf) { amc[it - 5] = am; rx[it - 5] = rr; rS[it - 5] = rr; }
                 else if (!(rr > 0.0)) sOn[sc] = false;
                 else {                                    // (kerr_closed.cpp surfaceHitMino: |z| = r u+^(1/2) sin phi; the next phi, or the hit)
                     float zz = rr * Cs * sin(phiS[sc]), Rr = sqrt(max(rr * rr - zz * zz, 0.0));
@@ -2645,8 +2647,10 @@ SkyRay traceRay(vec3 look) {
                 }
             }
         }
-        if (it == 8) for (int i = 0; i < 4; i++) { tOn[i] = i < nx && rx[i] > 0.0 && rx[i] >= uTimeR.x && rx[i] <= uTimeR.y; tUse = tUse || tOn[i]; }
-        if (it == 12 && !tUse) break;
+        // 0.99.1: timed by rS after the surface's sets (0.99.0: at it 8 by the plane crossing's r: a grazing ray whose surface hit is on the disc but whose
+        // crossing is outside uTimeR kept the still disc's light, a flat strip near the disc's edges)
+        if (it == 12) { for (int i = 0; i < 4; i++) { tOn[i] = i < nx && rx[i] > 0.0 && rS[i] >= uTimeR.x && rS[i] <= uTimeR.y; tUse = tUse || tOn[i]; }
+                        if (!tUse) break; }
         bool ipSet = (it == 3 || it == 4) && sky && sub != 1;   // 0.95.0: also the camera's and the end's I+- of a ray to the sky (sets 3, 4: P = (Pi of r+, of r-))
         if (!ipSet && (it < 15 || !run)) continue;               // (one copy of the formulas: the size limit, tests/check_shaders.py)
         // the amplitude's antiderivatives (Radial::timeInts): I1, I2, I+, I- at (s, c) = (es, ec); P = (Pi of the own n, E, Pi of r+, of r-)
@@ -2726,7 +2730,7 @@ SkyRay traceRay(vec3 look) {
     mu = clamp(mu, -1.0, 1.0);
     vec4 u = vec4(0.0);
     int nCross = 0;
-    for (int i = 0; i < 4; i++) if (i < nx && rx[i] > 0.0 && nCross == i) { u[i] = 1.0 / ((i < 2 && rS[i] > 0.0) ? rS[i] : rx[i]); nCross++; }   // (0.95.0: R at the surface)
+    for (int i = 0; i < 4; i++) if (i < nx && rx[i] > 0.0 && nCross == i) { u[i] = 1.0 / rS[i]; nCross++; }   // (0.95.0: R at the surface)
     if (sky) {
         float Ip = ipC[1] + sg * ipC[0], Im = imC[1] + sg * imC[0];   // (the camera's and the end's, sets 3 and 4)
         float Iphi = 2.0 * a / (rp - rm) * ((rp - a * lam * 0.5) * Ip - (rm - a * lam * 0.5) * Im);
