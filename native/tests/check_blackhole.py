@@ -521,8 +521,11 @@ def part_gasrow(binary, work):
     #    every frame (the card's veil, in the frame's own batch). 0.72.0 to 0.99.8 kept a veil 0.25 s, so at 255 Hz the glow stepped four times a second.
     #    Spin 0.99, 3.4 % of the Eddington limit, 100 billion Suns, the top rate, 320 x 200 (frames faster than 0.25 s here). PL_BH_FRAMELUM: each frame's
     #    gas clock and the veils made so far; counted from the third veil (the first ones come with the sky's first pictures)
+    #    0.100.0: the run ends 60 frames after the third veil (PL_BH_GLARE_RUN), at most 3000 frames. GitHub's 0.99.9 run ended at its fixed 400 frames before
+    #    the loaded runner had made its third veil, so no frame was counted ("0 frames ... from frame None")
     gl = run_app(binary, work, "bh_gas_glare", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_ASYNC="1", PL_BH_FRAMELUM="1", PL_BH_GAST="0",
-                                                   PL_BH_SET="preset=feeding;spin=0.99;feed=0.034;mass=1e11;gasrate=1e7;gasclump=on;gaspattern=on"), frames=400, size="320x200")
+                                                   PL_BH_GLARE_RUN="3:60",
+                                                   PL_BH_SET="preset=feeding;spin=0.99;feed=0.034;mass=1e11;gasrate=1e7;gasclump=on;gaspattern=on"), frames=3000, size="320x200")
     fl = [(int(f_), float(t_), int(g_)) for f_, t_, g_ in re.findall(r"PLBHLUM f=(\d+) .*?gasT=([\d.]+) .*?glares=(\d+)", gl.out)]
     first = next((i for i, x in enumerate(fl) if x[2] >= 3), None)
     run = fl[first:] if first is not None else []

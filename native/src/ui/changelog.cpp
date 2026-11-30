@@ -19,6 +19,10 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.100.0", "Black Hole Lab: the spinning black hole drawn about a third faster",
+     "The picture of a spinning black hole is now worked out about a third faster on the graphics card, with exactly the same light paths, disc, "
+     "moving gas and glare. On a Radeon RX 9060 XT a full 2560 x 1369 picture now takes about 5.5 to 7.3 thousandths of a second instead of 8.2 to "
+     "10.9. The first start after an update spends a few more seconds preparing the spinning hole's picture once; later starts do not."},
     {"0.99.9", "Black Hole Lab: no dotted loop on the front disc, smoothly moving gas, no white flash when you pick a new black hole",
      "Close up just above the disc of a fast-spinning black hole with the moving gas on, a thin loop of bright white dots no longer hangs across the dark "
      "front disc below the right edge of the shadow: the gas there now gets its proper time, so it shines and moves like the gas around it. With the moving "

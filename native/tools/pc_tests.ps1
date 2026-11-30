@@ -210,9 +210,19 @@ if ($Parts -contains 'bh') {
     Add-Check '3c.bh.sky.startup' ($c.Count -ge 1 -and $c[0]['ok'] -eq '1') "the sky's start-up check passes on this driver"
     $tn = Get-Rows $r.Out 'PLBHSKYCHECKTONE'
     Add-Check '3c.bh.sky.tonecheck' ($tn.Count -ge 1 -and $tn[0]['bad'] -eq '0') "the start-up check's camera curve: every probe pixel within its limit ($(if ($tn.Count) { $tn[0]['bad'] + ' of ' + $tn[0]['px'] + ' over' }))"
+    # (0.100.0: the rules of check_blackhole.py part_sky: spin99rim's floor 20000; thick30streaks and spin99gasclose have no reference for their light, so
+    # no stray or untimed pixel is their check; the thick30 and spin99 cases also no hole, stray, bleed or spot. 0.99.9's release judged all by the share)
     foreach ($x in (Get-Rows $r.Out 'PLBHTONE')) {
-        $floor = $(if ($x['case'] -eq 'close') { 2000 } else { 50000 })
-        Add-Check "3c.bh.tone.$($x['case'])" ($x['ok'] -eq '1' -and [int]$x['pixels'] -gt $floor -and (N $x['share']) -le 0.01) "the camera curve's picture: $($x['over8']) of $($x['pixels']) disc pixels over 8 levels (max $($x['maxdiff']))"
+        $cs = $x['case']
+        $floor = $(if ($cs -eq 'close') { 2000 } elseif ($cs -eq 'spin99rim') { 20000 } else { 50000 })
+        if ($cs -eq 'thick30streaks' -or $cs -eq 'spin99gasclose') {
+            Add-Check "3c.bh.tone.$cs" ($x['ok'] -eq '1' -and [int]$x['pixels'] -gt $floor -and $x['stray'] -eq '0' -and $x['untimed'] -eq '0') "the camera curve's picture (moving gas, no reference for its light): $($x['stray']) stray, $($x['untimed']) untimed of $($x['pixels']) disc pixels (holes $($x['holes']): the streaks' own dark lanes)"
+            continue
+        }
+        Add-Check "3c.bh.tone.$cs" ($x['ok'] -eq '1' -and [int]$x['pixels'] -gt $floor -and (N $x['share']) -le 0.01) "the camera curve's picture: $($x['over8']) of $($x['pixels']) disc pixels over 8 levels (max $($x['maxdiff']))"
+        if ($cs.StartsWith('thick30') -or $cs.StartsWith('spin99')) {
+            Add-Check "3c.bh.tone.$cs.clean" ($x['holes'] -eq '0' -and $x['stray'] -eq '0' -and $x['bleed'] -eq '0' -and $x['spots'] -eq '0') "no hole, stray, bleed or spot pixel ($($x['holes']) holes, $($x['stray']) stray, $($x['bleed']) bleed, $($x['spots']) spots)"
+        }
     }
     foreach ($x in (Get-Rows $r.Out 'PLBHSKYPIC')) {
         $kvs = ($x.Keys | Sort-Object | ForEach-Object { "$_=$($x[$_])" }) -join ' '

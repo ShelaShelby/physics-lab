@@ -2657,6 +2657,10 @@ SkyRay traceRay(vec3 look) {
     //   (D = (F - E) / m as (Pi - F) / n at n = 0) and, for a ray that ends at the horizon, G_phi's Pi(Psi_0) and the complete Pi; 15 the camera's radial
     //   amplitude and 16..19 each timed crossing's: Pi of the substitution's own n (I1), E (I2), and the two of r+ and r- (I+-; case (3) near r2: E).
     //   (0.56.2: not made where not used: the radial K but for case (1), and for a ray that ends at the horizon its far direction's integrals.)
+    // 0.100.0: the Vulkan build runs this loop as five loops over the sets 0..4, 5..8, 9..10, 11..12 and 13..19, each a copy of this one body
+    // (cmake/extract_glsl.cmake, up to SKY_SETS_END). The same sets in the same order: a loop after the ray's bad set 4 does not run, and the moving gas's
+    // loop runs only where a crossing is timed (the break at set 12). One loop over all 20 kept every set's values live at once: 256 registers and spills on
+    // the owner's RX 9060 XT; the five loops need 183, and the pass takes a third less time (native/docs/hardware/pc_0.100.0.md)
     for (int it = 0; it < 20; it++) {
         bool run = true;
         int nJ = 0;
@@ -2857,7 +2861,7 @@ SkyRay traceRay(vec3 look) {
         o.ph[ia - 1] = -Iphi - lam * Gc + PI * npc;
         o.tt[ia - 1] = It + a * a * up / sq * (2.0 * fj * Dh - D0);
         if (isnan(o.ph[ia - 1] + o.tt[ia - 1]) || isinf(o.ph[ia - 1] + o.tt[ia - 1])) o.tt[ia - 1] = -1.0;   // (none: the still disc's light there)
-    }
+    }   // SKY_SETS_END
     if (bad) return o;
 #if defined(SKY_STOP) && SKY_STOP == 3
     o.kind = 1; o.dir = normalize(vec3(F0 + PiFull + Kr, Pc.x + Pc.y + Pe.x + Pe.y + Gend, ps + rx[0] + rx[1] + rx[2] + rx[3] + 1.0)); return o;
