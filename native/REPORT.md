@@ -1,19 +1,23 @@
-# 0.99.6: the fly-by's CPU rings back to their speed, the flyby check under its time limit (30 Nov 2026)
+# 0.99.7: the thick disc's surface found by a bracketed search; no size cap on kKerrSkyFS (30 Nov 2026)
 
 ## What changed
-- ring_draw.h ringTriangles: the angular steps are chosen per block of 1/128 of the circle, by ringSegments' sagitta rule (0.05 pixel) with the block's own nearest depth (a lower bound of w over the block).
-- 0.99.3 took the nearest point of the whole circle. In the fly-by every band then got 4096 steps, also on its far side, and lavapipe drew about 30 times the triangles needed. A block's steps are a subset of the finest grid, so the block that holds the nearest point has the same steps as before.
-- check_orbit_ui.py flyby: the counted time ends at 1.6 s (was 2.0). The compared picture is the one at 1.5 s. The 25 frames after it were not used.
-- 0.99.5 (pushed before): Data panel analytic Jacobian and the Molecule Lab fixes. Its Windows run and release are green.
+- disc.h THE SURFACE'S ROOT (CPU and all three shaders, shared GLSL part kSurfRootPart): the first point from the camera with |z| < h(R), searched between the camera (or the crossing before) and each crossing on a cubic model of 1/r, then two exact closed-form values. It replaces the fixed-point steps clamped at phi 0.5 and 1.2 (the folds and horns) and the fall back to the plane past the camera (the diagonal seams).
+- THE LAST STRETCH: rays that meet the thick disc without crossing its plane (close to the surface, over the inner disc into the hole) are searched to their end. Probes at the rim wall catch rays that leave through it. The search runs only where |cos theta| <= HeightTable::cosMax.
+- Coverage (covW): a neighbour more than R/4 away (a miss, a fold) no longer widens the pixel's radius window, so no black slits in the edge-on band.
+- kKerrSkyFS times the moving gas with the radial part at the surface hit, the polar part at the crossing. Single precision found the camera's polar phase with asin near a turning point (5e-4 rad off): now atan(sin, cos).
+- check_shaders.py: the kKerrSkyFS size FAIL removed (owner, 30 Nov 2026); sizes printed only. kKerrSkyFS is 185,448 bytes inlined (0.99.6: 100,948).
 
 ## Tests run
-- GitHub full tests of 0.99.5 (run 46325457556): ui_orbit_card failed (rings and flyby stopped at 300 s). ui_blackhole was stopped at 900 s, though each of its parts passed. Every test on that runner took 1.6 to 1.7 times as long as in the 0.99.4 run.
-- Local flyby: 468 s before, 127 s now. The CPU half went from 326 s to 113 s. Card against CPU: 424 of 1,024,000 pixels over 8 levels (0.04 %, limit 1 %).
-- ui_orbit_card (with the new rings, before the 1.6 s change): 9 of 9 parts passed in 585 s. rings 114 s, flyby 192 s.
-- `check.sh job`: 18 quick tests and ui_smoke passed.
+- testSpinSurface095, 5 new 30 % L_Edd views and an inside check (no miss, at most 0.1 % over 2 px): 0.99.6 failed all 5 (edge on 536 of 1601 within 0.5 px, worst 273 px). Now all 13 views pass, worst 0.05 px, no inside miss.
+- toneCompare thick30close / thick30edge / thick30streaks (part skyfull, new; holes and stray pixels on the GPU picture): 0.99.6's shaders 2.2 % and 19.9 % over 8 levels; now 0 % / 0.014 %, no hole, no stray pixel. All 14 old cases pass.
+- blackhole_tests 1282 checks passed. check_shaders 47 passed. check_blackhole sky (27 checks, 27 s), skyfull (32, 104 s; 0.99.6: 67 s), edgeon (33) passed. `check.sh job`: 18 quick tests and ui_smoke passed.
+- Sky pass time (skytime hook, 1280 x 800, build machine, 0.99.6 shaders against new, 2 interleaved runs): spin -1 %, spingas +2 %, thick +6 %, 30 % close +12 %, 30 % edge on +10 % (limit 15 %).
 
 ## Not done
-- ui_blackhole: not changed. It passed in 576 s in the 0.99.4 run and was stopped at 900 s only on the slow runner. If it fails again on a normal runner it becomes a job (split the group or shorten its parts).
+- The fallback (CPU spin table, kKerrFS) keeps the line through each crossing (now its first root): no last stretch, and steps along a 30 % disc's edges close up. On lavapipe the app draws this fallback, so screenshots here show it.
+- Not measured here: the larger kKerrSkyFS's pipeline build time and frame time on the Radeon (hardware). The owner: please look at the 30 % close-up and edge-on views (moving gas off and on) on the Radeon, and optionally run pc_tests.ps1 (3c.bh.skytime).
+- The sky pass times a last-stretch hit with the polar part at the crossing the ray would make after its end (traceClosed at the hit itself): the ROADMAP line on the polar G stays.
 
 ## References changed on purpose
-- None. The flyby check compares the same moment (1.5 s) with the same limit (1 %).
+- check_shaders.py: no size FAIL for kKerrSkyFS (owner's decision of 30 Nov 2026, DECISIONS.md). All compile, warning, link and spirv-val checks stay.
+- toneCompare's thick05 / thick99 / sky references: the CPU closed forms now give the integrator's surface, so the GPU is compared with the new surface (same 1 % / 8-level limit).

@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.7", "Black Hole Lab: the thick gas disc without folds, seams, black slits or stray dots",
+     "Round a spinning black hole fed near its limit (a thick disc), close up or nearly edge on, the disc is now drawn where the light really first meets "
+     "its surface. Until now the search for that point could fold back (dark wrinkles and sharp horns on the arches above and below the hole), jump "
+     "back to the disc's middle plane near the camera (straight seams with steps across the front of the disc), and leave single pixels with no disc "
+     "(black dashed lines across the edge-on band, scattered dots near the shadow). Light that skims the surface without crossing the middle plane, close "
+     "to the surface or over the inner disc into the hole, now meets it too. Every point was checked against light paths followed step by step. The "
+     "picture costs about as much to draw as before. When the graphics card cannot draw the picture per pixel, the disc's edges close up still show in steps."},
     {"0.99.6", "Orbit Lab: Saturn's rings drawn about three times faster close up when the graphics card cannot draw them",
      "When the graphics card cannot draw Saturn's rings and the computer draws them instead, a close view such as the fly-by is now about three times "
      "faster. Since 0.99.3 every ring was cut into up to 4096 straight pieces wherever any part of it was close, also on its far side, where it is small. "

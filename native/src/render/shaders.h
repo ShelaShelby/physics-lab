@@ -638,7 +638,7 @@ void main() {
 // each by the build's part lists: CMakeLists.txt, tests/check_shaders.py ASSEMBLED, render/kerr_sky.cpp). uDL: x the colour correction's lowest temperature
 // (R9, disc.h colourCorrection: Done et al. 2012 (1), (2) at the gas's own effective temperature): 3e4 K, or 1e30 for off; y unused; z the gas's own
 // temperature over uDT.x F^(1/4) (kLensFS: 1 / the camera's own shift that lab.cpp folds into uDT.x; else 1). uLimb: R10 (below; off: every node 1).
-// Written for size: kKerrSkyFS is near its limit (tests/check_shaders.py), so "off" is data, not a branch.
+// Written for size: "off" is data, not a branch (kKerrSkyFS had a size cap until 0.99.7, tests/check_shaders.py).
 // The returning light (R11) is in the flux the shaders already read (kKerrFS, kKerrSkyFS: uDF; kLensFS: uRet).
 static const char* const kDiscLightPart = R"(
 uniform vec4 uDL;
@@ -675,6 +675,77 @@ float limbOf(float mu) {                              // (off: every node 1)
 // channel is over 1, laid over the sky in linear light and encoded (IEC 61966-2-1) at the end. Opaque: the crossings are laid front to back, each covering the part of the pixel whose radius range (r +- fwidth/2) overlaps the disc's
 // [rIn, rOut] (the anti-aliasing of the edges and of the thin rings); what is left shows the sky or the shadow behind. uSky 0: black behind.
 // uDebug 2 (tests): the first crossing whose pixel centre lies on the disc: (order, r, g, x_px); order -1 for none.
+// 0.99.7 (blackhole/disc.h THE SURFACE'S ROOT; disc.cpp SurfModel::u, surfaceF, surfaceRoot): shared by kLensFS, kKerrFS and kKerrSkyFS (placed after
+// their head part; hgtAt is each one's own). The model of u = 1/r on delta in [p0, pE]: mA = (p0, u0, d0, pE), mB = (uE, dE, e1, p1); the cubic through
+// u and du/ddelta at both ends (herm), or the line r = 1/u0 - (d0/u0^2) delta; plus the correction e1 through an exact point p1. f = |z| - H(R), H = h on
+// [ro.x, ro.y] and 0 off it. sfRoot: the first root from the far end hi within [lo, hi] in n even steps (at most 8: kSurfMarch) with the two probes just
+// inside the rim's wall (kSurfWall 0.98), 6 halvings (kSurfBisect) and a secant step.
+static const char* const kSurfRootPart = R"(
+float hgtAt(float r);
+uniform float uHgtC;                                  // 0.99.7: the bound on |cos theta| inside the slab (disc.h HeightTable::cosMax)
+// 0.99.7: the pixel's width in r for the disc's coverage (r +- w/2 on [rIn, rOut]): |dr/dx| + |dr/dy| over the 2 x 2 block, a neighbour more than a quarter
+// of r away (a miss at 1e9, a fold, the thick disc's silhouette) left out. fwidth took it in: one neighbour's miss made w huge and the coverage of a pixel
+// well inside the disc about 0 (0.99.6's black slits across the edge-on band). Called by every pixel (uniform control flow)
+vec4 covW(vec4 r) {
+    vec4 dx = abs(dFdx(r)), dy = abs(dFdy(r)), j = 0.25 * abs(r);
+    return mix(vec4(0.0), dx, lessThanEqual(dx, j)) + mix(vec4(0.0), dy, lessThanEqual(dy, j));
+}
+float sfU(vec4 mA, vec4 mB, bool herm, float dl) {
+    float v = 0.0;
+    if (herm) {
+        float L = mA.w - mA.x, t = L > 0.0 ? (dl - mA.x) / L : 0.0, t2 = t * t, t3 = t2 * t;
+        v = (2.0 * t3 - 3.0 * t2 + 1.0) * mA.y + (t3 - 2.0 * t2 + t) * L * mA.z + (3.0 * t2 - 2.0 * t3) * mB.x + (t3 - t2) * L * mB.y;
+        float q = (mB.w - mA.x) * (mA.w - mB.w);
+        if (mB.z != 0.0 && q > 0.0) v += mB.z * (dl - mA.x) * (mA.w - dl) / q;
+    } else {
+        float r = 1.0 / mA.y - mA.z / (mA.y * mA.y) * dl;
+        v = r > 0.0 ? 1.0 / r : 0.0;
+        if (mB.z != 0.0 && mB.w > 0.0) v += mB.z * dl / mB.w;
+    }
+    return v;
+}
+float sfF(vec4 mA, vec4 mB, bool herm, float dl, float C, vec2 ro) {
+    float u = sfU(mA, mB, herm, dl);
+    if (!(u > 0.0)) return 1e30;
+    float s = C * sin(dl), r = 1.0 / u, R = r * sqrt(max(1.0 - s * s, 0.0));
+    return r * s - ((R >= ro.x && R <= ro.y) ? hgtAt(R) : 0.0);
+}
+bool sfPiece(vec4 mA, vec4 mB, bool herm, float lo, float hi, int n, vec2 pw, float C, vec2 ro, out float dl) {
+    dl = lo;
+    float a = hi, fa = sfF(mA, mB, herm, a, C, ro);
+    for (int j = 1; j <= 8; j++) {
+        if (j > n) break;
+        float b = hi - (hi - lo) * float(j) / float(n), fb = 1.0;
+        for (int q = 0; q < 2; q++)
+            if (fb >= 0.0 && pw[q] > b && pw[q] < a) { float fp = sfF(mA, mB, herm, pw[q], C, ro); if (fp < 0.0) { b = pw[q]; fb = fp; } else { a = pw[q]; fa = fp; } }
+        if (fb >= 0.0) fb = sfF(mA, mB, herm, b, C, ro);
+        if (fb < 0.0) {
+            float x = b, fx = fb;
+            for (int it = 0; it < 6; it++) { float m = 0.5 * (x + a), fm = sfF(mA, mB, herm, m, C, ro); if (fm < 0.0) { x = m; fx = fm; } else { a = m; fa = fm; } }
+            dl = (fa < 1e29 && fa - fx > 0.0) ? x + (a - x) * (-fx) / (fa - fx) : x;
+            return true;
+        }
+        a = b; fa = fb;
+    }
+    return false;
+}
+// the first root from the far end hi within [lo, hi]: only the parts the slab can be reached from (C sin(delta) <= uHgtC: delta <= a or >= pi - a), the far one first
+bool sfRoot(vec4 mA, vec4 mB, bool herm, float lo, float hi, int n, float C, vec2 ro, out float dl) {
+    dl = lo;
+    vec2 pw = vec2(-1.0);
+    float uw = 1.0 / (0.98 * ro.y);
+    if (herm && mB.x < uw && mB.y < 0.0) pw.x = mA.w - (uw - mB.x) / -mB.y;
+    if (mA.y < uw && mA.z > 0.0) pw.y = mA.x + (uw - mA.y) / mA.z;
+    float a = C > uHgtC ? asin(uHgtC / C) : 3.14159265;
+    if (a >= 1.5707963) return sfPiece(mA, mB, herm, lo, hi, n, pw, C, ro, dl);
+    float fl = max(lo, 3.14159265 - a), nh = min(hi, a), Lf = max(hi - fl, 0.0), Ln = max(nh - lo, 0.0);   // (the steps shared by length, at least 2 each)
+    bool both = Lf > 0.0 && Ln > 0.0;
+    int nf = both ? max(2, int(floor(float(n) * Lf / (Lf + Ln) + 0.5))) : n, nn = both ? max(2, n - nf) : n;
+    if (Lf > 0.0 && sfPiece(mA, mB, herm, fl, hi, nf, pw, C, ro, dl)) return true;
+    return Ln > 0.0 && sfPiece(mA, mB, herm, lo, nh, nn, pw, C, ro, dl);
+}
+)";
+
 // 0.72.0: kLensFS = kLensHeadPart + kGasPart + kLensMainPart (render/vk_blackhole.cpp; tests/check_shaders.py ASSEMBLED). The moving gas (uGas 1): each
 // crossing's swept angle psi_k gives its place n = (sin psi dn, cos psi) on the view frame (towards the camera = z), its phi = atan(n.uGasE2, n.uGasE1)
 // (uGasE1, uGasE2: the sky frame's x and y on the view frame: phi as the spinning hole's), and its light's travel time t from the processor's table uDTt
@@ -801,6 +872,27 @@ float hgtAt(float r) {                                // disc.h HeightTable::at
     float a = texelFetch(uHgt, ivec2(i, 0), 0).r, b = texelFetch(uHgt, ivec2(i + 1, 0), 0).r;
     return a + (q - float(i)) * (b - a);
 }
+// 0.99.7 (disc.cpp discRayTable's surf, disc.h THE SURFACE'S ROOT): the surface's first root for the crossing at swept angle pk (delta = pk - psi), between
+// the near end pN (0: the crossing, u and du/ddelta there; or the ray's end: THE LAST STRETCH) and the far end (k 0: the camera; else the crossing
+// before): u of the hit's R and its psi (unchanged where there is none)
+bool lensSurf(int row0, vec4 wr, float P, int k, float pk, float pN, float uN, float dN, float Cn, inout float u, inout float psi) {
+    float dE = 0.0, pE = k == 0 ? pk : PI, d1 = 0.0, d2 = 0.0;
+    if (!(pE > pN)) return false;
+    float uE = uLookD(row0, wr, pk - pE, P, dE);
+    if (!(uE > 0.0)) return false;
+    vec4 mA = vec4(pN, uN, dN, pE), mB = vec4(uE, -dE, 0.0, 0.0);
+    if (!sfRoot(mA, mB, true, pN, pE, 8, Cn, uDR.zw, d1)) return false;
+    float u1 = uLook(row0, wr, pk - d1, P);
+    if (!(u1 > 0.0)) return false;
+    mB.zw = vec2(u1 - sfU(mA, mB, true, d1), d1);   // (the model through the exact point, the root within a step of it)
+    float w = (pE - pN) / 8.0;
+    if (!sfRoot(mA, mB, true, max(d1 - w, pN), min(d1 + w, pE), 2, Cn, uDR.zw, d2) || abs(d2 - d1) <= 2e-4) d2 = d1;   // (kSurfKeep)
+    float u2 = d2 == d1 ? u1 : uLook(row0, wr, pk - d2, P);
+    if (!(u2 > 0.0)) return false;
+    float sl = Cn * sin(d2);
+    u = u2 / sqrt(max(1.0 - sl * sl, 1e-30)); psi = pk - d2;
+    return true;
+}
 uniform float uAll;                                   // 0.58.0: 0 the eye's light; > 0 All light, 1 / T_sun (blackhole/disc.h allLightLinear)
 vec3 allLight(vec3 c, float s, float T) {             // the eye's colour c (times s) of a black body at T scaled so its luminance is (T / T_sun)^4 (times s);
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722)), q = T * uAll;   // called only when uAll > 0 (the eye's picture keeps 0.57's operations)
@@ -873,41 +965,33 @@ void main() {
     if (phi0 <= 0.0) phi0 += PI;
     float rk[4];
     vec4 tk = vec4(-1.0), pk = vec4(0.0);
-    float Cn = length(vec2(A, B));                       // 0.79.0: |z| = r Cn sin(delta) a swept angle delta before a crossing (disc.h surfaceStep)
+    float Cn = length(vec2(A, B));                       // 0.79.0: |z| = r Cn sin(delta) a swept angle delta before a crossing (disc.h)
+    bool onB = false;
     for (int k = 0; k < 4; k++) {
         float phi = phi0 + float(k) * PI, rr = 1e9, psi = phi;
-        if (phi <= P && th <= PI) {
-            float du = 0.0;
-            float u = uLookD(row0, wr, phi, P, du);
-            bool ok = true;
-            if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0) {   // the surface (orders 0 and 1: the thin rings beyond stay at the plane)
-                float rk0 = 1.0 / u, drk = -du / (u * u), sMax = sin(0.5);
-                float delta = asin(min(hgtAt(clamp(rk0, uDR.z, uDR.w)) / (rk0 * Cn), sMax));
-                for (int it = 0; it < 4; it++) {
-                    float rl = rk0 - drk * delta, zl = rl * Cn * sin(delta), Rl = sqrt(max(rl * rl - zl * zl, 0.0));
-                    delta = asin(min(hgtAt(Rl) / (max(rl, 1e-9) * Cn), sMax));
-                }
-                for (int it = 0; it < 2; it++) {
-                    if (!(delta > 0.0) || !ok) break;
-                    float u2 = uLook(row0, wr, phi - delta, P);
-                    if (!(u2 > 0.0)) { ok = false; break; }
-                    float rl = 1.0 / u2, zl = rl * Cn * sin(delta), Rl = sqrt(max(rl * rl - zl * zl, 0.0));
-                    delta = asin(min(hgtAt(Rl) / (rl * Cn), sMax));
-                }
-                if (ok && delta > 0.0) {
-                    float u2 = uLook(row0, wr, phi - delta, P);
-                    if (!(u2 > 0.0)) ok = false;
-                    else { float rl = 1.0 / u2, zl = rl * Cn * sin(delta); u = 1.0 / sqrt(max(rl * rl - zl * zl, 1e-30)); psi = phi - delta; }
-                }
+        bool cross = phi <= P && th <= PI;
+        // 0.99.7, THE LAST STRETCH (disc.cpp discRayTable): the first order past the ray's end, below 2, with no crossing on the disc before it
+        bool last = !cross && th <= PI && uHgtR.w > 0.5 && k < 2 && !onB && Cn > 0.0 && (k == 0 || phi - PI <= P);
+        if (cross || last) {
+            float du = 0.0, u = 0.0;
+            if (cross) {
+                u = uLookD(row0, wr, phi, P, du);
+                bool whole = k == 1 && rk[0] * 0.75 >= uDR.z && rk[0] * 1.25 <= uDR.w;   // (as kKerrSkyFS: order 0 covers the pixel whole)
+                if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0 && !whole) lensSurf(row0, wr, P, k, phi, 0.0, u, -du, Cn, u, psi);   // the surface (orders 0 and 1)
+            } else {
+                float uN = uLookD(row0, wr, P, P, du);
+                if (!lensSurf(row0, wr, P, k, phi, phi - P, max(uN, 0.0), -du, Cn, u, psi)) u = 0.0;
             }
-            if (ok && u > 0.0) rr = 1.0 / u;
+            if (u > 0.0) rr = 1.0 / u;
             vec3 nk = vec3(sin(psi) * dn, cos(psi));
             pk[k] = atan(dot(nk, uGasE2), dot(nk, uGasE1));
             tk[k] = uGas == 1 ? tLook(row0, wr, psi, P) : -1.0;
         }
         rk[k] = rr;
+        onB = onB || (rr >= uDR.z && rr <= uDR.w);
     }
-    float fw[4] = float[4](fwidth(rk[0]), fwidth(rk[1]), fwidth(rk[2]), fwidth(rk[3]));
+    vec4 cw = covW(vec4(rk[0], rk[1], rk[2], rk[3]));   // 0.99.7 (kSurfRootPart covW)
+    float fw[4] = float[4](cw.x, cw.y, cw.z, cw.w);
     vec4 pdx = dFdx(pk), pdy = dFdy(pk);                 // 0.72.0: the footprint in phi (a whole turn between neighbours taken off)
     pdx -= 2.0 * PI * floor(pdx / (2.0 * PI) + 0.5); pdy -= 2.0 * PI * floor(pdy / (2.0 * PI) + 0.5);
     vec4 fph = 0.3 * (abs(pdx) + abs(pdy));
@@ -1150,18 +1234,19 @@ void main() {
     if (x <= 0.0) tableAt(1, -x, pe, chi, A, B, Cs);
     float rk[4];
     for (int k = 0; k < 4; k++) rk[k] = (B[k] > 0.0 && th <= PI) ? 1.0 / B[k] : 1e9;
-    // 0.95.0: the disc's surface on the line through each of the first two crossings (blackhole/spin_sky.cpp spinDisc, disc.h surfaceStep): R at |z| = h(R)
+    // 0.95.0: the disc's surface on the line through each of the first two crossings (blackhole/spin_sky.cpp spinDisc): R at |z| = h(R). 0.99.7: the
+    // first root on the line (disc.h THE SURFACE'S ROOT, range kSurfLineEnd 1.2), not 0.95.0's fixed-point steps
     for (int k = 0; k < 2; k++) {
         if (!(uHgtR.w > 0.5 && Cs.z > 0.0 && rk[k] < 1e8)) continue;
-        float rk0 = rk[k], drk = Cs[k], sM = sin(0.5);
-        float d = asin(min(hgtAt(clamp(rk0, uDR.x, uDR.y)) / (rk0 * Cs.z), sM));
-        for (int it = 0; it < 4; it++) {
-            float rl = rk0 - drk * d, zl = rl * Cs.z * sin(d), Rl = sqrt(max(rl * rl - zl * zl, 0.0));
-            d = asin(min(hgtAt(Rl) / (max(rl, 1e-9) * Cs.z), sM));
+        vec4 mA = vec4(0.0, 1.0 / rk[k], Cs[k] / (rk[k] * rk[k]), 1.2), mB = vec4(0.0);
+        float d = 0.0;
+        if (sfRoot(mA, mB, false, 0.0, 1.2, 8, Cs.z, uDR.xy, d)) {
+            float ul = sfU(mA, mB, false, d), sl = Cs.z * sin(d);
+            if (ul > 0.0) rk[k] = sqrt(max(1.0 - sl * sl, 0.0)) / ul;
         }
-        if (d > 0.0) { float rl = rk0 - drk * d, zl = rl * Cs.z * sin(d); rk[k] = sqrt(max(rl * rl - zl * zl, 0.0)); }
     }
-    float fw[4] = float[4](fwidth(rk[0]), fwidth(rk[1]), fwidth(rk[2]), fwidth(rk[3]));
+    vec4 cw = covW(vec4(rk[0], rk[1], rk[2], rk[3]));   // 0.99.7 (kSurfRootPart covW)
+    float fw[4] = float[4](cw.x, cw.y, cw.z, cw.w);
     float b = A.w;
     if (uDebug == 2) {
         for (int k = 0; k < 4; k++)
@@ -2536,18 +2621,24 @@ SkyRay traceRay(vec3 look) {
     bool bad = false;
     // 0.95.0, the disc's surface (kerr_closed.cpp surfaceHitMino): per crossing c < 2 its phi, whether it is still followed, its Mino time back (dtS) and R.
     // 0.99.1: rS per crossing (4): the crossing's r, then the surface hit's R where there is one (kerr_closed.h gasTimedRadius): its u, and its moving gas
-    float phiS[2]; bool sOn[2]; float rS[4]; float dtS = 0.0, rqS = 1.0, RqS = 1.0;
-    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = 0.0; rS[c + 2] = 0.0; }
+    // 0.99.7 (disc.h THE SURFACE'S ROOT): per search c its model (sA, sB: kSurfRootPart), its Mino time base (sT: the crossing's, or tau_v of THE LAST
+    // STRETCH: sLast), the exact r at its root (rq1); sl0 crossing 0's du/dphi; sMv: the second stage moved the root (else no second exact value)
+    // amS, tS: the radial amplitude and the Mino time at the exact point taken (the moving gas's radial part, below)
+    float phiS[2]; bool sOn[2]; float rS[4]; vec4 sA[2]; vec4 sB[2]; float sT[2]; float rq1[2]; bool sLast[2]; float amS[2]; float tS[2];
+    float dtS = 0.0, sl0 = 0.0;
+    bool sMv = false;
+    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = 0.0; rS[c + 2] = 0.0; sA[c] = vec4(0.0); sB[c] = vec4(0.0); sT[c] = 0.0; rq1[c] = 0.0; sLast[c] = false; amS[c] = 0.0; tS[c] = 0.0; }
     bool surfOn = uHgtR.w > 0.5 && !eq0 && !vort && up > 0.0;
-    float Cs = sqrt(max(up, 0.0)), sMaxS = sin(1.2);   // (u+^(1/2); kerr_closed.h kSurfaceMaxSpin)
+    float Cs = sqrt(max(up, 0.0));                    // (u+^(1/2))
     // 0.95.0, THE INTEGRALS BY AMPLITUDE (Part A of 0.95.0): each iteration takes one SET, the integrals of one amplitude, by ONE call of ellFP (one Carlson
     // duplication for its F and up to four R_J: 0.94's one job per integral repeated x, y, z's steps for each), then at most one Jacobi amplitude (amAny).
     //   it 0: the polar start Psi_0 (F, and for a ray to the sky Pi(u+)); 1: the polar complete integrals (K, Pi); 2: the radial K (case (1) only); 3, 4: the
     //   radial amplitude at the camera and at the end (F, and for a ray to the sky Pi of r+ and r-); after 4: the Mino time to the end and the crossings'
     //   times, then the polar end's amplitude; 5: the polar end (Pi, a ray to the sky) and the first crossing's radial amplitude; 6, 7, 8: the other crossings'.
-    //   The disc's surface (0.95.0): 9..12, two for each of the first two crossings: F(phi | u+/u-) of the surface's phi (the Mino time back from the
-    //   crossing, dtau = F / sq), then the radial amplitude at tau_k - dtau (r there); the first of the two starts phi by the fixed-point steps on the line
-    //   through the crossing (disc.h surfaceStep), the second gives the hit (kerr_closed.cpp surfaceHitMino: kSurfaceExactSpin = 1 exact step, then the hit).
+    //   The disc's surface (0.95.0; 0.99.7: disc.h THE SURFACE'S ROOT): 9..12, two for each of the first two crossings (or THE LAST STRETCH, kerr_closed.h):
+    //   F(phi | u+/u-) of the surface's phi (the Mino time back from the crossing, dtau = F / sq), then the radial amplitude at tau_k - dtau (r there); the
+    //   first of the two takes phi from the search on the cubic model (kSurfRootPart sfRoot), the second from the search on the model moved through that
+    //   exact point (kerr_closed.cpp surfaceHitMino; none where the root moved by 2e-4 rad or less).
     //   The moving gas (0.72.0, kerr_closed.cpp phiTimeAt, Radial::timeInts, Polar::Gt), only where a crossing is timed: 13, 14 the polar D(Psi_0), D(pi/2)
     //   (D = (F - E) / m as (Pi - F) / n at n = 0) and, for a ray that ends at the horizon, G_phi's Pi(Psi_0) and the complete Pi; 15 the camera's radial
     //   amplitude and 16..19 each timed crossing's: Pi of the substitution's own n (I1), E (I2), and the two of r+ and r- (I+-; case (3) near r2: E).
@@ -2572,29 +2663,48 @@ SkyRay traceRay(vec3 look) {
             float jj = floor(ps / PI + 0.5), pp = ps - jj * PI;
             es = sin(pp); ec = cos(pp); ek = pk; nJ = 1; en.x = pn; enc.x = pnc;
         } else if (it <= 8) run = false;
-        else if (it <= 12) {                              // the surface of crossing sc, step sst (see above)
-            float rk0 = rx[sc], drk = 0.0;
+        else if (it <= 12) {                              // 0.99.7: the surface of crossing sc (or THE LAST STRETCH), stage sst (see above)
             if (sst == 0) {
-                sOn[sc] = surfOn && sc < nx && rx[sc] > 0.0;
-                if (sOn[sc]) {                            // the fixed-point steps on the line through the crossing (disc.h surfaceStep): dr/dPsi = (dr/dtau) / sq,
-                    float tq = taus[sc];                  // (dr/dtau)^2 = R(r) (GLa (7)) with the ray's sign there (kerr_closed.cpp Radial::sign)
-                    float sgr = (sub == 2 && nuR < 0.0) ? (tq < pref * Fc ? -1.0 : 1.0) : ((sub == 1 && nuR > 0.0) ? (tq < pref * (Kr - Fc) ? 1.0 : -1.0) : nuR);
-                    drk = sgr * sqrt(max(((rk0 * rk0 + A) * rk0 + B) * rk0 + C, 0.0)) / sq;
+                bool onB = false;
+                for (int i = 0; i < 2; i++) if (i < sc) onB = onB || (rS[i] >= uDR.x && rS[i] <= uDR.y);
+                float jv = floor((sq * tau + F0) / (2.0 * Kp)) + 1.0, tv = (2.0 * jv * Kp - F0) / sq;   // (the crossing the ray would make after its end)
+                sLast[sc] = surfOn && sc == nx && !onB && tv > tau;
+                // (the second image's search is skipped where the first covers the pixel whole: R in [rIn / 0.75, 0.8 rOut], where covW's width, at most half of R,
+                // keeps its coverage at 1)
+                bool whole = sc == 1 && sOn[0] && rS[0] * 0.75 >= uDR.x && rS[0] * 1.25 <= uDR.y;
+                sOn[sc] = surfOn && !whole && ((sc < nx && rx[sc] > 0.0) || sLast[sc]);
+                if (sOn[sc]) {                            // the ends: u and du/dphi = (dr/dtau) / (r^2 sq dn(phi)), (dr/dtau)^2 = R(r) (GLa (7))
+                    float pN = 0.0, uN = 0.0, dN = 0.0, pE = PI, uE = 0.0, dE = 0.0;
+                    if (sLast[sc]) {                      // near end: the ray's end (Psi = ps there), phi from tau_v
+                        pN = jv * PI - ps;
+                        float sn = sin(pN), dn = sqrt(max(1.0 - (1.0 - pk) * sn * sn, 1e-30));
+                        if (sky) dN = 1.0 / (sq * dn);   // (u = 0, du/dtau = -1 at infinity)
+                        else { uN = 1.0 / rEnd; dN = -sqrt(max(((rEnd * rEnd + A) * rEnd + B) * rEnd + C, 0.0)) / (rEnd * rEnd * sq * dn); }
+                        sT[sc] = tv; jh[sc] = int(jv);   // (its polar half turn: the moving gas's polar part, below)
+                    } else {                              // near end: the crossing, with the ray's sign of dr/dtau there (kerr_closed.cpp Radial::sign)
+                        float tq = taus[sc], r0 = rx[sc];
+                        float sgr = (sub == 2 && nuR < 0.0) ? (tq < pref * Fc ? -1.0 : 1.0) : ((sub == 1 && nuR > 0.0) ? (tq < pref * (Kr - Fc) ? 1.0 : -1.0) : nuR);
+                        uN = 1.0 / r0; dN = sgr * sqrt(max(((r0 * r0 + A) * r0 + B) * r0 + C, 0.0)) / (sq * r0 * r0);
+                        if (sc == 0) sl0 = dN;
+                        sT[sc] = tq;
+                    }
+                    if (sc == 0) {                        // far end: the camera (phi = j pi - Psi_0), or the crossing before (phi = pi)
+                        pE = (sLast[sc] ? jv : float(jh[0])) * PI - atan(ps0, pc0);   // (Psi_0 from its sine and cosine: asin(ps0) loses 5e-4 rad in single precision near a turning point)
+                        float sn = sin(pE), dn = sqrt(max(1.0 - (1.0 - pk) * sn * sn, 1e-30));
+                        uE = 1.0 / rc; dE = nuR * sqrt(max(((rc * rc + A) * rc + B) * rc + C, 0.0)) / (rc * rc * sq * dn);
+                    } else { uE = 1.0 / rx[0]; dE = sl0; }
+                    sA[sc] = vec4(pN, uN, dN, pE); sB[sc] = vec4(uE, dE, 0.0, 0.0);
+                    float d1 = 0.0;
+                    sOn[sc] = pE > pN && sfRoot(sA[sc], sB[sc], true, pN, pE, 8, Cs, uDR.xy, d1);
+                    phiS[sc] = d1;
                 }
+            } else if (sOn[sc]) {                         // the model through the exact point, the root within a step of it
+                float w = (sA[sc].w - sA[sc].x) / 8.0, d2 = phiS[sc];
+                if (!sfRoot(sA[sc], sB[sc], true, max(phiS[sc] - w, sA[sc].x), min(phiS[sc] + w, sA[sc].w), 2, Cs, uDR.xy, d2)) d2 = phiS[sc];
+                sMv = abs(d2 - phiS[sc]) > 2e-4;            // (kSurfKeep: closer, the first exact point stands)
+                if (sMv) phiS[sc] = d2;
             }
-            if (sOn[sc]) {                                // phi = asin(h(R) / (r u+^(1/2))): step 0, the crossing's r (clamped to the disc) and 4 steps on the
-                float d = 0.0;                            // line; step 1, once at the point the exact step reached (rqS, RqS). (0.95.0: one hgtAt, the size limit)
-                for (int j = 0; j < 5; j++) {
-                    if (sst == 1 && j > 0) break;
-                    bool first = sst == 0 && j == 0;
-                    float rl = sst == 1 ? rqS : rk0 - drk * d, zl = rl * Cs * sin(d), Rl = sst == 1 ? RqS : sqrt(max(rl * rl - zl * zl, 0.0));
-                    float Rq = first ? clamp(rk0, uDR.x, uDR.y) : Rl, den = first ? rk0 : (sst == 1 ? rqS : max(rl, 1e-9));
-                    d = asin(min(hgtAt(Rq) / (den * Cs), sst == 0 ? sin(0.5) : sMaxS));
-                }
-                phiS[sc] = d;
-                sOn[sc] = d > 0.0;
-            }
-            run = sOn[sc]; ek = pk; es = sin(phiS[sc]); ec = cos(phiS[sc]);
+            run = sOn[sc] && (sst == 0 || sMv); ek = pk; es = sin(phiS[sc]); ec = cos(phiS[sc]);
         } else if (it <= 14) {
             run = tUse; ek = pk; es = it == 13 ? ps0 : 1.0; ec = it == 13 ? pc0 : 0.0;
             nJ = 1; eD.x = true;
@@ -2617,7 +2727,7 @@ SkyRay traceRay(vec3 look) {
         else if (it == 3) { Fc = F; Pc = P.xy; }
         else if (it == 4) Fe = F;
         else if (it == 5) Gend = P.x;
-        else if (it <= 12 && it >= 9 && run) { dtS = F / sq; if (!(dtS > 0.0 && dtS < taus[sc])) sOn[sc] = false; }
+        else if (it <= 12 && it >= 9 && run) dtS = F / sq;   // (0.99.7: the root lies between the ends: never behind the camera, no fall back to the plane)
         else if (it == 13) { D0 = P.x; if (!sky && !noG) G0 = P.y; }
         else if (it == 14) { Dh = P.x; if (!sky && !noG) PiFull = P.y; }
         if (it == 4) {
@@ -2637,10 +2747,10 @@ SkyRay traceRay(vec3 look) {
             }
         }
         // the amplitude (one a set): after set 4 the polar end's, after sets 5..8 the crossings', after the surface's sets the radius at tau_k - dtau
-        bool srf = it >= 9 && it <= 12 && sOn[sc];
+        bool srf = it >= 9 && it <= 12 && run;
         if ((it >= 4 && it <= 8 && (it == 4 || it - 5 < nx)) || srf) {
             bool pol = it == 4;
-            float tq = srf ? taus[sc] - dtS : (pol ? 0.0 : taus[it - 5]);
+            float tq = srf ? clamp(sT[sc] - dtS, 0.0, tau) : (pol ? 0.0 : taus[it - 5]);
             float uu = pol ? sq * tau + F0 : (sub == 4 ? nuR * tq / pref + Fc : tq / pref + nuR * Fc);
             float am = amAny(uu, pol ? pk : rk);
             if (pol) ps = eq0 ? 0.0 : am;
@@ -2651,16 +2761,20 @@ SkyRay traceRay(vec3 look) {
                 else { float s2 = sin(am) * sin(am); rr = sub == 1 ? (r2 * r31 - r1 * r32 * s2) / (r31 - r32 * s2) : (r4 * r31 - r3 * r41 * s2) / (r31 - r41 * s2); }
                 if (!srf) { amc[it - 5] = am; rx[it - 5] = rr; rS[it - 5] = rr; }
                 else if (!(rr > 0.0)) sOn[sc] = false;
-                else {                                    // (kerr_closed.cpp surfaceHitMino: |z| = r u+^(1/2) sin phi; the next phi, or the hit)
-                    float zz = rr * Cs * sin(phiS[sc]), Rr = sqrt(max(rr * rr - zz * zz, 0.0));
-                    if (sst == 1) rS[sc] = Rr;
-                    else { rqS = rr; RqS = Rr; }           // (the next phi at the start of step 1)
+                else {                                    // (kerr_closed.cpp surfaceHitMino: the exact r at the root; stage 0 moves the model through it)
+                    if (sst == 0) sB[sc].zw = vec2(1.0 / rr - sfU(sA[sc], sB[sc], true, phiS[sc]), phiS[sc]);
+                    rq1[sc] = rr; amS[sc] = am; tS[sc] = tq;
                 }
             }
         }
+        if ((it == 10 || it == 12) && sOn[sc]) { float sz = Cs * sin(phiS[sc]); rS[sc] = rq1[sc] * sqrt(max(1.0 - sz * sz, 0.0)); }   // (the hit's R)
         // 0.99.1: timed by rS after the surface's sets (0.99.0: at it 8 by the plane crossing's r: a grazing ray whose surface hit is on the disc but whose
         // crossing is outside uTimeR kept the still disc's light, a flat strip near the disc's edges)
-        if (it == 12) { for (int i = 0; i < 4; i++) { tOn[i] = i < nx && rx[i] > 0.0 && rS[i] >= uTimeR.x && rS[i] <= uTimeR.y; tUse = tUse || tOn[i]; }
+        // 0.99.7: a surface hit is timed with the radial part at the hit (its amplitude and Mino time) and the polar part at its crossing (Psi = j pi; THE
+        // LAST STRETCH's: the crossing the ray would make after its end). 0.99.1 to 0.99.6 took both at the crossing. A ray whose crossing is far beyond
+        // its hit (r 6e7 M at a hit 1306 M out, PLBHSKYGRAZE) is a last stretch in single precision, and was left untimed
+        if (it == 12) for (int i = 0; i < 2; i++) if (sOn[i]) { amc[i] = amS[i]; taus[i] = tS[i]; }
+        if (it == 12) { for (int i = 0; i < 4; i++) { tOn[i] = ((i < nx && rx[i] > 0.0) || (i < 2 && sLast[i] && sOn[i])) && rS[i] >= uTimeR.x && rS[i] <= uTimeR.y; tUse = tUse || tOn[i]; }
                         if (!tUse) break; }
         bool ipSet = (it == 3 || it == 4) && sky && sub != 1;   // 0.95.0: also the camera's and the end's I+- of a ray to the sky (sets 3, 4: P = (Pi of r+, of r-))
         if (!ipSet && (it < 15 || !run)) continue;               // (one copy of the formulas: the size limit, tests/check_shaders.py)
@@ -2741,7 +2855,7 @@ SkyRay traceRay(vec3 look) {
     mu = clamp(mu, -1.0, 1.0);
     vec4 u = vec4(0.0);
     int nCross = 0;
-    for (int i = 0; i < 4; i++) if (i < nx && rx[i] > 0.0 && nCross == i) { u[i] = 1.0 / rS[i]; nCross++; }   // (0.95.0: R at the surface)
+    for (int i = 0; i < 4; i++) if (((i < nx && rx[i] > 0.0) || (i < 2 && sLast[i] && sOn[i] && rS[i] > 0.0)) && nCross == i) { u[i] = 1.0 / rS[i]; nCross++; }   // (0.95.0: R at the surface; 0.99.7: THE LAST STRETCH's hit after the crossings)
     if (sky) {
         float Ip = ipC[1] + sg * ipC[0], Im = imC[1] + sg * imC[0];   // (the camera's and the end's, sets 3 and 4)
         float Iphi = 2.0 * a / (rp - rm) * ((rp - a * lam * 0.5) * Ip - (rm - a * lam * 0.5) * Im);
@@ -2985,7 +3099,7 @@ void main() {
     if (skyEnd && xpx < 0.0) xpx = -xpx;
     vec4 rk = vec4(1e9);
     for (int k = 0; k < 4; k++) rk[k] = (R.u[k] > 0.0 && th <= PI && R.kind != 0) ? 1.0 / R.u[k] : 1e9;
-    vec4 fw = fwidth(rk);
+    vec4 fw = covW(rk);                                  // 0.99.7 (kSurfRootPart covW: not fwidth)
     vec4 pdx = dFdx(R.ph), pdy = dFdy(R.ph);              // 0.72.0: the footprint in phi (a whole turn between neighbours taken off)
     pdx -= 2.0 * PI * floor(pdx / (2.0 * PI) + 0.5); pdy -= 2.0 * PI * floor(pdy / (2.0 * PI) + 0.5);
     vec4 fph = 0.3 * (abs(pdx) + abs(pdy));

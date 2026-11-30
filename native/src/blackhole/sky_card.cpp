@@ -451,7 +451,7 @@ void skyCompareHook(render::Renderer2D& R) {
         g.rIn = c.rIn; g.rOut = c.rOut; g.height = &ht;
         render::Renderer2D::LensSky L = skyProbeLens(c);
         L.hgt = &ht.h;
-        L.hgtR[0] = static_cast<float>(ht.ln0); L.hgtR[1] = static_cast<float>(ht.dln); L.hgtR[2] = static_cast<float>(ht.h.size()); L.hgtR[3] = 1;
+        L.hgtR[0] = static_cast<float>(ht.ln0); L.hgtR[1] = static_cast<float>(ht.dln); L.hgtR[2] = static_cast<float>(ht.h.size()); L.hgtR[3] = 1; L.hgtC = static_cast<float>(ht.cosMax);
         L.hgtVersion = 0x991u;                                                // (even: never a lab table's, blackhole_view.cpp heightFields sets the low bit)
         std::vector<float> probe;
         R.skyProbe(L, c.w, c.h, false, &probe);

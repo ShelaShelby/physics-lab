@@ -737,6 +737,7 @@ void VkBlackHole::lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     gasUniforms(u, L);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.79.0: the surface (no table on the card: the plane)
     u.f("uHgtR", hr, 4);
+    u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
     const float rr[4] = {static_cast<float>(L.retLog0), static_cast<float>(L.retDl), static_cast<float>(L.retN), ret_.img && L.retF ? 1.0f : 0.0f};   // 0.87.0
     u.f("uRetR", rr, 4);
     i1("uGasFoot", L.gasNoFoot ? 0 : 1);
@@ -809,6 +810,7 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     i1("uRaw", raw ? 1 : 0);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt && kC_.img && L.kC ? L.hgtR[3] : 0.0f};   // 0.95.0: the surface (none on the card: the plane)
     u.f("uHgtR", hr, 4);
+    u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
     VkDraw2D* d2 = c_->draw2d();
     const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
     draw(cb, p, variant, {{"uTex", sky, d2 ? d2->mapSampler() : VK_NULL_HANDLE}, {"uKA", kA_.view, nearest_}, {"uKB", kB_.view, nearest_}, {"uKE", kE_.view, nearest_},
@@ -860,6 +862,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     gasUniforms(u, L);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.95.0: the surface (none on the card: the plane)
     u.f("uHgtR", hr, 4);
+    u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
     VkDraw2D* d2 = c_->draw2d();
     const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
     draw(cb, p, variant, {{"uTex", sky, d2 ? d2->mapSampler() : VK_NULL_HANDLE}, {"uDC", discC_.view, nearest_}, {"uDF", kF_.view, nearest_},

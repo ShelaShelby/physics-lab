@@ -4406,14 +4406,22 @@ static void testCarlsonStop095() {
 // Spin 0 through the new code: at a = 0 the closed forms' surface R against 0.94.1's (disc.h discRayTable through lab.h discPixelG, the DiscTable lookup),
 // within the same 0.5 px at the same share of pixels: the paths differ (the closed forms against the spin-0 table's cubic), so not to the bit.
 static void testSpinSurface095() {
-    struct Vw { const char* name; double a, dist, aboveDeg, fov; };   // aboveDeg > 0 above the plane, < 0 below; 0: grazing (the camera rule's limit, above)
+    // aboveDeg > 0 above the plane, < 0 below; 0: grazing (the camera rule's limit, above); 1000: the camera rule's limit below. feed 0: the preset's
+    struct Vw { const char* name; double a, dist, aboveDeg, fov, feed = 0, mass = 0; };
+    // 0.99.7: the owner's views of 0.99.6 (Radeon RX 9060 XT): the feeding rate at 30 % of the Eddington limit (kThinMax, the thickest disc the lab draws),
+    // 100 billion Suns, spin 0.36: close grazing above the surface, edge on from farther out (the camera rule's limit at 100 GM/c^2), close below the
+    // surface; and grazing at spins 0 and 0.99. 0.99.6 folded, fell back to the plane and left holes there
     for (const Vw& w : {Vw{"spin 0, far above", 0, 50, 10, 45}, Vw{"spin 0, near above", 0, 20, 5, 90}, Vw{"near above", 0.5, 12, 8, 90}, Vw{"far above", 0.9, 50, 10, 45},
-                        Vw{"below", 0.9, 20, -12, 90}, Vw{"near above", 0.99, 8, 10, 120}, Vw{"far below", 0.99, 40, -6, 60}, Vw{"grazing", 0.99, 20, 0, 90}}) {
+                        Vw{"below", 0.9, 20, -12, 90}, Vw{"near above", 0.99, 8, 10, 120}, Vw{"far below", 0.99, 40, -6, 60}, Vw{"grazing", 0.99, 20, 0, 90},
+                        Vw{"30 % grazing", 0.36, 15, 0, 90, kThinMax, 1e11}, Vw{"30 % edge on", 0.36, 100, 0, 30, kThinMax, 1e11},
+                        Vw{"30 % below", 0.36, 15, 1000, 90, kThinMax, 1e11}, Vw{"30 % grazing", 0, 15, 0, 90, kThinMax, 1e11},
+                        Vw{"30 % grazing", 0.99, 15, 0, 90, kThinMax, 1e11}}) {
         if (const char* only = std::getenv("PL_SURFVIEW")) if (std::string(w.name) != only || (std::getenv("PL_SURFSPIN") && std::atof(std::getenv("PL_SURFSPIN")) != w.a)) continue;   // (by hand: one view)
         Settings s = settingsDefaults();
         applyPreset(s, kFeedingKey);
         setSpin(s, w.a); setDistance(s, w.dist); setFov(s, w.fov);
-        s.pitch = w.aboveDeg == 0 ? camDiscPitch(s, w.dist, 1) : (90 - w.aboveDeg) * kPi / 180;
+        if (w.feed > 0) { setFeed(s, w.feed); setMass(s, w.mass); }
+        s.pitch = w.aboveDeg == 0 ? camDiscPitch(s, w.dist, 1) : (w.aboveDeg == 1000 ? camDiscPitch(s, w.dist, -1) : (90 - w.aboveDeg) * kPi / 180);
         const int W = 480, H = 300;
         const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
         DiscGeom g;
@@ -4497,7 +4505,7 @@ static void testSpinSurface095() {
             }
             return o;
         };
-        long disc = 0, within = 0, oneSided = 0, tabN = 0, tabWithin = 0;
+        long disc = 0, within = 0, oneSided = 0, tabN = 0, tabWithin = 0, inner = 0, innerMiss = 0, innerJump = 0;
         double worst = 0;
         const DiscTable* T = a == 0 ? new DiscTable(s.dist) : nullptr;
         for (int j = 0; j < H; j += 8)
@@ -4506,12 +4514,23 @@ static void testSpinSurface095() {
                 const Hit q = closed(X, Y), r0 = ref(X, Y);
                 if (!r0.ok && !q.ok) continue;
                 disc++;
+                // 0.99.7: inside the integrator's silhouette (its surface met at the pixel and 1 px to either side each way): no pixel without the disc (0.99.6's
+                // slits and holes) and none off by more than 2 px (its folds and seams). Limits fixed before looking: no miss, at most 1 in 1000 over 2 px
+                bool in = r0.ok;
+                for (int nb = 0; nb < 4 && in; nb++) in = ref(X + (nb == 0 ? -1 : nb == 1 ? 1 : 0), Y + (nb == 2 ? -1 : nb == 3 ? 1 : 0)).ok;
+                if (in) { inner++; if (!q.ok) innerMiss++; }
+                if (in && !q.ok && std::getenv("PL_SURFDBG")) {
+                    Vec3 look; lookOf(X, Y, look);
+                    const ClosedEnd e = traceClosed(a, cam, look, kClosedCross, false, &g);
+                    std::printf("SURFMISS %s a=%g %g %g refR %g kind %d nCross %d r0 %g uS0 %g r1 %g uS1 %g\n", w.name, a, X, Y, r0.R, int(e.kind), e.nCross, e.nCross > 0 ? 1 / e.u[0] : 0.0, e.uS[0], e.nCross > 1 ? 1 / e.u[1] : 0.0, e.uS[1]);
+                }
                 if (r0.ok != q.ok) { oneSided++; continue; }
                 const Hit rx0 = closed(X - 0.5, Y), rx1 = closed(X + 0.5, Y), ry0 = closed(X, Y - 0.5), ry1 = closed(X, Y + 0.5);   // (the gradient's scale only)
-                if (!(rx0.ok && rx1.ok && ry0.ok && ry1.ok)) { within++; continue; }   // (at an edge of the image: the coverage's business)
+                if (!(rx0.ok && rx1.ok && ry0.ok && ry1.ok)) { within++; if (in && std::fabs(q.R - r0.R) > 0.05 * r0.R) innerJump++; continue; }   // (at an edge of the image: the coverage's business; 0.99.7: inside the integrator's silhouette a closed form's edge is a jump unless its R is within 5 % of the integrator's)
                 const double gR = std::hypot(rx1.R - rx0.R, ry1.R - ry0.R), gA = std::hypot(std::remainder(rx1.az - rx0.az, 2 * kPi), std::remainder(ry1.az - ry0.az, 2 * kPi));
                 const double e = std::max(gR > 0 ? std::fabs(q.R - r0.R) / gR : 0.0, gA > 0 ? std::fabs(std::remainder(q.az - r0.az, 2 * kPi)) / gA : 0.0);
                 worst = std::max(worst, e);
+                if (in && e > 2) innerJump++;
                 if (e <= 0.5) within++;
                 else if (std::getenv("PL_SURFDBG")) std::printf("SURFDBG %s a=%g %g %g R %g ref %g az %g ref %g gR %g gA %g e %g\n", w.name, a, X, Y, q.R, r0.R, q.az, r0.az, gR, gA, e);
                 if (T) {                                                    // spin 0: against 0.94.1's surface (the table's), R in pixels
@@ -4521,12 +4540,13 @@ static void testSpinSurface095() {
             }
         delete T;
         const long cmp = disc - oneSided;
-        const bool ok = disc > 200 && within >= 0.99 * static_cast<double>(cmp) && oneSided <= 0.01 * static_cast<double>(disc) && (a > 0 || (tabN > 200 && tabWithin >= 0.99 * static_cast<double>(tabN)));
-        std::printf("spin surface 095: %s, spin %g, %g M, %g deg: %ld of %ld within 0.5 px (worst %.3f px), %ld one-sided, spin-0 table %ld of %ld\n", w.name, a, w.dist,
-                    w.aboveDeg, within, cmp, worst, oneSided, tabWithin, tabN);
+        const bool ok = disc > 200 && within >= 0.99 * static_cast<double>(cmp) && oneSided <= 0.01 * static_cast<double>(disc) && (a > 0 || (tabN > 200 && tabWithin >= 0.99 * static_cast<double>(tabN))) &&
+                        innerMiss == 0 && innerJump <= 0.001 * static_cast<double>(inner);
+        std::printf("spin surface 095: %s, spin %g, %g M, %g deg: %ld of %ld within 0.5 px (worst %.3f px), %ld one-sided, spin-0 table %ld of %ld, inside %ld: %ld missed, %ld over 2 px\n", w.name, a, w.dist,
+                    w.aboveDeg, within, cmp, worst, oneSided, tabWithin, tabN, inner, innerMiss, innerJump);
         check(ok, std::string("spin surface (") + w.name + ", spin " + f(a) + ", " + f(w.dist) + " M, " + f(w.aboveDeg) + " degrees): " + f(static_cast<double>(within)) + " of " +
                   f(static_cast<double>(cmp)) + " disc pixels within 0.5 px of the integrator's surface (worst " + f(worst) + " px), " + f(static_cast<double>(oneSided)) +
-                  " seen on the disc by one side only" + (a == 0 ? ", against 0.94.1's spin-0 surface " + f(static_cast<double>(tabWithin)) + " of " + f(static_cast<double>(tabN)) : std::string()));
+                  " seen on the disc by one side only, inside the silhouette " + f(static_cast<double>(innerMiss)) + " missed and " + f(static_cast<double>(innerJump)) + " of " + f(static_cast<double>(inner)) + " over 2 px" + (a == 0 ? ", against 0.94.1's spin-0 surface " + f(static_cast<double>(tabWithin)) + " of " + f(static_cast<double>(tabN)) : std::string()));
     }
 }
 

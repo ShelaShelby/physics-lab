@@ -157,7 +157,8 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "(Broderick and Loeb 2006; GRAVITY Collaboration 2018; Wielgus et al. 2022): its place, size and brightness are the lab's choices, and it keeps its "
           "shape as in that model, where real gas would shear it into an arc. Its size is measured along the disc's middle plane, also where the disc is drawn "
           "thick (the model's spot sits in that plane; up at the thick surface it would be a little dimmer), and round a spinning hole the gas's place and time "
-          "are those where the light crosses the middle plane, a few GM/c² of travel from the surface. The streaks follow computer simulations of magnetised discs: magnetic "
+          "come from the light's path in two parts: the part that depends on its distance from the hole is taken where it meets the surface, the part that "
+          "depends on its angle from the spin axis where it crosses the middle plane, a few GM/c² of travel away. The streaks follow computer simulations of magnetised discs: magnetic "
           "turbulence makes long thin filaments, tilted about 15° from the orbit and trailing (Guan et al. 2009), about 25° long (Schnittman, Krolik and Hawley 2006) "
           "and 0.18 of that across (Guan et al.); the lab draws them as a random field with that shape (Lee and Gammie 2021), renewed every 0.3 of an orbit "
           "(Schnittman et al.). Where each streak is, is drawn at random; their strength is set so that the ring from 6 to 10 GM/c² flickers by the 43.8 % of "
@@ -170,10 +171,12 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "stops making heat, instead of ending at a sharp line. Limits: one zone in height; the surface drawn opaque at h; the gas at the surface moving as in the "
           "plane; its darkening towards the edge taken against the plane, not the tilted surface; no light from inside the innermost orbit (simulations put about 4 % of the light there). Round a spinning "
           "hole the thickness takes the spin's own term in the hole's pull (Abramowicz and Fragile 2013, eq. 92, the form that gives their vertical "
-          "frequency, eq. 40). There each ray's meeting with the surface is found from its exact path in closed form near where it crosses the plane "
-          "(Gralla and Lupsasca 2020); its colour is worked out at the distance from the axis where it meets the surface. The direct image and the one of the "
-          "disc's underside meet the surface; the thin rings of light that circled the hole more than once are drawn where they cross the plane, at every spin. "
-          "A ray that grazes the surface without crossing the plane near it is not drawn on it.") +
+          "frequency, eq. 40). There each ray's first meeting with the surface on its way back from the camera is found from its exact path in closed form "
+          "(Gralla and Lupsasca 2020), also where it skims the surface without crossing the plane; its colour is worked out at the distance from the axis "
+          "where it meets the surface. The direct image and the one of the disc's underside meet the surface; the thin rings of light that circled the hole "
+          "more than once are drawn where they cross the plane, at every spin. Where the card falls back to its table of light paths (a graphics card that "
+          "cannot run the per-pixel picture), the surface is found on a straight line through each crossing instead, so close to a thick disc its edges show "
+          "in steps.") +
         p("<b>Two opacities, each from its own source.</b> The Eddington limit (the feeding rate's yardstick) uses the electron-scattering opacity " +
           fmt::precision(blackhole::kKappaEs * 10, 2) + " cm²/g, the value Yuan and Narayan 2014 give as the usual one: it is that of ionised pure hydrogen, "
           "σ_T / m_p = " + fmt::precision(kappaHydrogen() * 10, 4) + " cm²/g (CODATA 2022), rounded. The thickness uses Zhu et al.'s own " +

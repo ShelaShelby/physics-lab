@@ -315,6 +315,7 @@ public:
         // 0.79.0: the disc's thickness at spin 0 (blackhole/disc.h HeightTable; kLensFS uHgt): its values, (ln r_0, d ln r, count, 1: drawn), a new number for a new table
         const std::vector<float>* hgt = nullptr;
         float hgtR[4] = {0, 1, 0, 0};
+        float hgtC = 1;                              // 0.99.7: the table's bound on |cos theta| inside the slab (disc.h HeightTable::cosMax; kSurfRootPart uHgtC)
         std::uint64_t hgtVersion = 0;
         const std::vector<float>* discTime = nullptr;
         std::uint64_t gasVer = 0;

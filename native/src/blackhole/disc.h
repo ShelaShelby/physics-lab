@@ -116,7 +116,9 @@ bool heightOn(double aSigned);                      // the thickness is modelled
 // the 1-D table the card reads (h in M, kHeightN values evenly in ln r from ln r_ms to ln(1.05 x 2000), linear between them): one table per disc (feeding
 // rate and mass); the processor's reference reads the same floats
 constexpr int kHeightN = 1024;
-struct HeightTable { double ln0 = 0, dln = 1; std::vector<float> h; double at(double r) const; bool on() const { return !h.empty(); } };
+// 0.99.7: cosMax, a bound on |cos theta| = |z| / r inside the slab: the largest h / (R^2 + h^2)^(1/2) between two nodes, taken as max(h_i, h_i+1) over R at
+// node i (a ray can meet the surface only where |cos theta| <= cosMax: disc.h THE SURFACE'S ROOT)
+struct HeightTable { double ln0 = 0, dln = 1; std::vector<float> h; double cosMax = 1; double at(double r) const; bool on() const { return !h.empty(); } };
 HeightTable heightTable(const DiscPhys& p);
 double afFluxCoefficient();                         // AF's [7 x 10^26 erg cm^-2 s^-1] computed: 3 L_Edd(1 M_sun) c^4 / (8 pi (G M_sun)^2), in erg cm^-2 s^-1
 
@@ -244,18 +246,42 @@ private:
     double rowValue(const std::vector<double>& v, int side, double s, int col, int ncol) const;
 };
 
-// A hit seen through the table (as the card sees it, in double). 0.79.0: with d.height, the disc's surface at |z| = h(R) (surfaceStep)
+// A hit seen through the table (as the card sees it, in double). 0.79.0: with d.height, the disc's surface at |z| = h(R) (0.99.7: surfaceHit, and THE LAST
+// STRETCH as kerr_closed.h's with delta from the crossing past the ray's end)
 DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double LzOverB, const DiscGeom& d);
 // 0.79.0, THE SURFACE (spin 0; the card does the same in single precision, render/shaders.h kLensMainPart). The ray moves in a plane; at swept angle psi its
 //   point is r(psi) (cos psi e_r + sin psi t), its height above the disc's plane z = r (A cos psi + B sin psi) and its distance from the axis R = (r^2 - z^2)^(1/2).
 //   At the crossing psi_k, A cos psi + B sin psi = 0, so before it (the ray followed back from the camera reaches the surface first) |z| = r C sin(delta),
-//   delta = psi_k - psi, C = (A^2 + B^2)^(1/2). The surface |z| = h(R): delta = asin(h(R) / (r C)), solved by kSurfaceSteps fixed-point steps with
-//   r(psi) taken on the line r_k + (dr/dpsi)_k (psi - psi_k) (the table's own slope at the crossing), started from h at the crossing's radius kept on the
-//   disc (surfaceStep returns that delta; 0: no surface there); then kSurfaceExact more steps with r(psi) looked up in the table (a ray grazing the thick far
-//   disc meets it far from the crossing, where r(psi) is no line); then u (and the travel time) looked up at psi_k - delta. delta is kept below kSurfaceMax.
-//   Tested against the full path (disc.h rayU, double; tests/test_blackhole.cpp testDiscSurface) in pixels.
-constexpr int kSurfaceSteps = 4, kSurfaceExact = 2, kSurfaceOrders = 2;   // (orders: the direct and the underside's images; the thin rings beyond at the plane)
-constexpr double kSurfaceMax = 0.5;
-double surfaceStep(double rk, double drk, double C, const HeightTable& h, const DiscGeom& d);
+//   delta = psi_k - psi, C = (A^2 + B^2)^(1/2). A spinning hole has the same form in Mino time (kerr_closed.h "THE DISC'S SURFACE": delta is the Jacobi
+//   amplitude there). Tested against the full path (disc.h rayU, double; tests/test_blackhole.cpp testDiscSurface) in pixels.
+// 0.99.7, THE SURFACE'S ROOT (replaces 0.79.0's fixed-point steps, which folded, overshot past the camera and fell back to the plane on thick discs).
+//   f(delta) = |z| - H(R), H = h on [rIn, rOut] and 0 off it (the disc's rim is a wall). The ray meets the disc at the first delta, counted from the far end
+//   delta_E (the camera, or the crossing before) towards the crossing (delta = 0), where f < 0. f(delta_E) >= 0 (the camera rule keeps the camera outside
+//   the slab) and f(0) = -H(r_k) < 0 when the crossing is on the disc, so a crossing on the disc always has a hit, and no hit is ever behind the camera.
+//   The search runs on a model of u = 1/r: the cubic (Hermite) in delta through u and du/ddelta at the crossing and at the far end (SurfModel; the spin
+//   table, which has no far end, keeps the line r = r_k - (dr/ddelta)_k delta). kSurfMarch even steps from the far end find the first sign change, then
+//   kSurfBisect halvings and a secant step. Where the exact r(delta) is known (the closed forms, the spin-0 table) it is taken at that root; the model is
+//   moved to pass through it (a correction that vanishes at both ends) and the search repeated within one march step of it; the exact r at that root
+//   is the hit (2 exact values per crossing, as 0.95.0's sky pass took). The march covers only the parts of the range the slab can be reached from:
+//   |cos theta| = C sin(delta) <= HeightTable::cosMax, so delta <= a or delta >= pi - a with a = asin(cosMax / C) (the part nearer the far end first).
+constexpr int kSurfaceOrders = 2;   // (orders: the direct and the underside's images; the thin rings beyond at the plane)
+constexpr int kSurfMarch = 8, kSurfBisect = 6, kSurfMarch2 = 2;
+constexpr double kSurfKeep = 2e-4;    // rad: a second root this close to the first keeps the first exact point (no second exact value)
+constexpr double kSurfWall = 0.98;     // the probes just inside the rim's wall (surfaceRoot)
+constexpr double kSurfLineEnd = 1.2;   // the line's search range (0.95.0's largest phi, kerr_closed.h): the line through a crossing is no ray far from it
+struct SurfModel {
+    double p0 = 0;                   // the near end: the crossing (0), or the ray's end on a stretch with no crossing (THE LAST STRETCH, kerr_closed.h)
+    double u0 = 0, d0 = 0;           // u and du/ddelta at the near end
+    double uE = 0, dE = 0, pE = 0;   // the same at the far end delta = pE (cubic: herm)
+    bool herm = false;               // false: the line r = 1/u0 - (dr/ddelta) delta, with dr/ddelta = -d0 / u0^2 (pE: the search's range)
+    double e1 = 0, p1 = 0;           // the correction through an exact point: u += e1 x ((delta - p0) (pE - delta)) / ((p1 - p0) (pE - p1)) (cubic) or delta / p1 (line)
+    double u(double delta) const;
+};
+double surfaceF(const SurfModel& m, double delta, double C, const HeightTable& h, const DiscGeom& d);
+// the first root from the far end within [lo, hi] (nMarch steps); false: none
+bool surfaceRoot(const SurfModel& m, double lo, double hi, int nMarch, double C, const HeightTable& h, const DiscGeom& d, double& delta);
+// the hit: delta and r there (exact(delta) gives the exact u; null: the model's own); false: no hit
+bool surfaceHit(SurfModel m, double C, const HeightTable& h, const DiscGeom& d, double (*exact)(double delta, const void* ctx), const void* ctx,
+                double& delta, double& r);
 
 }  // namespace blackhole

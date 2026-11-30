@@ -440,23 +440,24 @@ bool closedRadialIntegrals(double a, double lambda, double eta, double rs, doubl
     return true;
 }
 
-double surfaceHitMino(double rk, double tauK, double drk, double C, double sq, double kc2, const HeightTable& h, const DiscGeom& d,
+double surfaceHitMino(double rk, double tauK, double drk, double C, double sq, double kc2, double pE, double uE, double dE, const HeightTable& h, const DiscGeom& d,
                       double (*rOf)(double tau, const void* ctx), const void* ctx, double& r, double& z) {
     r = rk; z = 0;
-    double phi = surfaceStep(rk, drk, C, h, d);                              // (disc.h: the fixed-point steps on the line through the crossing)
-    if (!(phi > 0) || !(sq > 0)) return 0;
-    const double sMax = std::sin(kSurfaceMaxSpin);
-    for (int it = 0; it <= kSurfaceExactSpin; it++) {                        // kSurfaceExactSpin steps on the closed forms, then the hit at the last phi
-        const double dtau = ellFang(std::sin(phi), std::cos(phi), kc2) / sq;
-        if (!(dtau > 0) || !(dtau < tauK)) { r = rk; z = 0; return 0; }
-        const double rr = rOf(tauK - dtau, ctx), zz = rr * C * std::sin(phi);
-        if (!(rr > 0) || !std::isfinite(rr)) { r = rk; z = 0; return 0; }
-        if (it == kSurfaceExactSpin) { r = rr; z = zz; return dtau; }
-        const double R = std::sqrt(std::max(rr * rr - zz * zz, 0.0));
-        phi = std::asin(std::min(h.at(R) / (rr * C), sMax));
-        if (!(phi > 0)) { r = rk; z = 0; return 0; }
-    }
-    return 0;
+    if (!(sq > 0) || !(rk > 0) || !(pE > 0)) return 0;
+    SurfModel m;                                                               // (disc.h THE SURFACE'S ROOT: phi from the crossing back to the far end pE)
+    m.herm = true; m.u0 = 1 / rk; m.d0 = drk / (rk * rk); m.uE = uE; m.dE = dE; m.pE = pE;
+    struct Ex { double tauK, sq, kc2; double (*rOf)(double, const void*); const void* ctx; } ex{tauK, sq, kc2, rOf, ctx};
+    const auto exact = [](double phi, const void* c) {                         // u at Mino time tau_k - F(phi | u+/u-) / sq
+        const Ex& q = *static_cast<const Ex*>(c);
+        const double rr = q.rOf(q.tauK - ellFang(std::sin(phi), std::cos(phi), q.kc2) / q.sq, q.ctx);
+        return rr > 0 && std::isfinite(rr) ? 1 / rr : 0.0;
+    };
+    double phi, rr;
+    if (!surfaceHit(m, C, h, d, exact, &ex, phi, rr)) return 0;
+    const double dtau = std::min(ellFang(std::sin(phi), std::cos(phi), kc2) / sq, tauK);   // (phi <= pE: never behind the camera or the crossing before)
+    if (!(dtau > 0)) return 0;
+    r = rr; z = rr * C * std::sin(phi);
+    return dtau;
 }
 
 ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCross, bool timed, const DiscGeom* surf) {
@@ -505,6 +506,7 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
     struct Rc { const Radial* rad; double Fc, nu; } rcx{&rad, Fc, nuR};
     const auto rAt = [](double t, const void* c) { const Rc& q = *static_cast<const Rc*>(c); return q.rad->rOf(t, q.Fc, q.nu); };
     const bool surface = surf && surf->height && surf->height->on() && typeA;
+    const double pm = 1 - pol.kc2;                                            // (the polar parameter m = u+/u-: dn^2 = 1 - m sin^2)
     for (int i = 0; i < nc; i++) {
         const double r = rad.rOf(taus[i], Fc, nuR);
         if (!(r > 0) || !std::isfinite(r)) break;
@@ -513,14 +515,65 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
         out.tauS[k] = taus[i];
         out.slope[k] = typeA ? rad.sign(taus[i], Fc, nuR) * std::sqrt(std::max(rad.R(r), 0.0)) / pol.sq : 0;
         if (surface && k < kSurfaceOrders) {
+            // 0.99.7: the far end of the search: the camera (phi = am(sq tau_k), r = rc, dr/dtau = nu_r R(rc)^(1/2)) or the crossing before (phi = pi)
+            double pE, uE, dE;
+            if (k == 0) {
+                pE = jacobiAm(pol.sq * taus[i], pol.kc2);
+                const double sn = std::sin(pE), dn = std::sqrt(std::max(1 - pm * sn * sn, 1e-300));
+                uE = 1 / rc; dE = nuR * std::sqrt(std::max(rad.R(rc), 0.0)) / (rc * rc * pol.sq * dn);
+            } else {
+                const double rp = 1 / out.u[k - 1];
+                pE = kPi; uE = out.u[k - 1]; dE = out.slope[k - 1] / (rp * rp);
+            }
             double rh, zh;
-            const double dt = surfaceHitMino(r, taus[i], out.slope[k], out.cn, pol.sq, pol.kc2, *surf->height, *surf, rAt, &rcx, rh, zh);
+            const double dt = surfaceHitMino(r, taus[i], out.slope[k], out.cn, pol.sq, pol.kc2, pE, uE, dE, *surf->height, *surf, rAt, &rcx, rh, zh);
             if (dt > 0) { const double R = std::sqrt(std::max(rh * rh - zh * zh, 0.0)); out.uS[k] = R > 0 ? 1 / R : 0; out.zS[k] = zh; out.tauS[k] = taus[i] - dt; }
         }
         // 0.98.2: the moving gas's phi and t where the ray meets the gas: at the surface hit (tauS) when the disc has a thickness, else at the crossing. Until 0.98.1
         // at the crossing always (the gas at the surface's place was given the plane's phi and t). (kKerrSkyFS still takes them at the crossing: ROADMAP)
         if (timed) phiTimeAt(pol, rad, ci, a, lam, cam.phi, Fc, nuR, out.tauS[k], out.phi[k], out.t[k]);
         out.u[out.nCross++] = 1 / r;
+    }
+    // 0.99.7, THE LAST STRETCH (kerr_closed.h): a ray with no crossing on the disc before its end (and fewer than kSurfaceOrders crossings) is searched for
+    // the surface between its last crossing (or the camera) and its end, phi counted from the crossing it would make next (tau_v, after the end)
+    if (surface && out.nCross < kSurfaceOrders) {
+        bool on = false;
+        for (int k = 0; k < out.nCross; k++) { const double R = gasTimedRadius(out, k); on = on || (R >= surf->rIn && R <= surf->rOut); }
+        const double jv = std::floor((pol.sq * tau + pol.F0) / (2 * pol.K)) + 1, tv = (2 * jv * pol.K - pol.F0) / pol.sq;
+        if (!on && tv > tau) {
+            const int n = out.nCross;
+            SurfModel m;
+            m.herm = true;
+            m.p0 = jacobiAm(pol.sq * (tv - tau), pol.kc2);
+            const double s0 = std::sin(m.p0), dn0 = std::sqrt(std::max(1 - pm * s0 * s0, 1e-300));
+            if (sky) { m.u0 = 0; m.d0 = 1 / (pol.sq * dn0); }                 // (du/dtau = -1 at infinity)
+            else { m.u0 = 1 / rEnd; m.d0 = -std::sqrt(std::max(rad.R(rEnd), 0.0)) / (rEnd * rEnd * pol.sq * dn0); }
+            if (n == 0) {
+                m.pE = jacobiAm(pol.sq * tv, pol.kc2);
+                const double sn = std::sin(m.pE), dn = std::sqrt(std::max(1 - pm * sn * sn, 1e-300));
+                m.uE = 1 / rc; m.dE = nuR * std::sqrt(std::max(rad.R(rc), 0.0)) / (rc * rc * pol.sq * dn);
+            } else {
+                const double rp = 1 / out.u[n - 1];
+                m.pE = kPi; m.uE = out.u[n - 1]; m.dE = out.slope[n - 1] / (rp * rp);
+            }
+            struct Ex { double tv, sq, kc2; const Rc* c; } ex{tv, pol.sq, pol.kc2, &rcx};
+            const auto exact = [](double phi, const void* c) {
+                const Ex& q = *static_cast<const Ex*>(c);
+                const double rr = q.c->rad->rOf(q.tv - ellFang(std::sin(phi), std::cos(phi), q.kc2) / q.sq, q.c->Fc, q.c->nu);
+                return rr > 0 && std::isfinite(rr) ? 1 / rr : 0.0;
+            };
+            double phi, rr;
+            if (m.pE > m.p0 && surfaceHit(m, out.cn, *surf->height, *surf, exact, &ex, phi, rr)) {
+                const double sz = out.cn * std::sin(phi), R = rr * std::sqrt(std::max(1 - sz * sz, 0.0));
+                if (R > 0) {
+                    out.u[n] = out.uS[n] = 1 / R; out.zS[n] = rr * sz; out.slope[n] = 0;
+                    out.tauS[n] = std::min(tv - ellFang(std::sin(phi), std::cos(phi), pol.kc2) / pol.sq, tau);
+                    if (timed) phiTimeAt(pol, rad, ci.sg != 0 ? ci : camInts(rad, Fc, nuR), a, lam, cam.phi, Fc, nuR, out.tauS[n], out.phi[n], out.t[n]);
+                    out.last = n;
+                    out.nCross++;
+                }
+            }
+        }
     }
     double mu, dmu, G;
     pol.at(tau, std::sin(th), mu, dmu, G);

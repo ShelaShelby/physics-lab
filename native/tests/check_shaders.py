@@ -24,28 +24,21 @@ PAIRS = [("kVertexShader", "kFragmentShader"), ("kSquareVS", "kSquareFS"), ("kBl
 
 # 0.56.0: shaders the renderer puts together from pieces (render/kerr_sky.cpp, the same order); a piece's name ends in "Part"
 ASSEMBLED = {"kKerrSkyMathFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyMathPart"],
-             "kKerrSkyFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyTracePart", "kGasPart", "kDiscLightPart", "kKerrSkyMainPart"],
-             "kLensFS": ["kLensHeadPart", "kGasPart", "kDiscLightPart", "kLensMainPart"],   # 0.72.0: the moving gas (kGasPart) in both
-             "kKerrFS": ["kKerrHeadPart", "kDiscLightPart", "kKerrMainPart"],   # 0.87.0: the disc's real light (kDiscLightPart) in all three
+             "kKerrSkyFS": ["kKerrSkyHeadPart", "kSurfRootPart", "kEllipticPart", "kKerrSkyTracePart", "kGasPart", "kDiscLightPart", "kKerrSkyMainPart"],
+             "kLensFS": ["kLensHeadPart", "kSurfRootPart", "kGasPart", "kDiscLightPart", "kLensMainPart"],   # 0.72.0: the moving gas (kGasPart) in both
+             "kKerrFS": ["kKerrHeadPart", "kSurfRootPart", "kDiscLightPart", "kKerrMainPart"],   # 0.87.0: the disc's real light (kDiscLightPart) in all three
              # 0.64.0: Saturn's rings per pixel (Vulkan) and their probe (the start-up check)
              "kRingsFS": ["kRingsHeadFSPart", "kRingsPart", "kRingsMainFSPart"], "kRingsProbeCS": ["kRingsHeadCSPart", "kRingsPart", "kRingsMainCSPart"],
              "kLinesCS": ["kLinesHeadCSPart", "kLinesPart", "kLinesMainCSPart"],   # 0.68.0: the Orbit Lab's lines
              "kGlareLevelFS": ["kGlareHeadPart", "kGlareLevelPart"], "kGlareSumFS": ["kGlareHeadPart", "kGlareSumPart"]}   # 0.85.5: the glare veil on the GPU
 # 0.68.0: shaders written for Vulkan only (GLSL 450 with descriptor sets), compiled here as the build does (glslang -V, relaxed rules, the loose uniforms in a block)
 VULKAN_ONLY = {"kLinesVS": ["kLinesHeadVSPart", "kLinesPart", "kLinesMainVSPart"], "kSurfaceVS": ["kSurfaceVSHeadPart", "kSurfaceVSMainPart"]}
-# 0.56.0, SIZE: every shader's SPIR-V (glslang's OpenGL target, the measure the limits below were set with) is measured as glslang writes it and with its size optimiser (-Os: every function inlined, as a driver
-# does; the 0.55.6 compute shader kKerrTableCS, which died at link on the owner's card, is 61 KB plain and 251 KB inlined). The per-pixel spinning hole
-# (kKerrSkyFS) inlined may not exceed SPIRV_ROOM times the largest inlined shader known to run on the owner's card (every shader of the app but
-# kKerrTableCS), nor a third of kKerrTableCS inlined. (Measured for 0.56.0: REPORT.md.)
-SPIRV_ROOM = 3.5
-# 0.72.0 (a changed reference, REPORT 0.72.0): the moving gas (kGasPart and the crossings' phi and t) makes kKerrSkyFS 95 KB inlined, over both 0.56.0 limits
-# (3.5 x kKerrFS = 73.9 KB; a third of kKerrTableCS = 83.8 KB). The sky shader of 0.56.0 to 0.71.0 has itself run on the owner's card in every benchmark since
-# (67836 bytes inlined at 0.71.0, this glslang): it is the size known to run now, and the room over it is SKY_ROOM; kKerrTableCS's crash is in its step
-# part, not tied to size (ROADMAP, the owner's 0.68.1 log), and since 0.67.0 a helper process makes every new pipeline first (a driver that dies at link
-# takes the helper down, not the app; the guard keeps the path off): the cap against it is SKY_TABLE (0.4) instead of a third.
-SKY_KNOWN, SKY_ROOM, SKY_TABLE = 67836, 1.5, 0.4
-# the shaders known to run on the owner's card as they are (his 0.55.9 benchmark); kLensFS gained the card's exposure in 0.56.0 and is left out until it has run
-KNOWN_RUN = {"kKerrFS", "kPlanetFS", "kBlobFS", "kGroupsCS", "kRocksCS", "kOutlineDensityCS", "kOutlineLevelCS", "kCloudVS", "kBlobVS", "kGlareAddFS", "kGlowAddFS"}
+# 0.56.0, SIZE: every shader's SPIR-V (glslang's OpenGL target) is measured as glslang writes it and with its size optimiser (-Os: every function inlined, as
+# a driver does) and printed. 0.56.0 to 0.99.6 failed kKerrSkyFS above a cap (0.56.0: SPIRV_ROOM x the largest inlined shader known to run; 0.72.0:
+# SKY_ROOM x 0.71.0's 67836 bytes, and SKY_TABLE x kKerrTableCS). The cap came from the 0.55.6 crash of kKerrTableCS at link on the owner's card.
+# 0.99.7 (owner's decision of 30 Nov 2026, DECISIONS.md): the cap is removed. That crash was not caused by size (ROADMAP, the owner's 0.68.1 log). Since
+# 0.67.0 a helper process makes every new pipeline first (a driver that dies at link takes the helper down, not the app). 0.99.6's kKerrSkyFS (100,948
+# bytes inlined) runs on the owner's Radeon RX 9060 XT. The sizes stay printed, for information only.
 
 def main():
     if len(sys.argv) != 2:
@@ -124,16 +117,8 @@ def main():
                 print("FAIL link %s + %s:\n%s%s" % (v, f, r.stdout, r.stderr)); failed += 1
             else:
                 print("ok   link %s + %s" % (v, f))
-    known = {n: v for n, v in inlined.items() if n in KNOWN_RUN}
-    if known and "kKerrSkyFS" in inlined and "kKerrTableCS" in inlined:
-        big = max(known, key=known.get)
-        print("SPIR-V sizes in bytes, plain / inlined: " + ", ".join("%s %d / %d" % (n, sizes.get(n, 0), inlined[n]) for n in sorted(inlined, key=inlined.get, reverse=True)))
-        line = "kKerrSkyFS inlined %d bytes against 0.71.0's, known to run, %d (limit x%.1f), and kKerrTableCS %d (limit %.1f of it)" % (
-            inlined["kKerrSkyFS"], SKY_KNOWN, SKY_ROOM, inlined["kKerrTableCS"], SKY_TABLE)
-        if inlined["kKerrSkyFS"] > SKY_ROOM * SKY_KNOWN or inlined["kKerrSkyFS"] > SKY_TABLE * inlined["kKerrTableCS"]:
-            print("FAIL size: " + line); failed += 1
-        else:
-            print("ok   size: " + line)
+    if inlined:
+        print("SPIR-V sizes in bytes, plain / inlined (for information): " + ", ".join("%s %d / %d" % (n, sizes.get(n, 0), inlined[n]) for n in sorted(inlined, key=inlined.get, reverse=True)))
     print("%d shaders, %d failed" % (len(shaders), failed))
     return 1 if failed else 0
 

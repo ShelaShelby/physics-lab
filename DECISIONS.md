@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 30 Nov 2026
+- The SPIR-V size cap on kKerrSkyFS in tests/check_shaders.py is removed. It came from the 0.55.6 crash of kKerrTableCS, which was not caused by size; the helper process makes new pipelines safely since 0.67.0, and 0.99.6's 100,948-byte kKerrSkyFS runs on the Radeon RX 9060 XT. Every compile, warning, link and spirv-val check stays; the sizes are printed for information (job 0.99.7).
+
 ## 28 Nov 2026
 - Every lab opens in its Most realistic settings (28 Nov 2026). Existing settings switch once, at the first start of 0.96.0; later choices are kept.
 - The outside review of 28 Nov 2026 is done in order, parts A to G (job 0.96.0).

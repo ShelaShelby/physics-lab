@@ -179,17 +179,92 @@ HeightTable heightTable(const DiscPhys& p) {
     t.dln = (std::log(1.05 * 2000) - t.ln0) / (kHeightN - 1);
     t.h.resize(kHeightN);
     for (int i = 0; i < kHeightN; i++) t.h[static_cast<std::size_t>(i)] = static_cast<float>(i == 0 ? 0.0 : p.height(std::exp(t.ln0 + i * t.dln)));
+    t.cosMax = 0;
+    for (int i = 0; i + 1 < kHeightN; i++) {                                      // (0.99.7: disc.h HeightTable::cosMax)
+        const double hm = std::max(t.h[static_cast<std::size_t>(i)], t.h[static_cast<std::size_t>(i) + 1]), R = std::exp(t.ln0 + i * t.dln);
+        t.cosMax = std::max(t.cosMax, hm / std::sqrt(R * R + hm * hm));
+    }
+    t.cosMax = std::min(1.0, t.cosMax * (1 + 1e-6));
     return t;
 }
-double surfaceStep(double rk, double drk, double C, const HeightTable& h, const DiscGeom& d) {
-    if (!(C > 0) || !(rk > 0)) return 0;
-    const double kMax = kSurfaceMax;
-    double delta = std::asin(std::min(h.at(std::clamp(rk, d.rIn, d.rOut)) / (rk * C), std::sin(kMax)));
-    for (int it = 0; it < kSurfaceSteps; it++) {
-        const double r = rk - drk * delta, z = r * C * std::sin(delta), R = std::sqrt(std::max(r * r - z * z, 0.0));
-        delta = std::asin(std::min(h.at(R) / (std::max(r, 1e-9) * C), std::sin(kMax)));
+double SurfModel::u(double delta) const {
+    double v;
+    if (herm) {
+        const double L = pE - p0, t = L > 0 ? (delta - p0) / L : 0, t2 = t * t, t3 = t2 * t;
+        v = (2 * t3 - 3 * t2 + 1) * u0 + (t3 - 2 * t2 + t) * L * d0 + (-2 * t3 + 3 * t2) * uE + (t3 - t2) * L * dE;
+    } else {
+        const double r = 1 / u0 - d0 / (u0 * u0) * delta;   // (the line in r: dr/ddelta = -(du/ddelta) / u^2)
+        v = r > 0 ? 1 / r : 0;
     }
-    return delta;
+    if (e1 != 0) {
+        if (herm) { const double q = (p1 - p0) * (pE - p1); v += q > 0 ? e1 * (delta - p0) * (pE - delta) / q : 0; }
+        else v += p1 > 0 ? e1 * delta / p1 : 0;
+    }
+    return v;
+}
+double surfaceF(const SurfModel& m, double delta, double C, const HeightTable& h, const DiscGeom& d) {
+    const double u = m.u(delta);
+    if (!(u > 0)) return 1e30;                                                    // (beyond the model's reach: far from the disc)
+    const double s = C * std::sin(delta), r = 1 / u, R = r * std::sqrt(std::max(1 - s * s, 0.0));
+    return r * s - (R >= d.rIn && R <= d.rOut ? h.at(R) : 0.0);
+}
+namespace {
+// the march over one piece [lo, hi] from hi (disc.h THE SURFACE'S ROOT)
+bool rootPiece(const SurfModel& m, double lo, double hi, int nMarch, const double* pw, double C, const HeightTable& h, const DiscGeom& d, double& delta) {
+    double a = hi, fa = surfaceF(m, a, C, h, d);
+    for (int j = 1; j <= nMarch; j++) {
+        double b = hi - (hi - lo) * j / nMarch, fb = 1;
+        for (int q = 0; q < 2 && fb >= 0; q++)
+            if (pw[q] > b && pw[q] < a) { const double fp = surfaceF(m, pw[q], C, h, d); if (fp < 0) { b = pw[q]; fb = fp; } else { a = pw[q]; fa = fp; } }
+        if (fb >= 0) fb = surfaceF(m, b, C, h, d);
+        if (fb < 0) {                                                             // the first sign change from the far end: [b, a]
+            double x = b, fx = fb;                                                // (x: f < 0, a: f >= 0)
+            for (int it = 0; it < kSurfBisect; it++) {
+                const double mid = 0.5 * (x + a), fm = surfaceF(m, mid, C, h, d);
+                if (fm < 0) { x = mid; fx = fm; } else { a = mid; fa = fm; }
+            }
+            delta = fa < 1e29 && fa - fx > 0 ? x + (a - x) * (-fx) / (fa - fx) : x;   // (the secant on the last bracket)
+            return true;
+        }
+        a = b; fa = fb;
+    }
+    return false;
+}
+}  // namespace
+
+bool surfaceRoot(const SurfModel& m, double lo, double hi, int nMarch, double C, const HeightTable& h, const DiscGeom& d, double& delta) {
+    // 0.99.7: two probes just inside the rim's wall (R = kSurfWall rOut on the line from either end where that end is beyond the rim): near a crossing far
+    // outside the disc r changes fast with delta, and a ray that ran through the slab and out through the wall can be inside it for less than a step
+    double pw[2] = {-1, -1};
+    const double uw = 1 / (kSurfWall * d.rOut);
+    if (m.herm && m.uE < uw && m.dE < 0) pw[0] = m.pE - (uw - m.uE) / -m.dE;
+    if (m.u0 < uw && m.d0 > 0) pw[1] = m.p0 + (uw - m.u0) / m.d0;
+    // the parts the slab can be reached from: delta <= a or delta >= pi - a (HeightTable::cosMax); the far one first
+    // (the steps shared between the two parts by their lengths, at least 2 each)
+    const double a = C > h.cosMax ? std::asin(h.cosMax / C) : kPi;
+    if (a >= kPi / 2) return rootPiece(m, lo, hi, nMarch, pw, C, h, d, delta);
+    const double fl = std::max(lo, kPi - a), nh = std::min(hi, a), Lf = std::max(hi - fl, 0.0), Ln = std::max(nh - lo, 0.0);
+    const int nf = Lf > 0 && Ln > 0 ? std::max(2, static_cast<int>(std::lround(nMarch * Lf / (Lf + Ln)))) : nMarch, nn = Lf > 0 && Ln > 0 ? std::max(2, nMarch - nf) : nMarch;
+    if (Lf > 0 && rootPiece(m, fl, hi, nf, pw, C, h, d, delta)) return true;
+    return Ln > 0 && rootPiece(m, lo, nh, nn, pw, C, h, d, delta);
+}
+bool surfaceHit(SurfModel m, double C, const HeightTable& h, const DiscGeom& d, double (*exact)(double delta, const void* ctx), const void* ctx,
+                double& delta, double& r) {
+    if (!(C > 0) || !(m.herm ? m.u0 >= 0 && m.pE > m.p0 : m.u0 > 0 && m.pE > 0)) return false;
+    double d1;
+    if (!surfaceRoot(m, m.p0, m.pE, kSurfMarch, C, h, d, d1)) return false;
+    if (!exact) { const double u = m.u(d1); if (!(u > 0)) return false; delta = d1; r = 1 / u; return true; }
+    const double u1 = exact(d1, ctx);
+    if (!(u1 > 0) || !std::isfinite(u1)) return false;
+    m.e1 = u1 - m.u(d1); m.p1 = d1;                                               // (the model through the exact point)
+    const double w = (m.pE - m.p0) / kSurfMarch;
+    double d2 = d1;
+    if (!surfaceRoot(m, std::max(d1 - w, m.p0), std::min(d1 + w, m.pE), kSurfMarch2, C, h, d, d2)) d2 = d1;
+    if (std::fabs(d2 - d1) <= kSurfKeep) d2 = d1;                                // (a root moved by less than kSurfKeep: the exact point stands)
+    const double u2 = d2 == d1 ? u1 : exact(d2, ctx);
+    if (!(u2 > 0) || !std::isfinite(u2)) return false;
+    delta = d2; r = 1 / u2;
+    return true;
 }
 
 double afFluxCoefficient() {
@@ -638,32 +713,45 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
     h.b = cameraImpact(t.rO(), psi);
     h.captured = x < 0;
     const double p0 = firstCrossing(A, B), C = std::hypot(A, B);
-    for (int k = 0; k < kDiscOrders; k++) {
+    const bool thick = d.height && d.height->on();
+    // 0.99.7: the surface's first root (disc.h THE SURFACE'S ROOT) between the near end delta = pN (the crossing k at psi_k: 0; or the ray's end, THE LAST
+    // STRETCH) and the far end (the camera, or the crossing before); delta = psi_k - psi
+    const auto surf = [&](int k, double pk, double pN, double uN, double dN, double& r, double& psi, double& z) {
+        SurfModel m;
+        double uE, dE;
+        m.p0 = pN; m.pE = k == 0 ? pk : kPi;
+        if (!(m.pE > m.p0) || !t.lookupD(x, pk - m.pE, uE, dE) || !(uE > 0)) return false;
+        m.herm = true; m.u0 = uN; m.d0 = dN; m.uE = uE; m.dE = -dE;
+        struct Ex { const DiscTable* t; double x, pk; } ex{&t, x, pk};
+        const auto exact = [](double dl, const void* c) { const Ex& q = *static_cast<const Ex*>(c); double v; return q.t->lookup(q.x, q.pk - dl, v) ? v : 0.0; };
+        double dl, rr;
+        if (!surfaceHit(m, C, *d.height, d, exact, &ex, dl, rr)) return false;
+        const double s = C * std::sin(dl);
+        z = rr * s;
+        r = rr * std::sqrt(std::max(1 - s * s, 0.0));
+        psi = pk - dl;
+        return true;
+    };
+    int k = 0;
+    for (; k < kDiscOrders; k++) {
         const double pk = p0 + k * kPi;
         double u, du = 0;
-        if (d.height && d.height->on() ? !t.lookupD(x, pk, u, du) : !t.lookup(x, pk, u)) break;
+        if (thick ? !t.lookupD(x, pk, u, du) : !t.lookup(x, pk, u)) break;
         double r = 1 / u, psi = pk, z = 0;
-        if (d.height && d.height->on() && u > 0 && k < kSurfaceOrders) {  // 0.79.0: the surface at |z| = h (disc.h surfaceStep)
-            double delta = surfaceStep(r, -du / (u * u), C, *d.height, d), u2 = u;
-            bool ok = true;
-            for (int it = 0; it < kSurfaceExact && delta > 0 && ok; it++) {    // the steps on the table's own r(psi)
-                ok = t.lookup(x, pk - delta, u2) && u2 > 0;
-                if (!ok) break;
-                const double rr = 1 / u2, zz = rr * C * std::sin(delta), R = std::sqrt(std::max(rr * rr - zz * zz, 0.0));
-                delta = std::asin(std::min(d.height->at(R) / (rr * C), std::sin(kSurfaceMax)));
-            }
-            if (!ok) continue;
-            if (delta > 0) {
-                if (!t.lookup(x, pk - delta, u2) || !(u2 > 0)) continue;
-                const double rr = 1 / u2;
-                z = rr * C * std::sin(delta);
-                r = std::sqrt(std::max(rr * rr - z * z, 0.0));
-                psi = pk - delta;
-            }
-        }
+        if (thick && u > 0 && k < kSurfaceOrders) surf(k, pk, 0, u, -du, r, psi, z);
         if (u > 0 && r >= d.rIn && r <= d.rOut) {
             h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
             return h;
+        }
+    }
+    // 0.99.7, THE LAST STRETCH (kerr_closed.h): no crossing on the disc and fewer than kSurfaceOrders crossings: the stretch from the last crossing (or the
+    // camera) to the ray's end (psi = P), delta counted from the crossing it would make next (psi_k beyond P)
+    const double P = t.phiEnd(x), pk = p0 + k * kPi;
+    double uN, dN;
+    if (thick && k < kSurfaceOrders && pk > P && t.lookupD(x, P, uN, dN)) {
+        double r, psi, z;
+        if (surf(k, pk, pk - P, std::max(uN, 0.0), -dN, r, psi, z) && r >= d.rIn && r <= d.rOut) {
+            h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
         }
     }
     return h;

@@ -165,8 +165,9 @@ SpinHit spinRayMino(double a, const Camera& cam, double psi, double chi, double 
 SpinHit spinRayClosed(double a, const Camera& cam, double psi, double chi, double rtol, bool timed = false);
 
 // the disc through a hit: the first crossing with rIn <= r <= rOut (order, r, g); order -1 for none. 0.95.0: with a thickness table (ht), the first
-// kSurfaceOrders crossings meet the surface |z| = h(R) instead (disc.h surfaceStep on the line through the crossing, its slope sl and u+^(1/2) cn: the
-// table has no path beyond the crossing, so no exact steps), r = R there, z its height. The card's table pass (kKerrFS) does the same in single precision.
+// kSurfaceOrders crossings meet the surface |z| = h(R) instead (0.99.7: disc.h surfaceHit's first root on the line through the crossing, its slope sl and
+// u+^(1/2) cn, up to kSurfLineEnd: the table has no path beyond the crossing, so no exact values and no last stretch), r = R there, z its height. The
+// card's table pass (kKerrFS) does the same in single precision.
 struct SpinDisc { int order = -1; double r = 0, g = 0, z = 0; };
 SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht = nullptr);
 

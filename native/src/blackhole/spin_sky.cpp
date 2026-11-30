@@ -391,9 +391,10 @@ SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const Hei
         if (!(h.u[k] > 0)) continue;
         double r = 1 / h.u[k], z = 0;
         if (ht && ht->on() && k < kSurfaceOrders && h.cn > 0) {           // 0.95.0: the surface on the line through the crossing (spin_sky.h)
-            const double delta = surfaceStep(r, h.sl[k], h.cn, *ht, gm);
-            if (delta > 0) {
-                const double rl = r - h.sl[k] * delta;
+            SurfModel m;                                                   // 0.99.7: the first root on the line (disc.h THE SURFACE'S ROOT)
+            m.u0 = 1 / r; m.d0 = h.sl[k] / (r * r); m.pE = kSurfLineEnd;
+            double delta, rl;
+            if (surfaceHit(m, h.cn, *ht, gm, nullptr, nullptr, delta, rl)) {
                 z = rl * h.cn * std::sin(delta);
                 r = std::sqrt(std::max(rl * rl - z * z, 0.0));
             }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.99.6 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.99.7 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -454,8 +454,8 @@ if(PL_BUILD_APP)
                       "jump_comp:kJumpShowCS" "dirac_comp:kDiracSliceCS" "stark_comp:kStarkCS" "moldots_comp:kMolDotsCS" "porkchop_comp:kPorkchopCS"   # 0.92.0: the porkchop grid
                       # 0.62.0 (Vulkan step 4): the Black Hole Lab's, the same way (kKerrSkyFS from its parts, as render/kerr_sky.cpp; the light paths' compute
                       # shader in double precision: shaderFloat64)
-                      "lens_frag:kLensHeadPart+kGasPart+kDiscLightPart+kLensMainPart" "kerr_frag:kKerrHeadPart+kDiscLightPart+kKerrMainPart" "skytiny_frag:kKerrSkyTinyFS" "skymath_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyMathPart"
-                      "sky_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart" "maxdown_frag:kMaxDownFS" "expsum_frag:kExpSumFS"
+                      "lens_frag:kLensHeadPart+kSurfRootPart+kGasPart+kDiscLightPart+kLensMainPart" "kerr_frag:kKerrHeadPart+kSurfRootPart+kDiscLightPart+kKerrMainPart" "skytiny_frag:kKerrSkyTinyFS" "skymath_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyMathPart"
+                      "sky_frag:kKerrSkyHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart" "maxdown_frag:kMaxDownFS" "expsum_frag:kExpSumFS"
                       "glaredown_frag:kGlareDownFS" "glareadd_frag:kGlareAddFS"
                       "glarelevel_frag:kGlareHeadPart+kGlareLevelPart" "glaresum_frag:kGlareHeadPart+kGlareSumPart" "kerrtable_comp:kKerrTableCS"   # 0.85.5: the glare veil on the card
                       # 0.64.0: Saturn's rings per pixel and their probe (the start-up check)
@@ -508,7 +508,7 @@ if(PL_BUILD_APP)
     set(shGlsl ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skystop${kv}.frag)
     set(shOut ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skystop${kv}.h)
     add_custom_command(OUTPUT ${shOut}
-      COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h -DNAME=kKerrSkyHeadPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart -DVARIANT=skystop${kv} -DOUT=${shGlsl} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake
+      COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h -DNAME=kKerrSkyHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart -DVARIANT=skystop${kv} -DOUT=${shGlsl} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake
       COMMAND $<TARGET_FILE:glslang-standalone> -V -R --aml --amb --sdub uDefault 0 1 --target-env vulkan1.0 -S frag --vn k_r2d_skystop${kv} -o ${shOut} ${shGlsl}
       DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake glslang-standalone
       COMMENT "SPIR-V (Vulkan, kKerrSkyFS cut at SKY_STOP ${kv}): r2d_skystop${kv}")

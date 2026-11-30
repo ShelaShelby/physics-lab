@@ -311,10 +311,19 @@ def precision_skyfull(binary, work):
     # 85 degrees from the pole: the limb darkening's grazing rays, on the sky pass and the table pass): the same limit. Every case draws the real light.
     # 0.95.0: "thick05", "thick99" (the sky pass) and "thick99table" (the table pass): the disc at its thickness round a spinning hole, 5 degrees above the
     # plane at 20 GM/c^2, the card against the processor (the 0.86.0 Not done item): the same limit
-    check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table"}, f"the curve's picture compared at spin 0 near and far, at 0.9, with the streaks, at the closest distance with no spin, the top spin, over the pole, on the table's pass, a hot disc, nearly edge on and thick at spins 0.5 and 0.99 ({len(tc)})")
+    # 0.99.7: "thick30close", "thick30edge" (the owner's 0.99.6 views: 30 % of the Eddington limit, 100 billion Suns, spin 0.36, the camera at the camera
+    # rule's limit at 15 and 100 GM/c^2): the same limit, and on the card's picture itself no hole (black where the processor's disc covers the pixel and its
+    # neighbours) and no stray pixel (lit where neither is on it); "thick30streaks" (thick30close with the streaks): no stray pixel (no reference for its light)
+    check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table",
+                                      "thick30close", "thick30edge", "thick30streaks"}, f"the curve's picture compared at spin 0 near and far, at 0.9, with the streaks, at the closest distance with no spin, the top spin, over the pole, on the table's pass, a hot disc, nearly edge on, thick at spins 0.5 and 0.99, and the thickest disc close and edge on ({len(tc)})")
     for x in tc:
         floor = 2000 if x["case"] == "close" else 50000                   # (0.84.0: from 2.2 GM/c^2 with no spin the disc covers about 5,100 inner pixels of the whole sky round)
+        if x["case"] == "thick30streaks":
+            check(x["ok"] == "1" and int(x["pixels"]) > floor and x["stray"] == "0", f"the curve's picture ({x['case']}): no stray pixel ({x['stray']}; holes {x['holes']}: the streaks' own dark lanes, not checked)")
+            continue
         check(x["ok"] == "1" and int(x["pixels"]) > floor and float(x["share"]) <= 0.01, f"the curve's picture ({x['case']}): {x['over8']} of {x['pixels']} disc pixels over 8 levels (max {x['maxdiff']})")
+        if x["case"].startswith("thick30"):
+            check(x["holes"] == "0" and x["stray"] == "0", f"the curve's picture ({x['case']}): no hole in the disc and no stray pixel off it ({x['holes']} holes, {x['stray']} stray)")
     # the card's moving picture and its picture at rest at the same resolution: not one pixel differs (the same formulas), Film at the paper's view and
     # 3 degrees below the plane; at half the resolution the pixels more than 8 levels off are counted (printed)
     st = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYSTOP ")]

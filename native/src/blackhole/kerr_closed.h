@@ -50,17 +50,23 @@
 //   with S2 (B94)), I+- of case (1) ((B19), (B23)), G_t of type A ((31), (48)) and B ((58), (68)), written per amplitude of the substitution so that turning
 //   points need no case of their own (kerr_closed.cpp Radial::timeInts, Polar::Gt). E(phi | m) by Carlson's R_D. Only differences between the camera and the
 //   crossing (the camera is at a finite radius; I2 grows without bound at infinity). Tested against the integrator with t added (gas.h KerrBLt).
-// THE DISC'S SURFACE (0.95.0; the spin-0 rule of disc.h surfaceStep, in Mino time). The disc's surface is |z| = h(R) with z = r cos theta and
+// THE DISC'S SURFACE (0.95.0; 0.99.7: disc.h THE SURFACE'S ROOT, in Mino time). The disc's surface is |z| = h(R) with z = r cos theta and
 //   R = r sin theta (Boyer-Lindquist r, theta: the height above the equator and the distance from the spin axis; lab.h keepOutsideDisc and the spin-0 lens
 //   code use the same z and R). Near a crossing at Mino time tau_k the ray is followed back towards the camera: tau = tau_k - dtau. The polar motion of type A
 //   has Psi = j pi at the crossing (cos theta = -nu u+^(1/2) sin Psi, (49)), so am(X - sq dtau) = j pi - am(sq dtau) and |cos theta| = u+^(1/2) sin(phi) with
-//   phi = am(sq dtau | u+/u-) exactly, sq = (-u- a^2)^(1/2): phi plays the swept angle's part of spin 0 (at a = 0 it is the swept angle) and C = u+^(1/2)
-//   the part of (A^2 + B^2)^(1/2). The radius on the line through the crossing: r = r_k - (dr/dPsi) phi, dr/dPsi = (dr/dtau) / sq, (dr/dtau)^2 = R(r_k) (7)
-//   with the ray's own sign there (nu_r, turned at r4 in case (2) and at r3 in case (1)). surfaceStep's kSurfaceSteps fixed-point steps on that line, then
-//   kSurfaceExactSpin steps on the closed forms: dtau = F(phi | u+/u-) / sq (F inverts am), r = r(tau_k - dtau) ((B27), (B46), (B75), (B109)), |z| = r u+^(1/2)
-//   sin phi, phi = asin(h(R) / (r u+^(1/2))) (kept below kSurfaceMaxSpin); the hit at the last phi. Only the first kSurfaceOrders crossings (the direct and the
-//   underside's images; the thin rings beyond stay at the plane). A hit before the camera (dtau >= tau_k; the camera rule keeps it outside the slab) keeps
-//   the crossing. The moving gas's phi and t stay those of the crossing (the slab's height, a few GM/c^2 of travel, is left out of them).
+//   phi = am(sq dtau | u+/u-) exactly, sq = (-u- a^2)^(1/2), for phi in [0, pi]: phi plays the swept angle's part of spin 0 (at a = 0 it is the swept
+//   angle) and C = u+^(1/2) the part of (A^2 + B^2)^(1/2). The search for the first point from the camera with |z| < h(R) runs on phi in [0, pE]: pE the
+//   camera's phi (am(sq tau_k)) for the first crossing, pi (the crossing before) for the next. Its model of u = 1/r: the cubic through u and du/dphi at both
+//   ends, du/dphi = (dr/dtau) / (r^2 sq dn(phi)), (dr/dtau)^2 = R(r) (7) with the ray's own sign (nu_r, turned at r4 in case (2) and at r3 in case (1)).
+//   The exact r at a phi: dtau = F(phi | u+/u-) / sq (F inverts am), r = r(tau_k - dtau) ((B27), (B46), (B75), (B109)); two of them per crossing
+//   (disc.h surfaceHit). The hit lies between the camera and the crossing (or the crossing before), so it is never behind the camera and a crossing on the
+//   disc always has one (0.95.0 to 0.99.6: fixed-point steps from the crossing, clamped at phi 0.5 and 1.2, which folded on thick discs and, past the
+//   camera, fell back to the plane). Only the first kSurfaceOrders crossings (the direct and the underside's images; the thin rings beyond stay at the
+//   plane). The moving gas's phi and t: traceClosed takes them at the hit (tauS); the sky pass at the crossing (ROADMAP).
+// THE LAST STRETCH (0.99.7): a ray with fewer than kSurfaceOrders crossings and none on the disc is searched between its last crossing (or the camera) and
+//   its end (the sky: u = 0, du/dtau = -1; the horizon: r+ + 1e-3), phi counted from the crossing it would make after its end (tau_v = (2 j K - F0) / sq,
+//   the smallest after the end): rays that meet the thick disc without crossing its plane (close to the surface, over the inner disc into the hole). Its
+//   hit is one more entry (ClosedEnd::last). The sky pass draws the still gas there (no phi and t at a point that is not a crossing).
 //   Tested against the integrator followed until |z| = h(R) (tests/test_blackhole.cpp testSpinSurface095).
 // FOR A SHADER LATER: no recursion; every loop has a fixed bound (Carlson's R_F, R_J, R_C: 60 at most; the AGM: 15). Elementary functions used: sqrt, sin, cos,
 // asin, acos, atan, log, cbrt, fabs, floor, ldexp (a power of two).
@@ -72,13 +78,6 @@
 namespace blackhole {
 
 constexpr int kClosedCross = 8;
-// 0.95.0: the largest phi of the surface's exact steps. It stays below pi/2, where the ray turns in theta (|cos theta| at most u+^(1/2)). Spin 0's 0.5 rad
-// (disc.h kSurfaceMax) failed testSpinSurface095's grazing view (spin 0.99, the camera at the camera rule's limit 20 GM/c^2 out: the rays level with the
-// camera skim the slab and meet it far from their crossing; 98.6 % of the pixels within 0.5 px); 1.2 passes.
-constexpr double kSurfaceMaxSpin = 1.2;
-// 0.95.0: one exact step at spin, then the hit (spin 0's kSurfaceExact is 2). Each step costs the sky shader an F and a Jacobi amplitude per crossing; with
-// two the sky pass took 588 ms instead of 168 on the build machine (REPORT 0.95.0). testSpinSurface095 passes with one (and with two).
-constexpr int kSurfaceExactSpin = 1;
 struct ClosedEnd {
     RayEnd::Kind kind = RayEnd::Lost;   // Lost: no case applies (counted by the callers; spin_sky falls back to mino.h for it)
     Vec3 dir;                    // Sky: the direction at infinity (chart axes)
@@ -98,6 +97,7 @@ struct ClosedEnd {
     double cn = 0;
     double slope[kClosedCross] = {};
     double uS[kClosedCross] = {}, zS[kClosedCross] = {}, tauS[kClosedCross] = {};
+    int last = -1;               // 0.99.7: the entry (k = the crossings before it) that is THE LAST STRETCH's surface hit, not a crossing (u = uS: its R); -1: none
 };
 
 // the ray the camera sees in direction look (KerrBL's launch), into its past; at most maxCross crossings (<= kClosedCross). timed (0.57.2): also phi and t at
@@ -106,7 +106,8 @@ struct ClosedEnd {
 ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCross, bool timed = false, const DiscGeom* surf = nullptr);
 // 0.95.0: the surface hit of a crossing at radius rk, Mino time tauK, slope dr/dPsi (drk), C = u+^(1/2), sq, the polar kc2 = 1 - u+/u-; r(tau) given (the
 // closed forms' rOf, or anything for the tests); returns dtau (0: none) and the hit's r and |z|
-double surfaceHitMino(double rk, double tauK, double drk, double C, double sq, double kc2, const HeightTable& h, const DiscGeom& d,
+// 0.99.7: the search's far end pE (the camera's phi, or pi: the crossing before), u and du/dphi there (disc.h THE SURFACE'S ROOT)
+double surfaceHitMino(double rk, double tauK, double drk, double C, double sq, double kc2, double pE, double uE, double dE, const HeightTable& h, const DiscGeom& d,
                       double (*rOf)(double tau, const void* ctx), const void* ctx, double& r, double& z);
 
 // for the tests: the roots (95) and the case, and the path integrals of App. B evaluated from the camera's radius rs to r (no turning point between; r may be

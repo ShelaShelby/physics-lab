@@ -141,6 +141,9 @@ and glow. He wants the most realistic option. Pictures: native/docs/blackhole/di
   crossing's direction (dz/ds from p_theta, the step back h / |dz/ds|, one more table or closed-form evaluation; tested against the processor's full-path
   search of tools/discproto) and three look-ups of one field texture (2048 x 1024, 16-bit: 4 MB) for the streaks. Estimate: under 100 operations a
   crossing, under 1 % of the budget. Made once: the field texture (at start-up; the processor's FFT reference), h(r) as a 1-D table per feeding rate.
+  0.99.7 (as built): the surface is the first point from the camera with |z| < h(R): a bracketed search on each ray between the camera (or the crossing
+  before) and the crossing, and on the last stretch to the ray's end where it crosses no plane on the disc (disc.h THE SURFACE'S ROOT; two exact
+  closed-form values per crossing; tested against the integrator at 30 % L_Edd, tests/test_blackhole.cpp testSpinSurface095).
 - **Hot flow (once when the view changes, then per frame cheap)**: the flow's mean light is still, so per camera distance and tilt one table I(x, chi)
   (angle from the shadow's edge, azimuth) holds the integral along each ray, plus its light-weighted centre (r, phi) for the moving structure. Spin 0: the
   rays from the existing DiscTable (u along each ray), 768 rows x 360 azimuths x 64 samples = 17.7 million samples a refill: on the processor about
