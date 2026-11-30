@@ -89,7 +89,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_5p.py:wheel | 128 | DELETE | - | the wheel after a window closed: one old fixed bug |
 | check_6a.py:gaps | 126 | DELETE | - | old-panel features in three themes: an old migration |
 | check_022.py:depth | 122 | DELETE | - | the 3D camera's depth: the pinhole is unit-tested (test_camera.inc); the rest is the camera's motion |
-| check_orbit_ui.py:flyby | 117 | KEEP | ui_orbit_card | GPU vs CPU: the fly-by scene, card against processor |
+| check_orbit_ui.py:flyby | 127 (0.99.6: was 468 since 0.99.3; the CPU rings take steps per block, the counted time ends at 1.6 s) | KEEP | ui_orbit_card | GPU vs CPU: the fly-by scene, card against processor |
 | check_5l.py:popups | 111 | DELETE | - | pop-ups opened with a late click: one old fixed bug |
 | check_layout020.py:u238 | 108 | DELETE | - | the info text clear of the nucleus: one old fixed bug |
 | check_5q.py:picker | 105 | DELETE | - | the picker's place: pixel layout |

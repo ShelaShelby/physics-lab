@@ -86,6 +86,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **owner decides**: the colours of B and O stars. Eq. (14) of Ballesteros 2012 gives 16,640 K at B-V -0.301 (B0V), and a black body at 16,640 K has B-V -0.129. A black body with the star's own B-V would be 36,300 K (tools/bv_blackbody.py, 0.97.0). Keep the colours, or draw each star as the black body of its own B-V.
 
 ## Black Hole Lab
+- **fix**: ui_blackhole is near its 900 s limit (576 s in the 0.99.4 run, stopped at 900 s on a slower GitHub runner in the 0.99.5 run, every part passed): split the group or shorten its longest parts (disc, gasrow, edgeon).
 - **fix**: kKerrSkyFS takes the moving gas's phi and t at the plane's crossing, not at the thick disc's surface hit (traceClosed does since 0.98.2). The shader needs the polar G at a general Mino time there, and 253 bytes are left in its size budget (check_shaders.py, 0.99.1).
 - **fix**: tools/star_colour.py still clips a cool star's negative sRGB channel at 0, which moves its colour off its line through the white. disc.h blackBodyLinear moves such a colour towards D65 white at its own luminance since 0.99.0.
 - **fix**: kKerrSkyFS has no g0 = 0 form of case (4)'s time integrals (Radial::timeInts has since 0.99.1). It needs 388 bytes and 253 are left (0.99.1 tried three forms). Such a crossing keeps the still disc's light (t = -1, no NaN). Since 0.99.1 the B = 0 rays take theta's fixed branch and have no crossings, so only near-plane rays with g0 rounded to 0 meet it.

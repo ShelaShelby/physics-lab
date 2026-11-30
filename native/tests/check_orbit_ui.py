@@ -507,7 +507,9 @@ def part_flyby(binary, work):
     # card): the card's picture against the processor's (PL_NO_LINES_CARD, PL_RINGS_CARDFAIL; the rocks on the card in both: tests/vk_rocks.inc checks them) of the same moment, multisampling off, validation on, no
     # errors: at most 1 % of the pixels over 8 levels (the Vulkan picture limit)
     BENCH = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0.016", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "orbit.flyby", "PL_NO_MSAA": "1",
-             "PL_BENCH_WARMUP": "0.3", "PL_BENCH_MEASURE": "2.0", "PL_BENCH_SHOT": "1.5"}
+             "PL_BENCH_WARMUP": "0.3", "PL_BENCH_MEASURE": "1.6", "PL_BENCH_SHOT": "1.5"}
+    # 0.99.6: the counted time ends at 1.6 s (was 2.0): the compared picture is the one at 1.5 s, the frames after it were drawn for nothing (the part took
+    # up to 300 s on GitHub's machines; the same picture and the same validation check of every frame before it)
     runs = {}
     for tag, extra in (("card", {"PL_VK_VALIDATION": "1"}), ("cpu", {"PL_RINGS_CARDFAIL": "1", "PL_NO_LINES_CARD": "1"})):
         d = os.path.join(work, "flyby_" + tag); os.makedirs(d, exist_ok=True)

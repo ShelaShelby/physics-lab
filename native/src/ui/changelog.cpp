@@ -19,6 +19,10 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.6", "Orbit Lab: Saturn's rings drawn about three times faster close up when the graphics card cannot draw them",
+     "When the graphics card cannot draw Saturn's rings and the computer draws them instead, a close view such as the fly-by is now about three times "
+     "faster. Since 0.99.3 every ring was cut into up to 4096 straight pieces wherever any part of it was close, also on its far side, where it is small. "
+     "Now each part of a ring takes only the pieces it needs to look round to a twentieth of a pixel, as before."},
     {"0.99.5", "Data panel: fits with a constant near 0 on large data; Molecule Lab: no negative lines in hot rotational spectra",
      "Curve fits in the Data panel now use the exact slopes of each ready-made curve. A fit such as an exponential plus a constant, on data of a million "
      "with the constant near 0, no longer stops with \"The data do not fix every parameter\", and its errors are right. When only some rows have a y "

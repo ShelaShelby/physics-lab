@@ -206,9 +206,26 @@ void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, d
     };
     double fe[2][9], xe[2][9], ye[2][9];
     RP pe[2][9];
+    // 0.99.6: the steps are chosen per block of 1/kRingSegments of the circle, by the same sagitta rule (ringSegments) with that block's own nearest
+    // depth. 0.99.3 took the nearest point of the whole circle for every block: in a close view (the fly-by) every band got 4096 steps, also where it is
+    // far and small, and the processor's path drew about 30 times the triangles it needs. A block's steps are a subset of the finest grid (nseg), so a
+    // block that holds the nearest point has exactly the steps it had before.
     const int nseg = ringSegments(f, b.a1, sagPx);
-    for (int i = 0; i < nseg; i++) {
-        const double t0 = 2 * pi * i / nseg, t1 = 2 * pi * (i + 1) / nseg;
+    const int nblk = std::min(nseg, kRingSegments), per = nseg / nblk;
+    const double bz = b.a1 * std::hypot(f.e1[2], f.e2[2]);    // |d q_z / d theta| at most this on the outer edge
+    for (int blk = 0; blk < nblk; blk++) {
+    int stride = 1;                                       // fine steps per drawn step in this block
+    if (per > 1 && f.zr != 0) {
+        const double ta = 2 * pi * blk / nblk, tb = 2 * pi * (blk + 1) / nblk;
+        const double za = b.a1 * (std::cos(ta) * f.e1[2] + std::sin(ta) * f.e2[2]), zb = b.a1 * (std::cos(tb) * f.e1[2] + std::sin(tb) * f.e2[2]);
+        const double wlo = std::min(1 - f.zr * za, 1 - f.zr * zb) - std::fabs(f.zr) * bz * (pi / nblk);   // a lower bound of w over the block
+        const double rpx = f.r * b.a1 / std::max(wlo, std::max(f.wn, 0.05));
+        int n = nblk;
+        while (n < nseg && rpx * (1 - std::cos(pi / n)) > sagPx) n *= 2;
+        stride = nseg / n;
+    }
+    for (int i = blk * per; i < (blk + 1) * per; i += stride) {
+        const double t0 = 2 * pi * i / nseg, t1 = 2 * pi * (i + stride) / nseg;
         for (int j = 0; j <= nr; j++) {
             const double rj = b.a0 + (b.a1 - b.a0) * j / nr;
             at(rj, t0, xe[0][j], ye[0][j], fe[0][j], pe[0][j]);
@@ -253,6 +270,7 @@ void ringTriangles(const RingFrame& f, const RingBand& b, bool back, double W, d
                 }
             j++;
         }
+    }
     }
 }
 
