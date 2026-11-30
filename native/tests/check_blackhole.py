@@ -314,16 +314,21 @@ def precision_skyfull(binary, work):
     # 0.99.7: "thick30close", "thick30edge" (the owner's 0.99.6 views: 30 % of the Eddington limit, 100 billion Suns, spin 0.36, the camera at the camera
     # rule's limit at 15 and 100 GM/c^2): the same limit, and on the card's picture itself no hole (black where the processor's disc covers the pixel and its
     # neighbours) and no stray pixel (lit where neither is on it); "thick30streaks" (thick30close with the streaks): no stray pixel (no reference for its light)
+    # 0.99.9: "spin99gasclose" (the owner's 0.99.8 dotted loop: spin 0.99, 3.4 %, 100 billion Suns, 12 GM/c^2 just above the disc, moving gas): no stray or
+    # untimed pixel; the strict cases also no spot (an isolated pixel 32 levels over the processor's and 24 over its neighbours)
     check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table",
-                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views ({len(tc)})")
+                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9", "spin99gasclose"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views ({len(tc)})")
     for x in tc:
         floor = 2000 if x["case"] == "close" else (20000 if x["case"] == "spin99rim" else 50000)
-        if x["case"] == "thick30streaks":
-            check(x["ok"] == "1" and int(x["pixels"]) > floor and x["stray"] == "0", f"the curve's picture ({x['case']}): no stray pixel ({x['stray']}; holes {x['holes']}: the streaks' own dark lanes, not checked)")
+        if x["case"] in ("thick30streaks", "spin99gasclose"):
+            # (0.99.9: and no untimed pixel, a first-image pixel whose moving gas has no time on the card among timed neighbours: 0.99.8's dotted loop)
+            check(x["ok"] == "1" and int(x["pixels"]) > floor and x["stray"] == "0" and x.get("untimed") == "0",
+                  f"the curve's picture ({x['case']}): no stray or untimed pixel ({x['stray']} stray, {x.get('untimed')} untimed; holes {x['holes']}: the streaks' own dark lanes, not checked)")
             continue
         check(x["ok"] == "1" and int(x["pixels"]) > floor and float(x["share"]) <= 0.01, f"the curve's picture ({x['case']}): {x['over8']} of {x['pixels']} disc pixels over 8 levels (max {x['maxdiff']})")
         if x["case"].startswith("thick30") or x["case"].startswith("spin99"):
-            check(x["holes"] == "0" and x["stray"] == "0" and x.get("bleed", "0") == "0", f"the curve's picture ({x['case']}): no hole, stray or bleed pixel ({x['holes']} holes, {x['stray']} stray, {x.get('bleed', '0')} bleed)")
+            check(x["holes"] == "0" and x["stray"] == "0" and x.get("bleed", "0") == "0" and x.get("spots") == "0",
+                  f"the curve's picture ({x['case']}): no hole, stray, bleed or spot pixel ({x['holes']} holes, {x['stray']} stray, {x.get('bleed', '0')} bleed, {x.get('spots')} spots)")
     # the card's moving picture and its picture at rest at the same resolution: not one pixel differs (the same formulas), Film at the paper's view and
     # 3 degrees below the plane; at half the resolution the pixels more than 8 levels off are counted (printed)
     st = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYSTOP ")]
@@ -512,6 +517,18 @@ def part_gasrow(binary, work):
     check(len(lines) >= 2, f"Film: one plain line for the disc and one for the spin ({lines})")
     g = run_app(binary, work, "bh_real_ctl", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="preset=feeding", PL_PANELS="blackhole.card=c"), frames=14)
     check(any(k.startswith("slider.blackhole.spin") for k in g.rects) and any(k.startswith("seg.blackhole.disc.") for k in g.rects), "Real: the Spin slider and the Gas disc row are drawn")
+    # 4. 0.99.9 (the owner's 0.99.8: the moving gas "changes the picture a few times a second"): while only the gas moves, the eye's glare over it is made anew
+    #    every frame (the card's veil, in the frame's own batch). 0.72.0 to 0.99.8 kept a veil 0.25 s, so at 255 Hz the glow stepped four times a second.
+    #    Spin 0.99, 3.4 % of the Eddington limit, 100 billion Suns, the top rate, 320 x 200 (frames faster than 0.25 s here). PL_BH_FRAMELUM: each frame's
+    #    gas clock and the veils made so far; counted from the third veil (the first ones come with the sky's first pictures)
+    gl = run_app(binary, work, "bh_gas_glare", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_ASYNC="1", PL_BH_FRAMELUM="1", PL_BH_GAST="0",
+                                                   PL_BH_SET="preset=feeding;spin=0.99;feed=0.034;mass=1e11;gasrate=1e7;gasclump=on;gaspattern=on"), frames=400, size="320x200")
+    fl = [(int(f_), float(t_), int(g_)) for f_, t_, g_ in re.findall(r"PLBHLUM f=(\d+) .*?gasT=([\d.]+) .*?glares=(\d+)", gl.out)]
+    first = next((i for i, x in enumerate(fl) if x[2] >= 3), None)
+    run = fl[first:] if first is not None else []
+    steps = [(b[2] - a[2], b[1] - a[1]) for a, b in zip(run, run[1:])]
+    check(len(steps) >= 20 and all(dg == 1 and dt > 0 for dg, dt in steps),
+          f"moving gas: a new glare veil every frame while the gas moves ({len(steps)} frames, {sum(1 for dg, dt in steps if dg != 1)} without one, from frame {fl[first][0] if first is not None else None})")
 
 # 0.82.1: the disc seen nearly edge on, static (REPORT 0.82.1): the Real look's disc surface (spin 0). Hook 2e of the comparison (blackhole_view.cpp, PL_BH_COMPARE_VIEWS):
 # the card against the double lookup at every pixel (the order and the radius within 3 %), and in the picture as the app draws it no pixel of the smooth disc may
@@ -540,12 +557,24 @@ def part_disc(binary, work):
         s = bh(r)
         check(not r.scripted_missing() and s is not None and s["preset"] == key and s["disc"] == want, f"preset {key}: the disc {'on' if want == '1' else 'off'} ({s}, {r.scripted_missing()})")
     # switching it on draws it where the module says the disc is (Sagittarius A*: also its label), nearly face-on and steep
+    # (0.99.9: the settled runs of this part started at once, PL_JOBS at a time: each waits for the lab to settle)
+    pre = []
+    for name, pitch in (("faceon", 0.35), ("steep", 1.40)):
+        e = dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"pitch={pitch};glare=off;skybeside=shown")
+        pre += [((binary, work, f"bh_disc_{name}_off", dict(e, PL_BH_SETTLE="12:2")), dict(frames=120)),
+                ((binary, work, f"bh_disc_{name}_on", dict(e, PL_SCRIPT="6:click=blackhole.disc.on", PL_BH_SETTLE="16:2")), dict(frames=120))]
+    for name, extra in (("f02", "feed=0.02"), ("f20", "feed=0.2"), ("o15", "outer=15"), ("o60", "outer=60")):
+        pre.append(((binary, work, f"bh_disc_{name}", dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"preset=feeding;pitch=1.2;{extra}", PL_BH_SETTLE="12:2")), dict(frames=120)))
+    for name, extra in (("f02bb", "feed=0.02"), ("f20bb", "feed=0.2")):
+        pre.append(((binary, work, f"bh_disc_{name}", dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"preset=feeding;pitch=1.2;{extra}",
+                                                            PL_BH_REALOFF="fcol", PL_BH_SETTLE="12:2")), dict(frames=120)))
+    prefetch(pre)
     for name, pitch in (("faceon", 0.35), ("steep", 1.40)):
         e = dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"pitch={pitch};glare=off;skybeside=shown")   # (0.55.4: the eye's glare, on by default, veils the sky round the disc)
         # (0.96.0, corrected on purpose: the lab now opens with True brightness beside the disc, the Most realistic choice, which puts the sky on the disc's exposure, so the sky
         # elsewhere changes when the disc is switched on. This check is of the disc's place: it keeps the sky as Shown, the default up to 0.95.0. REPORT 0.96.0)
-        off = run_app(binary, work, f"bh_disc_{name}_off", e, frames=12)
-        on = run_app(binary, work, f"bh_disc_{name}_on", dict(e, PL_SCRIPT="6:click=blackhole.disc.on"), frames=16)
+        off = run_app(binary, work, f"bh_disc_{name}_off", dict(e, PL_BH_SETTLE="12:2"), frames=120)   # (0.99.9: settled, as part_spin)
+        on = run_app(binary, work, f"bh_disc_{name}_on", dict(e, PL_SCRIPT="6:click=blackhole.disc.on", PL_BH_SETTLE="16:2"), frames=120)
         check(not on.scripted_missing(), f"{name}: the switch was there ({on.scripted_missing()})")
         pts = disc_points(on)
         if pts is None: check(False, f"{name}: the module's disc points were printed"); continue
@@ -575,10 +604,10 @@ def part_disc(binary, work):
     # the feeding rate and the outer edge move the picture and the readout (a fixed exposure, so that brightness shows)
     runs = {}
     for name, extra in (("f02", "feed=0.02"), ("f20", "feed=0.2"), ("o15", "outer=15"), ("o60", "outer=60")):
-        runs[name] = run_app(binary, work, f"bh_disc_{name}", dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"preset=feeding;pitch=1.2;{extra}"), frames=12)
+        runs[name] = run_app(binary, work, f"bh_disc_{name}", dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"preset=feeding;pitch=1.2;{extra}", PL_BH_SETTLE="12:2"), frames=120)   # (0.99.9: settled)
     for name, extra in (("f02bb", "feed=0.02"), ("f20bb", "feed=0.2")):     # 0.89.0: the same two with black-body rings (the colour correction off)
         runs[name] = run_app(binary, work, f"bh_disc_{name}", dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_PANELS="blackhole.card=o", PL_BH_SET=f"preset=feeding;pitch=1.2;{extra}",
-                                                                   PL_BH_REALOFF="fcol"), frames=12)
+                                                                   PL_BH_REALOFF="fcol", PL_BH_SETTLE="12:2"), frames=120)
     runs["f02own"] = run_app(binary, work, "bh_disc_f02own", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=o", PL_BH_SET="preset=feeding;pitch=1.2;feed=0.02", PL_BH_REALOFF="returning"), frames=12)
     a, b = disc_note(runs["f02"]), disc_note(runs["f20"])
     if a and b:
@@ -658,8 +687,9 @@ def part_spin(binary, work):
     # 0.55.2: the Spin control (one theme, 1280 x 800). It exists; spin 0 is exactly the picture of 0.55.1 (the closed-form path: the same pixels as a run with no spin
     # setting at all)
     base = dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=o," + MORE)   # (0.71.0: the typed spin is in More settings)
-    r0 = run_app(binary, work, "bh_spin_none", base, frames=12)
-    r1 = run_app(binary, work, "bh_spin_zero", dict(base, PL_BH_SET="spin=0"), frames=12)
+    # (0.99.9: both wait until the lab has settled, PL_BH_SETTLE: on a loaded runner one run drew the sky while the other's lens pass was still being made)
+    r0 = run_app(binary, work, "bh_spin_none", dict(base, PL_BH_SETTLE="12:2"), frames=120)
+    r1 = run_app(binary, work, "bh_spin_zero", dict(base, PL_BH_SET="spin=0", PL_BH_SETTLE="12:2"), frames=120)
     check(r0.bmp and r1.bmp and Bmp(r0.bmp).d == Bmp(r1.bmp).d, "spin 0 draws exactly the picture of 0.55.1 (the same pixels)")
     st = stat(r1)
     check(st is not None and int(st["tablefills"]) >= 1, f"spin 0 uses the non-spinning hole's closed-form table ({st})")
@@ -743,8 +773,8 @@ def part_alllight(binary, work):
     feed = "preset=feeding;pitch=1.2;glare=off;exposure=stops;exposurestops=-4"   # (0.70.0: 4 stops darker: the camera curve nearly linear there, undone below)
     sf = os.path.join(work, "bh_al_settings.txt")
     if os.path.exists(sf): os.remove(sf)
-    e = run_app(binary, work, "bh_al_eye", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.eye"), frames=12)
-    a = run_app(binary, work, "bh_al_all", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.all", PL_SETTINGS=sf), frames=12)
+    e = run_app(binary, work, "bh_al_eye", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.eye", PL_BH_SETTLE="12:2"), frames=120)
+    a = run_app(binary, work, "bh_al_all", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.all", PL_BH_SETTLE="12:2", PL_SETTINGS=sf), frames=120)
     f = run_app(binary, work, "bh_al_film", dict(base, PL_BH_SET=f"{feed};look=film", PL_SCRIPT="4:click=blackhole.light.all"), frames=10)
     se, sa = bh(e), bh(a)
     check(not e.scripted_missing() and not a.scripted_missing() and se is not None and sa is not None and se.get("light") == "eye" and sa.get("light") == "all"

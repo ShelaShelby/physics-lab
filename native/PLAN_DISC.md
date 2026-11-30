@@ -144,6 +144,8 @@ and glow. He wants the most realistic option. Pictures: native/docs/blackhole/di
   0.99.7 (as built): the surface is the first point from the camera with |z| < h(R): a bracketed search on each ray between the camera (or the crossing
   before) and the crossing, and on the last stretch to the ray's end where it crosses no plane on the disc (disc.h THE SURFACE'S ROOT; two exact
   closed-form values per crossing; tested against the integrator at 30 % L_Edd, tests/test_blackhole.cpp testSpinSurface095).
+  0.99.9: the moving gas's time at a hit uses case (3)'s I+- (GLa (B70)). Where alpha of r+ passes infinity, Pi's n rounds to 1, so n > 1 is read
+  from nc = 1 - n (elliptic.h ellPiangNc, shaders.h ellFP; testBlackHole0999). While only the gas moves, the GPU glare veil is made every frame.
 - **Hot flow (once when the view changes, then per frame cheap)**: the flow's mean light is still, so per camera distance and tilt one table I(x, chi)
   (angle from the shadow's edge, azimuth) holds the integral along each ray, plus its light-weighted centre (r, phi) for the moving structure. Spin 0: the
   rays from the existing DiscTable (u along each ray), 768 rows x 360 azimuths x 64 samples = 17.7 million samples a refill: on the processor about

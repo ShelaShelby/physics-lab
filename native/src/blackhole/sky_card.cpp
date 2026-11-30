@@ -393,7 +393,7 @@ void skyCompareHook(render::Renderer2D& R) {
                 const double u = -12 + 24.0 * iu / 40;
                 for (int ip = 0; ip < 12; ip++) {
                     const double ph = -kPi + 2 * kPi * (ip + 0.37) / 12, s = std::sin(ph), c = std::cos(ph);
-                    for (double n : {-3.0, 0.4, 0.97, 1.6, 4.0}) {
+                    for (double n : {-3.0, 0.4, 0.97, 1.6, 4.0, 1 + 1e-6, 1 + 1e-9}) {   // (0.99.9: n just above 1, nc = 1 - n exact: case (3)'s r+ at large alpha)
                         if (iu % 8 != 0) { if (ip > 0 || n != 0.4) continue; }   // (am on the fine u grid; the integrals on the coarse one)
                         in.insert(in.end(), {1, 1, 1, 1, static_cast<float>(n), static_cast<float>(1 - n), static_cast<float>(s), static_cast<float>(c),
                                              static_cast<float>(kc2), static_cast<float>(u), 0, 0});

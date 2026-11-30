@@ -1,21 +1,23 @@
-# 0.99.8: 360-degree camera, outer-rim opacity, shadow-edge seam, moving GPU glare, 255 Hz scaling, and CI fixes (30 Nov 2026)
+# 0.99.9: Black Hole Lab: dotted loop, moving-gas steps, 0.99.8 full-test failures (30 Nov 2026)
 
 ## What changed
-- 360-degree camera (`lab.h`/`lab.cpp`, `spin_card`, `blackhole_view.cpp`, `shell_blackhole.cpp`): pitch wraps over `[0, 2*pi)` while Boyer-Lindquist `camTheta(pitch)` stays in `[0.005, pi - 0.005]`, `dragTurn` flips yaw when `sin(pitch) < 0`, and `keepOutsideDisc` hops cleanly across the thick disc from `+h(R) + margin` to `-h(R) - margin` and back (DECISIONS.md 30 Nov 2026).
-- Outer-rim wall opacity (`disc.cpp`, `kerr_closed.cpp`, `shaders.h`): `rootPiece`/`sfPiece` no longer secant-extrapolate past the rim wall jump; confirmed surface hits are validated against `[rIn, rOut]` and `h(R)` before clamping, and `kLensFS`/`kKerrFS`/`kKerrSkyFS` set `cov = 1` on `sHit` (plus `whole = sc == 1 && sOn[0]` skips `k = 1` behind `k = 0`).
-- Close-up vertical shadow-edge seam (`shaders.h` `kKerrSkyFS`): nudged `|d34| < 1e-7 * (z^2 + 1)` when `d12 >= 0`, replaced `sub == 3` `rk` with the cancellation-free Brahmagupta-Fibonacci form, and guarded `timeInts` log/division denominators so rays along the prograde critical column never lose `o.kind` or produce NaN times.
-- Steady GPU glare (`blackhole_view.cpp`): `glareReady_` stays true while moving when `glareCardOn()` is true (`kGlareRest` kept on CPU fallback only). Top-down spin 0.99, 3.4 % L_Edd (`dist=50, fov=45, pitch=0.05`) checked: no bug in `kGlareAddFS` or `glareVeil` (`peakL=0.27`, `lw=0.27`, `veilMid=0.0039`, `veilCorner=0.0152`; CIE 1999 scattering is physical).
-- 255 Hz low-res cliff (`blackhole_view.cpp`): `lensFor` sets `L.frameBudgetMs = kSkySharpMs` (16.67 ms) instead of `500 / refreshHz` (1.96 ms at 255 Hz), preventing the sudden drop to 0.25 scale when `fullMs` exceeds 16.7 ms.
-- 0.99.7 CI fixes (`main.cpp`, `atom_card_paths.cpp`, `check_blackhole.py`, `check_atom_chip.py`): `bhSettled` waits for `skyLensState() != 0 && != 1` (and `open`/`distance`/`light` use `PL_BH_SETTLE`); `AtomCardPaths::frame` no longer holds `gpuSliceGuard` while paused with a full cloud (fixing the `cardstark` deadlock that starved `VkGlow` under `PL_MOTION=on`); `atomSettled` also waits for `!gpuGuardBusy()`.
+- Dotted loop (cause): in case (3) the moving gas's I+ of r+ uses Pi(n) with n = alpha^2 / (alpha^2 - 1). On a curve across the front disc alpha passes infinity. In single precision n rounds to 1, Pi past pi/2 needs the complete Pi(1 | m) and gave NaN. These pixels kept the still disc's light: bright dots. Fix: `ellFP` (shaders.h) and new `ellPiangNc` (elliptic.cpp, used by kerr_closed.cpp R1) read n > 1 from nc = 1 - n < 0, take n - 1 as -nc, and take the log term as 2 atanh(y) by its series for |y| < 1/8. The CPU had the same failure in double, on a curve far thinner than a pixel.
+- Moving-gas steps (cause): while only the gas moved, vk_blackhole.cpp `glarePump` made a new glare veil at most every 0.25 s. At 255 Hz the glow stepped 4 times a second. The GPU veil is made in the frame's own batch, so it is now made every frame (`veilCard_`). The 0.25 s limit stays on the CPU read-back path.
+- Measured, no other cause: at the top rate (1e7, 0.325 M a frame at 100 billion Suns) across T = 64 and 128 the frame change is 0.4 to 1.1 levels, with no step at the epoch. Still pictures at T = 63.995 and 64.005 differ by 0.08 levels mean (0.04 per 0.005 M inside an epoch). The card's white stayed 156.998. `kLife`, `kStreakC` and the CIE glare are unchanged.
+- White flash (cause): 0.99.8 kept the GPU glare on while the async picture was behind. Frame 23 showed M87*'s +12-stop picture with its veil (73.9 % white). Now the glare stays on over a behind picture only when the camera alone differs (`shownCameraOnly_`). Frame 23 is 24.1 % white, the old picture alone, as before 0.99.8.
+- CI: `part_spin`, the disc on/off and feed/outer runs and `alllight` wait with `PL_BH_SETTLE`. `ui_blackhole` is split: `ui_blackhole_disc` (gasrow, edgeon, precision) runs in the ui-2 shard. `ui_orbit_card` flyby's 300 s: runner speed alone (ui-1's groups 15 to 41 % slower than in the 0.99.6 run; flyby passed in 0.99.6 and 0.99.7; no Orbit Lab change since).
 
 ## Tests run
-- `blackhole_tests` (`b0998` 6/6 + full suite), `atom_physics`, and all 16 other `quick` tests + `ui_smoke`: 100 % passed. `check_shaders.py`: 47/47 passed.
-- `check_blackhole.py`: `open` (8/8), `distance` (7/7), `light` (7/7), `sky` (27/27, all 21 `toneCompare` cases including `spin99rim`, `spin99close`, `upside0`, `upside9` at `maxdiff=1`, `holes=0`, `stray=0`, `bleed=0`, plus `PLBHSKYAUTO` `scale=0.875`, `glaremove=1`), `edgeon` (33/33).
-- `check_atom_chip.py cardstark`: 4/4 passed (`0 of 256000` pixels over 8 levels, `29072` lit).
-- `skytime` (`1280x800, reps=5` on build machine vs 0.99.7 baseline): `spin` 940 ms (-42 %), `spingas` 1294 ms (-54 %), `thick` 1148 ms (-30 %), `thick30close` 1118 ms (-45 %), `thick30edge` 1205 ms (-44 %).
+- `blackhole_tests` 1292/1292 (new `b0999` 4/4; with 0.99.8's elliptic.cpp and kerr_closed.cpp 2 of them fail: Pi worst 1, the loop ray's t -inf). `testSpinSurface095` new view "3.4 % grazing": 1809 of 1810 within 0.5 px.
+- `check.sh job`: 18 quick tests and ui_smoke passed. `check_shaders.py`: 47/47.
+- PL_BH_COMPARE=sky: PLBHSKYMATH pi 4.28e-07 with n = 1 + 1e-6 and 1 + 1e-9 added (0.99.8 shader: 1.0). toneCompare `spin99gasclose`: untimed 0 (0.99.8 shader: 3).
+- New gasrow check: a veil every frame while the gas moves, 110 frames at 320 x 200 (0.99.8: 69 frames without one).
+- check_blackhole.py by hand: sky 27/27, skyfull 40/40, whiteout 4/4, spin 19/19, open 8/8, distance 7/7, light 7/7, edgeon 33/33, disc 30/30 (174 s, settled runs now started in parallel), alllight 6/6, gasrow 14/14, precision 79/79.
+- `skytime` (1280 x 800, reps 5, fastest) against 0.99.8's shader: spin -6 %, spingas -1.7 %, thick -0.2 %, thick30close +2.8 %, thick30edge +1.1 % (noise; limit 5 %).
 
 ## Not done
-- Real-hardware check on AMD Radeon RX 9060 XT (2560 x 1369, 255 Hz) for 360-degree camera feel, steady GPU glare while dragging, and smooth zooming; speeding up `kKerrSkyFS` toward 255 Hz is the next dedicated job.
+- Real-hardware check on the RX 9060 XT (pc_tests.ps1): the loop's view and the moving gas at 255 Hz. The build machine's frames are slower than 0.25 s at full size, so the step showed only at 320 x 200.
+- The full suite on GitHub runs after the push (its link is in the final message).
 
 ## References changed on purpose
-- `test_blackhole.cpp` (`testCameraMotion` pole drag/flick and `testCameraOutsideDisc094` Film/spin-0.9): updated 5 pre-0.99.8 pole-clamp and same-side camera assertions to match the 30 Nov 2026 360-degree camera decision (`DECISIONS.md`).
+- None. New checks only: toneCompare `spots` (strict cases) and `untimed` (gas cases), case `spin99gasclose`, PLBHSKYMATH's n just above 1, gasrow's veil check.

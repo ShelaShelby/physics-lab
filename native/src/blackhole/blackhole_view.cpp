@@ -13,6 +13,7 @@
 #include <cstring>
 #include <functional>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -886,7 +887,10 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
 void BlackHoleView::emit(render::Renderer2D& R, const Settings& s, double W, double H, double cx, double cy, const Key& restKey) {
     if (!lit_) return;
     glareRest(restKey);
-    if (!glareCardOn() && async && (st_.behind || !shownExact_)) glareReady_ = glareNow;   // 0.55.5, 0.99.8: CPU fallback waits for rest; GPU glare runs while moving
+    // 0.55.5, 0.99.8: the CPU fallback's glare waits for the picture asked for; the GPU's runs on while only the camera moves. 0.99.9: not over a picture of
+    // other settings (a new preset, exposure, look or disc): 0.99.8 laid the eye's glare of M87* at +12 stops over the first frame after a click on the
+    // feeding hole, 73.9 % white (check_blackhole.py whiteout, bh_wo_m87feed frame 23)
+    if (async && (st_.behind || !shownExact_) && (!glareCardOn() || !shownCameraOnly_)) glareReady_ = glareNow;
     const HoleView v = holeView(s, W, H, cx, cy);
     R.lensSky(lensFor(s, v));
     for (const Dot& d : dots_) R.disc(d.x, d.y, d.r, d.c);
@@ -1319,7 +1323,12 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         if (hasShown_ && lit_) for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
         return;
     }
-    if (hasShown_) emit(R, shownS_, shownW_, shownH_, shownCx_, shownCy_, want);
+    if (hasShown_) {
+        Settings c = shownS_;                                               // 0.99.9: the shown settings with the camera of those asked for
+        c.dist = s.dist; c.fovDeg = s.fovDeg; c.yaw = s.yaw; c.pitch = s.pitch;
+        shownCameraOnly_ = c == s;
+        emit(R, shownS_, shownW_, shownH_, shownCx_, shownCy_, want);
+    }
 }
 
 // 0.56.0: the sky's path, decided once per run (and again after "Try again"): within its own guard (app/gpu_guard.h gpuSkyGuard), off at once when a past
@@ -1640,7 +1649,7 @@ void toneCompare(render::Renderer2D& R) {
     struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
     // 0.84.0: the held camera's own shift (lab.h heldCameraShift) at the closest distance (kDistMin) with no spin and the top spin (kSpinTop), and from over
     // the pole (8 degrees from the axis, the top spin): the same limit
-    for (const Tc& c : {Tc{"near", 0, 20, 90, 0}, Tc{"far", 0, 50, 45, 85}, Tc{"spin", 0.9, 30, 60, 80}, Tc{"streaks", 0, 50, 45, 0},
+    static const Tc kCases[] = {Tc{"near", 0, 20, 90, 0}, Tc{"far", 0, 50, 45, 85}, Tc{"spin", 0.9, 30, 60, 80}, Tc{"streaks", 0, 50, 45, 0},
                         Tc{"close", 0, kDistMin, kFovMax, 0}, Tc{"closespin", kSpinTop, kDistMin, 150, 0}, Tc{"pole", kSpinTop, kDistMin, 150, 8},
                         Tc{"closetable", kSpinTop, kDistMin, 150, 0},
                         // 0.87.0 (disc.h, THE DISC'S REAL LIGHT): a stellar-mass disc (the colour correction well above 1: R9), and the top spin seen 85 degrees
@@ -1661,11 +1670,22 @@ void toneCompare(render::Renderer2D& R) {
                         Tc{"spin99rim", kSpinTop, 100, 30, 88.5, 1e11, kThinMax, 50},
                         Tc{"spin99close", kSpinTop, 12, 60, 86, 0, 0.034},
                         Tc{"upside0", 0, 30, 60, 280},
-                        Tc{"upside9", 0.9, 30, 60, 280}}) {
+                        Tc{"upside9", 0.9, 30, 60, 280},
+                        // 0.99.9: the owner's 0.99.8 dotted loop: spin 0.99, 3.4 % Eddington, 100 billion Suns, 12 GM/c^2 at the camera rule's limit above
+                        // the disc, with the moving gas drawn (untimed pixels below the shadow's prograde edge)
+                        Tc{"spin99gasclose", kSpinTop, 12, 60, -1, 1e11, 0.034}};
+    std::vector<Tc> cases(std::begin(kCases), std::end(kCases));
+    // 0.99.9 (by hand): PL_BH_TONEVIEW="spin,dist,fov,tilt,mass,feed,outer" adds case "view" (tilt -1: the camera rule's limit above the disc)
+    if (const char* tv = std::getenv("PL_BH_TONEVIEW")) {
+        Tc t{"view", 0, 20, 60, 0};
+        std::sscanf(tv, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &t.spin, &t.dist, &t.fov, &t.tiltDeg, &t.mass, &t.feed, &t.outer);
+        cases.push_back(t);
+    }
+    for (const Tc& c : cases) {
         if (const char* only = std::getenv("PL_BH_TONECASE")) if (std::strcmp(only, c.name) != 0) continue;   // (by hand: one case)
         const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0;   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
         const bool streaks = std::strcmp(c.name, "streaks") == 0;
-        const bool gasOnly = std::strcmp(c.name, "thick30streaks") == 0;  // 0.99.7: the card's streaks without a reference for their light
+        const bool gasOnly = std::strcmp(c.name, "thick30streaks") == 0 || std::strcmp(c.name, "spin99gasclose") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONEGAS"));   // (0.99.9: view with PL_BH_TONEGAS)  // 0.99.7: the card's streaks without a reference for their light
         BlackHoleView view;
         Settings u = settingsDefaults();
         applyPreset(u, kFeedingKey);
@@ -1686,6 +1706,7 @@ void toneCompare(render::Renderer2D& R) {
         view.skyUse_ = s.spin > 0 && !table; view.lookUse_ = true;
         if (s.spin > 0) view.ensureSkyF(s.spin);
         if (streaks || gasOnly) { view.gasT = kSkyGasT; g_gasHookOff = false; }
+        if (const char* gt = std::getenv("PL_BH_TONEGAST"); gt && std::strcmp(c.name, "view") == 0) view.gasT = std::atof(gt);   // (by hand: the view's gas time)
         render::Renderer2D::LensSky L = view.lensFor(s, v);
         if (streaks || gasOnly) { view.gasT = 0; g_gasHookOff = true; L.gasNoFoot = true; }
         L.glareKeep = 0;
@@ -1793,7 +1814,32 @@ void toneCompare(render::Renderer2D& R) {
         // where the processor's disc is at least 32 levels and covers the pixel and its 8 neighbours (0.99.6's slits and dark seams); stray pixels, lit on
         // the card (over 8 levels) where neither the pixel nor any of its 8 neighbours is on the processor's disc (the sky is black here: 0.99.6's static).
         // With the streaks drawn (thick30streaks) the processor has no light to compare: its streaks' own dark lanes are one pixel wide, so only stray pixels count
-        long holes = 0, stray = 0, bleed = 0;
+        if (const char* pxs = std::getenv("PL_BH_TONEPX"); pxs && L.kerrSky) {   // 0.99.9 (by hand): "i,j;i,j": the sky pass's probe, modes 1 to 5, and traceClosed
+            std::vector<float> pr;
+            R.skyProbe(L, W, H, false, &pr);
+            for (const char* q = pxs; q && *q;) {
+                int i = 0, j = 0;
+                if (std::sscanf(q, "%d,%d", &i, &j) != 2) break;
+                q = std::strchr(q, ';'); if (q) q++;
+                if (pr.size() < static_cast<std::size_t>(32) * W * H || i < 0 || i >= W || j < 0 || j >= H) continue;
+                for (int md = 1; md <= 5; md++) {
+                    const std::size_t at = md <= 4 ? (static_cast<std::size_t>(j) * 4 * W + static_cast<std::size_t>(md - 1) * W + i) * 4 : ((static_cast<std::size_t>(H + j)) * 4 * W + 3 * static_cast<std::size_t>(W) + i) * 4;
+                    std::printf("TONEPX %d,%d mode %d: %.7g %.7g %.7g %.7g\n", i, j, md, pr[at], pr[at + 1], pr[at + 2], pr[at + 3]);
+                }
+                const double X = i + 0.5, Y = H - 1 - j + 0.5, dx = X - v.cx, dy = v.cy - Y, d = std::hypot(dx, dy), th = d / v.K, flip = v.sb < 0 ? -1.0 : 1.0;
+                double chi = std::atan2(-flip * dx / d, flip * dy / d);
+                if (chi < 0) chi += 2 * kPi;
+                const DiscGeom g = discGeom(s);
+                const ClosedEnd e = traceClosed(s.spin, Camera{s.dist, camTheta(s.pitch), 0}, lookAt(th, chi), kClosedCross, true, &g);
+                std::printf("TONEPX %d,%d cpu kind=%d b=%.9g q=%.9g radial=%d n=%d last=%d\n", i, j, static_cast<int>(e.kind), e.b, e.q, e.radial, e.nCross, e.last);
+                for (int k = 0; k < e.nCross && k < kClosedCross; k++)
+                    std::printf("TONEPX %d,%d cpu k=%d u=%.9g uS=%.9g phi=%.9g t=%.9g\n", i, j, k, e.u[k], e.uS[k], e.phi[k], e.t[k]);
+                const DiscPixel dp = spinPixelExact(s, v, X, Y, true);
+                std::printf("TONEPX %d,%d cpu card=%d,%d,%d order=%d r=%.6g\n", i, j, f.px[(static_cast<std::size_t>(j) * W + i) * 4], f.px[(static_cast<std::size_t>(j) * W + i) * 4 + 1],
+                            f.px[(static_cast<std::size_t>(j) * W + i) * 4 + 2], dp.hit.order, dp.hit.r);
+            }
+        }
+        long holes = 0, stray = 0, bleed = 0, spots = 0;
         std::vector<float> skyPr;                                         // (PL_BH_TONEDBG at a spin: the sky pass's probe, modes 1 to 4, for the holes)
         if (dbgPx && L.kerrSky) R.skyProbe(L, W, H, false, &skyPr);
         for (int j = 1; j + 1 < H; j++)
@@ -1814,14 +1860,53 @@ void toneCompare(render::Renderer2D& R) {
                             for (int md = 1; md <= 4; md++) { const float* q = &skyPr[(static_cast<std::size_t>(j) * 4 * W + (md - 1) * W + i) * 4]; std::printf("TONEDBG   mode %d: %g %g %g %g\n", md, q[0], q[1], q[2], q[3]); }
                     }
                     if (refMax <= 16 && card >= 32) bleed++;
+                    // 0.99.9: spots, isolated bright pixels inside one smooth disc image (the owner's 0.99.8 dotted loop below the shadow's prograde edge): the
+                    // pixel and its 8 neighbours are the same smooth image on the processor's picture, the card's pixel is at least 32 levels over the processor's
+                    // and at least 24 over the mean of its 8 neighbours on the card
+                    // (and a smooth region: the processor's 9 pixels within 16 levels of each other)
+                    bool same = true;
+                    int nb = 0, rLo = 255, rHi = 0;
+                    for (int dj = -1; dj <= 1; dj++)
+                        for (int di = -1; di <= 1; di++) {
+                            const std::size_t o = static_cast<std::size_t>(j + dj) * W + i + di;
+                            same = same && ord[o] == ord[at];
+                            int rm = 0;
+                            for (int k = 0; k < 3; k++) rm = std::max(rm, static_cast<int>(std::lround(255 * enc(ref[o][static_cast<std::size_t>(k)]))));
+                            rLo = std::min(rLo, rm); rHi = std::max(rHi, rm);
+                            if (di != 0 || dj != 0) nb += std::max(f.px[o * 4], std::max(f.px[o * 4 + 1], f.px[o * 4 + 2]));
+                        }
+                    if (same && !gasOnly && rHi - rLo <= 16 && card >= refMax + 32 && 8 * card >= nb + 8 * 24) {
+                        spots++;
+                        if (dbgPx && spots <= 40) std::printf("TONEDBG spot case=%s px=%d,%d (from the top %d) ord=%d r=%.4f card=%d ref=%d nbmean=%.1f\n", c.name, i, j, H - 1 - j, ord[at], rad[at], card, refMax, nb / 8.0);
+                    }
                 }
                 if (none && card > 8) stray++;
             }
+        // 0.99.9: with the moving gas drawn, untimed: a pixel of the first disc image whose gas has no time on the card (uMode 5: t < 0, the still disc's light)
+        // while at least 6 of its 8 neighbours have one (0.99.8's dotted loop: case (3)'s Pi of r+ was NaN where alpha of r+ passes infinity)
+        long untimed = 0;
+        if (gasOnly && L.kerrSky) {
+            std::vector<float> pr;
+            R.skyProbe(L, W, H, false, &pr);
+            const auto tAt = [&](int i, int j) { return pr[((static_cast<std::size_t>(H + j)) * 4 * W + 3 * static_cast<std::size_t>(W) + i) * 4 + 1]; };
+            if (pr.size() >= static_cast<std::size_t>(32) * W * H)
+                for (int j = 1; j + 1 < H; j++)
+                    for (int i = 1; i + 1 < W; i++) {
+                        if (ord[static_cast<std::size_t>(j) * W + i] != 0 || !(tAt(i, j) < 0)) continue;
+                        int timed = 0;
+                        for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) if ((di || dj) && tAt(i + di, j + dj) >= 0) timed++;
+                        if (timed >= 6) {
+                            untimed++;
+                            if (dbgPx && untimed <= 40) std::printf("TONEDBG untimed case=%s px=%d,%d r=%.4f\n", c.name, i, j, rad[static_cast<std::size_t>(j) * W + i]);
+                        }
+                    }
+            else untimed = -1;
+        }
         const double share = n ? double(over) / n : 1.0;
-        const bool strict = std::strncmp(c.name, "thick30", 7) == 0 || std::strncmp(c.name, "spin99", 6) == 0;
-        const bool pass = ok && n > 0 && (gasOnly || share <= 0.01) && (!strict || ((gasOnly || (holes == 0 && bleed == 0)) && stray == 0));
-        std::printf("PLBHTONE case=%s spin=%g ok=%d expok=%d k=%.6g lw=%.6g pixels=%ld over8=%ld share=%.5f maxdiff=%d holes=%ld stray=%ld bleed=%ld\n", c.name, s.spin, pass ? 1 : 0, ok ? 1 : 0, cl.k, cl.lw,
-                    n, over, share, maxd, holes, stray, bleed);
+        const bool strict = std::strncmp(c.name, "thick30", 7) == 0 || std::strncmp(c.name, "spin99", 6) == 0 || std::strcmp(c.name, "view") == 0;
+        const bool pass = ok && n > 0 && (gasOnly || share <= 0.01) && (!strict || ((gasOnly || (holes == 0 && bleed == 0)) && spots == 0 && untimed == 0 && stray == 0));
+        std::printf("PLBHTONE case=%s spin=%g ok=%d expok=%d k=%.6g lw=%.6g pixels=%ld over8=%ld share=%.5f maxdiff=%d holes=%ld stray=%ld bleed=%ld spots=%ld untimed=%ld\n", c.name, s.spin, pass ? 1 : 0, ok ? 1 : 0, cl.k, cl.lw,
+                    n, over, share, maxd, holes, stray, bleed, spots, untimed);
         dropFbo(f);
     }
 }

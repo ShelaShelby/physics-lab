@@ -4418,7 +4418,8 @@ static void testSpinSurface095() {
                         Vw{"below", 0.9, 20, -12, 90}, Vw{"near above", 0.99, 8, 10, 120}, Vw{"far below", 0.99, 40, -6, 60}, Vw{"grazing", 0.99, 20, 0, 90},
                         Vw{"30 % grazing", 0.36, 15, 0, 90, kThinMax, 1e11}, Vw{"30 % edge on", 0.36, 100, 0, 30, kThinMax, 1e11},
                         Vw{"30 % below", 0.36, 15, 1000, 90, kThinMax, 1e11}, Vw{"30 % grazing", 0, 15, 0, 90, kThinMax, 1e11},
-                        Vw{"30 % grazing", 0.99, 15, 0, 90, kThinMax, 1e11}}) {
+                        Vw{"30 % grazing", 0.99, 15, 0, 90, kThinMax, 1e11},
+                        Vw{"3.4 % grazing", 0.99, 12, 0, 60, 0.034, 1e11}}) {   // (0.99.9: the owner's 0.99.8 dotted loop's view)
         if (const char* only = std::getenv("PL_SURFVIEW")) if (std::string(w.name) != only || (std::getenv("PL_SURFSPIN") && std::atof(std::getenv("PL_SURFSPIN")) != w.a)) continue;   // (by hand: one view)
         Settings s = settingsDefaults();
         applyPreset(s, kFeedingKey);
@@ -4992,6 +4993,108 @@ static void testBlackHole0998() {
     }
 }
 
+// 0.99.9: the owner's 0.99.8 views (spin 0.99, 3.4 % of the Eddington limit, 100 billion Suns, moving gas on). Each part failed on 0.99.8 where said.
+// 1. Pi(n; phi | m) for n just above 1, given with nc = 1 - n exactly (elliptic.h ellPiangNc): the difference between two amplitudes past pi/2 (no pole
+//    between them) against the integral itself by Simpson's rule (4000 steps), the integrand written 1 / ((nc + n cos^2) (1 - m sin^2)^(1/2)) so that
+//    n's rounding does not enter. Failed on 0.99.8 (ellPiang took n - 1 from n: NaN where n rounds to 1).
+// 2. The dotted loop: in case (3) the substitution's alpha of r+, (B q2 + A q1) / (B q2 - A q1) (GLa (B70)), passes infinity on a curve across the front disc
+//    below the shadow's prograde edge. On the column of 0.99.8's dots (toneCompare's 640 x 400 view, pixel x 382) the ray with alpha = infinity is found by
+//    bisection, and its time from the first crossing (traceClosed, timed) must be finite and lie on the straight line through its neighbours 1e-4 px away
+//    (the time is smooth there: the ray's path does not reach r+). Failed on 0.99.8 (NaN; the card left these pixels untimed: the still disc's light).
+// 3. The streaks across the epoch (gas.h kGasEpochM): the field at T = 64 -+ 1e-3 changes no more than between 64 - 3e-3 and 64 - 1e-3 (times 3, plus
+//    1e-9), for radii 1.5 to 300 M and light travel times 0 to 800 M; and the card's clock numbers (gasCard: E / T_life = K + f, tau = T - E) give the
+//    same phase v + K on both sides of the epoch, within single precision. (Passed on 0.99.8: no jump at the epoch; the owner's jumps were the glare's veil.)
+static void testBlackHole0999() {
+    {   // 1
+        double worst = 0;
+        bool finite = true;
+        for (double kc2 : {0.7, 0.05, 1e-3})
+            for (double nc : {-1e-6, -1e-9, -1e-12, -1e-20, -1e-30})
+                for (const std::array<double, 2>& ph : {std::array<double, 2>{1.9, 2.9}, std::array<double, 2>{-2.9, -1.7}, std::array<double, 2>{2.2, 3.1}}) {
+                    const double n = 1 - nc, m = 1 - kc2;
+                    const double p1 = ellPiangNc(n, nc, std::sin(ph[1]), std::cos(ph[1]), kc2), p0 = ellPiangNc(n, nc, std::sin(ph[0]), std::cos(ph[0]), kc2);
+                    const int N = 4000;
+                    const double h = (ph[1] - ph[0]) / N;
+                    double sum = 0;
+                    for (int i = 0; i <= N; i++) {
+                        const double th = ph[0] + i * h, sn = std::sin(th), cs = std::cos(th);
+                        const double fv = 1 / ((nc + n * cs * cs) * std::sqrt(1 - m * sn * sn));
+                        sum += (i == 0 || i == N ? 1 : (i % 2 ? 4 : 2)) * fv;
+                    }
+                    const double want = sum * h / 3, got = p1 - p0;
+                    finite = finite && std::isfinite(got);
+                    worst = std::max(worst, std::isfinite(got) ? std::fabs(got - want) / std::fabs(want) : 1.0);
+                }
+        check(finite && worst < 1e-9, "0.99.9: Pi(n; phi | m) for n - 1 from 1e-6 down to 1e-30 (nc exact), past pi/2, against Simpson's rule: worst " + f(worst) + " (limit 1e-9)");
+    }
+    {   // 2
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop); setDistance(s, 12); setFov(s, 60);
+        setFeed(s, 0.034); setMass(s, 1e11);
+        s.pitch = camDiscPitch(s, 12, 1);
+        const int W = 640, H = 400;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        DiscGeom g;
+        g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const double a = s.spin, rp = horizon(a);
+        const Camera cam{s.dist, camTheta(s.pitch), 0};
+        const auto lookAtY = [&](double jy) {                           // (toneCompare's pixel x 382 at row jy from the bottom: Y = H - 1 - jy + 0.5)
+            const double X = 382.5, Y = H - 1 - jy + 0.5, dx = X - v.cx, dy = v.cy - Y, d = std::hypot(dx, dy);
+            double chi = std::atan2(-dx / d, dy / d);
+            if (chi < 0) chi += 2 * kPi;
+            return lookAt(d / v.K, chi);
+        };
+        const auto den = [&](double jy) {                               // B q2 - A q1 of r+ (case (3)); NaN elsewhere
+            const ClosedEnd e = traceClosed(a, cam, lookAtY(jy), 0);
+            const ClosedRadial c = closedRoots(a, e.b, e.q);
+            if (c.sub != 3) return std::numeric_limits<double>::quiet_NaN();
+            const double b1 = c.r3, a1 = std::fabs(c.im3), AA = std::hypot(b1 - c.r2, a1), BB = std::hypot(b1 - c.r1, a1);
+            return BB * (rp - c.r2) - AA * (rp - c.r1);
+        };
+        double lo = 229, hi = 240, dlo = den(lo), dhi = den(hi);
+        const bool bracket = dlo * dhi < 0;
+        for (int it = 0; it < 200 && bracket; it++) { const double mid = 0.5 * (lo + hi), dm = den(mid); if (dm * dlo > 0) { lo = mid; dlo = dm; } else hi = mid; }
+        const double jy = 0.5 * (lo + hi);
+        const auto tAt = [&](double y) { const ClosedEnd e = traceClosed(a, cam, lookAtY(y), kClosedCross, true, &g); return e.nCross > 0 ? e.t[0] : std::numeric_limits<double>::quiet_NaN(); };
+        const double t0 = tAt(jy), tm = tAt(jy - 1e-4), tq = tAt(jy + 1e-4), line = 0.5 * (tm + tq);
+        check(bracket && std::isfinite(t0) && std::fabs(t0 - line) < 1e-7 * std::fabs(line) && t0 > 0,
+              "0.99.9: the moving gas's time on the ray where alpha of r+ is infinite (the dotted loop, row " + f(jy) + ", B q2 - A q1 = " + f(den(jy)) + "): " + f(t0) +
+              " M, on the line through its neighbours " + f(line) + " M (limit 1e-7)");
+    }
+    {   // 3
+        const StreakField& sf = streakField();
+        double worst = 0;
+        for (double R : {1.5, 2.0, 6.0, 11.0, 30.0, 300.0})
+            for (double tl : {0.0, 1.3, 40.0, 800.0})
+                for (double E : {64.0, 128.0, 6400.0}) {
+                    const auto S = [&](double T) { return sf.factor(R, 0.7, T - tl, 0.99); };
+                    const double across = std::fabs(S(E + 1e-3) - S(E - 1e-3)), before = std::fabs(S(E - 1e-3) - S(E - 3e-3));
+                    worst = std::max(worst, across / (3 * before + 1e-9));
+                }
+        check(worst <= 1, "0.99.9: the streaks change across the epoch no more than just before it (worst ratio " + f(worst) + ", limit 1)");
+        double worstV = 0;
+        for (int k = 0; k < kStreakBins; k++)
+            for (double E : {64.0, 128.0, 1e6}) {
+                GasCard g0, g1;
+                gasCard(true, 0.99, nullptr, E - 1e-3, g0); gasCard(true, 0.99, nullptr, E + 1e-3, g1);
+                const double life = streakLife(k, 0.99);
+                for (double tt : {0.0, 40.0, 800.0}) {                   // (the shader's v = f + te / T_life with te = tau - t (float), plus K)
+                    const auto ph = [&](const GasCard& gc) {
+                        const float te = gc.tau - static_cast<float>(tt), vv = gc.B[4 * k] + te / static_cast<float>(life);
+                        const double K = 65536.0 * gc.B[4 * k + 1] + gc.B[4 * k + 2];
+                        return K + vv;
+                    };
+                    worstV = std::max(worstV, std::fabs(ph(g1) - ph(g0) - 2e-3 / life));
+                }
+            }
+        check(worstV < 2e-5, "0.99.9: the card's streak phase is continuous across the epoch (worst " + f(worstV) + " of a lifetime, limit 2e-5)");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5005,12 +5108,14 @@ int main() {
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
         if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
         if (!std::strcmp(only, "b0998")) testBlackHole0998();
+        if (!std::strcmp(only, "b0999")) testBlackHole0999();
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
     }
     testCameraOutsideDisc094();
     testBlackHole0998();
+    testBlackHole0999();
     testElliptic();
     testRadii();
     testLightPath();

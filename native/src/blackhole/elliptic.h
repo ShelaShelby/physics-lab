@@ -41,6 +41,9 @@ double carlsonRCdup(double x, double y);               // the same by the duplic
 double carlsonRJ(double x, double y, double z, double p);   // p > 0
 double ellFang(double s, double c, double kc2);        // F(phi | m) for any phi in (-pi, pi] given by s = sin phi, c = cos phi
 double ellPiang(double n, double s, double c, double kc2);   // Pi(n; phi | m), any phi in (-pi, pi] (n > 1: G above), n != 1
+// 0.99.9: the same with nc = 1 - n given exactly (n > 1 read from nc < 0, n - 1 as -nc): for n = alpha^2 / (alpha^2 - 1) at large |alpha|, where n itself
+// rounds to 1 (kerr_closed.cpp R1, case (3)'s r+- where alpha passes infinity). ellPiang(n, ...) = ellPiangNc(n, 1 - n, ...)
+double ellPiangNc(double n, double nc, double s, double c, double kc2);
 double ellPic(double n, double kc2);                   // Pi(n | m) = Pi(n; pi/2 | m), n < 1
 double jacobiAm(double u, double kc2);                 // am(u | m), any real u, m < 1
 

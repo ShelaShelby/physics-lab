@@ -86,7 +86,7 @@ jobs:
               ctest --test-dir build -R '^(ui_shell|ui_screens|ui_orbit|ui_orbit_card|ui_blackhole|ui_blackhole_sky)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
               ;;
             ui-2)
-              ctest --test-dir build -R '^(ui_atom|ui_atom_card|ui_atom_classic|ui_atom_classic2|ui_molecule|ui_molecule_card)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ctest --test-dir build -R '^(ui_atom|ui_atom_card|ui_atom_classic|ui_atom_classic2|ui_molecule|ui_molecule_card|ui_blackhole_disc)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
               ;;
             *)
               echo "Unknown shard: $SHARD"; exit 2 ;;

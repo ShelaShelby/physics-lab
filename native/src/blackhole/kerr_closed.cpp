@@ -239,7 +239,7 @@ struct Radial {
         const double j = 1 - kc2, al2 = al * al, w = j + (1 - j) * al2, p1 = std::sqrt((al2 - 1) / w), d = std::sqrt(c * c + kc2 * s * s);
         const double pl = p1 * d + s;
         const double f1 = p1 / 2 * std::log(std::fabs(pl * pl * w / (al2 * c * c - 1)));   // (p1 d + s) / (p1 d - s), p1^2 d^2 - s^2 = (al^2 c^2 - 1) / w
-        return (ellPiang(al2 / (al2 - 1), s, c, kc2) - al * f1) / (1 - al2);
+        return (ellPiangNc(al2 / (al2 - 1), -1 / (al2 - 1), s, c, kc2) - al * f1) / (1 - al2);   // (0.99.9: nc exact, elliptic.h ellPiangNc)
     }
     // r+- within a relative 1e-? of r2 (case (3) at small spin: r- and r2 are both of order a^2, so alpha_- = -1/x3(r-) is close to -1 and (B62)'s two
     // terms, each of order 1/(1 - alpha^2), cancel to the result's size). Then I_- is taken as J = Int dr / ((r - r2) sqrt R), exact in closed form (derived

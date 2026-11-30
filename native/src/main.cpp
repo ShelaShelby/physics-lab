@@ -1112,6 +1112,34 @@ int main(int argc, char** argv) {
                 std::printf("PLBHWHITE f=%d share=%.4f\n", frame, n ? double(w) / double(n) : 0.0);
             }
         }
+        // 0.99.9 (checks: the moving gas's smoothness): every frame's mean of the brightest channel in the middle 60 % and the mean and largest change of a
+        // pixel from the frame before, with the gas's clock, the card's white and the glare veils made so far
+        static const bool bhLum = SDL_getenv("PL_BH_FRAMELUM") != nullptr;
+        if (bhLum && app.lab == blackhole::kLabIndex && !app.pane) {
+            static std::vector<uint8_t> prev;
+            std::vector<uint8_t> px;
+            int sw = 0, sh = 0;
+            if (vk.readback(px, sw, sh) && sw > 0 && sh > 0) {
+                long n = 0;
+                double sum = 0, dsum = 0;
+                int dmax = 0;
+                const bool have = prev.size() == px.size();
+                for (int y = sh / 5; y < sh - sh / 5; y++)
+                    for (int x = sw / 5; x < sw - sw / 5; x++, n++) {
+                        const std::size_t at = (std::size_t(y) * std::size_t(sw) + std::size_t(x)) * 4;
+                        sum += std::max(px[at], std::max(px[at + 1], px[at + 2]));
+                        if (have) {
+                            int d = 0;
+                            for (int k = 0; k < 3; k++) d = std::max(d, std::abs(int(px[at + std::size_t(k)]) - int(prev[at + std::size_t(k)])));
+                            dsum += d;
+                            dmax = std::max(dmax, d);
+                        }
+                    }
+                std::printf("PLBHLUM f=%d mean=%.3f dmean=%.4f dmax=%d gasT=%.6f white=%.6g glares=%ld\n", frame, n ? sum / double(n) : 0.0, n && have ? dsum / double(n) : -1.0, dmax,
+                            app.blackholeView.gasT, renderer.skyStats().white, renderer.glareStats().made);
+                prev = std::move(px);
+            }
+        }
         // 0.63.1: the frame thread's own work: its waits for the card (the swapchain image's fence, the acquire, batches waited for) counted apart
         const double workMs = std::max(0.0, static_cast<double>(SDL_GetPerformanceCounter() - now) * 1000.0 / SDL_GetPerformanceFrequency() - app::frameCostPeek().waitMs());
         prevWorkMs = workMs;

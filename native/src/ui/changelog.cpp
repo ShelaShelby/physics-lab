@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.9", "Black Hole Lab: no dotted loop on the front disc, smoothly moving gas, no white flash when you pick a new black hole",
+     "Close up just above the disc of a fast-spinning black hole with the moving gas on, a thin loop of bright white dots no longer hangs across the dark "
+     "front disc below the right edge of the shadow: the gas there now gets its proper time, so it shines and moves like the gas around it. With the moving "
+     "gas on, the eye's glare over the gas is now worked out again every frame, so the picture flows smoothly instead of changing in small jumps a few times "
+     "a second. Picking another black hole while a very bright exposure is set no longer flashes the screen white for a frame."},
     {"0.99.8", "Black Hole Lab: full 360-degree camera, cleaner disc rim and shadow edge, steady glare while moving, no sudden blur while zooming",
      "You can now drag smoothly all the way over both poles and straight through the gas disc to view the black hole from underneath, without getting stuck "
      "above the disc or hitting hard stops at the poles. Near a fast-spinning black hole with a thick disc, bright underside light no longer bleeds in speckled "

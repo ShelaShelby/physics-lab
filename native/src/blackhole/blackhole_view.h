@@ -202,6 +202,7 @@ private:
     std::shared_ptr<const SpinTable> fine_;
     double fineA_ = -1, fineR_ = -1, fineTh_ = -1;
     bool hasShown_ = false, shownExact_ = false, postedExact_ = false, posted_ = false;
+    bool shownCameraOnly_ = true;                              // 0.99.9: the picture shown differs from the one asked for by the camera alone (drawAsync)
     const SpinTable* postedFine_ = nullptr;
     Settings shownS_;
     double shownW_ = 0, shownH_ = 0, shownCx_ = 0, shownCy_ = 0, wantSince_ = 0, behindSince_ = 0;

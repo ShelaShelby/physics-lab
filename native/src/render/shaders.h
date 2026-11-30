@@ -2366,8 +2366,10 @@ float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, out vec4 rj) {
 float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, int nJ, out vec4 P) {
     float as = abs(s), ac = abs(c), m = 1.0 - kc2, F = 0.0;
     vec4 nE = vec4(not(eM));                          // (0.95.0: the slots as vectors, selects in place of a loop: the size limit, tests/check_shaders.py)
-    bvec4 beyond = bvec4(nE * vec4(greaterThan(n, vec4(1.0))) * (c < 0.0 ? vec4(1.0) : vec4(lessThanEqual(nc + n * ac * ac, vec4(0.0)))));
-    vec4 nn = mix(n, m / n, beyond), nnc = mix(nc, (n - m) / n, beyond);
+    // (0.99.9: n > 1 read from nc = 1 - n < 0, and n - 1 taken as -nc: case (3)'s n = alpha^2 / (alpha^2 - 1) of r+- at |alpha| over about 4000 rounds to
+    // exactly 1 in single precision, which made Pi NaN past pi/2 (the complete Pi(1 | m)): the dotted loop of moving-gas pixels without a time, 0.99.8)
+    bvec4 beyond = bvec4(nE * vec4(lessThan(nc, vec4(0.0))) * (c < 0.0 ? vec4(1.0) : vec4(lessThanEqual(nc + n * ac * ac, vec4(0.0)))));
+    vec4 nn = mix(n, m / n, beyond), nnc = mix(nc, (kc2 - nc) / n, beyond);   // (1 - m / n = (n - 1 + kc2) / n)
     bvec4 dn = bvec4(nE * vec4(dv) * vec4(lessThan(n, vec4(1.0))));
     vec4 cj = mix(mix(nn / 3.0, vec4(1.0 / 3.0), dn), vec4(-m / 3.0), eM);
     P = vec4(0.0);
@@ -2382,10 +2384,12 @@ float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, in
     for (int i = 0; i < 4; i++) {
         if (i >= nJ) break;
         if (beyond[i]) {
-            float Pp = sqrt((n[i] - 1.0) * nnc[i]), d = sqrt(c * c + kc2 * s * s);
+            float Pp = sqrt(-nc[i] * nnc[i]), d = sqrt(c * c + kc2 * s * s);
             float pole = (nc[i] + n[i] * ac * ac) * (nnc[i] + nn[i] * ac * ac);
             float plus = d * c + Pp * as, minus = d * c - Pp * as;
-            float L = log(abs(plus) >= abs(minus) ? abs(plus * plus / pole) : abs(pole / (minus * minus)));
+            float y = Pp * as / (d * c), y2 = y * y;      // (0.99.9: L = log((d c + P s) / (d c - P s)) = 2 atanh(y), by its series where |y| < 1/8: n near 1)
+            float L = abs(y) < 0.125 ? 2.0 * y * (1.0 + y2 * (1.0 / 3.0 + y2 * (0.2 + y2 * (1.0 / 7.0 + y2 / 9.0))))
+                                     : log(abs(plus) >= abs(minus) ? abs(plus * plus / pole) : abs(pole / (minus * minus)));
             P[i] = F - P[i] + L / (2.0 * Pp);
         }
     }

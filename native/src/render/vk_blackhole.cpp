@@ -1234,8 +1234,10 @@ void VkBlackHole::glarePump() {
             glareStage_ = 2;
         }
     }
-    // (0.72.0: while only the gas moves, a new veil at most every 0.25 s: the shown one is a few frames old anyway)
-    const bool gasDue = want_.gasOnly && glareValid_ && std::chrono::duration<double>(t0 - glareLastStart_).count() >= 0.25;
+    // (0.72.0: while only the gas moves, a new veil at most every 0.25 s: the shown one is a few frames old anyway. 0.99.9: only on the processor's path.
+    // The card's veil (veilCard_) is made in the frame's own batch, so it is made every frame: held 0.25 s, the glow over the moving gas stepped four
+    // times a second, the owner's "changes the picture a few times a second" at 255 Hz)
+    const bool gasDue = want_.gasOnly && glareValid_ && (veilCard_ || std::chrono::duration<double>(t0 - glareLastStart_).count() >= 0.25);
     if (glareStage_ == 0 && want_.gen != 0 && (!glareValid_ || gasDue) && want_.gen != job_.gen && layer_[0].img) {   // the newest picture: its blocks, after it in the batch
         job_ = want_;
         glareLastStart_ = t0;

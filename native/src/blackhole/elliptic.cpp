@@ -88,18 +88,28 @@ double ellFang(double s, double c, double kc2) {
     return sg * (c >= 0 ? f : 2 * ellKc(kc2) - f);
 }
 
-double ellPiang(double n, double s, double c, double kc2) {
+double ellPiang(double n, double s, double c, double kc2) { return ellPiangNc(n, 1 - n, s, c, kc2); }
+
+double ellPiangNc(double n, double nc, double s, double c, double kc2) {
     const double sg = s < 0 ? -1 : 1, as = std::fabs(s), ac = std::fabs(c);
-    if (n < 1) {
+    if (!(nc < 0)) {
         const double p = piCarlson(n, as, ac, kc2);
         return sg * (c >= 0 ? p : 2 * ellPic(n, kc2) - p);
     }
-    const double m = 1 - kc2, np = m / n, P = std::sqrt((n - 1) * (1 - np)), d = std::sqrt(c * c + kc2 * s * s);
-    const double pole = (1 - n * s * s) * (1 - np * s * s);   // (d c)^2 - (P s)^2
+    // (0.99.9: n - 1 = -nc and 1 - m / n = (kc2 - nc) / n, exact where n rounds to 1)
+    const double m = 1 - kc2, np = m / n, npc = (kc2 - nc) / n, P = std::sqrt(-nc * npc), d = std::sqrt(c * c + kc2 * s * s);
+    const double pole = (nc + n * c * c) * (npc + np * c * c);   // (d c)^2 - (P s)^2 = (1 - n s^2)(1 - np s^2)
     if (c >= 0 && pole > 0) return sg * piCarlson(n, as, ac, kc2);
-    // G (elliptic.h) at |phi| or pi - |phi|: the log term with the signed c; the larger of d c +- P s computed directly, the other as pole / it
-    const double plus = d * c + P * as, minus = d * c - P * as;
-    const double L = std::fabs(plus) >= std::fabs(minus) ? std::log(std::fabs(plus * plus / pole)) : std::log(std::fabs(pole / (minus * minus)));
+    // G (elliptic.h) at |phi| or pi - |phi|: the log term with the signed c; the larger of d c +- P s computed directly, the other as pole / it.
+    // 0.99.9: L = log((d c + P s) / (d c - P s)) = 2 atanh(y), y = P s / (d c), by its series where |y| < 1/8 (n near 1: the log of a number near 1 loses
+    // the digits L carries, and L / (2 P) is 0 / 0 where n rounds to 1)
+    const double plus = d * c + P * as, minus = d * c - P * as, y = P * as / (d * c), y2 = y * y;
+    double L = 0;
+    if (std::fabs(y) < 0.125) {
+        double term = y, sum = 0;
+        for (int k = 0; k < 40 && term != 0; k++) { sum += term / (2 * k + 1); term *= y2; }   // (y^81 / 81 < 1e-73 of y: below double's rounding)
+        L = 2 * sum;
+    } else L = std::fabs(plus) >= std::fabs(minus) ? std::log(std::fabs(plus * plus / pole)) : std::log(std::fabs(pole / (minus * minus)));
     const double base = ellFsc(as, ac, kc2) - piCarlson(np, as, ac, kc2);
     const double g = c >= 0 ? base : 2 * (ellKc(kc2) - ellPic(np, kc2)) - base;
     return sg * (g + L / (2 * P));
