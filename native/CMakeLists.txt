@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.100.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.100.1 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -504,6 +504,15 @@ if(PL_BUILD_APP)
 
   # 0.95.0: the sky pass's split (blackhole_view.cpp skyTimeHook): kKerrSkyFS cut after its set-up, its radial case, its integrals and crossings, its whole
   # ray, or at once (SKY_STOP 1 .. 5), used only when PL_BH_SKYSTOP asks
+  # 0.100.0: the sky pass with its one loop over the sets, for a processor's software Vulkan (render/vk_blackhole.cpp codeOf)
+  set(shGlsl ${CMAKE_BINARY_DIR}/vk_shaders/r2d_sky1loop.frag)
+  set(shOut ${CMAKE_BINARY_DIR}/vk_shaders/r2d_sky1loop.h)
+  add_custom_command(OUTPUT ${shOut}
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h -DNAME=kKerrSkyHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart -DVARIANT=oneloop -DOUT=${shGlsl} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake
+    COMMAND $<TARGET_FILE:glslang-standalone> -V -R --aml --amb --sdub uDefault 0 1 --target-env vulkan1.0 -S frag --vn k_r2d_sky1loop -o ${shOut} ${shGlsl}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake glslang-standalone
+    COMMENT "SPIR-V (Vulkan, kKerrSkyFS with one loop over its sets): r2d_sky1loop")
+  list(APPEND PL_VK_SHADER_HEADERS ${shOut})
   foreach(kv 1 2 3 4 5)
     set(shGlsl ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skystop${kv}.frag)
     set(shOut ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skystop${kv}.h)
@@ -664,7 +673,7 @@ if(PL_BUILD_APP)
       # ui_blackhole: the Black Hole Lab: its tab, presets, distances against Synge, bending and sky, Most realistic, the Orbit Lab's card, settings, the disc, spin, all light
       add_test(NAME ui_blackhole COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_blackhole
                check_blackhole.py:open check_blackhole.py:presets check_blackhole.py:distance check_blackhole.py:light check_blackhole.py:realest check_blackhole.py:orbitcard
-               check_blackhole.py:settings check_blackhole.py:disc check_blackhole.py:spin check_blackhole.py:alllight)
+               check_blackhole.py:settings check_blackhole.py:disc check_blackhole.py:spin check_blackhole.py:alllight check_blackhole.py:gasglare)
       set_tests_properties(ui_blackhole PROPERTIES TIMEOUT 900 COST 200)
       # ui_blackhole_disc (0.99.9: split from ui_blackhole, which reached its 900 s limit on a slow GitHub runner): the moving gas's row and its glare, the disc
       # nearly edge on, and the card's bent sky against the double-precision reference

@@ -19,6 +19,9 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.100.1", "Black Hole Lab: the faster spinning black hole also on computers without a graphics card driver",
+     "Where Vulkan runs on the processor alone (a software driver), the spinning black hole is prepared the way it was before 0.100.0, so it starts as "
+     "quickly as it did there. The picture is the same. On a real graphics card nothing changes."},
     {"0.100.0", "Black Hole Lab: the spinning black hole drawn about a third faster",
      "The picture of a spinning black hole is now worked out about a third faster on the graphics card, with exactly the same light paths, disc, "
      "moving gas and glare. On a Radeon RX 9060 XT a full 2560 x 1369 picture now takes about 5.5 to 7.3 thousandths of a second instead of 8.2 to "

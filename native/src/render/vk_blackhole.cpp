@@ -2,6 +2,7 @@
 #include "app/frame_cost.h"
 #include "render/vk_blackhole.h"
 
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -29,6 +30,7 @@
 #include "r2d_skystop3.h"
 #include "r2d_skystop4.h"
 #include "r2d_skystop5.h"
+#include "r2d_sky1loop.h"
 #include "r2d_maxdown_frag.h"
 #include "r2d_expsum_frag.h"
 #include "r2d_glaredown_frag.h"
@@ -42,6 +44,10 @@ namespace render {
 namespace {
 double nowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 struct Code { const std::uint32_t* w; std::size_t bytes; };
+// 0.100.0: on a processor's software Vulkan (lavapipe, VK_PHYSICAL_DEVICE_TYPE_CPU) the sky pass keeps its one loop over the 20 sets (r2d_sky1loop).
+// The five loops (cmake/extract_glsl.cmake) cut a graphics card's registers (the owner's RX 9060 XT: 256 to 183, a third faster), but they are a 400 KB
+// shader that LLVM compiles at every fresh start, and the GitHub runners' software Vulkan has no registers to save. The same sets in the same order
+std::atomic<bool> g_cpuDevice{false};
 Code codeOf(int p) {
     switch (p) {
     case VkBlackHole::pLens: return {k_r2d_lens_frag, sizeof k_r2d_lens_frag};
@@ -56,6 +62,7 @@ Code codeOf(int p) {
         if (k == 3) return {k_r2d_skystop3, sizeof k_r2d_skystop3};
         if (k == 4) return {k_r2d_skystop4, sizeof k_r2d_skystop4};
         if (k == 5) return {k_r2d_skystop5, sizeof k_r2d_skystop5};
+        if (g_cpuDevice.load()) return {k_r2d_sky1loop, sizeof k_r2d_sky1loop};
         return {k_r2d_sky_frag, sizeof k_r2d_sky_frag}; }
     case VkBlackHole::pMaxDown: return {k_r2d_maxdown_frag, sizeof k_r2d_maxdown_frag};
     case VkBlackHole::pExpSum: return {k_r2d_expsum_frag, sizeof k_r2d_expsum_frag};
@@ -311,6 +318,11 @@ void VkBlackHole::use(VkCommandBuffer cb, Tex& t, VkImageLayout layout, VkPipeli
 bool VkBlackHole::prepare(int p, std::string& why) {
     Program& P = prog_[p];
     if (P.fs) return true;
+    {
+        VkPhysicalDeviceProperties dp{};
+        vkGetPhysicalDeviceProperties(c_->ctx().phys, &dp);
+        g_cpuDevice.store(dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU);
+    }
     const Code code = codeOf(p);
     VkDraw2D::Shader sh;
     if (!reflectSpirv(code.w, code.bytes / 4, sh, why)) return false;

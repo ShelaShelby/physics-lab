@@ -517,14 +517,17 @@ def part_gasrow(binary, work):
     check(len(lines) >= 2, f"Film: one plain line for the disc and one for the spin ({lines})")
     g = run_app(binary, work, "bh_real_ctl", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="preset=feeding", PL_PANELS="blackhole.card=c"), frames=14)
     check(any(k.startswith("slider.blackhole.spin") for k in g.rects) and any(k.startswith("seg.blackhole.disc.") for k in g.rects), "Real: the Spin slider and the Gas disc row are drawn")
-    # 4. 0.99.9 (the owner's 0.99.8: the moving gas "changes the picture a few times a second"): while only the gas moves, the eye's glare over it is made anew
+
+def part_gasglare(binary, work):   # 0.100.0: split from part_gasrow
+    # 0.99.9 (the owner's 0.99.8: the moving gas "changes the picture a few times a second"): while only the gas moves, the eye's glare over it is made anew
     #    every frame (the card's veil, in the frame's own batch). 0.72.0 to 0.99.8 kept a veil 0.25 s, so at 255 Hz the glow stepped four times a second.
     #    Spin 0.99, 3.4 % of the Eddington limit, 100 billion Suns, the top rate, 320 x 200 (frames faster than 0.25 s here). PL_BH_FRAMELUM: each frame's
     #    gas clock and the veils made so far; counted from the third veil (the first ones come with the sky's first pictures)
-    #    0.100.0: the run ends 60 frames after the third veil (PL_BH_GLARE_RUN), at most 3000 frames. GitHub's 0.99.9 run ended at its fixed 400 frames before
-    #    the loaded runner had made its third veil, so no frame was counted ("0 frames ... from frame None")
+    #    0.100.0: a part of its own (gasglare, in ui_blackhole: gasrow's 300 s part limit held both). The run ends 60 frames after the third veil
+    #    (PL_BH_GLARE_RUN), at most 3000 frames or 240 s. GitHub's 0.99.9 run ended at its fixed 400 frames before the loaded runner had made its third veil,
+    #    so no frame was counted ("0 frames ... from frame None")
     gl = run_app(binary, work, "bh_gas_glare", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_ASYNC="1", PL_BH_FRAMELUM="1", PL_BH_GAST="0",
-                                                   PL_BH_GLARE_RUN="3:60",
+                                                   PL_BH_GLARE_RUN="3:60", PL_EXIT_AFTER_SECONDS="240",
                                                    PL_BH_SET="preset=feeding;spin=0.99;feed=0.034;mass=1e11;gasrate=1e7;gasclump=on;gaspattern=on"), frames=3000, size="320x200")
     fl = [(int(f_), float(t_), int(g_)) for f_, t_, g_ in re.findall(r"PLBHLUM f=(\d+) .*?gasT=([\d.]+) .*?glares=(\d+)", gl.out)]
     first = next((i for i, x in enumerate(fl) if x[2] >= 3), None)
@@ -849,7 +852,7 @@ def part_whiteout(binary, work):
               f"over: {bad[:5]}, missing clicks: {r.scripted_missing()})")
 
 PARTS = {"sky": precision_sky, "skyfull": precision_skyfull, "open": part_open, "presets": part_presets, "distance": part_distance, "light": part_light, "realest": part_realest, "orbitcard": part_orbitcard,
-         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout}
+         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout}
 
 if __name__ == "__main__":
     binary, work = sys.argv[1], sys.argv[2]
