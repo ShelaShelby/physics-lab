@@ -138,6 +138,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Worked calculations: the mass formula against AME2020, heat capacity against NIST-JANAF, a Bateman decay chain. IR absorption beside measured spectra (**source needed**).
 
 ## Waiting for the owner
+- 0.99.8: check the 360-degree camera over both poles and through the thick disc, the spin-0.99 outer rim and close-up shadow edge, steady GPU glare while dragging, and smooth zooming at 255 Hz on the Radeon.
 - 0.99.7: look at the 30 % Eddington thick disc close up and nearly edge on (spin 0.36, 100 billion Suns, moving gas off and on) on the Radeon; optionally pc_tests.ps1 for the sky pass's frame time.
 - Camera part 3, free flight (WASD or arrows, mouse look, speed scaling with distance). Not now (23 Nov 2026).
 - After the owner's 0.63.1 benchmark: the three worst frames of blackhole.film_tilt (969 ms), orbit.heaviest (20.7 ms) and atom.nucleus_zoom (19.1 ms).

@@ -223,7 +223,8 @@ bool rootPiece(const SurfModel& m, double lo, double hi, int nMarch, const doubl
                 const double mid = 0.5 * (x + a), fm = surfaceF(m, mid, C, h, d);
                 if (fm < 0) { x = mid; fx = fm; } else { a = mid; fa = fm; }
             }
-            delta = fa < 1e29 && fa - fx > 0 ? x + (a - x) * (-fx) / (fa - fx) : x;   // (the secant on the last bracket)
+            const double ua = m.u(a), sa = C * std::sin(a), Ra = ua > 0 ? std::sqrt(std::max(1 - sa * sa, 0.0)) / ua : 0.0;
+            delta = (fa < 1e29 && fa - fx > 0 && Ra >= d.rIn && Ra <= d.rOut) ? x + (a - x) * (-fx) / (fa - fx) : x;   // (0.99.8: no secant across the rim wall jump)
             return true;
         }
         a = b; fa = fb;

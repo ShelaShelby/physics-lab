@@ -147,7 +147,7 @@ public:
     // done if the settings are still its own. A table of other settings is never shown. wait: tests: make the fine one now, on this thread.
     void ensureSpin(const Settings& s, bool wait = false);
     const SpinTable* spinTable() const { return spin_.get(); }
-    bool spinMatches(const Settings& s) const { return spin_ && spin_->spin() == s.spin && spin_->rC() == s.dist && spin_->thC() == s.pitch; }
+    bool spinMatches(const Settings& s) const { return spin_ && spin_->spin() == s.spin && spin_->rC() == s.dist && spin_->thC() == camTheta(s.pitch); }
     // a pixel of the spinning picture through the shown table: the disc's hit and its light as discPixel (lab.h); hit order -1 for none
     DiscPixel spinPixel(const Settings& s, const HoleView& v, double X, double Y, bool light = true) const;
     static constexpr double kSpinRest = 0.3;

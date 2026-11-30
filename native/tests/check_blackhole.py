@@ -70,7 +70,7 @@ def presets():
     return out
 
 def part_open(binary, work):
-    r = run_app(binary, work, "bh_open", dict(BASE, PL_SCRIPT="5:click=top.tab.blackhole"), frames=14)
+    r = run_app(binary, work, "bh_open", dict(BASE, PL_SCRIPT="5:click=top.tab.blackhole", PL_BH_SETTLE="12:2"), frames=120)
     check(not r.scripted_missing(), f"the Black Hole tab was there to click ({r.scripted_missing()})")
     s = bh(r)
     check(s is not None and s["preset"] == "sgra" and s["bend"] == "1" and s["sky"] == "ours", f"the tab opens the lab on Sagittarius A*, bending on, our sky ({s})")
@@ -111,9 +111,9 @@ def part_distance(binary, work):
     runs = [("bh_d1000", {"PL_BH_SET": "dist=1000"}, ""), ("bh_d6", {}, "6:click=##blackhole.dist.text;8:text=6"), ("bh_d2_5", {"PL_BH_SET": "dist=2.5;fov=300"}, "")]
     last = None
     for name, env, script in runs:
-        e = dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=o," + MORE, **env)
+        e = dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=o," + MORE, PL_BH_SETTLE="14:2", **env)
         if script: e["PL_SCRIPT"] = script
-        r = run_app(binary, work, name, e, frames=16)
+        r = run_app(binary, work, name, e, frames=120)
         c, st = card(r), stat(r)
         if c is None or st is None:
             check(False, f"{name}: the card and the picture's numbers were printed"); continue
@@ -132,9 +132,9 @@ def part_distance(binary, work):
     check(last is not None and last > 180, f"inside the photon orbit the shadow is more than half the sky ({last} deg)")
 
 def part_light(binary, work):
-    on = run_app(binary, work, "bh_light_on", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE), frames=12)
-    off = run_app(binary, work, "bh_light_off", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE, PL_SCRIPT="6:click=blackhole.bend.off"), frames=14)
-    blk = run_app(binary, work, "bh_light_black", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE, PL_SCRIPT="6:click=blackhole.sky.black"), frames=14)
+    on = run_app(binary, work, "bh_light_on", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE, PL_BH_SETTLE="12:2"), frames=120)
+    off = run_app(binary, work, "bh_light_off", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE, PL_SCRIPT="6:click=blackhole.bend.off", PL_BH_SETTLE="12:2"), frames=120)
+    blk = run_app(binary, work, "bh_light_black", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="atom.card=o," + MORE, PL_SCRIPT="6:click=blackhole.sky.black", PL_BH_SETTLE="12:2"), frames=120)
     check(not off.scripted_missing() and not blk.scripted_missing(), f"the two controls were there ({off.scripted_missing()} {blk.scripted_missing()})")
     s1, s2 = bh(off), bh(blk)
     check(s1 is not None and s1["bend"] == "0", f"Gravity bends light: Off ({s1})")
@@ -315,19 +315,22 @@ def precision_skyfull(binary, work):
     # rule's limit at 15 and 100 GM/c^2): the same limit, and on the card's picture itself no hole (black where the processor's disc covers the pixel and its
     # neighbours) and no stray pixel (lit where neither is on it); "thick30streaks" (thick30close with the streaks): no stray pixel (no reference for its light)
     check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table",
-                                      "thick30close", "thick30edge", "thick30streaks"}, f"the curve's picture compared at spin 0 near and far, at 0.9, with the streaks, at the closest distance with no spin, the top spin, over the pole, on the table's pass, a hot disc, nearly edge on, thick at spins 0.5 and 0.99, and the thickest disc close and edge on ({len(tc)})")
+                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views ({len(tc)})")
     for x in tc:
-        floor = 2000 if x["case"] == "close" else 50000                   # (0.84.0: from 2.2 GM/c^2 with no spin the disc covers about 5,100 inner pixels of the whole sky round)
+        floor = 2000 if x["case"] == "close" else (20000 if x["case"] == "spin99rim" else 50000)
         if x["case"] == "thick30streaks":
             check(x["ok"] == "1" and int(x["pixels"]) > floor and x["stray"] == "0", f"the curve's picture ({x['case']}): no stray pixel ({x['stray']}; holes {x['holes']}: the streaks' own dark lanes, not checked)")
             continue
         check(x["ok"] == "1" and int(x["pixels"]) > floor and float(x["share"]) <= 0.01, f"the curve's picture ({x['case']}): {x['over8']} of {x['pixels']} disc pixels over 8 levels (max {x['maxdiff']})")
-        if x["case"].startswith("thick30"):
-            check(x["holes"] == "0" and x["stray"] == "0", f"the curve's picture ({x['case']}): no hole in the disc and no stray pixel off it ({x['holes']} holes, {x['stray']} stray)")
+        if x["case"].startswith("thick30") or x["case"].startswith("spin99"):
+            check(x["holes"] == "0" and x["stray"] == "0" and x.get("bleed", "0") == "0", f"the curve's picture ({x['case']}): no hole, stray or bleed pixel ({x['holes']} holes, {x['stray']} stray, {x.get('bleed', '0')} bleed)")
     # the card's moving picture and its picture at rest at the same resolution: not one pixel differs (the same formulas), Film at the paper's view and
     # 3 degrees below the plane; at half the resolution the pixels more than 8 levels off are counted (printed)
     st = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYSTOP ")]
     check(len(st) == 2 and all(x["samesize"] == "0" for x in st), f"the card's moving picture = its picture at rest at the same resolution ({[(x['tilt'], x['samesize'], x['halfsize']) for x in st]})")
+    # 0.99.8: Auto low-res at 255 Hz with fullMs = 18 ms targets kSkySharpMs (no 0.25 cliff), and GPU glare stays on while moving
+    au = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYAUTO ")]
+    check(len(au) == 1 and float(au[0]["scale"]) >= 0.875 and au[0]["glaremove"] == "1", f"0.99.8 Auto low-res at 255 Hz / 18 ms (scale >= 0.875) and GPU glare while moving ({au})")
 
 def part_precision(binary, work):   # (0.76.0: the sky's half and the card's are parts of their own, "sky" and "precisioncard": together they took over the 5-minute part limit)
     r = run_app(binary, work, "bh_precision", dict(GL, PL_BLACKHOLE="1", PL_BH_COMPARE="1"), frames=3, timeout=1800)

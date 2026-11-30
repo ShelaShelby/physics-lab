@@ -95,9 +95,10 @@ bool BlackHoleView::addDot(const Settings& s, const HoleView& v, double X, doubl
     return true;
 }
 
-// 0.55.4: the glare waits until the view has rested (blackhole_view.h kGlareRest)
+// 0.55.4, updated 0.99.8: the glare waits kGlareRest only on the slow CPU fallback; on the GPU (glareCardOn) it runs every frame including while moving
 void BlackHoleView::glareRest(const Key& k) {
     static const bool wait = std::getenv("PL_BH_SPINWAIT") != nullptr;   // (automatic checks: at once)
+    if (glareCardOn()) { glareReady_ = true; return; }
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (!(k == glareKey_)) { glareKey_ = k; glareChangedAt_ = now; }
     glareReady_ = glareNow || wait || now - glareChangedAt_ >= kGlareRest;
@@ -254,7 +255,7 @@ void BlackHoleView::ensureSpin(const Settings& s, bool wait) { ensureSpinTable(s
 
 // (false: the coarse fill was stopped by cancel; the table shown is unchanged)
 bool BlackHoleView::ensureSpinTable(const Settings& s, bool wait, const std::atomic<bool>* cancel) {
-    const double a = s.spin, r = s.dist, th = s.pitch;
+    const double a = s.spin, r = s.dist, th = camTheta(s.pitch);
     const auto mine = [&](const SpinTable& t) { return t.spin() == a && t.rC() == r && t.thC() == th; };
     const auto show = [&](std::shared_ptr<const SpinTable> t) {
         spin_ = std::move(t);
@@ -320,9 +321,10 @@ void BlackHoleView::spinEdgePoints(const Settings& s, double W, double H, double
     out.clear();
     if (!spin_) return;
     const HoleView v = holeView(s, W, H, cx, cy);
+    const double flip = v.sb < 0 ? -1.0 : 1.0;
     for (int k = 0; k < n; k++) {
         const double chi = 2 * kPi * (k + 0.5) / n, R = spin_->edge(chi) * v.K;
-        const double ux = -std::sin(chi), uy = -std::cos(chi);              // chi from up (e_theta) towards left (e_phi); y down on the picture
+        const double ux = flip * -std::sin(chi), uy = flip * -std::cos(chi);   // chi from up (e_theta) towards left (e_phi); flipped when upside down
         out.insert(out.end(), {v.cx + R * ux, v.cy + R * uy, ux, uy});
     }
 }
@@ -332,8 +334,8 @@ DiscPixel BlackHoleView::spinPixel(const Settings& s, const HoleView& v, double 
     if (!spin_) return o;
     const double dx = X - v.cx, dy = v.cy - Y, d = std::hypot(dx, dy), th = d / v.K;
     if (!(th <= kPi)) return o;
-    const double nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : 1;
-    double chi = std::atan2(-nx, ny);                                        // e_theta is up on the picture, e_phi is left (holeView: no roll)
+    const double nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : 1, flip = v.sb < 0 ? -1.0 : 1.0;
+    double chi = std::atan2(-flip * nx, flip * ny);                            // e_theta is up when sin(pitch) >= 0, down when upside down
     if (chi < 0) chi += 2 * kPi;
     const SpinHit h = spin_->lookup(th, chi);
     const DiscGeom g = discGeom(s);
@@ -350,11 +352,11 @@ DiscPixel spinPixelExact(const Settings& s, const HoleView& v, double X, double 
     DiscPixel o;
     const double dx = X - v.cx, dy = v.cy - Y, d = std::hypot(dx, dy), th = d / v.K;
     if (!(th <= kPi)) return o;
-    const double nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : 1;
-    double chi = std::atan2(-nx, ny);
+    const double nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : 1, flip = v.sb < 0 ? -1.0 : 1.0;
+    double chi = std::atan2(-flip * nx, flip * ny);
     if (chi < 0) chi += 2 * kPi;
     const DiscGeom g = discGeom(s);
-    const ClosedEnd e = traceClosed(s.spin, Camera{s.dist, s.pitch, 0}, lookAt(th, chi), kClosedCross, false, &g);
+    const ClosedEnd e = traceClosed(s.spin, Camera{s.dist, camTheta(s.pitch), 0}, lookAt(th, chi), kClosedCross, false, &g);
     for (int k = 0; k < e.nCross && k < kSpinCross; k++) {
         const double r = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
         if (!(r >= g.rIn && r <= g.rOut)) continue;
@@ -513,21 +515,21 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) kM[3 * i + j] = static_cast<float>(M[3 * i] * RV[0][j] + M[3 * i + 1] * RV[1][j] + M[3 * i + 2] * RV[2][j]);
         Vec3 er, et, ep;
-        cameraFrame(v, s.pitch, er, et, ep);
+        cameraFrame(v, camTheta(s.pitch), er, et, ep);
         kO[0] = static_cast<float>(dot(et, rows[0])); kO[1] = static_cast<float>(dot(et, rows[1]));
         kO[2] = static_cast<float>(dot(ep, rows[0])); kO[3] = static_cast<float>(dot(ep, rows[1]));
     };
     if (lookRule(s.look).shifts && s.spin > 0) {                            // 0.84.0: the held camera's own shift per ray, f = 1 / alpha - b omega / alpha (lab.h heldCameraShift)
-        const KerrMetric m = kerrMetric(s.spin, s.dist, s.pitch);
+        const KerrMetric m = kerrMetric(s.spin, s.dist, camTheta(s.pitch));
         L.fido[0] = static_cast<float>(1 / m.alpha); L.fido[1] = static_cast<float>(m.omega / m.alpha);
     }
     if (skyUse_ && s.spin > 0 && s.bend) {                                   // 0.56.0: the spinning hole per pixel on the card (no table)
         L.kerrSky = true;
         L.bend = true;
         spinFrame(L.kM, L.kO);
-        skyCamera(L, s.spin, s.dist, s.pitch);
+        skyCamera(L, s.spin, s.dist, camTheta(s.pitch));
         L.moving = skyMoving_;
-        L.frameBudgetMs = 500 / std::max(refreshHz, 1.0);
+        L.frameBudgetMs = kSkySharpMs;                                       // 0.99.8: target 60 fps instead of 500/refreshHz (prevents 0.25 cliff on 255 Hz monitors)
         L.slowMs = skySlowEnv();
         L.lowRes = lowResMode == 0;
         L.sharpMs = kSkySharpMs;
@@ -579,7 +581,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) L.kM[3 * i + j] = static_cast<float>(M[3 * i] * RV[0][j] + M[3 * i + 1] * RV[1][j] + M[3 * i + 2] * RV[2][j]);
         Vec3 er, et, ep;
-        cameraFrame(v, s.pitch, er, et, ep);
+        cameraFrame(v, camTheta(s.pitch), er, et, ep);
         L.kO[0] = static_cast<float>(dot(et, rows[0])); L.kO[1] = static_cast<float>(dot(et, rows[1]));
         L.kO[2] = static_cast<float>(dot(ep, rows[0])); L.kO[3] = static_cast<float>(dot(ep, rows[1]));
         if (s.disc) {
@@ -594,7 +596,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
             L.allInvTsun = allLightOn(s) ? 1 / sunTeff() : 0;               // 0.58.0
             discLightFields(L, s, 1);                                       // 0.87.0
             heightFields(L, s, g);                                          // 0.95.0: the surface at every spin (with texC's slopes)
-            skyCamera(L, s.spin, s.dist, s.pitch);                          // 0.87.0 R10: the camera's numbers for each ray's Carter constant (kKerrFS uCam, uMet)
+            skyCamera(L, s.spin, s.dist, camTheta(s.pitch));                // 0.87.0 R10: the camera's numbers for each ray's Carter constant (kKerrFS uCam, uMet)
             toneFields(L, s);
             if (!lookRule(s.look).shifts) {                                 // 0.55.3, Film: one colour all over the disc (lab.h discLight), over the screen's white as discColour does
                 DiscPixel q;
@@ -831,7 +833,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
         const float cap = brightestMag();
         const double ph = cameraPhi(v), c = std::cos(ph), sn = std::sin(ph);
         Vec3 er, et, ep;
-        cameraFrame(v, s.pitch, er, et, ep);
+        cameraFrame(v, camTheta(s.pitch), er, et, ep);
         // 0.55.6: the stars' images on all cores (each star on its own), then laid down in the catalogue's order as before: the same dots in the same order
         const std::vector<orbit::SkyStar>& all = S.stars;
         const int nStar = static_cast<int>(all.size()), nChunk = (nStar + kStarChunk - 1) / kStarChunk;
@@ -884,7 +886,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
 void BlackHoleView::emit(render::Renderer2D& R, const Settings& s, double W, double H, double cx, double cy, const Key& restKey) {
     if (!lit_) return;
     glareRest(restKey);
-    if (async && (st_.behind || !shownExact_)) glareReady_ = glareNow;     // 0.55.5: the glare only on the picture of the settings asked for, at rest
+    if (!glareCardOn() && async && (st_.behind || !shownExact_)) glareReady_ = glareNow;   // 0.55.5, 0.99.8: CPU fallback waits for rest; GPU glare runs while moving
     const HoleView v = holeView(s, W, H, cx, cy);
     R.lensSky(lensFor(s, v));
     for (const Dot& d : dots_) R.disc(d.x, d.y, d.r, d.c);
@@ -1094,10 +1096,11 @@ void BlackHoleView::install(Picture& p) {
 // dropped when they change (the thread stops at its next ray and is joined once it has, never waited for)
 void BlackHoleView::pollFine(const Settings& s) {
     const bool want = s.spin > 0 && s.bend;
-    const bool same = want && fineA_ == s.spin && fineR_ == s.dist && fineTh_ == s.pitch;
+    const double thC = camTheta(s.pitch);
+    const bool same = want && fineA_ == s.spin && fineR_ == s.dist && fineTh_ == thC;
     if (!same) {
         if (spinWorker_.joinable()) spinCancel_ = true;
-        fineA_ = want ? s.spin : -1; fineR_ = s.dist; fineTh_ = s.pitch;
+        fineA_ = want ? s.spin : -1; fineR_ = s.dist; fineTh_ = thC;
         spinChangedAt_ = nowSeconds();
         spinFineStarted_ = false;
     }
@@ -1109,12 +1112,12 @@ void BlackHoleView::pollFine(const Settings& s) {
         { std::lock_guard<std::mutex> g(spinMx_); f = std::move(spinReady_); }
         if (f && want && f->spin() == fineA_ && f->rC() == fineR_ && f->thC() == fineTh_) fine_ = std::move(f);
     }
-    const bool have = want && fine_ && fine_->spin() == s.spin && fine_->rC() == s.dist && fine_->thC() == s.pitch;
+    const bool have = want && fine_ && fine_->spin() == s.spin && fine_->rC() == s.dist && fine_->thC() == thC;
     if (want && !have && !spinFineStarted_ && !spinWorker_.joinable() && nowSeconds() - spinChangedAt_ >= kSpinRest) {
         spinFineStarted_ = true;
         spinDone_ = false;
         spinCancel_ = false;
-        const double a = s.spin, r = s.dist, th = s.pitch;
+        const double a = s.spin, r = s.dist, th = thC;
         const int threads = std::max(1, static_cast<int>(std::thread::hardware_concurrency()) - 1);
         const SpinFill fill = fineFill;
         const std::function<void()> job = [this, a, r, th, threads, fill] {
@@ -1139,8 +1142,9 @@ void BlackHoleView::makeFineNow(const Settings& s) {
     if (!async) { ensureSpin(s, true); return; }
     if (gpuPaths && cardState_ >= 0) return;                               // 0.55.6: the card's path fills its own (if its check fails, the fine thread does)
     if (!(s.spin > 0 && s.bend)) return;
-    fine_ = std::make_shared<SpinTable>(s.spin, s.dist, s.pitch, kSpinChiFine, kSpinSFine, kSpinEdge, nullptr, 0, fineFill);
-    fineA_ = s.spin; fineR_ = s.dist; fineTh_ = s.pitch;
+    const double thC = camTheta(s.pitch);
+    fine_ = std::make_shared<SpinTable>(s.spin, s.dist, thC, kSpinChiFine, kSpinSFine, kSpinEdge, nullptr, 0, fineFill);
+    fineA_ = s.spin; fineR_ = s.dist; fineTh_ = thC;
     spinFineStarted_ = true;
 }
 
@@ -1218,7 +1222,7 @@ void BlackHoleView::pumpCard(const Settings& s, double W, double H, double cx, d
             r->seq = ++reqSeq_;
             r->card = d;
             cardPosted_ = d; cardPostedUsed_ = d->used;
-            cardPostedKey_[0] = d->s.spin; cardPostedKey_[1] = d->s.dist; cardPostedKey_[2] = d->s.pitch;
+            cardPostedKey_[0] = d->s.spin; cardPostedKey_[1] = d->s.dist; cardPostedKey_[2] = camTheta(d->s.pitch);
             posted_ = true; postedKey_ = r->want; postedExact_ = r->exact; postedFine_ = nullptr;
             {   std::lock_guard<std::mutex> g(workMx_);
                 req_ = std::move(r); }
@@ -1226,8 +1230,9 @@ void BlackHoleView::pumpCard(const Settings& s, double W, double H, double cx, d
             continue;
         }
         if (!cardFill_->idle() || !start || retQueued()) break;            // (0.87.0: not while a piece of the returning light is on the card)
-        const bool have = cardFine_ && cardFine_->spin() == s.spin && cardFine_->rC() == s.dist && cardFine_->thC() == s.pitch;
-        const bool withWorker = cardPostedKey_[0] == s.spin && cardPostedKey_[1] == s.dist && cardPostedKey_[2] == s.pitch &&
+        const double thC = camTheta(s.pitch);
+        const bool have = cardFine_ && cardFine_->spin() == s.spin && cardFine_->rC() == s.dist && cardFine_->thC() == thC;
+        const bool withWorker = cardPostedKey_[0] == s.spin && cardPostedKey_[1] == s.dist && cardPostedKey_[2] == thC &&
                                 (!cardPosted_.expired() || (cardPostedUsed_ && cardPostedUsed_->load()));
         if (have || withWorker) break;
         cardFill_->start(s, W, H, cx, cy, grid[0], grid[1], grid[2]);
@@ -1255,13 +1260,14 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         skyMoving_ = now - skyChangedAt_ < kSkyRest;
     }
     const bool exact = lookStep(W, H, false) == 4 || now - wantSince_ >= kGlareRest;   // the exposure in steps of 4 once the view rests
+    const double thC = camTheta(s.pitch);
     const std::shared_ptr<const SpinTable>& have = card ? cardFine_ : fine_;
-    std::shared_ptr<const SpinTable> fine = spinning && have && have->spin() == s.spin && have->rC() == s.dist && have->thC() == s.pitch ? have : nullptr;
+    std::shared_ptr<const SpinTable> fine = spinning && have && have->spin() == s.spin && have->rC() == s.dist && have->thC() == thC ? have : nullptr;
     std::unique_ptr<Picture> p;
     {   std::lock_guard<std::mutex> g(workMx_);
         if (done_) p = std::move(done_); }
     if (p) install(*p);
-    if (card && !fine && cardFine_ && cardFine_->spin() == s.spin && cardFine_->rC() == s.dist && cardFine_->thC() == s.pitch) fine = cardFine_;   // (just installed)
+    if (card && !fine && cardFine_ && cardFine_->spin() == s.spin && cardFine_->rC() == s.dist && cardFine_->thC() == thC) fine = cardFine_;   // (just installed)
     if (cardFill_) {                                                        // (also when the card's path is not in use now: a finished fill must be let go)
         pumpCard(s, W, H, cx, cy, card);
         st_.cardMs = cardFill_->lastMs(); st_.cardFills = cardFill_->fills();
@@ -1308,7 +1314,7 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     if (st_.lookCard) { DiscLook c = cardReadLook(ks); if (c.any && finishLook(c, s)) st_.look = c; }   // (0.70.0: the whole exposure, your stops too)
     if (sky) {                                                              // 0.56.0: the sky and the disc of the settings asked for, the stars of the last picture
         glareRest(want);
-        if (skyMoving_) glareReady_ = glareNow;
+        if (!glareCardOn() && skyMoving_) glareReady_ = glareNow;           // 0.99.8: GPU glare stays on while moving
         R.lensSky(lensFor(s, holeView(s, W, H, cx, cy)));
         if (hasShown_ && lit_) for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
         return;
@@ -1631,7 +1637,7 @@ void toneCompare(render::Renderer2D& R) {
     // 0.79.0, case "streaks": the feeding preset at the lab's starting view with its surface, the streaks and the clump at 10^6 M of running (kSkyGasT), read
     // with no footprint (kLensFS uGasFoot 0); the processor's reference: discPixel's surface hit, phi and t at its swept angle (DiscTable::lookupT), gas.h's
     // factor and clump, T x (S (1 + A n))^(1/4) seen at g T. The same limit.
-    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above)
+    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
     // 0.84.0: the held camera's own shift (lab.h heldCameraShift) at the closest distance (kDistMin) with no spin and the top spin (kSpinTop), and from over
     // the pole (8 degrees from the axis, the top spin): the same limit
     for (const Tc& c : {Tc{"near", 0, 20, 90, 0}, Tc{"far", 0, 50, 45, 85}, Tc{"spin", 0.9, 30, 60, 80}, Tc{"streaks", 0, 50, 45, 0},
@@ -1649,7 +1655,13 @@ void toneCompare(render::Renderer2D& R) {
                         // the closed forms (0.99.6 folded, fell back to the plane and cut slits there)
                         Tc{"thick30close", 0.36, 15, 90, -1, 1e11, kThinMax}, Tc{"thick30edge", 0.36, 100, 30, -1, 1e11, kThinMax},
                         // (and thick30close with the streaks and the clump drawn: the processor has no streaks at a spin, so only its holes and stray pixels count)
-                        Tc{"thick30streaks", 0.36, 15, 90, -1, 1e11, kThinMax}}) {
+                        Tc{"thick30streaks", 0.36, 15, 90, -1, 1e11, kThinMax},
+                        // 0.99.8: outer-rim wall opacity (spin 0.99, 30 % Eddington edge-on looking across outer rim wall at rOut = 50), close-up vertical shadow-edge
+                        // seam (spin 0.99, 3.4 % Eddington close up just above the disc), and over-the-pole upside-down views at spin 0 and 0.9
+                        Tc{"spin99rim", kSpinTop, 100, 30, 88.5, 1e11, kThinMax, 50},
+                        Tc{"spin99close", kSpinTop, 12, 60, 86, 0, 0.034},
+                        Tc{"upside0", 0, 30, 60, 280},
+                        Tc{"upside9", 0.9, 30, 60, 280}}) {
         if (const char* only = std::getenv("PL_BH_TONECASE")) if (std::strcmp(only, c.name) != 0) continue;   // (by hand: one case)
         const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0;   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
         const bool streaks = std::strcmp(c.name, "streaks") == 0;
@@ -1663,6 +1675,7 @@ void toneCompare(render::Renderer2D& R) {
         setSpin(u, c.spin);
         if (c.mass > 0) setMass(u, c.mass);
         if (c.feed > 0) setFeed(u, c.feed);
+        if (c.outer > 0) setOuter(u, c.outer);
         if (c.tiltDeg == -1) u.pitch = camDiscPitch(u, c.dist, 1);
         const Settings s = shown(u);
         returnFluxNow(s.spin);                                          // 0.87.0: every case with its returning light (R11), the card's and the processor's alike
@@ -1780,7 +1793,7 @@ void toneCompare(render::Renderer2D& R) {
         // where the processor's disc is at least 32 levels and covers the pixel and its 8 neighbours (0.99.6's slits and dark seams); stray pixels, lit on
         // the card (over 8 levels) where neither the pixel nor any of its 8 neighbours is on the processor's disc (the sky is black here: 0.99.6's static).
         // With the streaks drawn (thick30streaks) the processor has no light to compare: its streaks' own dark lanes are one pixel wide, so only stray pixels count
-        long holes = 0, stray = 0;
+        long holes = 0, stray = 0, bleed = 0;
         std::vector<float> skyPr;                                         // (PL_BH_TONEDBG at a spin: the sky pass's probe, modes 1 to 4, for the holes)
         if (dbgPx && L.kerrSky) R.skyProbe(L, W, H, false, &skyPr);
         for (int j = 1; j + 1 < H; j++)
@@ -1800,14 +1813,15 @@ void toneCompare(render::Renderer2D& R) {
                         if (skyPr.size() >= static_cast<std::size_t>(32) * W * H)
                             for (int md = 1; md <= 4; md++) { const float* q = &skyPr[(static_cast<std::size_t>(j) * 4 * W + (md - 1) * W + i) * 4]; std::printf("TONEDBG   mode %d: %g %g %g %g\n", md, q[0], q[1], q[2], q[3]); }
                     }
+                    if (refMax <= 16 && card >= 32) bleed++;
                 }
                 if (none && card > 8) stray++;
             }
         const double share = n ? double(over) / n : 1.0;
-        const bool thick30 = std::strncmp(c.name, "thick30", 7) == 0;
-        const bool pass = ok && n > 0 && (gasOnly || share <= 0.01) && (!thick30 || ((gasOnly || holes == 0) && stray == 0));
-        std::printf("PLBHTONE case=%s spin=%g ok=%d expok=%d k=%.6g lw=%.6g pixels=%ld over8=%ld share=%.5f maxdiff=%d holes=%ld stray=%ld\n", c.name, s.spin, pass ? 1 : 0, ok ? 1 : 0, cl.k, cl.lw,
-                    n, over, share, maxd, holes, stray);
+        const bool strict = std::strncmp(c.name, "thick30", 7) == 0 || std::strncmp(c.name, "spin99", 6) == 0;
+        const bool pass = ok && n > 0 && (gasOnly || share <= 0.01) && (!strict || ((gasOnly || (holes == 0 && bleed == 0)) && stray == 0));
+        std::printf("PLBHTONE case=%s spin=%g ok=%d expok=%d k=%.6g lw=%.6g pixels=%ld over8=%ld share=%.5f maxdiff=%d holes=%ld stray=%ld bleed=%ld\n", c.name, s.spin, pass ? 1 : 0, ok ? 1 : 0, cl.k, cl.lw,
+                    n, over, share, maxd, holes, stray, bleed);
         dropFbo(f);
     }
 }
@@ -1876,6 +1890,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
     if (spec && std::string(spec) == "card") { cardCompare(R); return; }
     if (spec && std::string(spec) == "skytime") { skyTimeHook(R); return; }   // 0.95.0
     if (spec && std::string(spec) == "tone") {                             // 0.99.7 (by hand: toneCompare alone; PL_BH_TONECASE: one case)
+        for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
         render::KerrSky& K = R.kerrSky();                                  // (the sky pass made first, as skyCompareHook does)
         struct NoSteps : render::KerrSteps { void begin(const std::string&) override {} void end(const std::string&, const std::string&) override {} } steps;
         std::string why;
@@ -1979,6 +1994,28 @@ void compareHook(render::Renderer2D& R, const char* spec) {
             for (std::size_t i = 0; i < pic[0].size(); i += 4)
                 for (int c = 0; c < 3; c++) if (std::abs(int(pic[2][i + c]) - int(pic[1][i + c])) > 8) { half++; break; }
             std::printf("PLBHSKYSTOP tilt=%.5f samesize=%ld halfsize=%ld scale=%.3f pixels=%d\n", tilt, same, half, R.skyStats().scale, W * H);
+        }
+        // 0.99.8: Auto low-res scaling at 255 Hz with fullMs just above kSkySharpMs (18 ms) targets kSkySharpMs (does not plunge to 0.25),
+        // and GPU glare stays active while moving when glareCardOn() is true.
+        {
+            BlackHoleView view;
+            Settings u = settingsDefaults();
+            applyPreset(u, kFeedingKey);
+            setSpin(u, 0.9); setDistance(u, 30); setFov(u, 60);
+            const Settings s = shown(u);
+            const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+            view.refreshHz = 255;
+            view.skyUse_ = true; view.lookUse_ = true; view.skyMoving_ = true;
+            view.ensureSkyF(s.spin);
+            view.glareRest(view.keyOf(s, W, H, W / 2.0, H / 2.0));
+            render::Renderer2D::LensSky L = view.lensFor(s, v);
+            L.slowMs = 18.0; L.white = 1; L.whiteMode = 0;
+            const bool glareActiveWhileMoving = glareCardOn() ? (L.glareKeep > 0) : true;
+            L.glareKeep = 0;
+            Fbo f = makeFbo(W, H, false);
+            R.begin(W, H); R.lensSky(L); endFbo(R, W, H, f);
+            dropFbo(f);
+            std::printf("PLBHSKYAUTO hz=%.0f slow=%.1f budget=%.3f scale=%.3f glaremove=%d\n", view.refreshHz, L.slowMs, L.frameBudgetMs, R.skyStats().scale, glareActiveWhileMoving ? 1 : 0);
         }
         std::fflush(stdout);
         return;

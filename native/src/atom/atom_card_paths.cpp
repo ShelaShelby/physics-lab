@@ -68,7 +68,8 @@ void AtomCardPaths::frame(render::Renderer2D& R, AtomLab& L) {
             // (0.65.0: the first full use is waited for only where the Slice's program makes the dots: a Slice of every electron or of a Dirac state held the
             // guards' turn for ever, waiting for a first full use that never came, so every later card program's start-up waited: the Classic dots in the
             // benchmark after atom.slice_all_drag)
-            const bool uses = L.sliceCardKind();
+            // 0.99.8: do not hold the guard waiting for a first batch when paused with a full cloud (e.g. Reduce motion after benchSetup), or [cloud] is starved
+            const bool uses = L.sliceCardKind() && (!L.paused || (L.p.view == "Slice" ? L.s.sliceFresh < L.cloudCap() : L.s.k < L.cloudCap()));
             if (!C.ready() && !P.firstDone && uses && G.hold()) {                    // (0.63.0: the first full use waits for its turn)                                // ready for the lab: the first batch it asks for begins the step "the first full use" (its marker first)
                 Path* pp = &P;
                 C.beforeFirstUse = [pp] { app::gpuSliceGuard().begin(stepName(0, "first full use")); pp->firstUse = true; pp->stepAt = nowS(); };

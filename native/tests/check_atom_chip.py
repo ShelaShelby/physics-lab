@@ -141,7 +141,7 @@ def stark_part(binary, work):
     # 0.96.0: the picture is taken once the still cloud has all its dots (PL_ATOM_SETTLE: full for 10 frames from frame 160), at most frame 3000. It was taken at
     # frame 320: the cloud fills by the clock, and on GitHub (0.95.0) the card's picture held about half the cloud then (14,133 lit pixels, 29,278 here).
     # The limit is the same.
-    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_ATOM_BENCHSCENE": "48", "PL_ATOM_BENCHSTOP": "150", "PL_ATOM_SETTLE": "160:10"}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_ATOM_BENCHSCENE": "48", "PL_ATOM_BENCHSTOP": "150", "PL_ATOM_SETTLE": "160:20"}
     card = run_app(binary, work, "stark_card", env, frames=3000, size="1280x800")
     cpu = run_app(binary, work, "stark_cpu", dict(env, PL_ATOM_CARDFAIL="1"), frames=3000, size="1280x800")
     st = [ln for ln in card.out.splitlines() if ln.startswith("PLATOMCARDCASE stark")]

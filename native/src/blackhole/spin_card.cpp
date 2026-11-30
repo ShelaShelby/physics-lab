@@ -258,7 +258,7 @@ void CardFill::start(const Settings& s, double W, double H, double cx, double cy
     run_ = std::make_shared<CardTableData>();
     run_->s = s; run_->W = W; run_->H = H; run_->cx = cx; run_->cy = cy;
     run_->nChi = nChi; run_->nS = nS; run_->nEdge = nEdge;
-    par_ = cardParams(s.spin, s.dist, s.pitch);
+    par_ = cardParams(s.spin, s.dist, camTheta(s.pitch));
     edgeChi_.resize(static_cast<std::size_t>(nEdge));
     for (int i = 0; i < nEdge; i++) edgeChi_[static_cast<std::size_t>(i)] = 2 * kPi * i / nEdge;
     t0_ = tStep_ = nowMs();

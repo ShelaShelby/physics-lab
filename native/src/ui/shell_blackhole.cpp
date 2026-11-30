@@ -300,7 +300,7 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
     const blackhole::Settings v = blackhole::shown(s);
     if (!blackhole::gasOn(s)) { auditNote("bhgas on=0"); return Rect{0, 0, 0, 0}; }
     const double mt = blackhole::massTimeSeconds(v.massSun), T = app.bhGasT, far = T * mt;
-    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, v.spin), qa = blackhole::cameraClockRate(v.spin, v.dist, v.pitch);
+    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, v.spin), qa = blackhole::cameraClockRate(v.spin, v.dist, blackhole::camTheta(v.pitch));
     const bool cam = std::fabs(qa - 1) > 0.01;
     const std::string lines[3][2] = {{"Far away", clockText(far)}, {v.gasClump ? "On the clump" : "On the gas at " + sig(rc, 2) + " GM/c²", clockText(far * qc)}, {"Your clock", clockText(far * qa)}};
     const int n = cam ? 3 : 2;

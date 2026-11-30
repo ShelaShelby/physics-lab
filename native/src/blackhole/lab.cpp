@@ -142,20 +142,41 @@ void paperView(Settings& s) {
     s.pitch = std::clamp(c.camTheta, kPitchMin, kPitchMax);             // the lab's pitch is the camera's angle from the spin axis (theta), as J15's theta_c
     keepOutsideDisc(s);                                                 // 0.94.1
 }
+constexpr double kPoleEps = 0.005;                                      // 0.99.8: stays off exact 0 and pi so sin(theta) never divides by zero
+double wrapPitch(double p, double dir) {
+    p = std::fmod(p, 2 * kPi);
+    if (p < 0) p += 2 * kPi;
+    if (p < kPoleEps || p > 2 * kPi - kPoleEps) p = dir < 0 ? 2 * kPi - kPoleEps : kPoleEps;
+    else if (std::fabs(p - kPi) < kPoleEps) p = dir < 0 ? kPi - kPoleEps : kPi + kPoleEps;
+    return p;
+}
+double camTheta(double pitch) {
+    double p = std::fmod(pitch, 2 * kPi);
+    if (p < 0) p += 2 * kPi;
+    const double th = p <= kPi ? p : 2 * kPi - p;
+    return std::clamp(th, kPoleEps, kPi - kPoleEps);
+}
 void setDistance(Settings& s, double d) { s.dist = std::clamp(d, kDistMin, kDistMax); keepOutsideDisc(s); }
 void setFov(Settings& s, double f) { s.fovDeg = std::clamp(f, kFovMin, kFovMax); }
 void turn(Settings& s, double dy, double dp) {
     s.yaw = std::remainder(s.yaw + dy, 2 * kPi);
-    const double p0 = s.pitch;
-    s.pitch = std::clamp(s.pitch + dp, kPitchMin, kPitchMax);
-    const int side = p0 < kPi / 2 ? 1 : p0 > kPi / 2 ? -1 : (dp < 0 ? 1 : -1);   // the side it came from (in the plane, beyond the disc: the way it moves)
-    if (camDiscPitch(s, s.dist, side) != kPi / 2) {
-        if (side > 0) s.pitch = std::min(s.pitch, camDiscPitch(s, s.dist, 1));
-        else s.pitch = std::max(s.pitch, camDiscPitch(s, s.dist, -1));
+    double p = wrapPitch(s.pitch + dp, dp != 0 ? dp : 1.0);
+    const double lim = camDiscPitch(s, s.dist, 1);
+    if (lim < kPi / 2) {
+        if (p > lim && p < kPi - lim) {
+            if (dp > 0) p = kPi - lim;
+            else if (dp < 0) p = lim;
+            else p = p <= kPi / 2 ? lim : kPi - lim;
+        } else if (p > kPi + lim && p < 2 * kPi - lim) {
+            if (dp > 0) p = 2 * kPi - lim;
+            else if (dp < 0) p = kPi + lim;
+            else p = p <= 1.5 * kPi ? kPi + lim : 2 * kPi - lim;
+        }
     }
+    s.pitch = p;
 }
 
-// 0.94.1: the camera outside the disc's thickness (lab.h)
+// 0.94.1, updated 0.99.8: the camera outside the disc's thickness (lab.h)
 double camDiscPitch(const Settings& s, double dist, int side) {
     const Settings v = shown(s);
     if (!v.disc || side == 0) return kPi / 2;
@@ -172,27 +193,32 @@ double camDiscPitch(const Settings& s, double dist, int side) {
     return side > 0 ? std::max(kPitchMin, th) : std::min(kPitchMax, kPi - th);
 }
 bool keepOutsideDisc(Settings& s, int side) {
-    if (side == 0) side = s.pitch > kPi / 2 ? -1 : 1;
-    const double lim = camDiscPitch(s, s.dist, side);
-    if (lim == kPi / 2) return false;
-    const double p = side > 0 ? std::min(s.pitch, lim) : std::max(s.pitch, lim);
-    if (p == s.pitch) return false;
+    const double p0 = s.pitch;
+    double p = wrapPitch(s.pitch, 1.0);
+    const bool upside = p > kPi;
+    if (side == 0) side = std::cos(p) < 0 ? -1 : 1;
+    const double lim = camDiscPitch(s, s.dist, 1);
+    if (lim < kPi / 2) {
+        if (!upside && p > lim && p < kPi - lim) p = side > 0 ? lim : kPi - lim;
+        else if (upside && p > kPi + lim && p < 2 * kPi - lim) p = side > 0 ? 2 * kPi - lim : kPi + lim;
+    }
     s.pitch = p;
-    return true;
+    return p != p0;
 }
 bool cameraAtDisc(const Settings& s) {
-    const int side = s.pitch > kPi / 2 ? -1 : 1;
-    const double lim = camDiscPitch(s, s.dist, side);
-    return lim != kPi / 2 && std::fabs(s.pitch - lim) < 1e-9;
+    const double lim = camDiscPitch(s, s.dist, 1);
+    if (lim == kPi / 2) return false;
+    const double th = camTheta(s.pitch);
+    return std::fabs(th - lim) < 1e-9 || std::fabs(th - (kPi - lim)) < 1e-9;
 }
 
 // 0.82.0: the camera's motion (lab.h CameraMotion), as orbit_view.cpp's drag, grab, release and tick
 void dragTurn(Settings& s, CameraMotion& m, double dx, double dy) {
     double oYaw = 0, oPitch = 0;
     orbit::dragAngles(dx, dy, oYaw, oPitch);                             // the Orbit Lab's turn for this drag; this lab's picture is turned half a turn from it
-    const double p0 = s.pitch, dYaw = -oYaw;
-    turn(s, dYaw, -oPitch);
-    m.turnYaw += dYaw; m.turnPitch += s.pitch - p0; m.turned = true;
+    const double dYaw = std::sin(s.pitch) < 0 ? oYaw : -oYaw, dPitch = -oPitch;   // 0.99.8: keep horizontal drag consistent when upside down
+    turn(s, dYaw, dPitch);
+    m.turnYaw += dYaw; m.turnPitch += dPitch; m.turned = true;
 }
 void grab(CameraMotion& m) { m.pressed = true; m.vYaw = m.vPitch = 0; }
 void release(CameraMotion& m, bool reduceMotion) { m.pressed = false; orbit::momentumRelease(m.vYaw, m.vPitch, reduceMotion); }
@@ -267,7 +293,7 @@ Settings loadSettings(const std::map<std::string, std::string>& in, const Settin
     if (num(in, "dist", kDistMin, kDistMax, v)) s.dist = v;
     if (num(in, "fov", kFovMin, kFovMax, v)) s.fovDeg = v;
     if (num(in, "yaw", -kPi - 1e-9, kPi + 1e-9, v)) s.yaw = v;
-    if (num(in, "pitch", kPitchMin, kPitchMax, v)) s.pitch = v;
+    if (num(in, "pitch", -2 * kPi, 2 * kPi, v)) s.pitch = wrapPitch(v, 1.0);
     if (const auto it = in.find("bend"); it != in.end() && (it->second == "on" || it->second == "off")) s.bend = it->second == "on";
     if (const auto it = in.find("sky"); it != in.end() && (it->second == "ours" || it->second == "black")) s.skyOurs = it->second == "ours";
     if (const auto it = in.find("disc"); it != in.end() && (it->second == "on" || it->second == "off")) s.disc = it->second == "on";
@@ -378,11 +404,11 @@ void discLightT(const Settings& s, double T, double g, double mu, DiscPixel& o) 
 // 0.84.0 (lab.h): the held camera's own shift, the disc and the stars as it sees them
 double heldCameraShift(const Settings& s, double b) {
     if (!lookRule(s.look).shifts) return 1;                            // Film: no shifts (looks.h)
-    return hoverShift(s.spin, s.dist, s.pitch, b);                      // J15 (A.16), beta = 0: (1 - b omega) / alpha at the camera (r = dist, theta = pitch)
+    return hoverShift(s.spin, s.dist, camTheta(s.pitch), b);            // J15 (A.16), beta = 0: (1 - b omega) / alpha at the camera (r = dist, theta = camTheta)
 }
 double spinEmissionCos(const Settings& s, double th, double chi, double g, double r) {
     const KerrBL ch(s.spin);
-    const Camera cam{s.dist, s.pitch, 0};
+    const Camera cam{s.dist, camTheta(s.pitch), 0};
     Ray ray;
     if (!ch.launch(cam, lookAt(std::min(th, kPi), chi), ray)) return -1;
     return emissionCos(g, ray.c[1], r);
@@ -576,13 +602,14 @@ Readout readout(const Settings& s, bool latest) {
         r.blueshift = hoverBlueshift(s.dist);
         r.brightening = hoverBrightening(s.dist);
     } else {
-        const SpinShadow sh = latest ? spinShadowLatest(a, s.dist, s.pitch) : spinShadow(a, s.dist, s.pitch);
+        const double thC = camTheta(s.pitch);
+        const SpinShadow sh = latest ? spinShadowLatest(a, s.dist, thC) : spinShadow(a, s.dist, thC);
         r.shadowWideDeg = sh.wide; r.shadowHighDeg = sh.high;
         r.shadowDeg = 0.5 * (sh.wide + sh.high);
         r.skyShare = sh.share;
-        const KerrMetric m = kerrMetric(a, s.dist, s.pitch);
+        const KerrMetric m = kerrMetric(a, s.dist, thC);
         r.clockRate = m.alpha;                                               // the FIDO's proper time per far-away time: the lapse (J15 (A.1))
-        r.blueshift = hoverShift(a, s.dist, s.pitch, 0);                     // (A.16) for light with b = 0 (from the poles' and the hole's direction)
+        r.blueshift = hoverShift(a, s.dist, thC, 0);                         // (A.16) for light with b = 0 (from the poles' and the hole's direction)
         r.brightening = std::pow(r.blueshift, 4);
         r.omega = m.omega;
         r.turnSeconds = 2 * kPi / m.omega * r.rgM / 299792458.0;             // GM/c^3 = r_g / c
@@ -599,15 +626,16 @@ Readout readout(const Settings& s, bool latest) {
         if (a > 0) {                                                         // GLb (38)-(40), (55): the far-away edge's extent at inclination = the camera's latitude
             // 0.57.2: kept for the last spin and tilt (the readout is asked several times a frame; 4,001 points each time was 0.1 ms a call here)
             static double ca = -1, cth = 0, camin = 0, camax = 0, cbmax = 0;
-            if (ca != a || cth != s.pitch) {
+            const double thC = camTheta(s.pitch);
+            if (ca != a || cth != thC) {
                 double amin = 1e9, amax = -1e9, bmax = 0;
                 const double rm = criticalRadiusMinus(a), rp = criticalRadiusPlus(a);
                 for (int i = 0; i <= 4000; i++) {
                     double al, b2;
-                    if (!criticalScreen(a, rm + (rp - rm) * i / 4000.0, s.pitch, al, b2)) continue;
+                    if (!criticalScreen(a, rm + (rp - rm) * i / 4000.0, thC, al, b2)) continue;
                     amin = std::min(amin, al); amax = std::max(amax, al); bmax = std::max(bmax, std::sqrt(b2));
                 }
-                ca = a; cth = s.pitch; camin = amin; camax = amax; cbmax = bmax;
+                ca = a; cth = thC; camin = amin; camax = amax; cbmax = bmax;
             }
             const double amin = camin, amax = camax, bmax = cbmax;
             const double perM = r.earthShadowMuas / (2 * std::sqrt(27.0));   // microarcseconds per GM/c^2 at the preset's distance (its a = 0 shadow is 2 sqrt(27) of them, GLb (71))

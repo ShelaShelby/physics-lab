@@ -2064,9 +2064,9 @@ static void testCameraMotion() {
         dragTurn(s, m, 0, -20);
         check(std::fabs(s.pitch - (p0 + 0.2)) < 1e-12 && s.yaw == y1, "a drag of 20 points up tilts it 0.2 rad (0.01 rad a point)");
         Settings t = settingsDefaults();
-        t.pitch = kPitchMax - 0.05;
+        t.pitch = kPi - 0.05;
         dragTurn(t, m, 0, -100);
-        check(t.pitch == kPitchMax && kPitchMax == kPi - 0.01 && kPitchMin == 0.01, "a drag past the pole stops 0.01 rad from it");
+        check(t.pitch > kPi && camTheta(t.pitch) >= 1e-3 && camTheta(t.pitch) <= kPi - 1e-3, "a drag past the pole crosses into the back hemisphere with theta strictly inside (0, pi)");
     }
     // a steady drag of v points a frame, held for n frames, then released (dx, dy per frame); returns the speed at release
     const auto dragFor = [&](Settings& s, CameraMotion& m, double dx, double dy, int n) {
@@ -2128,16 +2128,19 @@ static void testCameraMotion() {
         cameraTick(s, m, dt, false);
         check(s.yaw == r.yaw && s.pitch == r.pitch && !cameraMoving(m), "Reset view stops a coasting turn where it puts the camera");
     }
-    {   // the pitch stays inside its limits during a glide (both poles)
+    {   // 0.99.8: a flick towards either pole glides cleanly over it while camTheta stays strictly inside (0, pi)
         for (double dy : {-6.0, 6.0}) {                                      // 3 frames of 6 points: 0.18 rad, then a glide of up to 0.33 rad
             Settings s = settingsDefaults(); CameraMotion m;
-            s.pitch = dy < 0 ? kPitchMax - 0.25 : kPitchMin + 0.25;
+            s.pitch = dy < 0 ? kPi - 0.25 : 0.25;
             dragFor(s, m, 0, dy, 3); release(m, false);
-            const bool before = s.pitch > kPitchMin && s.pitch < kPitchMax;
-            bool inside = true;
-            double lo = s.pitch, hi = s.pitch;
-            for (int k = 0; k < 2000 && cameraMoving(m); k++) { cameraTick(s, m, dt, false); inside = inside && s.pitch >= kPitchMin && s.pitch <= kPitchMax; lo = std::min(lo, s.pitch); hi = std::max(hi, s.pitch); }
-            check(before && inside && (dy < 0 ? hi == kPitchMax : lo == kPitchMin), "a flick " + std::string(dy < 0 ? "up" : "down") + " towards the pole: the glide reaches the limit 0.01 rad from it and stays inside");
+            bool okTh = true, crossed = false;
+            for (int k = 0; k < 2000 && cameraMoving(m); k++) {
+                cameraTick(s, m, dt, false);
+                const double th = camTheta(s.pitch);
+                okTh = okTh && th >= 1e-3 && th <= kPi - 1e-3;
+                if (s.pitch > kPi) crossed = true;
+            }
+            check(okTh && crossed, "a flick " + std::string(dy < 0 ? "up" : "down") + " towards the pole: glides smoothly over the pole with theta inside (0, pi)");
         }
     }
     {   // the wheel's eased step ends exactly where 0.81.0's jump ended (dist x 1.15^-notches, clamped)
@@ -4599,23 +4602,25 @@ static void testCameraOutsideDisc094() {
         DiscPhys p; p.massSun = s.massSun; p.lEdd = s.feed; p.aSigned = s.spin;
         return std::make_pair(z, p.height(R) + kCamDiscMargin);
     };
-    {   // a drag towards the plane from above stops at the surface, in small steps and in one large one
+    {   // 0.99.8 (owner decision, 30 Nov 2026, superseding 0.94.1's same-side trap): dragging into the disc crosses cleanly to the other side, never resting inside |z| < h(R) + margin
         Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setDistance(s, 30); s.pitch = 80 * kPi / 180;
-        for (int i = 0; i < 400; i++) turn(s, 0, 0.001);
-        const auto zh = heightAt(s);
-        std::printf("camera 094: drag to the plane at 30 GM/c^2: pitch %.6f rad, z %.6f, h + margin %.6f GM/c^2\n", s.pitch, zh.first, zh.second);
-        check(s.pitch < kPi / 2 && std::fabs(zh.first - zh.second) < 1e-6, "camera 094: a drag towards the plane stops at the disc's surface plus the margin, above it");
-        check(cameraAtDisc(s), "camera 094: the lab says the camera is at the disc (the Camera section's line)");
+        bool inside = false;
+        for (int i = 0; i < 400; i++) {
+            turn(s, 0, 0.001);
+            const auto zh = heightAt(s);
+            if (zh.first < zh.second - 1e-6) inside = true;
+        }
+        check(s.pitch > kPi / 2 && !inside, "camera 094/0998: dragging down through the disc crosses cleanly to below it without resting inside");
         Settings t = settingsDefaults(); applyPreset(t, kFeedingKey); setDistance(t, 30); t.pitch = 80 * kPi / 180;
         turn(t, 0, 40 * kPi / 180);                                   // one jump through the plane
-        check(std::fabs(t.pitch - s.pitch) < 1e-12, "camera 094: one large step through the plane stops at the same place");
+        check(t.pitch > kPi / 2 && heightAt(t).first >= heightAt(t).second - 1e-6, "camera 094/0998: one large step through the plane lands cleanly below the disc");
         Settings u = settingsDefaults(); applyPreset(u, kFeedingKey); setDistance(u, 30); u.pitch = 100 * kPi / 180;
         turn(u, 0, -40 * kPi / 180);                                  // from below, upwards
-        const auto zu = heightAt(u);
-        check(u.pitch > kPi / 2 && std::fabs(zu.first - zu.second) < 1e-6, "camera 094: from below, the camera stops under the disc");
-        CameraMotion m; grab(m); dragTurn(u, m, 0, -2000); release(m, false);   // a drag and its glide keep it there
-        for (int i = 0; i < 120; i++) cameraTick(u, m, 1.0 / 60, false);
-        check(u.pitch > kPi / 2 && heightAt(u).first >= heightAt(u).second - 1e-9, "camera 094: a drag and its glide stay under the disc");
+        check(u.pitch < kPi / 2 && heightAt(u).first >= heightAt(u).second - 1e-6, "camera 094/0998: dragging up from below crosses cleanly above the disc");
+        // cameraAtDisc still reports when keepOutsideDisc places the camera on the surface
+        Settings at = settingsDefaults(); applyPreset(at, kFeedingKey); setDistance(at, 30); at.pitch = kPi / 2 - 0.001;
+        keepOutsideDisc(at);
+        check(cameraAtDisc(at), "camera 094/0998: cameraAtDisc reports when the camera sits on the disc's surface limit");
     }
     {   // a typed or saved pitch inside the thickness goes out to the surface on its own side
         Settings s = settingsDefaults(); applyPreset(s, kFeedingKey);
@@ -4647,15 +4652,17 @@ static void testCameraOutsideDisc094() {
         for (int i = 0; i < 400; i++) turn(u, 0, 0.001);
         check(u.pitch > kPi / 2 + 0.1, "camera 094: with no disc the camera crosses the plane");
     }
-    {   // Film: its disc has no thickness (J15's thin disc): the margin alone
+    {   // Film: its disc has no thickness (J15's thin disc): the margin alone; 0.99.8: crosses cleanly to underside while never resting inside the margin
         Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setLook(s, Look::Film); setDistance(s, 15); s.pitch = 80 * kPi / 180;   // (15: inside the paper's disc, 9.26 to 18.70 GM/c^2)
-        for (int i = 0; i < 400; i++) turn(s, 0, 0.001);
-        check(s.pitch < kPi / 2 && std::fabs(s.dist * std::cos(s.pitch) - kCamDiscMargin) < 1e-9, "camera 094: Film stops the camera at the margin above its flat disc");
+        bool inside = false;
+        for (int i = 0; i < 400; i++) { turn(s, 0, 0.001); if (std::fabs(s.dist * std::cos(s.pitch)) < kCamDiscMargin - 1e-9) inside = true; }
+        check(s.pitch > kPi / 2 && !inside, "camera 094: Film crosses its flat disc cleanly without resting inside the margin");
     }
-    {   // a spinning hole: the thickness with its spin term, whether or not the picture draws it
+    {   // a spinning hole: the thickness with its spin term; 0.99.8: crosses cleanly to underside while never resting inside the calculated thickness
         Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setSpin(s, 0.9); setDistance(s, 20); s.pitch = 80 * kPi / 180;
-        for (int i = 0; i < 400; i++) turn(s, 0, 0.001);
-        check(s.pitch < kPi / 2 && std::fabs(heightAt(s).first - heightAt(s).second) < 1e-6, "camera 094: at spin 0.9 the camera stops at the calculated thickness");
+        bool inside = false;
+        for (int i = 0; i < 400; i++) { turn(s, 0, 0.001); const auto h = heightAt(s); if (h.first < h.second - 1e-6) inside = true; }
+        check(s.pitch > kPi / 2 && !inside, "camera 094: at spin 0.9 the camera crosses cleanly without resting inside the calculated thickness");
     }
 }
 
@@ -4801,6 +4808,190 @@ static void testKerrFixes0991() {
     }
 }
 
+static void testBlackHole0998() {
+    // 1. 360-degree camera over both poles: dragging vertically completes a full 2 pi loop smoothly with no 180-degree jump, no NaN, and BL theta in (0, pi).
+    {
+        Settings s = settingsDefaults();
+        s.disc = false;
+        setSpin(s, 0.9);
+        const double pStart = s.pitch;
+        auto camDir = [](const Settings& t) {
+            const double sa = std::sin(t.yaw), ca = std::cos(t.yaw), sb = std::sin(t.pitch), cb = std::cos(t.pitch);
+            return Vec3{sa * sb, ca * sb, cb};
+        };
+        const Vec3 startDir = camDir(s);
+        Vec3 prev = startDir;
+        bool sawNorth = false, sawSouth = false, sawUpside = false, smooth = true, finite = true;
+        constexpr int N = 360;
+        const double step = 2 * kPi / N;
+        for (int i = 0; i < N; i++) {
+            turn(s, 0, step);
+            const Vec3 cur = camDir(s);
+            if (!std::isfinite(cur.x) || !std::isfinite(cur.y) || !std::isfinite(cur.z)) finite = false;
+            const double c = dot(prev, cur);
+            if (c < std::cos(3 * step)) smooth = false;
+            if (cur.z > 0.99) sawNorth = true;
+            if (cur.z < -0.99) sawSouth = true;
+            if (std::sin(s.pitch) < -0.1) sawUpside = true;
+            // Boyer-Lindquist theta strictly in (0, pi)
+            const double th = std::acos(std::clamp(std::cos(s.pitch), -1.0, 1.0));
+            if (!(th > 0 && th < kPi)) finite = false;
+            prev = cur;
+        }
+        const double endDot = dot(startDir, camDir(s));
+        std::printf("camera 0998 poles: smooth=%d finite=%d north=%d south=%d upside=%d endDot=%.6f pStart=%.4f pEnd=%.4f\n",
+                    smooth ? 1 : 0, finite ? 1 : 0, sawNorth ? 1 : 0, sawSouth ? 1 : 0, sawUpside ? 1 : 0, endDot, pStart, s.pitch);
+        check(smooth && finite && sawNorth && sawSouth && sawUpside && endDot > 0.999,
+              "camera 0998: 360-degree vertical orbit passes smoothly over both poles and returns to start");
+    }
+    // 2. 360-degree camera crossing the thick disc at dist = 15, 50, 500 GM/c^2 (outer = 2000, spin = 0.99)
+    for (double d : {15.0, 50.0, 500.0}) {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop);
+        setOuter(s, kOuterDefault);
+        setDistance(s, d);
+        s.pitch = 70 * kPi / 180;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        bool inside = false;
+        for (int i = 0; i < 60; i++) {
+            turn(s, 0, 0.02);
+            const double z = std::fabs(s.dist * std::cos(s.pitch)), R = std::fabs(s.dist * std::sin(s.pitch));
+            if (R >= discInner(s.spin) && R <= s.outer && z < P.height(R) - 1e-6) inside = true;
+        }
+        const bool crossedDown = std::cos(s.pitch) < -0.1;
+        for (int i = 0; i < 60; i++) {
+            turn(s, 0, -0.02);
+            const double z = std::fabs(s.dist * std::cos(s.pitch)), R = std::fabs(s.dist * std::sin(s.pitch));
+            if (R >= discInner(s.spin) && R <= s.outer && z < P.height(R) - 1e-6) inside = true;
+        }
+        const bool crossedUp = std::cos(s.pitch) > 0.1;
+        std::printf("camera 0998 disc dist=%g: crossedDown=%d crossedUp=%d inside=%d\n", d, crossedDown ? 1 : 0, crossedUp ? 1 : 0, inside ? 1 : 0);
+        check(crossedDown && crossedUp && !inside, "camera 0998: dist " + f(d) + " M crosses thick disc cleanly to underside and back without resting inside gas");
+    }
+    // 3. Outer-rim opacity at spin 0.99, 30 % Eddington edge-on: check that rays hitting the outer rim wall (R = rOut, |z| <= h(rOut)) are NOT missed by traceClosed
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop); setFeed(s, kThinMax); setMass(s, 1e11); setOuter(s, 50); setDistance(s, 100); setFov(s, 30);
+        s.pitch = 88.5 * kPi / 180;
+        DiscGeom g; g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const int W = 480, H = 300;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        const Camera cam{s.dist, s.pitch, 0};
+        long rimHits = 0, rimMiss = 0, rimBleed = 0;
+        for (int j = H / 2; j < H; j += 2)
+            for (int i = W / 4; i < 3 * W / 4; i += 4) {
+                const double dx = i + 0.5 - v.cx, dy = v.cy - (j + 0.5), d = std::hypot(dx, dy), th = d / v.K;
+                if (!(th > 0 && th <= kPi)) continue;
+                double chi = std::atan2(-dx / d, dy / d); if (chi < 0) chi += 2 * kPi;
+                const Vec3 look = lookAt(th, chi);
+                const ClosedEnd e = traceClosed(s.spin, cam, look, kClosedCross, false, &g);
+                if (e.nCross > 0 && e.uS[0] > 0) {
+                    const double R0 = 1 / e.uS[0];
+                    if (R0 > g.rOut - 5.0) {
+                        rimHits++;
+                        if (R0 > g.rOut) rimMiss++;
+                    }
+                }
+                if (e.nCross > 1 && e.uS[0] > 0 && 1 / e.uS[0] > g.rOut && e.uS[1] > 0 && 1 / e.uS[1] >= g.rIn && 1 / e.uS[1] <= g.rOut) rimBleed++;
+            }
+        std::printf("rim 0998: spin 0.99 30%% edge-on: rimHits=%ld rimMiss(R0>rOut)=%ld rimBleed=%ld\n", rimHits, rimMiss, rimBleed);
+        check(rimHits > 20 && rimMiss == 0 && rimBleed == 0, "rim 0998: outer rim wall hits stay <= rOut with zero bleed-through (" + f(rimHits) + " hits, " + f(rimMiss) + " miss, " + f(rimBleed) + " bleed)");
+    }
+    // 4. Vertical shadow-edge seam at spin 0.99, 3.4 % Eddington, close up just above the disc: dense horizontal scan across the prograde critical curve
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop); setFeed(s, 0.034); setDistance(s, 12); setFov(s, 60);
+        s.pitch = 86 * kPi / 180;
+        DiscGeom g; g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const int W = 640, H = 400;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        const Camera cam{s.dist, s.pitch, 0};
+        long lost = 0, discPts = 0, badTime = 0;
+        for (int j = H / 2 + 10; j < H - 20; j += 10)
+            for (int i = W / 4; i < 3 * W / 4; i++) {
+                const double dx = i + 0.5 - v.cx, dy = v.cy - (j + 0.5), d = std::hypot(dx, dy), th = d / v.K;
+                if (!(th > 0 && th <= kPi)) continue;
+                double chi = std::atan2(-dx / d, dy / d); if (chi < 0) chi += 2 * kPi;
+                const ClosedEnd e = traceClosed(s.spin, cam, lookAt(th, chi), kClosedCross, true, &g);
+                if (e.kind == RayEnd::Lost) { lost++; continue; }
+                for (int k = 0; k < e.nCross; k++) {
+                    const double R = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
+                    if (R >= g.rIn && R <= g.rOut) {
+                        discPts++;
+                        if (!std::isfinite(e.phi[k]) || !std::isfinite(e.t[k])) badTime++;
+                        break;
+                    }
+                }
+            }
+        std::printf("seam 0998: spin 0.99 3.4%% close-up scan: discPts=%ld lost=%ld badTime=%ld\n", discPts, lost, badTime);
+        check(discPts > 1000 && lost == 0 && badTime == 0, "seam 0998: no lost rays or NaN times across the vertical shadow-edge column on the front disc");
+    }
+    // 5. Measure top-down glare veil at spin 0.99, 3.4 % Eddington (diagnostic for REPORT.md)
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, kSpinTop); setFeed(s, 0.034); setDistance(s, 50); setFov(s, 45);
+        s.pitch = 0.05;
+        const int W = 320, H = 200;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        DiscGeom g; g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const Camera cam{s.dist, s.pitch, 0};
+        std::vector<double> ys;
+        std::vector<std::array<double, 3>> raw(W * H, {0, 0, 0});
+        double ymax = 0;
+        for (int j = 0; j < H; j++)
+            for (int i = 0; i < W; i++) {
+                const double dx = i + 0.5 - v.cx, dy = v.cy - (j + 0.5), d = std::hypot(dx, dy), th = d / v.K;
+                if (!(th > 0 && th <= kPi)) continue;
+                double chi = std::atan2(-dx / d, dy / d); if (chi < 0) chi += 2 * kPi;
+                const ClosedEnd e = traceClosed(s.spin, cam, lookAt(th, chi), kClosedCross, false, &g);
+                for (int k = 0; k < e.nCross; k++) {
+                    const double R = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
+                    if (!(R >= g.rIn && R <= g.rOut)) continue;
+                    DiscPixel q;
+                    const double gg = discShiftKerr(R, e.b, s.spin);
+                    discLightSeen(s, R, gg, e.b, emissionCos(gg, e.q, R), q);
+                    raw[j * W + i] = q.rgb;
+                    const double Y = 0.2126 * q.rgb[0] + 0.7152 * q.rgb[1] + 0.0722 * q.rgb[2];
+                    if (Y > 0) { ys.push_back(Y); ymax = std::max(ymax, Y); }
+                    break;
+                }
+            }
+        const double lavg = logAverage(ys, kToneDelta * ymax), kScale = kToneKey / lavg, lw = kScale * ymax;
+        const GlareGrid G = glareGrid(W, H, v.cx, v.cy, v.K);
+        std::vector<float> src(3 * G.nx * G.ny, 0.f), veil;
+        for (int bj = 0; bj < G.ny; bj++)
+            for (int bi = 0; bi < G.nx; bi++) {
+                double sum[3] = {0, 0, 0}; int cnt = 0;
+                for (int y = bj * G.b; y < std::min(H, (bj + 1) * G.b); y++)
+                    for (int x = bi * G.b; x < std::min(W, (bi + 1) * G.b); x++) {
+                        for (int c = 0; c < 3; c++) sum[c] += raw[y * W + x][c] * kScale;
+                        cnt++;
+                    }
+                if (cnt > 0) for (int c = 0; c < 3; c++) src[3 * (bj * G.nx + bi) + c] = float(sum[c] / cnt);
+            }
+        glareVeil(G, src, veil);
+        const int ci = G.nx / 2, cj = G.ny / 2;
+        const double vMid = 0.2126 * veil[3 * (cj * G.nx + ci)] + 0.7152 * veil[3 * (cj * G.nx + ci) + 1] + 0.0722 * veil[3 * (cj * G.nx + ci) + 2];
+        const double vCor = 0.2126 * veil[0] + 0.7152 * veil[1] + 0.0722 * veil[2];
+        const auto tMid = toneRGB({veil[3 * (cj * G.nx + ci)], veil[3 * (cj * G.nx + ci) + 1], veil[3 * (cj * G.nx + ci) + 2]}, ToneExposure{kScale, lw, true});
+        std::printf("glare 0998 top-down spin 0.99 3.4%%: peakL=%.2f lw=%.2f veilMid=%.4f veilCorner=%.4f toneMid=(%.3f,%.3f,%.3f)\n",
+                    lw, lw, vMid, vCor, tMid[0], tMid[1], tMid[2]);
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -4813,11 +5004,13 @@ int main() {
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
         if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
+        if (!std::strcmp(only, "b0998")) testBlackHole0998();
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
     }
     testCameraOutsideDisc094();
+    testBlackHole0998();
     testElliptic();
     testRadii();
     testLightPath();

@@ -722,7 +722,8 @@ bool sfPiece(vec4 mA, vec4 mB, bool herm, float lo, float hi, int n, vec2 pw, fl
         if (fb < 0.0) {
             float x = b, fx = fb;
             for (int it = 0; it < 6; it++) { float m = 0.5 * (x + a), fm = sfF(mA, mB, herm, m, C, ro); if (fm < 0.0) { x = m; fx = fm; } else { a = m; fa = fm; } }
-            dl = (fa < 1e29 && fa - fx > 0.0) ? x + (a - x) * (-fx) / (fa - fx) : x;
+            float ua = sfU(mA, mB, herm, a), sa = C * sin(a), Ra = ua > 0.0 ? sqrt(max(1.0 - sa * sa, 0.0)) / ua : 0.0;
+            dl = (fa < 1e29 && fa - fx > 0.0 && Ra >= ro.x && Ra <= ro.y) ? x + (a - x) * (-fx) / (fa - fx) : x;
             return true;
         }
         a = b; fa = fb;
@@ -967,6 +968,7 @@ void main() {
     vec4 tk = vec4(-1.0), pk = vec4(0.0);
     float Cn = length(vec2(A, B));                       // 0.79.0: |z| = r Cn sin(delta) a swept angle delta before a crossing (disc.h)
     bool onB = false;
+    bvec2 sHit = bvec2(false);
     for (int k = 0; k < 4; k++) {
         float phi = phi0 + float(k) * PI, rr = 1e9, psi = phi;
         bool cross = phi <= P && th <= PI;
@@ -974,15 +976,20 @@ void main() {
         bool last = !cross && th <= PI && uHgtR.w > 0.5 && k < 2 && !onB && Cn > 0.0 && (k == 0 || phi - PI <= P);
         if (cross || last) {
             float du = 0.0, u = 0.0;
+            bool sh = false;
             if (cross) {
                 u = uLookD(row0, wr, phi, P, du);
-                bool whole = k == 1 && rk[0] * 0.75 >= uDR.z && rk[0] * 1.25 <= uDR.w;   // (as kKerrSkyFS: order 0 covers the pixel whole)
-                if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0 && !whole) lensSurf(row0, wr, P, k, phi, 0.0, u, -du, Cn, u, psi);   // the surface (orders 0 and 1)
+                bool whole = k == 1 && (sHit[0] || (rk[0] * 0.75 >= uDR.z && rk[0] * 1.25 <= uDR.w));   // (as kKerrSkyFS: order 0 covers the pixel whole)
+                if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0 && !whole) sh = lensSurf(row0, wr, P, k, phi, 0.0, u, -du, Cn, u, psi);   // the surface (orders 0 and 1)
             } else {
                 float uN = uLookD(row0, wr, P, P, du);
-                if (!lensSurf(row0, wr, P, k, phi, phi - P, max(uN, 0.0), -du, Cn, u, psi)) u = 0.0;
+                sh = lensSurf(row0, wr, P, k, phi, phi - P, max(uN, 0.0), -du, Cn, u, psi);
+                if (!sh) u = 0.0;
             }
-            if (u > 0.0) rr = 1.0 / u;
+            if (u > 0.0) {
+                rr = 1.0 / u;
+                if (sh && rr >= uDR.z * 0.999 && rr <= uDR.w * 1.001) { rr = clamp(rr, uDR.z, uDR.w); if (k < 2) sHit[k] = true; }
+            }
             vec3 nk = vec3(sin(psi) * dn, cos(psi));
             pk[k] = atan(dot(nk, uGasE2), dot(nk, uGasE1));
             tk[k] = uGas == 1 ? tLook(row0, wr, psi, P) : -1.0;
@@ -1021,7 +1028,7 @@ void main() {
     float tr = 1.0;
     for (int k = 0; k < 4; k++) {
         float w = max(fw[k], 1e-7);
-        float cov = w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.w) - max(rk[k] - 0.5 * w, uDR.z)) / w, 0.0, 1.0) : ((rk[k] >= uDR.z && rk[k] <= uDR.w) ? 1.0 : 0.0);   // 0.82.1: a window below the float's steps in r (a disc seen nearly edge on: r hardly changes from pixel to pixel) is not a difference of two big numbers (static); as kKerrSkyFS
+        float cov = (k < 2 && sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.w) - max(rk[k] - 0.5 * w, uDR.z)) / w, 0.0, 1.0) : ((rk[k] >= uDR.z && rk[k] <= uDR.w) ? 1.0 : 0.0));   // 0.82.1, 0.99.8: opaque thick-disc surface (including outer rim wall) has cov = 1
         if (uDebug == 3 ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.z, uDR.w);           // (a pixel that only partly covers the disc: its colour at the nearest radius on it)
         float g = sqrt(1.0 - 3.0 / rc) / (1.0 - pow(rc, -1.5) * b * LzB), gf = 1.0;
@@ -1236,13 +1243,14 @@ void main() {
     for (int k = 0; k < 4; k++) rk[k] = (B[k] > 0.0 && th <= PI) ? 1.0 / B[k] : 1e9;
     // 0.95.0: the disc's surface on the line through each of the first two crossings (blackhole/spin_sky.cpp spinDisc): R at |z| = h(R). 0.99.7: the
     // first root on the line (disc.h THE SURFACE'S ROOT, range kSurfLineEnd 1.2), not 0.95.0's fixed-point steps
+    bvec2 sHit = bvec2(false);
     for (int k = 0; k < 2; k++) {
         if (!(uHgtR.w > 0.5 && Cs.z > 0.0 && rk[k] < 1e8)) continue;
         vec4 mA = vec4(0.0, 1.0 / rk[k], Cs[k] / (rk[k] * rk[k]), 1.2), mB = vec4(0.0);
         float d = 0.0;
         if (sfRoot(mA, mB, false, 0.0, 1.2, 8, Cs.z, uDR.xy, d)) {
             float ul = sfU(mA, mB, false, d), sl = Cs.z * sin(d);
-            if (ul > 0.0) rk[k] = sqrt(max(1.0 - sl * sl, 0.0)) / ul;
+            if (ul > 0.0) { rk[k] = clamp(sqrt(max(1.0 - sl * sl, 0.0)) / ul, uDR.x, uDR.y); sHit[k] = true; }
         }
     }
     vec4 cw = covW(vec4(rk[0], rk[1], rk[2], rk[3]));   // 0.99.7 (kSurfRootPart covW)
@@ -1260,7 +1268,7 @@ void main() {
         // the part of the pixel's radius range on the disc; a range below float's own step at r (the camera close above the disc: every neighbour meets it at
         // the same r) counts as a point
         float w = fw[k];
-        float cov = w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0);
+        float cov = (k < 2 && sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0));
         if (cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.x, uDR.y);
         float ge = shiftKerr(rc, b);
@@ -2438,7 +2446,7 @@ void main() {
 // kind: 1 sky, 2 horizon, 0 lost. f: a quantity that changes sign at the shadow's edge and is linear across it (the radial discriminant -A/2 - z^2 - B/(4z):
 // r3 = r4 = z on the edge's spherical orbits; GLa (95)), signed + on the sky's side, used only where its sign agrees with the ray's end (else +-1e30).
 static const char* const kKerrSkyTracePart = R"(
-struct SkyRay { int kind; vec3 dir; float b; float q; vec4 u; float f; int sub; vec4 ph; vec4 tt; };
+struct SkyRay { int kind; vec3 dir; float b; float q; vec4 u; float f; int sub; vec4 ph; vec4 tt; bvec2 sHit; };
 uniform vec4 uCam;
 uniform vec4 uMet;
 uniform vec4 uMet2;
@@ -2458,7 +2466,7 @@ float hgtAt(float r) {                                // disc.h HeightTable::at
 }
 SkyRay traceRay(vec3 look) {
     SkyRay o;
-    o.kind = 0; o.dir = vec3(0.0); o.b = 0.0; o.q = 0.0; o.u = vec4(0.0); o.f = 1e30; o.sub = 0; o.ph = vec4(0.0); o.tt = vec4(-1.0);
+    o.kind = 0; o.dir = vec3(0.0); o.b = 0.0; o.q = 0.0; o.u = vec4(0.0); o.f = 1e30; o.sub = 0; o.ph = vec4(0.0); o.tt = vec4(-1.0); o.sHit = bvec2(false);
     float a = uCam.x, rc = uCam.y, cth = uCam.z, sth = uCam.w;
     float rp = uMet2.y, rm = uMet2.z, rEnd = uMet2.w;
     // the launch (KerrBL::launch: n_F = -N for the hovering camera; J15 (A.11), (A.12))
@@ -2508,6 +2516,8 @@ SkyRay traceRay(vec3 look) {
     }
     float z = sqrt(max(xi, 0.0) * 0.5);
     float w = z > 0.0 ? B / (4.0 * z) : 0.0, d12 = -A / 2.0 - z * z + w, d34 = -A / 2.0 - z * z - w;   // (0.98.2: z = 0 where B = 0, rootsOf)
+    float d34e = 1e-7 * (z * z + 1.0);
+    if (d12 >= 0.0 && abs(d34) < d34e) d34 = d34 >= 0.0 ? d34e : -d34e;   // 0.99.8: avoid rk = 0 double-root singularity along the vertical prograde shadow edge
     int sub = 0;
     float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, r21 = 0.0, r31 = 0.0, r41 = 0.0, r32 = 0.0, r42 = 0.0, r43 = 0.0;
     float rk = 1.0, pref = 1.0, AA = 0.0, BB = 0.0, b1 = 0.0, a2 = 0.0, g0 = 0.0;
@@ -2529,8 +2539,8 @@ SkyRay traceRay(vec3 look) {
             b1 = z;
             AA = sqrt((b1 - r2) * (b1 - r2) + a1 * a1); BB = sqrt((b1 - r1) * (b1 - r1) + a1 * a1);
             pref = 1.0 / sqrt(AA * BB);
-            float dAB = abs(AA - BB);
-            rk = (r21 - dAB) * (r21 + dAB) / (4.0 * AA * BB);
+            float pd = (b1 - r1) * (b1 - r2) + a1 * a1, dAB = abs(AA - BB);
+            rk = pd >= 0.0 ? (a1 * a1 * r21 * r21) / (2.0 * AA * BB * (AA * BB + pd)) : (r21 - dAB) * (r21 + dAB) / (4.0 * AA * BB);   // 0.99.8: cancellation-free near d34 = 0
         } else {
             float s34 = sqrt(d34);
             r3 = z - s34; r4 = z + s34; r43 = 2.0 * s34;
@@ -2671,7 +2681,7 @@ SkyRay traceRay(vec3 look) {
                 sLast[sc] = surfOn && sc == nx && !onB && tv > tau;
                 // (the second image's search is skipped where the first covers the pixel whole: R in [rIn / 0.75, 0.8 rOut], where covW's width, at most half of R,
                 // keeps its coverage at 1)
-                bool whole = sc == 1 && sOn[0] && rS[0] * 0.75 >= uDR.x && rS[0] * 1.25 <= uDR.y;
+                bool whole = sc == 1 && sOn[0];
                 sOn[sc] = surfOn && !whole && ((sc < nx && rx[sc] > 0.0) || sLast[sc]);
                 if (sOn[sc]) {                            // the ends: u and du/dphi = (dr/dtau) / (r^2 sq dn(phi)), (dr/dtau)^2 = R(r) (GLa (7))
                     float pN = 0.0, uN = 0.0, dN = 0.0, pE = PI, uE = 0.0, dE = 0.0;
@@ -2767,7 +2777,11 @@ SkyRay traceRay(vec3 look) {
                 }
             }
         }
-        if ((it == 10 || it == 12) && sOn[sc]) { float sz = Cs * sin(phiS[sc]); rS[sc] = rq1[sc] * sqrt(max(1.0 - sz * sz, 0.0)); }   // (the hit's R)
+        if ((it == 10 || it == 12) && sOn[sc]) {
+            float sz = Cs * sin(phiS[sc]), R = rq1[sc] * sqrt(max(1.0 - sz * sz, 0.0));
+            if (R >= uDR.x * 0.999 && R <= uDR.y * 1.001 && abs(rq1[sc] * sz) <= hgtAt(clamp(R, uDR.x, uDR.y)) * 1.005) rS[sc] = clamp(R, uDR.x, uDR.y);
+            else sOn[sc] = false;
+        }   // (0.99.8: the hit's R; reject false Hermite hits outside the slab)
         // 0.99.1: timed by rS after the surface's sets (0.99.0: at it 8 by the plane crossing's r: a grazing ray whose surface hit is on the disc but whose
         // crossing is outside uTimeR kept the still disc's light, a flat strip near the disc's edges)
         // 0.99.7: a surface hit is timed with the radial part at the hit (its amplitude and Mino time) and the polar part at its crossing (Psi = j pi; THE
@@ -2785,8 +2799,10 @@ SkyRay traceRay(vec3 look) {
         ipm[0] = 0.0; ipm[1] = 0.0;
         if (!ipSet && (sub == 1 || two)) {
             float rA = sub == 1 ? r1 : r3, rB = sub == 1 ? r21 : r43, n = sub == 1 ? r32 / r31 : r41 / r31;
+            float den2 = 1.0 - n * s * s;
+            if (abs(den2) < 1e-30) den2 = den2 >= 0.0 ? 1e-30 : -1e-30;
             i1 = rA * Fr + rB * pref * P.x;
-            i2 = 2.0 * n * s * c * d / (pref * (1.0 - n * s * s)) - (r1 * r4 + r2 * r3) * 0.5 * Fr - sqrt(r31 * r42) * E;
+            i2 = 2.0 * n * s * c * d / (pref * den2) - (r1 * r4 + r2 * r3) * 0.5 * Fr - sqrt(r31 * r42) * E;
         }
         // R1 (case (3)) or S1 (case (4)) of the substitution's own alpha (u = 0: I1, I2) and of r+-'s (u = 1, 2: I+-), one stage
         float sab = sqrt(AA * BB), W = 2.0 * r21 * sab / (BB * BB - AA * AA);
@@ -2802,7 +2818,7 @@ SkyRay traceRay(vec3 look) {
                     continue;
                 }
                 float w = jm + (1.0 - jm) * l2, p1 = sqrt((l2 - 1.0) / w), pl = p1 * d + s;
-                R = (Pv - l * p1 * 0.5 * log(abs(pl * pl * w / (l2 * c * c - 1.0)))) / (1.0 - l2);
+                R = (Pv - l * p1 * 0.5 * log(max(abs(pl * pl * w) / max(abs(l2 * c * c - 1.0), 1e-30), 1e-30))) / (1.0 - l2);
                 if (u > 0) { ipm[u - 1] = -1.0 / (BB * q2 + AA * q1) * ((BB + AA) * Fr + 2.0 * r21 * sab / (BB * q2 - AA * q1) * R); continue; }
                 float qq = (BB * r2 + AA * r1) / (BB + AA), P1 = W * R;
                 float R2 = (Fu - l2 / w * (E - l * s * d / (1.0 + l * c))) / (l2 - 1.0) + (2.0 * jm - l2 / (l2 - 1.0)) / w * R;
@@ -2810,7 +2826,7 @@ SkyRay traceRay(vec3 look) {
                 i2 = qq * qq * Fr + 2.0 * qq * P1 + sab * W * W * R2;
             } else {
                 float p2 = sqrt((1.0 + l2) / (rk + l2));
-                R = (Fu + l2 * Pv - l * p2 * 0.5 * log(abs((1.0 + p2 * d) * (1.0 + p2 * d) / ((1.0 + p2) * (1.0 + p2) * ((1.0 + l2) * s * s - 1.0))))) / (1.0 + l2);
+                R = (Fu + l2 * Pv - l * p2 * 0.5 * log(max(abs((1.0 + p2 * d) * (1.0 + p2 * d)) / max((1.0 + p2) * (1.0 + p2) * abs((1.0 + l2) * s * s - 1.0), 1e-30), 1e-30))) / (1.0 + l2);
                 if (u > 0) { ipm[u - 1] = g0 / (a2 * (1.0 - g0 * x)) * Fr - pref * (1.0 + g0 * g0) / (a2 * (1.0 - g0 * x) * (g0 + x)) * R; continue; }
                 float Qq = a2 / g0 - b1, Pq = a2 * (1.0 + g0 * g0) / g0, P1 = pref * Pq * R;
                 float S2 = -((1.0 - jm) * Fu + l2 * E + l2 * d * (l * c - s) / (c + l * s) - l2 * l) / ((1.0 + l2) * (1.0 - jm + l2)) + (1.0 / (1.0 + l2) + (1.0 - jm) / (1.0 - jm + l2)) * R;
@@ -2856,6 +2872,7 @@ SkyRay traceRay(vec3 look) {
     vec4 u = vec4(0.0);
     int nCross = 0;
     for (int i = 0; i < 4; i++) if (((i < nx && rx[i] > 0.0) || (i < 2 && sLast[i] && sOn[i] && rS[i] > 0.0)) && nCross == i) { u[i] = 1.0 / rS[i]; nCross++; }   // (0.95.0: R at the surface; 0.99.7: THE LAST STRETCH's hit after the crossings)
+    o.sHit = bvec2(sOn[0] && nCross > 0, sOn[1] && nCross > 1);
     if (sky) {
         float Ip = ipC[1] + sg * ipC[0], Im = imC[1] + sg * imC[0];   // (the camera's and the end's, sets 3 and 4)
         float Iphi = 2.0 * a / (rp - rm) * ((rp - a * lam * 0.5) * Ip - (rm - a * lam * 0.5) * Im);
@@ -3122,7 +3139,7 @@ void main() {
     if (uWhiteMode == 1) cardExposure(texelFetch(uWhite, ivec2(0, 0), 0), inv, lw);
     for (int k = 0; k < 4; k++) {
         float w = fw[k];
-        float cov = w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0);
+        float cov = (k < 2 && R.sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0));
         if (probe ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.x, uDR.y), g = shiftKerr(rc, R.b), gf = 1.0, fc = uFido.x - R.b * uFido.y;   // 0.84.0: fc, the held camera's own shift for this ray
         if (uGas == 1 && R.tt[k] >= 0.0 && (uMode == 0 || uMode == 5)) {

@@ -527,7 +527,13 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
             }
             double rh, zh;
             const double dt = surfaceHitMino(r, taus[i], out.slope[k], out.cn, pol.sq, pol.kc2, pE, uE, dE, *surf->height, *surf, rAt, &rcx, rh, zh);
-            if (dt > 0) { const double R = std::sqrt(std::max(rh * rh - zh * zh, 0.0)); out.uS[k] = R > 0 ? 1 / R : 0; out.zS[k] = zh; out.tauS[k] = taus[i] - dt; }
+            if (dt > 0) {
+                const double R = std::sqrt(std::max(rh * rh - zh * zh, 0.0));
+                if (R >= surf->rIn * 0.999 && R <= surf->rOut * 1.001 && std::fabs(zh) <= surf->height->at(std::clamp(R, surf->rIn, surf->rOut)) * 1.005) {
+                    const double Rc = std::clamp(R, surf->rIn, surf->rOut);
+                    out.uS[k] = 1 / Rc; out.zS[k] = zh; out.tauS[k] = taus[i] - dt;
+                }
+            }
         }
         // 0.98.2: the moving gas's phi and t where the ray meets the gas: at the surface hit (tauS) when the disc has a thickness, else at the crossing. Until 0.98.1
         // at the crossing always (the gas at the surface's place was given the plane's phi and t). (kKerrSkyFS still takes them at the crossing: ROADMAP)
@@ -565,8 +571,9 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
             double phi, rr;
             if (m.pE > m.p0 && surfaceHit(m, out.cn, *surf->height, *surf, exact, &ex, phi, rr)) {
                 const double sz = out.cn * std::sin(phi), R = rr * std::sqrt(std::max(1 - sz * sz, 0.0));
-                if (R > 0) {
-                    out.u[n] = out.uS[n] = 1 / R; out.zS[n] = rr * sz; out.slope[n] = 0;
+                if (R >= surf->rIn * 0.999 && R <= surf->rOut * 1.001 && std::fabs(rr * sz) <= surf->height->at(std::clamp(R, surf->rIn, surf->rOut)) * 1.005) {
+                    const double Rc = std::clamp(R, surf->rIn, surf->rOut);
+                    out.u[n] = out.uS[n] = 1 / Rc; out.zS[n] = rr * sz; out.slope[n] = 0;
                     out.tauS[n] = std::min(tv - ellFang(std::sin(phi), std::cos(phi), pol.kc2) / pol.sq, tau);
                     if (timed) phiTimeAt(pol, rad, ci.sg != 0 ? ci : camInts(rad, Fc, nuR), a, lam, cam.phi, Fc, nuR, out.tauS[n], out.phi[n], out.t[n]);
                     out.last = n;

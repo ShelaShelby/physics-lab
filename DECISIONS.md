@@ -4,6 +4,7 @@ A record of the owner's decisions, one or two lines each. Sessions do not have t
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
 ## 30 Nov 2026
+- Full 360-degree camera in the Black Hole Lab: dragging vertically orbits smoothly 360 degrees over both poles, and dragging through the gas disc hops cleanly from just above the top surface to just below the bottom surface and back so the camera never rests inside opaque gas and is never trapped on one side (job 0.99.8, superseding 0.94.1's stay-on-same-side rule).
 - The SPIR-V size cap on kKerrSkyFS in tests/check_shaders.py is removed. It came from the 0.55.6 crash of kKerrTableCS, which was not caused by size; the helper process makes new pipelines safely since 0.67.0, and 0.99.6's 100,948-byte kKerrSkyFS runs on the Radeon RX 9060 XT. Every compile, warning, link and spirv-val check stays; the sizes are printed for information (job 0.99.7).
 
 ## 28 Nov 2026
@@ -140,7 +141,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
   the film's choice.
 - No benchmark scenes are added to find problems; the owner's usual benchmark after each version stays (21 Nov 2026). Its second half is replaced by the benchmark rule of 21 Nov 2026 (Graphics and speed).
 
-- The camera stays outside the disc's thickness (27 Nov 2026). Where the disc is, the camera stops at its surface plus a small margin, on the side it is on. The gas there is opaque and the lab has no model of the view from inside it. Crossing the plane beyond the disc's outer edge or inside its inner edge stays allowed (0.94.1).
+- Superseded on 30 Nov 2026 (full 360-degree camera crossing cleanly through the disc, job 0.99.8). The camera stays outside the disc's thickness (27 Nov 2026). Where the disc is, the camera stops at its surface plus a small margin, on the side it is on. The gas there is opaque and the lab has no model of the view from inside it. Crossing the plane beyond the disc's outer edge or inside its inner edge stays allowed (0.94.1).
 
 ## Molecule Lab
 - The Molecule Lab is the 15 measured molecules; the builder is removed (4 Nov 2026). Density shows a DFT electron density at the measured shape (18 Oct 2026).

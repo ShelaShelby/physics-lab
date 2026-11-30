@@ -87,7 +87,7 @@ struct CardTableData {
     int nChi = 0, nS = 0, nEdge = 0;
     SpinTable::Parts parts;
     std::shared_ptr<std::atomic<bool>> used = std::make_shared<std::atomic<bool>>(false);
-    std::shared_ptr<const SpinTable> make() const { return std::make_shared<SpinTable>(s.spin, s.dist, s.pitch, nChi, nS, nEdge, parts); }
+    std::shared_ptr<const SpinTable> make() const { return std::make_shared<SpinTable>(s.spin, s.dist, camTheta(s.pitch), nChi, nS, nEdge, parts); }
 };
 
 // the asynchronous fill, driven by the frame's thread (never waits)

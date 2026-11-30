@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.99.8", "Black Hole Lab: full 360-degree camera, cleaner disc rim and shadow edge, steady glare while moving, no sudden blur while zooming",
+     "You can now drag smoothly all the way over both poles and straight through the gas disc to view the black hole from underneath, without getting stuck "
+     "above the disc or hitting hard stops at the poles. Near a fast-spinning black hole with a thick disc, bright underside light no longer bleeds in speckled "
+     "dots through the dark outer rim wall, and close up the vertical edge of the shadow no longer shows jagged notches or a dotted line dropping across the "
+     "front disc. When the eye's glare runs on the graphics card, it now stays on while you move the camera instead of flashing brighter after you let go. "
+     "Zooming in and out on a high-refresh-rate screen no longer drops abruptly to quarter resolution when a frame runs slightly past 60 frames a second. "
+     "In the Atom Lab, starting with Reduce motion on no longer leaves the 3D electric-field cloud blank when the graphics card checks finish."},
     {"0.99.7", "Black Hole Lab: the thick gas disc without folds, seams, black slits or stray dots",
      "Round a spinning black hole fed near its limit (a thick disc), close up or nearly edge on, the disc is now drawn where the light really first meets "
      "its surface. Until now the search for that point could fold back (dark wrinkles and sharp horns on the arches above and below the hole), jump "
