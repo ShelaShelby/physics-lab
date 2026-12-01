@@ -186,6 +186,15 @@ private:
     int qHead_ = 0, qTail_ = 0;
     double qScale_[4] = {1, 1, 1, 1};
     bool qReset_ = false;
+    // 0.100.2 (PL_BH_PASSTIME=frames): each pass of a new picture between GPU timestamps, kPassN marks a picture, 4 pictures in flight. Every
+    // `frames` timed pictures one PLBHPASS line gives the median ms of each pass. Off without the variable.
+    static constexpr int kPassN = 8;
+    VkQueryPool passQ_ = VK_NULL_HANDLE;
+    int passEvery_ = 0, passSlot_ = -1, passMark_ = 0, passHead_ = 0, passTail_ = 0;
+    std::uint64_t passTicket_[4] = {0, 0, 0, 0};
+    std::vector<double> passMs_[kPassN];
+    void passStamp(VkCommandBuffer cb, int mark);   // writes marks passMark_..mark (a pass not drawn: 0 ms)
+    void passRead();
     // the kept picture
     LensSky last_{};
     double lastPtW_ = 0, ptW_ = 1, ptH_ = 1;

@@ -19,6 +19,10 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.100.2", "Black Hole Lab: two drawing faults fixed, and one look only",
+     "A black dotted arc that could cross the picture with the camera just under the disc is gone. So are the bright, blocky patches beside "
+     "the shadow in the quick first picture, close to a fast-spinning hole. The Film look is removed: the lab now has one look, the standard "
+     "disc model with its real shifts. A settings file that chose Film opens in it. The eye's glare is worked out a little faster on the graphics card."},
     {"0.100.1", "Black Hole Lab: the faster spinning black hole also on computers without a graphics card driver",
      "Where Vulkan runs on the processor alone (a software driver), the spinning black hole is prepared the way it was before 0.100.0, so it starts as "
      "quickly as it did there. The picture is the same. On a real graphics card nothing changes."},

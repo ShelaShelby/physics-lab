@@ -777,7 +777,7 @@ uniform vec4 uDR;
 uniform vec4 uDT;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 discOut;                    // 0.55.4: the disc's own light (linear; uRaw 1: before its colour is scaled into the screen) and the sky
-layout(location = 2) out vec4 skyOut;                     // behind it (linear, its covered part), for the Film glow and the eye's glare (unused otherwise)
+layout(location = 2) out vec4 skyOut;                     // behind it (linear, its covered part), for the eye's glare (unused otherwise)
 uniform int uRaw;
 uniform int uExp;                                     // 0.56.0: the exposure's sample at (uSamp.x + i uSamp.y, uSamp.z - j uSamp.w): (the first disc image's
 uniform vec4 uSamp;                                   // brightest channel, its Y) before the white; uWhiteMode 1: the white from uWhite (the card's own)
@@ -785,7 +785,7 @@ uniform sampler2D uWhite;
 uniform int uWhiteMode;
 float gInv = 1.0;
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
-uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (Film). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
+uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
@@ -1086,10 +1086,9 @@ uniform int uDisc;
 uniform vec4 uDR;
 uniform vec4 uDT;
 uniform ivec3 uDN;
-uniform vec4 uDFix;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 discOut;                    // 0.55.4: the disc's own light (linear; uRaw 1: before its colour is scaled into the screen) and the sky
-layout(location = 2) out vec4 skyOut;                     // behind it (linear, its covered part), for the Film glow and the eye's glare (unused otherwise)
+layout(location = 2) out vec4 skyOut;                     // behind it (linear, its covered part), for the eye's glare (unused otherwise)
 uniform int uRaw;
 const float PI = 3.14159265358979;
 vec4 cubicW(float u) { return vec4(-u * (u - 1.0) * (u - 2.0) / 6.0, (u + 1.0) * (u - 1.0) * (u - 2.0) / 2.0, -(u + 1.0) * u * (u - 2.0) / 2.0, (u + 1.0) * u * (u - 1.0) / 6.0); }
@@ -1132,9 +1131,11 @@ void tableAt(int side, float ax, float pe, float chi, out vec4 A, out vec4 B, ou
             float w = wr[r] * wc[c];
             A += w * texelFetch(uKA, ivec2(j0 + c, row), 0);
             B += w * texelFetch(uKB, ivec2(j0 + c, row), 0);
-            Cs += w * texelFetch(uKC, ivec2(j0 + c, row), 0);
+            vec4 cn = texelFetch(uKC, ivec2(j0 + c, row), 0);
+            Cs += w * vec4(atan(cn.x), atan(cn.y), cn.z, cn.w);   // 0.100.2: the slopes through their angles (spin_sky.cpp lookup)
         }
     }
+    Cs.xy = tan(Cs.xy);
 }
 float hgtAt(float r) {                                // disc.h HeightTable::at
     if (!(r > 0.0)) return 0.0;
@@ -1168,10 +1169,9 @@ vec3 allLight(vec3 c, float s, float T) {             // the eye's colour c (tim
     return y > 0.0 ? c * (q * q * s / y) : vec3(0.0);
 }
 // 0.84.0: the held camera's own shift (blackhole/lab.h heldCameraShift): f_c/f' = uFido.x - b uFido.y = (1 - b omega) / alpha at the camera (J15 (A.16),
-// beta = 0), uFido = (1 / alpha, omega / alpha); (1, 0): none (Film, the card's own checks). The disc's colour temperature is g f T.
+// beta = 0), uFido = (1 / alpha, omega / alpha); (1, 0): none (the card's own checks). The disc's colour temperature is g f T.
 uniform vec2 uFido;
 vec3 discColourRaw(float r, float g, float mu) {      // 0.87.0: mu, the cosine of the emission angle in the gas's frame (kDiscLightPart)
-    if (uDFix.w > 0.0) return uDFix.rgb;                 // 0.55.3, Film: one colour all over the disc, no shift (blackhole/looks.h)
     float q = (log(r) - uDR.z) / uDR.w;
     if (q < 0.0) return vec3(0.0);
     q = min(q, float(uDN.x - 1) - 0.001);
@@ -1199,7 +1199,7 @@ float emitCosK(float th, float chi, float lam, float g, float r) {
     return clamp(g * sqrt(max(eta, 0.0)) / r, 0.0, 1.0);
 }
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
-uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (Film). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
+uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
@@ -1250,7 +1250,8 @@ void main() {
         float d = 0.0;
         if (sfRoot(mA, mB, false, 0.0, 1.2, 8, Cs.z, uDR.xy, d)) {
             float ul = sfU(mA, mB, false, d), sl = Cs.z * sin(d);
-            if (ul > 0.0) { rk[k] = clamp(sqrt(max(1.0 - sl * sl, 0.0)) / ul, uDR.x, uDR.y); sHit[k] = true; }
+            // 0.100.2 (disc.h kSurfLineSpan 2): the hit within a factor 2 of the crossing's radius, or the plane crossing
+            if (ul > 0.0 && ul * rk[k] <= 2.0 && ul * rk[k] * 2.0 >= 1.0) { rk[k] = clamp(sqrt(max(1.0 - sl * sl, 0.0)) / ul, uDR.x, uDR.y); sHit[k] = true; }
         }
     }
     vec4 cw = covW(vec4(rk[0], rk[1], rk[2], rk[3]));   // 0.99.7 (kSurfRootPart covW)
@@ -1318,7 +1319,7 @@ uniform sampler2D uWhite;                                 // 0.70.0: the card's 
 uniform int uWhiteMode;
 out vec4 fragColor;
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
-uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (Film). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
+uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
@@ -1360,7 +1361,7 @@ void main() {
 
 // 0.85.5: the eye's glare veil on the card (light.cpp glareVeil, step for step, in single precision; the processor's stays the reference and the fallback).
 // The finest level's blocks are glareSrc_'s texels. Each level above is 4 x 4 blocks of the one below, up to a grid of at most 6 x 6. kGlareLevelFS (kGlareHeadPart + kGlareLevelPart) makes
-// a level's four textures, one pass each (uWhat): 0 E (each block's light x solid angle; .a 1 if it has light), 1 its light's direction, 2 and 3 the spread
+// a level's four textures in one pass (0.100.2): E (each block's light x solid angle; .a 1 if it has light), its light's direction, and the spread
 // of its light about that direction (M: xx yy zz xy, then xz yz). kGlareSumFS lays the veil, top level first: at each sample point (one per block at the
 // finest level, 3 x 3 above) the coarser levels' veil (Lagrange's quadratic between the parent's 3 x 3 points) plus this level's pairs.
 static const char* const kGlareHeadPart = R"(#version 330 core
@@ -1373,7 +1374,6 @@ uniform int uB;                                       // the finest block, pixel
 uniform vec2 uEye;                                    // the eye's age (years) and pigmentation p
 uniform ivec2 uN;                                     // this level's blocks
 uniform int uF;                                       // finest blocks per block of this level
-out vec4 fragColor;
 float psf(float th) {                                 // light.cpp glarePsf (degrees)
     if (!(th >= 0.1 && th <= 100.0)) return 0.0;
     float a = uEye.x / 62.5, a4 = a * a * a * a;
@@ -1393,13 +1393,17 @@ float solidAngle(int i, int j) {                      // light.cpp glareBlockSol
 }
 )";
 static const char* const kGlareLevelPart = R"(
+// 0.100.2: one pass per level writes all four textures (until 0.100.1 four passes, uWhat 0..3, each reading the level below again). The same sums in the
+// same order: the light and the directions in one loop over the parts, then the spreads about this level's direction in a second.
+layout(location = 0) out vec4 oE;
+layout(location = 1) out vec4 oD;
+layout(location = 2) out vec4 oM1;
+layout(location = 3) out vec4 oM2;
 uniform sampler2D uSrc;                               // the finest level: the blocks' mean light; above: the level below's E
 uniform sampler2D uCD;                                // the level below's directions
 uniform sampler2D uCM1;                               // the level below's spreads
 uniform sampler2D uCM2;
-uniform sampler2D uOwnD;                              // this level's directions (the spread's passes)
 uniform ivec2 uNc;                                    // the level below's blocks
-uniform int uWhat;
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
@@ -1407,32 +1411,26 @@ void main() {
     if (uF == 1) {
         float om = solidAngle(q.x, q.y);
         vec3 c = dirAt(X, Y);
-        if (uWhat == 0) { vec3 e = texelFetch(uSrc, q, 0).rgb * om; fragColor = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0); return; }
-        if (uWhat == 1) { fragColor = vec4(c, 0.0); return; }
+        vec3 e = texelFetch(uSrc, q, 0).rgb * om;
+        oE = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
+        oD = vec4(c, 0.0);
         float s2 = om / 12.0;                         // a square of solid angle om: om / 12 along each of its two sides
-        if (uWhat == 2) fragColor = vec4(s2 * (1.0 - c.x * c.x), s2 * (1.0 - c.y * c.y), s2 * (1.0 - c.z * c.z), -s2 * c.x * c.y);
-        else fragColor = vec4(-s2 * c.x * c.z, -s2 * c.y * c.z, 0.0, 0.0);
+        oM1 = vec4(s2 * (1.0 - c.x * c.x), s2 * (1.0 - c.y * c.y), s2 * (1.0 - c.z * c.z), -s2 * c.x * c.y);
+        oM2 = vec4(-s2 * c.x * c.z, -s2 * c.y * c.z, 0.0, 0.0);
         return;
     }
     ivec2 lo = 4 * q, hi = min(4 * q + 4, uNc);
-    if (uWhat == 0) {
-        vec3 e = vec3(0.0);
-        for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) e += texelFetch(uSrc, ivec2(ii, jj), 0).rgb;
-        fragColor = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
-        return;
+    vec3 e = vec3(0.0), s = vec3(0.0);
+    for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
+        vec3 ec = texelFetch(uSrc, ivec2(ii, jj), 0).rgb;
+        e += ec;
+        s += (ec.r + ec.g + ec.b) * texelFetch(uCD, ivec2(ii, jj), 0).xyz;   // the light-weighted mean of its parts' directions (none: its middle's)
     }
-    if (uWhat == 1) {                                 // the light-weighted mean of its parts' directions (none: its middle's)
-        vec3 s = vec3(0.0);
-        for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
-            vec3 e = texelFetch(uSrc, ivec2(ii, jj), 0).rgb;
-            s += (e.r + e.g + e.b) * texelFetch(uCD, ivec2(ii, jj), 0).xyz;
-        }
-        float m = length(s);
-        fragColor = vec4(m > 0.0 ? s / m : dirAt(X, Y), 0.0);
-        return;
-    }
-    vec3 c0 = texelFetch(uOwnD, q, 0).xyz;            // the parts' spreads and their places about the centre, light-weighted
-    float W = 0.0;
+    oE = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
+    float m = length(s);
+    vec3 c0 = m > 0.0 ? s / m : dirAt(X, Y);
+    oD = vec4(c0, 0.0);
+    float W = 0.0;                                    // the parts' spreads and their places about the centre, light-weighted
     vec4 a = vec4(0.0);
     vec2 b = vec2(0.0);
     for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
@@ -1445,11 +1443,12 @@ void main() {
         b += w * (texelFetch(uCM2, r, 0).xy + vec2(ex.x * ex.z, ex.y * ex.z));
         W += w;
     }
-    if (!(W > 0.0)) { fragColor = vec4(0.0); return; }
-    fragColor = uWhat == 2 ? a / W : vec4(b / W, 0.0, 0.0);
+    oM1 = W > 0.0 ? a / W : vec4(0.0);
+    oM2 = W > 0.0 ? vec4(b / W, 0.0, 0.0) : vec4(0.0);
 }
 )";
 static const char* const kGlareSumPart = R"(
+out vec4 fragColor;
 uniform sampler2D uE;                                 // this level: light x solid angle (.a: has light), directions, spreads
 uniform sampler2D uD;
 uniform sampler2D uM1;
@@ -2552,7 +2551,18 @@ SkyRay traceRay(vec3 look) {
             pref = 2.0 / sqrt(r31 * r42);
             rk = r21 * r43 / (r31 * r42);
             sub = r4 > rp ? (rc <= r3 ? 1 : 2) : 5;
-            if (sub == 2 && rc < r4 * (1.0 - 1e-4)) return o;            // (a camera at its own turning point: r4 within float rounding of r_c)
+            // 0.100.2: a ray from the camera has R(r_c) >= 0, so r4 <= r_c (kerr_closed.cpp returns false only for r_c < r4 in double). A ray leaving
+            // the camera sideways turns at the camera's own radius, and the float root r4 can land above r_c, past the old 1e-4 limit: the ray was dropped
+            // (the owner's dotted arc of black pixels, case spin99under). The camera sits at the ray's turning point there. Nearer r4: r4 is held at r_c
+            // (the ray turns outward). Nearer r3: the camera is at the top of the inner region r2..r3 (sub 1, r3 held at r_c, the ray falls in),
+            // or the shadow gets a dotted arc of disc light
+            if (sub == 2 && rc < r4) {
+                if (rc - r3 < r4 - rc) { sub = 1; r3 = rc; r31 = r3 - r1; r32 = r3 - r2; }
+                else { r4 = rc; r42 = r4 - r2; r41 = r4 - r1; }
+                r43 = r4 - r3;
+                pref = 2.0 / sqrt(r31 * r42);
+                rk = r21 * r43 / (r31 * r42);
+            }
         }
     }
     o.sub = sub;
@@ -2995,7 +3005,7 @@ vec2 gasLight(float r, float phi, float te, float fe, float fp) {
 // (uKO: the screen directions of e_theta and e_phi), the shadow by its end, anti-aliased by f's distance in pixels (f / |grad f|) on the sky's side only
 // (a pixel just inside the shadow has no sky ray: its covered part is left black, at most half a pixel), the sky through uKs and the Gaia map, the disc's
 // four crossings with kKerrFS's coverage, light and colour. The screen's white: uWhiteMode 0 from uDT.y (1 / white, as kKerrFS), 1 from the card's own
-// reduction (uWhite, its .r the brightest channel; 0.56.0) or a set exposure (uWhiteSet). uDFix (Film): the film's colour before the white (rgb), on (w).
+// reduction (uWhite, its .r the brightest channel; 0.56.0) or a set exposure (uWhiteSet). (0.100.2: uDFix, the Film look's one colour, gone.)
 // The fourth output (0.56.0): the share of the pixel where the far sky shows (the stars' dots are laid over the picture through it: a star image the
 // processor found for an older view never shows through the disc or the shadow). uMode: 0 the picture; 1 (dir, xpx); 2 (order, r, g, xpx); 3 (kind, b, q,
 // sub); 4 (u0..u3); 5 (0.72.0: the moving gas at the first disc image: phi, t, gasLight with no footprint; t = -1: none); 10 the exposure's sample at (uSamp.x + i uSamp.y, uSamp.z - j uSamp.w): (the first disc image's brightest channel, its Y, 0, 1) in
@@ -3014,13 +3024,12 @@ uniform int uSky;
 uniform int uDisc;
 uniform vec4 uDT;
 uniform ivec3 uDN;
-uniform vec4 uDFix;
 uniform int uWhiteMode;
 uniform float uWhiteSet;
 uniform vec4 uSamp;
 uniform int uRaw;
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
-uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (Film). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
+uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
@@ -3069,11 +3078,10 @@ vec3 lightOfT(float T) {                              // 0.58.0: the light of a 
 }
 uniform vec4 uLP;                                     // 0.58.0, uMode 11 (the start-up check's light): the pass's corner (x, y), its width, its pixel count
 uniform int uGas;                                     // 0.72.0: 1 the moving gas: each crossing's flux times gasLight's factor (1 + A n) (Real: T times its fourth
-uniform float uGasTau;                                // root, so the colour follows; Film: the one colour times it); uGasTau: the far time now since the epoch (M);
+uniform float uGasTau;                                // root, so the colour follows; 0.100.2: no Film any more); uGasTau: the far time now since the epoch (M);
 uniform float uGasCam;                                // uGasCam: the camera's phi (the crossings' phi are from it)
 uniform vec2 uFido;                                   // 0.84.0: the held camera's own shift f_c/f' = uFido.x - b uFido.y (as kKerrFS; (1, 0): none)
 vec3 discLightRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the cosine of the emission angle in the gas's frame (kDiscLightPart)
-    if (uDFix.w > 0.0) return uDFix.rgb * gf;
     float q = (log(r) - uDR.z) / uDR.w;
     if (q < 0.0) return vec3(0.0);
     q = min(q, float(uDN.x - 1) - 0.001);
@@ -3162,7 +3170,6 @@ void main() {
         if (uMode == 2) { fragColor = vec4(float(k), rk[k], g, xpx); return; }
         if (uMode == 10) { float y = dot(raw, vec3(0.2126, 0.7152, 0.0722)); fragColor = vec4(max(raw.r, max(raw.g, raw.b)), y, y, 1.0); return; }   // (0.70.0: Y again, kExpSumFS)
         vec3 cr = raw * inv;
-        if (uDFix.w > 0.0) cr = scaledColour(cr);
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
         tr *= 1.0 - cov;

@@ -85,6 +85,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **owner decides**: the colours of B and O stars. Eq. (14) of Ballesteros 2012 gives 16,640 K at B-V -0.301 (B0V), and a black body at 16,640 K has B-V -0.129. A black body with the star's own B-V would be 36,300 K (tools/bv_blackbody.py, 0.97.0). Keep the colours, or draw each star as the black body of its own B-V.
 
 ## Black Hole Lab
+- **fix**: faint grey bars in the table pass's first picture very close to a fast-spinning hole (spin 0.99, 2.2 GM/c^2, under the disc): table rows go from a disc crossing at r about 11 to none within one row. A finer table there, or the sky pass sooner. The picture at rest is clean.
+- Speedups left from 0.100.2: the card's exposure pass (0.48 ms at 2560 x 1369) and the sky pass (6.0 ms, the largest). The glare sums (2.3 + 2.9 ms in thick_spin) are next after the sky.
 - **fix**: kKerrSkyFS takes the polar part of the moving gas's phi and t at the plane's crossing (since 0.99.7 the radial part at the thick disc's surface hit; traceClosed takes both at the hit since 0.98.2). The shader needs the polar G at a general Mino time there.
 - **fix**: tools/star_colour.py still clips a cool star's negative sRGB channel at 0, which moves its colour off its line through the white. disc.h blackBodyLinear moves such a colour towards D65 white at its own luminance since 0.99.0.
 - **fix**: kKerrSkyFS has no g0 = 0 form of case (4)'s time integrals (Radial::timeInts has since 0.99.1; about 388 bytes of SPIR-V, no cap since 0.99.7). Such a crossing keeps the still disc's light (t = -1, no NaN). Since 0.99.1 the B = 0 rays take theta's fixed branch and have no crossings, so only near-plane rays with g0 rounded to 0 meet it.
@@ -139,7 +141,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - 0.99.8: check the 360-degree camera over both poles and through the thick disc, the spin-0.99 outer rim and close-up shadow edge, steady GPU glare while dragging, and smooth zooming at 255 Hz on the Radeon.
 - 0.99.7: look at the 30 % Eddington thick disc close up and nearly edge on (spin 0.36, 100 billion Suns, moving gas off and on) on the Radeon; optionally pc_tests.ps1 for the sky pass's frame time.
 - Camera part 3, free flight (WASD or arrows, mouse look, speed scaling with distance). Not now (23 Nov 2026).
-- After the owner's 0.63.1 benchmark: the three worst frames of blackhole.film_tilt (969 ms), orbit.heaviest (20.7 ms) and atom.nucleus_zoom (19.1 ms).
+- After the owner's 0.63.1 benchmark: the worst frames of orbit.heaviest (20.7 ms) and atom.nucleus_zoom (19.1 ms).
 - Paused (14 Nov 2026): element jumps with every electron for the other atoms (native/PLAN_JUMPS.md).
 - "Far labels" in the Orbit Lab: the owner describes what is wrong. Photon jumps from a complex state: the owner picks an option.
 - **owner decides**: Most realistic opens the Atom Lab at the Fixed scale (since 0.96.0 every lab opens most realistic), where a small atom's cloud is drawn small. Keep it, or open at Auto.

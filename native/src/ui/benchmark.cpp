@@ -83,7 +83,6 @@ bool envHas(const char* name) { return SDL_getenv(name) != nullptr; }
 // PL_BENCH_ZOOM (development: the trials) replaces the scene's zoom (the Black Hole Lab's: "distance,fov").
 constexpr double kSaturnZoom = 4.1, kEarthZoom = 5.5, kSkyZoom = 0.0;
 constexpr double kDensityZoom = 1.6, kSpaceZoom = 4.0;           // the Molecule Lab's zoom factor (its control: 0.3 to 8)
-constexpr double kFilmFov = 30;                                   // degrees, at the paper's distance (74.1 GM/c^2)
 double zoomOr(double z) { return envHas("PL_BENCH_ZOOM") ? envNum("PL_BENCH_ZOOM", z) : z; }
 
 void commonSetup(AppState& app) {
@@ -320,15 +319,6 @@ void blackholeScene(AppState& app) {
     blackhole::setSpin(app.blackhole, 0.9);                              // the spinning hole (its fine table made first: turning needs no new one)
     app.blackholeView.makeFineNow(app.blackhole);
 }
-void blackholeFilm(AppState& app) {
-    commonSetup(app);
-    app.lab = blackhole::kLabIndex;
-    app.blackhole = blackhole::settingsDefaults();
-    blackhole::setLook(app.blackhole, blackhole::Look::Film);
-    blackhole::paperView(app.blackhole);
-    blackhole::setFov(app.blackhole, kFilmFov);
-    if (envHas("PL_BENCH_ZOOM")) { double d = 0, f = 0; if (std::sscanf(SDL_getenv("PL_BENCH_ZOOM"), "%lf,%lf", &d, &f) == 2) { blackhole::setDistance(app.blackhole, d); blackhole::setFov(app.blackhole, f); } }
-}
 void blackholeExtreme(AppState& app) {
     commonSetup(app);
     app.lab = blackhole::kLabIndex;
@@ -415,7 +405,7 @@ render::VkBackend* g_vk = nullptr;
 // ---- 0.83.0: the new hard scenes (the owner's job of 24 Nov 2026) ----
 bool isBlackHoleKind(app::BenchKind k) {
     using K = app::BenchKind;
-    return k == K::BlackHole || k == K::BlackHoleFilmTilt || k == K::BlackHoleExtreme || k == K::BlackHoleAllLight || k == K::BlackHoleMovingGas ||
+    return k == K::BlackHole || k == K::BlackHoleExtreme || k == K::BlackHoleAllLight || k == K::BlackHoleMovingGas ||
            k == K::BlackHoleDiscStreaks || k == K::BlackHoleCircleSpin || k == K::BlackHoleDolly || k == K::BlackHoleOverPoles ||
            k == K::BlackHoleEverything || k == K::BlackHoleEdgeOn || k == K::UiSettingsOverBlackHole || k == K::UiResizeBlackHole || k == K::BlackHoleCloseSpin || k == K::BlackHoleThickSpin;
 }
@@ -512,9 +502,6 @@ constexpr double kBhMove[6] = {1 * kBhK, 1 * kBhK, 1 * kBhK, 0.5 * kBhK, 0.5 * k
 constexpr double kBhSlotEnd[6] = {4.0 / 3 * kBhK, (4.0 / 3 + 1 + 1.4) * kBhK, (4.0 / 3 + 2 * 2.4) * kBhK, (4.0 / 3 + 2 * 2.4 + 0.6) * kBhK, (4.0 / 3 + 2 * 2.4 + 1.2) * kBhK,
                                   (4.0 / 3 + 2 * 2.4 + 1.8) * kBhK};
 static_assert(kBhSlotEnd[5] <= app::kBenchMeasureS, "the Black Hole Lab's slots fit into the counted time");
-
-// ---- 0.56.1: blackhole.film_tilt's check: the picture at rest against the last moving one ----
-struct PixelGrab { int w = 0, h = 0; std::vector<unsigned char> rgb; };
 
 // ---- the GPU timer ----
 // For every measured frame two numbers: the time the card was busy on it and the span from its first to its last command, waiting included. They come
@@ -622,18 +609,14 @@ struct BenchState {
     int resizeRun = -1;                       //   ui.resize_blackhole: the run's scene index while the window is resized
     Uint64 dollyT = 0;                        //   response.blackhole_dolly: the last frame's clock (the eased step's ticks)
     blackhole::CameraMotion bhCam;            // 0.82.0: blackhole.circle_spin's drag and glide (the app's own is stopped while the benchmark runs)
-    // film_tilt: the last moving picture and the one at rest (read back), and whether the next frame reads one back (1 moving, 2 at rest)
-    PixelGrab grabMoving, grabRest;
-    int grabNext = 0, shotFor = -1, shotK = 0;
+    int shotFor = -1, shotK = 0;
     int wFrames = 0;                         // frames since the wait's action
     bool grabSkip = false;                   // a development picture was saved this frame (not counted)
-    bool filmStopped = false, filmDone = false, filmCompared = false;   // (0.63.1: filmCompared: the two pictures compared once)
     // the scene's own clock (s from its set-up, by the run's clock) and phase counters
     double lastU = 0;
     double split[2][3] = {{0, 0, 0}, {0, 0, 0}};   // atom.nucleus_density: per half (still, turning): frames, ms, cpu ms
     long gridsAt[2] = {0, 0};
     std::string pickedGuide, dataText;
-    float boxX = 0, boxY = 0, boxW = 0, boxH = 0;  // the running box (ImGui pixels), left out of film_tilt's comparison
     double peakMB = -1, lastMemS = -1;
     render::Renderer2D* R = nullptr;
     bool noteFailed = false;
@@ -743,7 +726,7 @@ void sampleBlackHole(AppState& app, BenchState& b, const render::Renderer2D& R) 
         else h.path = "not decided yet";
         const blackhole::SkyCheck& sk = v.skyCheck();                     // 0.56.0: who drew the sky and disc, and why
         if (!v.gpuSky) h.skyPath = "the processor's table (GPU sky per pixel switched off)";
-        else if (v.skyState() == 1) { std::snprintf(buf, sizeof buf, "the graphics card, every pixel from the closed formulas (start-up check passed: far direction %.1e / %.1e rad, disc r %.1e / %.1e, benchmark / Film)",
+        else if (v.skyState() == 1) { std::snprintf(buf, sizeof buf, "the graphics card, every pixel from the closed formulas (start-up check passed: far direction %.1e / %.1e rad, disc r %.1e / %.1e, benchmark / far view)",
                                                     sk.m[0].dir, sk.m[1].dir, sk.m[0].r, sk.m[1].r); h.skyPath = buf; }
         else if (v.skyState() == -1) h.skyPath = "the processor's table, because " + v.skyWhy();
         else h.skyPath = "not decided yet";
@@ -795,7 +778,6 @@ void setupScene(AppState& app, BenchState& b, int idx) {
             break;
         case K::MoleculeDensity: case K::MoleculeVibDensity: case K::MoleculeSpaceVib: moleculeSetup(app, t.kind); break;
         case K::BlackHole: blackholeScene(app); break;
-        case K::BlackHoleFilmTilt: blackholeFilm(app); break;
         case K::BlackHoleExtreme: blackholeExtreme(app); break;
         case K::BlackHoleAllLight: blackholeAllLight(app); break;
         case K::BlackHoleMovingGas: blackholeMovingGas(app); break;
@@ -938,20 +920,6 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
             if (t.kind != K::MoleculeDensity) { app.molecule.vibPlaying = false; app.molecule.vibT = u; }   // the swing by the scene's clock (the lab's own Play skips frames over 0.25 s)
             break;
         case K::BlackHole: blackholeFrame(app, b); break;
-        case K::BlackHoleFilmTilt: {
-            // three tilts 6 degrees down through the disc's plane and back (0.11 rad below the paper's view's 3.4 degrees above it), in the first 60 % of the counted
-            // time; then at rest. The last moving frame and the first finished frame at rest are read back.
-            const double m = u - warm, moveT = 0.6 * meas;
-            blackhole::Settings& s = app.blackhole;
-            const double p0 = blackhole::filmChoices().camTheta, amp = (kPi / 2 - p0) + 6 * kPi / 180;
-            if (m < 0) break;
-            if (m < moveT) { s.pitch = p0 + amp * std::pow(std::sin(kPi * 3 * m / moveT), 2.0); b.filmStopped = false; }
-            else {
-                if (!b.filmStopped) { b.filmStopped = true; s.pitch = p0; b.grabNext = 1; }   // this frame is the last that moved: it is read back
-                else if (!b.filmDone && b.grabNext == 0 && app.blackholeView.settled() && b.R && !b.R->glareBusy()) { b.grabNext = 2; b.filmDone = true; }
-            }
-            break;
-        }
         case K::BlackHoleExtreme: {
             const double m = u - warm, half = 0.4 * meas;
             blackhole::Settings& s = app.blackhole;
@@ -1114,7 +1082,7 @@ std::string scenePath(AppState& app, BenchState& b, int idx, int runIdx) {
         case K::MoleculeDensity: case K::MoleculeVibDensity:          // 0.57.1
             return molecule::molCardPaths().pathText(app.moleculeView.gpuCloud, app.computeOk) + "; " + (molecule::surfaceCardState() == 1 || g_vk ? molecule::surfaceCardPathText(g_vk != nullptr) :   // 0.68.0
                    std::string("the surface: the processor (its triangles ") + (t.kind == K::MoleculeVibDensity ? "made again for each new phase of the swing, and sorted and coloured each frame)" : "sorted again and coloured each frame as the camera turns)"));
-        case K::BlackHole: case K::BlackHoleFilmTilt: case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
+        case K::BlackHole: case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
         case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::UiResizeBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: {
             const auto it = b.bhByScene.find(runIdx);
             if (it != b.bhByScene.end() && !it->second.skyPath.empty()) return "the sky and disc: " + it->second.skyPath;
@@ -1144,7 +1112,7 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
             std::snprintf(z, sizeof z, "Molecule Lab: %s (%zu atoms), zoom x%.2f%s", app.molecule.mol().id.c_str(), app.molecule.mol().atoms.size(), app.molecule.set.cam.zoom,
                           app.molecule.vibOn() ? (", vibration mode " + std::to_string(app.molecule.vibMode + 1)).c_str() : "");
             return z;
-        case K::BlackHoleFilmTilt: case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
+        case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
         case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin:
             std::snprintf(z, sizeof z, "Black Hole Lab: distance %.1f GM/c\xC2\xB2, field of view %.0f\xC2\xB0, pitch %.3f rad (at the set-up)", app.blackhole.dist, app.blackhole.fovDeg, app.blackhole.pitch);
             return z;
@@ -1165,42 +1133,6 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
     }
 }
 
-// blackhole.film_tilt's comparison: a pixel counts as disc where its brightest channel is at least a fifth of the brightest pixel of the picture at rest; the
-// pixels whose kind differs between the two pictures, and the largest 4-connected patch of them (the running box left out)
-std::vector<std::string> filmCompare(const PixelGrab& a, const PixelGrab& r) {
-    if (a.w != r.w || a.h != r.h || a.w <= 0) return {"Film at rest against the last moving picture: not compared (no picture read back)"};
-    const std::size_t n = std::size_t(a.w) * a.h;
-    unsigned char top = 0;
-    for (std::size_t k = 0; k < n; k++) for (int c = 0; c < 3; c++) top = std::max(top, r.rgb[3 * k + c]);
-    const int th = std::max(1, top / 5);
-    const auto disc = [&](const PixelGrab& p, std::size_t k) { return std::max({p.rgb[3 * k], p.rgb[3 * k + 1], p.rgb[3 * k + 2]}) >= th; };
-    std::vector<char> diff(n, 0);
-    long differ = 0, discPx = 0;
-    for (std::size_t k = 0; k < n; k++) { const bool x = disc(a, k), y = disc(r, k); discPx += y; if (x != y) { diff[k] = 1; differ++; } }
-    long patch = 0;
-    std::vector<int> st;
-    for (std::size_t k0 = 0; k0 < n; k0++) {
-        if (diff[k0] != 1) continue;
-        long cnt = 0;
-        st.assign(1, int(k0)); diff[k0] = 2;
-        while (!st.empty()) {
-            const int q = st.back(); st.pop_back(); cnt++;
-            const int qi = q % a.w, qj = q / a.w;
-            const int nb[4][2] = {{qi - 1, qj}, {qi + 1, qj}, {qi, qj - 1}, {qi, qj + 1}};
-            for (const auto& p : nb) {
-                if (p[0] < 0 || p[0] >= a.w || p[1] < 0 || p[1] >= a.h) continue;
-                const std::size_t m = std::size_t(p[1]) * a.w + p[0];
-                if (diff[m] == 1) { diff[m] = 2; st.push_back(int(m)); }
-            }
-        }
-        patch = std::max(patch, cnt);
-    }
-    char t[400];
-    std::snprintf(t, sizeof t, "Film at rest against the last moving picture (%d x %d pixels, a pixel is disc where its brightest channel is at least a fifth of the brightest): "
-                  "%ld disc pixels at rest, %ld pixels change between disc and not-disc, the largest connected patch %ld pixels", a.w, a.h, discPx, differ, patch);
-    return {t};
-}
-
 // ---- 0.56.1, Part 2: the waits. Each is done app::kBenchResponseRepeats times: prepare (the state before), wait until its picture is finished, act, then time
 // until the lab's picture is finished again (benchLabFinished), at the end of the frame that draws it. ----
 struct WaitDef { const char* id; const char* name; const char* what; int tries = app::kBenchResponseRepeats; };   // (0.87.0: tries, per line)
@@ -1218,8 +1150,6 @@ const std::vector<WaitDef>& waitDefs() {
         {"response.blackhole_return", "The returning light at a new spin", "a feeding hole, Real look, spin 0.9 at 20 GM/c\xC2\xB2: the spin typed in as 0.95 (0.87.0: the "
                                                                      "light the disc sends back to itself is worked out once per spin, on the card's light paths or the processor, and "
                                                                      "kept; so done once, a spin new to the run); until the picture with it", 1},
-        {"response.blackhole_look", "Real to Film", "a feeding hole: the look changed from Real to Film; until the finished picture"},
-        {"response.blackhole_look_back", "Film back to Real", "the look changed from Film back to Real (with the glare); until the finished picture"},
         {"response.blackhole_streaks", "The disc's streaks made", "a feeding hole, Real look, the streaks off: their field (gas.h, made once at start-up on a worker) made again from "
                                                                  "nothing and the streaks turned on; until the picture with them"},
         {"response.blackhole_tilt", "The fine picture after a tilt", "a feeding hole spinning at 0.9 (the disc on), from 20 GM/c\xC2\xB2, 10\xC2\xB0 above the disc: "
@@ -1295,7 +1225,6 @@ void waitPrepare(AppState& app, int w, int t) {
         blackhole::applyPreset(app.blackhole, blackhole::kFeedingKey);
         if (id == "response.blackhole_spin") { blackhole::setSpin(app.blackhole, 0.5); blackhole::setDistance(app.blackhole, 20); }
         if (id == "response.blackhole_return") { blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); }
-        if (id == "response.blackhole_look_back") blackhole::setLook(app.blackhole, blackhole::Look::Film);
         if (id == "response.blackhole_streaks") app.blackhole.gasPattern = false;
         if (id == "response.blackhole_dolly") { blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); }
         if (id == "response.blackhole_tilt") { blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); app.blackhole.pitch = 80 * kPi / 180; }
@@ -1345,8 +1274,6 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "response.molecule_pick") app.molecule.choose(moleculeIndex(mols[t + 1]));
     else if (id == "response.blackhole_spin") { blackhole::setSpin(app.blackhole, 0.8 + 0.05 * t); blackhole::setDistance(app.blackhole, 15 + 3 * t); }
     else if (id == "response.blackhole_return") blackhole::setSpin(app.blackhole, 0.95);
-    else if (id == "response.blackhole_look") blackhole::setLook(app.blackhole, blackhole::Look::Film);
-    else if (id == "response.blackhole_look_back") blackhole::setLook(app.blackhole, blackhole::Look::Real);
     else if (id == "response.blackhole_streaks") { blackhole::streakFieldRemake(); app.blackhole.gasPattern = true; }
     else if (id == "response.blackhole_tilt") blackhole::turn(app.blackhole, 0.1, 0.1);   // (from 80 to 85.7 degrees from the axis; each try starts from waitPrepare)
     else if (id == "response.sunspot_table") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
@@ -1577,8 +1504,6 @@ void finish(AppState& app, BenchState& b, bool cancelled) {
                 std::snprintf(lo, sizeof lo, "%d frame%s left out of the counted frames: the benchmark's own numbers (a result read, a picture comparison) took %.1f ms of them", b.ownLeft[std::size_t(i)], b.ownLeft[std::size_t(i)] == 1 ? "" : "s", b.ownLeftMs[std::size_t(i)]);
                 r.notes.push_back(lo);
             }
-            if (t.kind == app::BenchKind::BlackHoleFilmTilt && r.notes.empty())
-                r.notes.push_back("Film at rest against the last moving picture: not compared (the picture at rest was not finished within the counted time)");
             const auto bh = b.bhByScene.find(i);
             if (bh != b.bhByScene.end() && t.kind == app::BenchKind::BlackHole) { const std::vector<std::string> l = app::benchBlackHoleLines(bh->second); r.notes.insert(r.notes.end(), l.begin(), l.end()); }
             b.results.push_back(r);
@@ -1846,7 +1771,6 @@ void benchmarkBeginFrame(AppState& app, render::Renderer2D& renderer, int fbW, i
         resizeDone(b);                                   // 0.83.0: the window back before the next scene
         b.bhLastU = -1e9; b.bhRestS = -1; b.bhKind = -1; b.bhHave = false;
         for (double& x : b.bhMoveS) x = 0;
-        b.grabNext = 0; b.filmStopped = b.filmDone = b.filmCompared = false; b.grabMoving = b.grabRest = PixelGrab();
         b.lastU = 0; for (auto& r : b.split) for (double& x : r) x = 0;
         const double s0 = app::frameCostNowMs();
         setupScene(app, b, idx);
@@ -1927,32 +1851,6 @@ void benchmarkGpuEnd(AppState& app) {
         }
         b.grabSkip = true;
     }
-    if (scenesNow && b.grabNext > 0) {   // 0.56.1, film_tilt: read the free part of the picture back (this frame is not counted)
-        const ImGuiIO& io = ImGui::GetIO();
-        const double k = ImGui::GetStyle().FontScaleDpi * io.DisplayFramebufferScale.x;
-        const int x0 = std::max(0, int(app.bhFreeX * k)), y0 = std::max(0, int(app.bhFreeY * k));
-        const int w = std::max(0, int((app.bhFreeW > 0 ? app.bhFreeW : app.canvasW) * k)), h = std::max(0, int((app.bhFreeH > 0 ? app.bhFreeH : app.canvasH) * k));
-        PixelGrab& p = b.grabNext == 1 ? b.grabMoving : b.grabRest;
-        p.w = w; p.h = h; p.rgb.assign(std::size_t(w) * h * 3, 0);
-        std::vector<unsigned char> rgba(std::size_t(w) * h * 4);
-        if (w > 0 && h > 0 && g_vk) {                    // 0.63.0: Vulkan: the frame read back (top row first), its rows put bottom row first as glReadPixels gives
-            std::vector<uint8_t> all;
-            int fw = 0, fh = 0;
-            if (g_vk->readback(all, fw, fh))
-                for (int j = 0; j < h; j++) {
-                    const int yt = y0 + (h - 1 - j);
-                    if (yt < 0 || yt >= fh) continue;
-                    for (int i2 = 0; i2 < w && x0 + i2 < fw; i2++) std::memcpy(&rgba[(std::size_t(j) * w + i2) * 4], &all[(std::size_t(yt) * fw + std::size_t(x0 + i2)) * 4], 4);
-                }
-        }
-        const double fx = io.DisplayFramebufferScale.x;
-        const int bx0 = int(b.boxX * fx) - x0, by0 = int(b.boxY * fx) - y0, bx1 = int((b.boxX + b.boxW) * fx) - x0 + 2, by1 = int((b.boxY + b.boxH) * fx) - y0 + 2;
-        for (int j = 0; j < h; j++) for (int i2 = 0; i2 < w; i2++) {
-            const int jt = h - 1 - j;                    // (rows from the top)
-            if (i2 >= bx0 && i2 < bx1 && jt >= by0 && jt < by1) continue;   // the running box is left black in both
-            for (int c = 0; c < 3; c++) p.rgb[(std::size_t(jt) * w + i2) * 3 + c] = rgba[(std::size_t(j) * w + i2) * 4 + c];
-        }
-    }
 }
 
 void benchmarkEndFrame(AppState& app, double frameMs, double cpuMs, const app::BenchFrameCost* last) {
@@ -2004,8 +1902,8 @@ void benchmarkEndFrame(AppState& app, double frameMs, double cpuMs, const app::B
         if (b.ownLeft.size() < b.list.size()) { b.ownLeft.assign(b.list.size(), 0); b.ownLeftMs.assign(b.list.size(), 0.0); }
         b.ownLeft[std::size_t(sc)]++; b.ownLeftMs[std::size_t(sc)] += last->bookMs;
     }
-    const bool grabbed = b.grabNext > 0 || b.grabSkip || b.grabPrev || ownLeftOut;
-    b.grabPrev = b.grabNext > 0 || b.grabSkip;
+    const bool grabbed = b.grabSkip || b.grabPrev || ownLeftOut;   // (0.100.2: film_tilt's read-backs gone with the Film look)
+    b.grabPrev = b.grabSkip;
     b.grabSkip = false;
     if (sc < int(b.list.size()) && b.run->sceneToSetUp() < 0 && b.R) {
         const int idx = b.list[std::size_t(sc)];
@@ -2043,7 +1941,6 @@ void benchmarkEndFrame(AppState& app, double frameMs, double cpuMs, const app::B
             }
         }
         // (0.63.1: once: 0.63.0 compared the two whole pictures again in every frame after the one at rest, in the counted time)
-        if (t.kind == app::BenchKind::BlackHoleFilmTilt && b.filmDone && !b.filmCompared && b.grabNext == 0 && b.grabRest.w > 0) { b.notes[std::size_t(sc)] = filmCompare(b.grabMoving, b.grabRest); b.filmCompared = true; }
         if (b.run->measuring()) b.paths[std::size_t(sc)] = scenePath(app, b, idx, sc);
     }
     static const bool slowLog = envHas("PL_BENCH_SLOW");                  // (development: the frames over 250 ms, with their scene)
@@ -2058,7 +1955,6 @@ void benchmarkEndFrame(AppState& app, double frameMs, double cpuMs, const app::B
     }
     b.run->frame(frameMs, cpuMs, !grabbed, last, hold);
     settle(!grabbed);
-    if (grabbed) b.grabNext = 0;
     if (b.run->finished()) nextPhase(app, b);
 }
 
@@ -2108,7 +2004,6 @@ void benchmarkWindow(AppState& app) {
                 ImGui::TextDisabled("Everything else is locked until the test ends.");
                 if (ImGui::Button("Cancel")) cancel = true;
             }
-            b.boxX = ImGui::GetWindowPos().x; b.boxY = ImGui::GetWindowPos().y; b.boxW = ImGui::GetWindowWidth(); b.boxH = ImGui::GetWindowHeight();
             if (cancel || !running) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }

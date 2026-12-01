@@ -73,7 +73,6 @@ const std::vector<Row>& table() {
         // 0.77.0 (outside review): the moving gas's clump and patches (0.79.0: streaks) are models (their place, size, strength and start are chosen, not measured): best left off
         {"blackhole", {"gasclump", "off", "a model: its orbit, size, brightness and start are chosen, not measured. No telescope has seen the face of such a disc."}},
         {"blackhole", {"gaspattern", "off", "a model from computer simulations: where the streaks are and their strength are chosen, not measured."}},
-        {"blackhole", {"look", "Real", "the disc as the standard thin-disc model gives it, with the colour and brightness shifts of the gas's speed and gravity; Film copies the film's stated choices, made for the story, not for accuracy."}},   // 0.55.3
         {"blackhole", {"sky", "Our sky", "a real black hole has a sky of stars behind it; ours, seen from Earth, is the only whole sky we have a map of."}},
         {"blackhole", {"skybeside", "True brightness", "the stars at their measured brightness on the disc's own scale: beside a bright disc they are far too faint to show, as they would be."}},   // 0.55.4
         {"blackhole", {"light", "What an eye sees", "the picture an eye would see, its visible light; All light shows the light of all wavelengths, mostly ultraviolet here, which no eye sees."}},   // 0.58.0
@@ -191,7 +190,6 @@ std::string get(const blackhole::Settings& s, const std::string& k) {
     if (k == "bend") return s.bend ? "On" : "Off";
     if (k == "gasclump") return onOff(s.gasClump);
     if (k == "gaspattern") return onOff(s.gasPattern);
-    if (k == "look") return s.look == blackhole::Look::Real ? "Real" : "Film";
     if (k == "sky") return s.skyOurs ? "Our sky" : "Black";
     if (k == "skybeside") return s.trueSky ? "True brightness" : "Shown";
     if (k == "light") return s.allLight ? "All light" : "What an eye sees";
@@ -202,7 +200,6 @@ bool set(blackhole::Settings& s, const std::string& k, const std::string& x) {
     if (k == "bend") return pick2(x, "On", "Off", s.bend);
     if (k == "gasclump") return readOnOff(x, s.gasClump);
     if (k == "gaspattern") return readOnOff(x, s.gasPattern);
-    if (k == "look") { if (x == "Real") s.look = blackhole::Look::Real; else if (x == "Film") s.look = blackhole::Look::Film; else return false; return true; }
     if (k == "sky") return pick2(x, "Our sky", "Black", s.skyOurs);
     if (k == "skybeside") return pick2(x, "True brightness", "Shown", s.trueSky);
     if (k == "light") return pick2(x, "All light", "What an eye sees", s.allLight);

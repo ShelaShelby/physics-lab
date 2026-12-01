@@ -41,7 +41,7 @@
 //   CONSERVATION. The whole PSF is normalised to 1 ("its integral across the visual field is unity", Bara section 2; "At 90 degrees the integrated value is 1 by
 //   definition", van den Berg et al., Figure 4's caption). The general equation gives the part from 0.1 to 100 degrees: its integral s (glareShare, by
 //   quadrature) is the share of each source's light the eye spreads; the rest, 1 - s, lies within 0.1 degrees of the source and stays where it is drawn. So glare
-//   MOVES light: each source keeps 1 - s of its light and lays s of it round itself by Psi. (The Film look's glow, looks.h, only adds.)
+//   MOVES light: each source keeps 1 - s of its light and lays s of it round itself by Psi. (0.100.2: the Film look is gone.)
 //   LEFT OUT (the app says so): the structure within 0.1 degrees ("strongly determined by the particular features of the ... eye aberration pattern of each
 //   person", Bara section 4); the eye's adaptation and afterimages; the coloured rings and the streaks (the ciliary corona) some eyes see; the change of
 //   scattering with the light's colour (the model is one curve for all colours, applied to each channel alike). It is an average eye's; a camera's lens would

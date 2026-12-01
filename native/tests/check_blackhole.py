@@ -280,26 +280,15 @@ def precision_sky(binary, work):
 def precision_skyfull(binary, work):
     # 0.96.0: split from part sky (its second run). In 0.95.0 the two runs together reached the 300 s part limit on GitHub, with the thick disc's cases
     # (94 s alone on the build machine). The checks are the same.
-    # 0.56.2: the owner's window (2560 x 1369), Film's hole (0.6, 74.1 M) at 30 deg across the height, the paper's view and 88, 90, 92 deg from the spin axis,
-    # EVERY pixel against traceClosed in double, no allowance: no ray lost, none ending elsewhere more than 1.5 px from the edge, the far direction within
-    # 2e-3 rad, the disc's first image the same (a radius within 1e-3 of rIn or rOut excepted: the radius's own limit), its r and g within 1e-3, and every
-    # crossing in [rIn, rOut] within 1e-3, all 2 px or more from the edge. 0.56.1's shader lost 60-79 rays on one column here (lambda = 2 r+ / a, where
-    # r3 = r+ and (B39)'s two terms cancelled in single precision): the owner's row of dark specks beside the shadow
-    r = run_app(binary, work, "bh_precision_skyfull", dict(GL, PL_BLACKHOLE="1", PL_BH_COMPARE="sky", PL_BH_SKYFULL="2560,1369,30", PL_EXIT_AFTER_FRAMES="1"), frames=1, timeout=1800)
-    full = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYFULL ")]
-    for ln in r.out.splitlines():
-        if ln.startswith("PLBHSKYFULL "): print(ln)
-    check(len(full) == 4 and all(int(x["px"]) == 2560 * 1369 for x in full), f"Film at 2560 x 1369 compared at four tilts ({len(full)})")
-    for x in full:
-        bad = {k: x[k] for k in ("lost", "reflost", "endsfar", "dirbad", "discwrongout", "rbad", "ubad") if int(x[k]) != 0}
-        check(not bad, f"every pixel of {x['case']} (2560 x 1369) within the limits ({bad or 'none over'}; dir {x['dir']}, r {x['r']}, u {x['u']})")
+    # 0.100.2: the Film look's hole at the owner's window (0.56.2, PLBHSKYFULL) is gone with the look. PL_BH_SKYREST skips the hook's own checks (part sky)
+    r = run_app(binary, work, "bh_precision_skyfull", dict(GL, PL_BLACKHOLE="1", PL_BH_COMPARE="sky", PL_BH_SKYREST="1", PL_EXIT_AFTER_FRAMES="1"), frames=1, timeout=1800)
     # the exposure found on the card against the processor's scan of the same points (at rest, 640 x 400): within 1e-3 (measured 4e-5, 3e-8, 1.2e-4).
     # 0.70.0: Real's exposure is the samples' log-average (tone.h): the card's against the processor's at spin 0 and against every sample traced exactly
-    # (traceClosed) at a spin (lrel; the spin table's own log-average is printed: its far disc is off by about 1 %, ROADMAP); Film: the brightest channel (rel)
+    # (traceClosed) at a spin (lrel; the spin table's own log-average is printed: its far disc is off by about 1 %, ROADMAP). 0.100.2: the Film case is gone
     ex = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYEXP ")]
-    check({x["case"] for x in ex} == {"benchmark", "film", "spin0", "all", "allspin0"}, f"the card's exposure compared at spin 0.9, Film, spin 0 and All light at 0.9 and 0 ({len(ex)})")
+    check({x["case"] for x in ex} == {"benchmark", "spin0", "all", "allspin0"}, f"the card's exposure compared at spin 0.9, spin 0 and All light at 0.9 and 0 ({len(ex)})")
     for x in ex:
-        e = float(x["rel"]) if x["case"] == "film" else float(x["lrel"])
+        e = float(x["lrel"])
         check(x["whitemode"] == "1" and e < 1e-3 and int(x["n"]) > 1000, f"the card's exposure ({x['case']}): {x['card']} against the processor's {x['cpu']} "
               f"(rel {x['rel']}; log-average {x['cardlogavg']} against {x['logavg']}, {x['lrel']}; {x['n']} points)")
     # 0.70.0: the camera curve, the card's Real picture against the processor's (toneCompare): at most 1 % of the disc's inner pixels over 8 levels of 255
@@ -315,9 +304,10 @@ def precision_skyfull(binary, work):
     # rule's limit at 15 and 100 GM/c^2): the same limit, and on the card's picture itself no hole (black where the processor's disc covers the pixel and its
     # neighbours) and no stray pixel (lit where neither is on it); "thick30streaks" (thick30close with the streaks): no stray pixel (no reference for its light)
     # 0.99.9: "spin99gasclose" (the owner's 0.99.8 dotted loop: spin 0.99, 3.4 %, 100 billion Suns, 12 GM/c^2 just above the disc, moving gas): no stray or
-    # untimed pixel; the strict cases also no spot (an isolated pixel 32 levels over the processor's and 24 over its neighbours)
+    # untimed pixel; 0.100.2: "spin99under" (the owner's dotted arc: the closest distance, the widest view, the camera just under the disc): strict, no hole;
+    # the strict cases also no spot (an isolated pixel 32 levels over the processor's and 24 over its neighbours)
     check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table",
-                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9", "spin99gasclose"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views ({len(tc)})")
+                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9", "spin99gasclose", "spin99under"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views and 0.100.2's camera under the disc ({len(tc)})")
     for x in tc:
         floor = 2000 if x["case"] == "close" else (20000 if x["case"] == "spin99rim" else 50000)
         if x["case"] in ("thick30streaks", "spin99gasclose"):
@@ -329,7 +319,7 @@ def precision_skyfull(binary, work):
         if x["case"].startswith("thick30") or x["case"].startswith("spin99"):
             check(x["holes"] == "0" and x["stray"] == "0" and x.get("bleed", "0") == "0" and x.get("spots") == "0",
                   f"the curve's picture ({x['case']}): no hole, stray, bleed or spot pixel ({x['holes']} holes, {x['stray']} stray, {x.get('bleed', '0')} bleed, {x.get('spots')} spots)")
-    # the card's moving picture and its picture at rest at the same resolution: not one pixel differs (the same formulas), Film at the paper's view and
+    # the card's moving picture and its picture at rest at the same resolution: not one pixel differs (the same formulas), J15's far view (0.100.2: in Real) and
     # 3 degrees below the plane; at half the resolution the pixels more than 8 levels off are counted (printed)
     st = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYSTOP ")]
     check(len(st) == 2 and all(x["samesize"] == "0" for x in st), f"the card's moving picture = its picture at rest at the same resolution ({[(x['tilt'], x['samesize'], x['halfsize']) for x in st]})")
@@ -379,10 +369,7 @@ def part_precision(binary, work):   # (0.76.0: the sky's half and the card's are
         check(float(x["refdr"]) < (0.12 if top else 0.03) and float(x["refdg"]) < (0.025 if top else 0.005) and int(x["refwrong"]) <= int(x["refpx"]) // 1000,
               f"{w}: the table's disc against the integrator ({x['refdr']}, {x['refdg']}, {x['refwrong']} of {x['refpx']} another image)")
     # 0.55.3, the looks. Real: the feeding preset at spin 0.6 from 74.1 M, 86.56 deg, field of view 30, drawn as the app draws it: the hash of its 8-bit picture made
-    # by 0.55.2's code before this version changed anything (REPORT 0.55.3; Mesa llvmpipe). Film at the same place (the paper's view): the card's disc against the
-    # double lookup of the same table: the same image at every pixel away from an image's edge, those edges moved by under 0.1 pixel (the spin cases' limit; measured
-    # 0.0018 here), every radius on the disc within the paper's edges 9.26..18.70 M; every pixel fully on the disc exactly the one colour the module gives (looks.h
-    # filmDiscLinear over the screen's white, encoded; 0.86.0 again, 0.81.0 to 0.85 the laid colour of the see-through disc).
+    # by 0.55.2's code before this version changed anything (REPORT 0.55.3; Mesa llvmpipe). (0.100.2: the Film check, PLBHFILM, is gone with the look.)
     rl = [ln for ln in r.out.splitlines() if ln.startswith("PLBHREAL ")]
     # 0.55.8: the fine table's rays followed Mino's form (src/blackhole/mino.h); 0.55.9: they come from the closed forms (src/blackhole/kerr_closed.h). The same
     # case drawn with 0.55.8's rays (spin_sky.h kSpinFineFillMino) is still 0.55.8's picture to the pixel (0.55.8 showed that picture within one level of
@@ -393,16 +380,6 @@ def part_precision(binary, work):   # (0.76.0: the sky's half and the card's are
     rv = dict(kv.split("=") for kv in rl[0].split()[1:]) if rl else {}
     print(f"  Real on Vulkan: hash {rv.get('hash')} (0.55.9's rays), {rv.get('old')} (0.55.8's rays)")
     check(int(rv.get("maxdiff", 9)) <= 1 and int(rv.get("pixels", 0)) == 1280 * 800, f"Real: the saved case with the fine table of 0.55.9, within one level of 255 of the same case drawn with 0.55.8's rays ({rl})")
-    fl = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHFILM ")]
-    check(len(fl) == 1, f"Film compared at the paper's view ({len(fl)})")
-    for x in fl:
-        check(float(x["spin"]) == 0.6 and float(x["dist"]) == 74.1 and abs(float(x["theta"]) - 86.56 * math.pi / 180) < 1e-6 and float(x["rin"]) == 9.26 and float(x["rout"]) == 18.7,
-              f"Film: the paper's spin, view and disc edges ({x['spin']}, {x['dist']}, {x['theta']}, {x['rin']}, {x['rout']})")
-        check(int(x["pixels"]) > 20000 and int(x["wrong"]) == 0 and float(x["edgeshift"]) < 0.1, f"Film: the disc where the module puts it ({x['pixels']} pixels, {x['wrong']} wrong, edges moved {x['edgeshift']} px)")
-        check(float(x["rmin"]) >= 9.26 - 1e-4 and float(x["rmax"]) <= 18.7 + 1e-4, f"Film: every radius on the disc within the paper's edges ({x['rmin']}, {x['rmax']})")
-        # 0.86.0 (PLAN_REVIEW.md R6): Film is J15's opaque, hard-edged disc again (0.81.0 to 0.85: the lab's own see-through layers and a glow): every pixel
-        # fully on the disc is the film's one colour (looks.h filmDiscLinear over the screen's white, encoded) within one level of 255, as until 0.80
-        check(int(x["offcolour"]) == 0, f"Film: the one colour all over the disc, no glow ({x['offcolour']} off by more than 1 level, largest {x['maxoff']}; {x['colours']} colours, want {x['want']})")
     # 0.55.4: the eye's glare on Real's saved case: the veil lays on the picture the light it spreads, less what leaves the picture (blackhole/light.h; light.cpp's
     # own tests check the rule against the CIE equation and conservation), its time (llvmpipe; reported, not limited)
     ga = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHGLARE ")]
@@ -479,12 +456,12 @@ def hottest_with_return(name, d, mass, feed, own_k):
 def part_gasrow(binary, work):
     # 1. the moving gas's row says Off or On, and the picture changes when it is clicked. (0.72.0 to 0.82.0 a button "Moving gas" that did not look like a switch:
     #    the owner thought his gas models were gone.) The picture of a click on Off is the picture of the setting gas=off, to the pixel; the On picture has the streaks.
-    # 0.84.0: PL_BH_SPINWAIT: the fine light paths at once. Film spins (0.6), so until the fine table is in, the caption "Working out the light paths ..." stands
+    # 0.84.0: PL_BH_SPINWAIT: the fine light paths at once. The preset spins, so until the fine table is in, the caption "Working out the light paths ..." stands
     # above this row. On a loaded machine (GitHub, 4 parts at once) it went away between the frame that read the row's place and the press: the click missed
     # (0.83.0's full run: Off read On; reproduced here with 4 runs at once). The check itself is unchanged.
     GAS = dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_GAST="3000", PL_BH_SETTLE="16:6", PL_BH_SPINWAIT="1")   # (the same clock, and the run ends once the picture has settled)
     # (0.96.0, corrected on purpose: the lab now opens with the clump and the streaks off, the Most realistic choice; this check starts from them on, the default up to 0.95.0. REPORT 0.96.0)
-    st = "preset=feeding;glare=off;look=film;gasrun=off;gasclump=on;gaspattern=on"   # (0.84.0: the gas held at t = 3000 in every run: with the picture made at once its clock, on the wall's time, moved between runs)
+    st = "preset=feeding;glare=off;gasrun=off;gasclump=on;gaspattern=on"   # (0.84.0: the gas held at t = 3000 in every run: with the picture made at once its clock, on the wall's time, moved between runs)
     on = run_app(binary, work, "bh_gas_on", dict(GAS, PL_BH_SET=st), frames=80)
     off = run_app(binary, work, "bh_gas_off", dict(GAS, PL_BH_SET=st, PL_SCRIPT="6:click=blackhole.gas.off"), frames=80)
     ref = run_app(binary, work, "bh_gas_ref", dict(GAS, PL_BH_SET=st + ";gas=off"), frames=80)
@@ -509,12 +486,10 @@ def part_gasrow(binary, work):
     a, b = bh(m0), bh(mr)
     check(a is not None and b is not None and a["gasshown"] == "0" and b["gasshown"] == "1" and b["gasclump"] == "1" and b["gaspattern"] == "1",
           f"with the clump and the streaks both off the row reads Off, and On sets them on ({a and a['gasshown']}, {b and (b['gasshown'], b['gasclump'], b['gaspattern'])})")
-    # 3. Film: a control that does nothing in Film is not drawn; one plain line stands in its place (0.82.0 drew them greyed, with no reason)
+    # 3. (0.100.2: the Film look is gone.) A settings file from 0.100.1 or older with look=film opens as Real: the Spin slider and the Gas disc row drawn
     f = run_app(binary, work, "bh_film_ctl", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="preset=feeding;look=film", PL_PANELS="blackhole.card=c"), frames=14)
-    check(not any(k.startswith("slider.blackhole.spin") for k in f.rects) and not any(k.startswith("seg.blackhole.disc.") for k in f.rects),
-          f"Film: no Spin slider and no Gas disc Off / On ({[k for k in f.rects if 'blackhole.spin' in k or 'blackhole.disc.' in k]})")
-    lines = [t_[2] for t_ in f.texts if t_[2].startswith("Film always draws")]
-    check(len(lines) >= 2, f"Film: one plain line for the disc and one for the spin ({lines})")
+    check(any(k.startswith("slider.blackhole.spin") for k in f.rects) and any(k.startswith("seg.blackhole.disc.") for k in f.rects) and not texts_has(f, "Film"),
+          "an old look=film opens as Real: the Spin slider and the Gas disc row drawn, no Film text")
     g = run_app(binary, work, "bh_real_ctl", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="preset=feeding", PL_PANELS="blackhole.card=c"), frames=14)
     check(any(k.startswith("slider.blackhole.spin") for k in g.rects) and any(k.startswith("seg.blackhole.disc.") for k in g.rects), "Real: the Spin slider and the Gas disc row are drawn")
 
@@ -772,7 +747,7 @@ def marks(r):
 def texts_has(r, words):
     return any(words.lower() in t[2].lower() for t in r.texts)           # (one wrapped line of a caption)
 def part_alllight(binary, work):
-    # 0.58.0: Light: What an eye sees (the default, the dot) / All light, Real look with the disc on (1280 x 800, Dark): the control there and not for Film; a click
+    # 0.58.0: Light: What an eye sees (the default, the dot) / All light, Real look with the disc on (1280 x 800, Dark): the control there (0.100.2: the Film case gone with the look); a click
     # sets All light (the state line), which leaves out the eye's glare and the true sky; the disc's picture changes (its centre line brighter on the approaching
     # side against the other far more than in the eye's picture: the 4th power of the shift); the panel's sentence; a restart keeps it.
     base = dict(BASE, PL_BLACKHOLE="1", PL_BH_DISCPTS="1", PL_BH_SPINWAIT="1", PL_PANELS="blackhole.card=c," + MORE)   # (0.71.0: More settings open)
@@ -781,12 +756,10 @@ def part_alllight(binary, work):
     if os.path.exists(sf): os.remove(sf)
     e = run_app(binary, work, "bh_al_eye", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.eye", PL_BH_SETTLE="12:2"), frames=120)
     a = run_app(binary, work, "bh_al_all", dict(base, PL_BH_SET=feed, PL_SCRIPT="4:click=blackhole.light.all", PL_BH_SETTLE="12:2", PL_SETTINGS=sf), frames=120)
-    f = run_app(binary, work, "bh_al_film", dict(base, PL_BH_SET=f"{feed};look=film", PL_SCRIPT="4:click=blackhole.light.all"), frames=10)
     se, sa = bh(e), bh(a)
     check(not e.scripted_missing() and not a.scripted_missing() and se is not None and sa is not None and se.get("light") == "eye" and sa.get("light") == "all"
           and sa.get("glareon") == "0" and sa.get("trueon") == "0", f"Light: the control, a click sets All light, no glare, no true sky ({se and se.get('light')}, {sa and {k: sa.get(k) for k in ('light', 'glareon', 'trueon')}})")
     check(marks(e).get("blackhole.light") == "on" and marks(a).get("blackhole.light") == "off", f"the closest-to-reality dot on What an eye sees ({marks(e)}, {marks(a)})")
-    check(f.scripted_missing() and not any("blackhole.light" in k for k in f.rects), "not for Film")
     check(texts_has(a, "most of it ultraviolet") and texts_has(a, "4th power"), "All light's sentence")
     # the light far more gathered in the hot, approaching part (the 4th power of T and of the shift): the picture's mean light over its brightest, sampled over the
     # middle of the picture (Part 0: from the hottest ring to 30 GM/c^2 the eye's light falls about 3 times, all light about 40 times)
@@ -825,7 +798,7 @@ def part_whiteout(binary, work):
     # (exposure=-2: 0.69.0's absolute white, 10^-2 of the Sun's surface; read since 0.70.0 as an old file's choice, at 0 stops; exposurestops: 0.70.0's +12 stops)
     # (0.99.3: it settles from frame 87, so the frames counted after the click are still at least 64)
     runs = [("bh_wo_m87feed", dict(base, PL_BH_SET=f"{m87};exposure=-2;exposurestops=12", PL_SCRIPT="20:click=blackhole.preset.feeding", PL_BH_SETTLE="87:6"), 600),
-            ("bh_wo_m87auto", dict(base, PL_BH_SET=f"{m87};exposure=auto", PL_SCRIPT="20:click=blackhole.look.film;32:click=blackhole.look.real;44:click=blackhole.glare.off;"
+            ("bh_wo_m87auto", dict(base, PL_BH_SET=f"{m87};exposure=auto", PL_SCRIPT="44:click=blackhole.glare.off;"   # (0.100.2: the look's clicks gone)
                                                                                   "52:click=blackhole.glare.eye;60:wheel=3"), 600),
             ("bh_wo_feedsw", dict(base, PL_BH_SET="preset=feeding;exposure=auto;skybeside=shown;glare=eye", PL_SCRIPT="16:click=blackhole.disc.off;24:click=blackhole.disc.on;"
                                                                                   "34:click=blackhole.preset.m87;44:click=blackhole.disc.on;56:click=blackhole.preset.feeding"), 600)]

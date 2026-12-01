@@ -4,6 +4,8 @@ A record of the owner's decisions, one or two lines each. Sessions do not have t
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
 ## 30 Nov 2026
+- The Film look is removed completely: the switcher, its drawing paths and shader branches, its guide text, the benchmark scene blackhole.film_tilt, the waits response.blackhole_look and _look_back, its tests and pc_tests checks. An old settings file with look=film loads as Real (job 0.100.2).
+- .github/workflows/native-full-tests.yml runs in 6 shards: quick (+ vk_cards, ui_smoke), ui-orbit, ui-blackhole, ui-atom, ui-atom-classic, ui-molecule. Every ui_* test is in exactly one shard (job 0.100.2).
 - Full 360-degree camera in the Black Hole Lab: dragging vertically orbits smoothly 360 degrees over both poles, and dragging through the gas disc hops cleanly from just above the top surface to just below the bottom surface and back so the camera never rests inside opaque gas and is never trapped on one side (job 0.99.8, superseding 0.94.1's stay-on-same-side rule).
 - The SPIR-V size cap on kKerrSkyFS in tests/check_shaders.py is removed. It came from the 0.55.6 crash of kKerrTableCS, which was not caused by size; the helper process makes new pipelines safely since 0.67.0, and 0.99.6's 100,948-byte kKerrSkyFS runs on the Radeon RX 9060 XT. Every compile, warning, link and spirv-val check stays; the sizes are printed for information (job 0.99.7).
 

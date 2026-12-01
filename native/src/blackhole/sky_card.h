@@ -44,7 +44,7 @@ SkyRef skyReference(const SkyCase& c);
 SkyCompare skyCompare(const SkyCase& c, const SkyRef& ref, const std::vector<float>& probe, double dirLimit, double rLimit);
 std::string skyCompareText(const SkyCase& c, const SkyCompare& m);   // one line "case=... px=..." (the tests read it)
 
-// The start-up check (and its limits, measured on Mesa's llvmpipe with room; REPORT 0.56.0): two cases (the benchmark's camera and the Film's), each a
+// The start-up check (and its limits, measured on Mesa's llvmpipe with room; REPORT 0.56.0): two cases (the benchmark's camera and J15's far view's), each a
 // probe of kSkyCheckW x kSkyCheckH pixels; passes when no end differs farther than 1.5 pixels from the edge, no ray is lost, the far direction is within
 // kSkyDirLimit 2 pixels or more from the edge, b within 1e-4, and the disc's radius within kSkyRLimit and g within kSkyRLimit where the image is the same.
 constexpr int kSkyCheckW = 48, kSkyCheckH = 40;

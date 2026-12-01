@@ -128,20 +128,7 @@ void setLook(Settings& s, Look l) { if (s.look != l) s.expEV = 0; s.look = l; }
 bool allLightOn(const Settings& s) { return s.look == Look::Real && s.disc && s.allLight; }
 bool trueSkyOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.skyOurs && s.trueSky && !s.allLight; }
 bool glareOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.glare && !s.allLight; }
-Settings shown(const Settings& s) {
-    if (s.look != Look::Film) return s;
-    Settings o = s;
-    const LookRule r = lookRule(Look::Film);
-    o.spin = r.spin;                                                    // J15 section 4.1.1 p. 26 (looks.h)
-    o.disc = true;
-    return o;
-}
-void paperView(Settings& s) {
-    const FilmChoices& c = filmChoices();
-    setDistance(s, c.camR);                                             // J15 Figure 13's caption p. 24
-    s.pitch = std::clamp(c.camTheta, kPitchMin, kPitchMax);             // the lab's pitch is the camera's angle from the spin axis (theta), as J15's theta_c
-    keepOutsideDisc(s);                                                 // 0.94.1
-}
+Settings shown(const Settings& s) { return s; }                         // 0.100.2: Real only (looks.h)
 constexpr double kPoleEps = 0.005;                                      // 0.99.8: stays off exact 0 and pi so sin(theta) never divides by zero
 double wrapPitch(double p, double dir) {
     p = std::fmod(p, 2 * kPi);
@@ -336,7 +323,6 @@ const ReturnFlux* discReturn(const Settings& s) {
 }
 DiscGeom discGeom(const Settings& s) {
     DiscGeom g;
-    if (s.look == Look::Film) { const LookRule r = lookRule(Look::Film); g.rIn = r.rIn; g.rOut = r.rOut; return g; }   // J15 Figure 13's caption (looks.h)
     g.rIn = discInner(s.spin); g.rOut = s.outer;
     g.height = discHeight(s);
     return g;
@@ -375,12 +361,6 @@ const HeightTable* discHeight(const Settings& s) {
 }
 void discLight(const Settings& s, double r, double g, double mu, DiscPixel& o) {
     o.fcol = 1; o.mu = mu; o.limb = 1;
-    if (s.look == Look::Film) {                                         // one temperature, no shift, the film's white balance (looks.h)
-        o.T = o.Tobs = lookRule(Look::Film).discT;
-        o.rgb = filmDiscLinear();
-        o.Y = filmDiscY();
-        return;
-    }
     discLightT(s, discPhys(s).temperature(r), g, mu, o);
 }
 void discLightT(const Settings& s, double T, double g, double mu, DiscPixel& o) {
@@ -403,7 +383,6 @@ void discLightT(const Settings& s, double T, double g, double mu, DiscPixel& o) 
 }
 // 0.84.0 (lab.h): the held camera's own shift, the disc and the stars as it sees them
 double heldCameraShift(const Settings& s, double b) {
-    if (!lookRule(s.look).shifts) return 1;                            // Film: no shifts (looks.h)
     return hoverShift(s.spin, s.dist, camTheta(s.pitch), b);            // J15 (A.16), beta = 0: (1 - b omega) / alpha at the camera (r = dist, theta = camTheta)
 }
 double spinEmissionCos(const Settings& s, double th, double chi, double g, double r) {
@@ -659,7 +638,6 @@ Readout readout(const Settings& s, bool latest) {
     r.look = s.look;
     const DiscGeom dg = discGeom(s);
     r.discEdgeIn = dg.rIn; r.discEdgeOut = dg.rOut;
-    if (s.look == Look::Film) r.filmT = lookRule(Look::Film).discT;
     return r;
 }
 

@@ -21,7 +21,7 @@
 // Its dominant wavelength (the line through the white) is kept, its saturation drops, and it reaches the white at L_white. So the shown luminance is
 // min(L_d, 1) for every colour: a brighter pixel is never shown darker, whatever its colour. (0.70.0 to 0.98.3 scaled the three channels down by the largest:
 // a hot Rayleigh-Jeans blue-white disc then stayed below half the white's luminance while cooler, dimmer parts reached the white.)
-// "Brighter or darker than automatic" (the manual exposure) multiplies a by 2^stops (photographic stops). The Film look does not use the curve.
+// "Brighter or darker than automatic" (the manual exposure) multiplies a by 2^stops (photographic stops). (0.100.2: the Film look, which did not use the curve, is gone.)
 #pragma once
 
 #include <array>

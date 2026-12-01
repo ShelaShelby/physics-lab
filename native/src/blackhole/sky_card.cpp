@@ -283,10 +283,11 @@ std::string skyCompareText(const SkyCase& c, const SkyCompare& m) {
     return b;
 }
 
+// 0.100.2: the "film" case is a far view kept as a geometry after the Film look's removal: spin 0.6, the camera at 74.1 M and 86.56 degrees from the spin
+// axis, the disc from 9.26 to 18.70 M (J15, arXiv:1502.03808v2: section 4.1.1 p. 26 and Figure 13's caption p. 24; the numbers the Film look had)
+constexpr SkyCase kFarView{"film", 0.6, 74.1, 86.56 * kPi / 180, kSkyCheckW, kSkyCheckH, kSkyCheckH / (30 * kPi / 180), 9.26, 18.70};
 const SkyCase& skyCheckCase(int k) {
-    static const FilmChoices film;
-    static const SkyCase cases[2] = {{"benchmark", 0.9, 20, 80 * kPi / 180, kSkyCheckW, kSkyCheckH, kSkyCheckH / (60 * kPi / 180), 2.32, 30},
-                                     {"film", film.spin, film.camR, film.camTheta, kSkyCheckW, kSkyCheckH, kSkyCheckH / (30 * kPi / 180), film.rIn, film.rOut}};
+    static const SkyCase cases[2] = {{"benchmark", 0.9, 20, 80 * kPi / 180, kSkyCheckW, kSkyCheckH, kSkyCheckH / (60 * kPi / 180), 2.32, 30}, kFarView};
     return cases[k == 0 ? 0 : 1];
 }
 
@@ -347,34 +348,9 @@ void skyCompareHook(render::Renderer2D& R) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
     std::printf("PLBHSKYBUILD tinyms=%.1f mathms=%.1f wholems=%.1f id=%s\n", K.buildMs(0), K.buildMs(1), K.buildMs(2), render::kerrSkyShaderId().c_str());
-    // 0.56.2 (PL_BH_SKYFULL="w,h,fov[,deg...]"): the Film's hole at a whole window's size, every pixel against traceClosed; the cameras at the given angles
-    // from the spin axis (default: the paper's 86.56 and 88, 90, 92 degrees); only this part runs
-    if (const char* full = std::getenv("PL_BH_SKYFULL")) {
-        const FilmChoices film;
-        double v[16] = {2560, 1369, 30};
-        int nv = 0;
-        for (const char* p = full; *p && nv < 16; ) {
-            char* e = nullptr;
-            v[nv++] = std::strtod(p, &e);
-            if (e == p) break;
-            p = *e == ',' ? e + 1 : e;
-        }
-        std::vector<double> ths;
-        for (int k = 3; k < nv; k++) ths.push_back(v[k]);
-        if (ths.empty()) ths = {film.camThetaDeg, 88, 90, 92};
-        const int w = static_cast<int>(v[0]), h = static_cast<int>(v[1]);
-        for (double deg : ths) {
-            char name[32];
-            std::snprintf(name, sizeof name, "film%.2f", deg);
-            const SkyCase c{name, film.spin, film.camR, deg * kPi / 180, w, h, (h / 2.0) / (v[2] * kPi / 360), film.rIn, film.rOut};
-            std::vector<float> probe;
-            R.skyProbe(skyProbeLens(c), c.w, c.h, false, &probe);
-            const SkyCompare m = skyCompare(c, probe, kSkyDirLimit, kSkyRLimit);
-            std::printf("PLBHSKYFULL fov=%g %s\n", v[2], skyCompareText(c, m).c_str());
-            std::fflush(stdout);
-        }
-        return;
-    }
+    // 0.100.2 (PL_BH_SKYREST, check_blackhole.py part skyfull): only the checks after this hook (the exposures, the camera at rest). It replaces PL_BH_SKYFULL,
+    // the Film look's hole at a whole window's size, gone with the look
+    if (std::getenv("PL_BH_SKYREST")) return;
     // 1. the elliptic functions: R_F, R_J, R_C on arguments over 12 decades, am(u | m) for m from -4 to 1 - 1e-6, F, Pi (n < 1, and n > 1 on both sides of the
     //    pole), E for amplitudes over (-pi, pi]. Errors relative to the value (am: absolute, over 1 + |u|); Pi's error relative to max(|Pi|, |F|) (near the
     //    pole Pi's own size is the log's, which the antiderivative carries exactly; its single-precision rounding is that of the terms)
@@ -422,11 +398,10 @@ void skyCompareHook(render::Renderer2D& R) {
         for (int k = 0; k < 8; k++) std::printf(" %s=%.2e", names[k], e[k]);
         std::printf("\n");
     }
-    // 2. pictures per pixel against traceClosed in double: the benchmark's case, the Film's, spin 0.99 close in, a camera in the disc's plane
+    // 2. pictures per pixel against traceClosed in double: the benchmark's case, the far view ("film"), spin 0.99 close in, a camera in the disc's plane
     {
-        const FilmChoices film;
         const SkyCase cases[] = {{"benchmark", 0.9, 20, 80 * kPi / 180, 320, 200, 200 / (90 * kPi / 180), 2.32, 30},
-                                 {"film", film.spin, film.camR, film.camTheta, 320, 200, 200 / (30 * kPi / 180), film.rIn, film.rOut},
+                                 {"film", kFarView.a, kFarView.r, kFarView.th, 320, 200, 200 / (30 * kPi / 180), kFarView.rIn, kFarView.rOut},
                                  {"top", kSpinTop, 6, 1.4, 320, 200, 200 / (120 * kPi / 180), 1.46, 30},
                                  {"plane", 0.9, 20, kPi / 2, 320, 200, 200 / (60 * kPi / 180), 2.32, 30}};
         for (const SkyCase& c : cases) {

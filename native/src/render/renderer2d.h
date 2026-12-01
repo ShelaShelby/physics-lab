@@ -355,9 +355,7 @@ public:
         int discFN = 0;
         double discFLog0 = 0, discFDl = 1;
         std::uint64_t discFVersion = 0;
-        // 0.55.3 (blackhole/looks.h): discFix[3] > 0: the disc is one colour, discFix[0..2] (linear, already over the screen's white), in place of the
-        // temperature and shift rule (the spinning hole's pass). (0.86.0: the Film look's own glow (0.55.3) and see-through disc (0.81.0) are gone, R6.)
-        float discFix[4] = {0, 0, 0, 0};
+        // (0.100.2: discFix, the Film look's one-colour disc, is gone with the look.)
         // 0.55.4 (blackhole/light.h): glareKeep > 0: the eye's glare over the finished bent picture: the disc's light (before its colour is scaled into the screen)
         // averaged over blocks of glareBlock(...) pixels, read back, glareVeil(...) makes the veil on the processor; the picture is then the disc's light x glareKeep
         // (its colour scaled into the screen when brighter), the sky behind it, and the veil (bilinear between the blocks' centres). Made when the picture is drawn
@@ -375,7 +373,7 @@ public:
         void (*glareTables)(int W, int H, double cx, double cy, double K, std::vector<float>& nearW, std::vector<float>& corr, double eye[2]) = nullptr;
         // 0.56.0: the spinning hole per pixel from the closed forms (render/shaders.h kKerrSkyFS) in place of kerr's table (kA, kB, kEdge, kTau unused; kM, kO,
         // spin, the disc's fields as for kerr). skyCam (a, r_c, cos theta_c, sin theta_c), skyMet (alpha, omega, varpi, rho), skyMet2 (Delta^(1/2), r+, r-, r+ + 1e-3):
-        // the camera, made in double by the caller (blackhole/kerr.h kerrMetric). filmRaw: the Film's one colour before the screen's white (w > 0: Film).
+        // the camera, made in double by the caller (blackhole/kerr.h kerrMetric).
         // whiteMode 0: the screen's white is `white`; 1: found by the card in the same frame (auto exposure): the brightest channel of the first disc image
         // at the points (expStep / 2 + i expStep, expStep / 2 + j expStep) of the picture in points (lab.h discLook's rule), reduced on the card, no read-back
         // in the frame's way. moving: the view is changing (the pass may be drawn at a lower resolution: frameBudgetMs, the rule in drawLens); slowMs > 0
@@ -384,13 +382,12 @@ public:
         // decision, 17 Nov 2026: every pixel always, unless the card cannot give 60 sharp pictures a second).
         bool kerrSky = false;
         float skyCam[4] = {0, 20, 0, 1}, skyMet[4] = {1, 0, 1, 1}, skyMet2[4] = {1, 2, 0, 2};
-        float filmRaw[4] = {0, 0, 0, 0};
         int whiteMode = 0;
         double expStep = 4;
         // 0.70.0 (blackhole/tone.h): tone 1: the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on each pixel's luminance, its chromaticity kept, in
-        // place of the screen's white; 0: the screen's white (the Film look, as before). The disc's light is scaled by 1 / white (k: L = k Y); toneLw: the
+        // place of the screen's white; 0: the screen's white (the sky's start-up check's probes; 0.100.2: the Film look is gone). The disc's light is scaled by 1 / white (k: L = k Y); toneLw: the
         // burn-out white in L. whiteMode 1 (the card's exposure, the same frame): k = toneKey 2^ev / the samples' log-average (delta = toneDelta x their
-        // largest Y), toneLw = k x their largest Y; Film: white = their brightest channel / 2^ev. Where the card's samples hold no light, white and toneLw
+        // largest Y), toneLw = k x their largest Y; tone 0: white = their brightest channel / 2^ev. Where the card's samples hold no light, white and toneLw
         // (the processor's, or the last good) are used.
         int tone = 0;
         double ev = 0, toneLw = 0, toneKey = 0.18, toneDelta = 1.0 / 16384;

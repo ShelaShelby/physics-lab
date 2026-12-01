@@ -1146,14 +1146,14 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.96.0: orbit.jupiter_limb in, blackhole.over_poles to All scenes by the 1.5 x refresh rule, 29 and 75; 0.95.0: blackhole.thick_spin in, blackhole.close_spin to All scenes, 29 and 74; 0.94.0: orbit.sun_surface in, blackhole.moving_gas to All scenes by the 1.5 x refresh rule, 29 and 73; 0.93.0: atom.stark_drag in, blackhole.edge_on to All scenes by the 1.5 x refresh rule, 29 and 72; 0.92.0: orbit.porkchop in, orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule, 29 and 71; 0.91.0: atom.slice_dense in, molecule.live_hot to All scenes, 30 and 70; 0.86.0: orbit.true_light_stars in place of blackhole.film_soft; 0.85.0: orbit.true_light, orbit.sun_edge, orbit.oort_region added to the Hard list; 0.84.0: 27 and 66): 29 Hard scenes first, 75 in All", app::kBenchHardScenes == 29 && app::kBenchAllScenes == 75 && int(v.size()) == 75);
+    checkTrue("benchmark lists (on purpose, 0.100.2: blackhole.film_tilt removed with the Film look, 28 and 74; 0.96.0: orbit.jupiter_limb in, blackhole.over_poles to All scenes by the 1.5 x refresh rule, 29 and 75; 0.95.0: blackhole.thick_spin in, blackhole.close_spin to All scenes, 29 and 74; 0.94.0: orbit.sun_surface in, blackhole.moving_gas to All scenes by the 1.5 x refresh rule, 29 and 73; 0.93.0: atom.stark_drag in, blackhole.edge_on to All scenes by the 1.5 x refresh rule, 29 and 72; 0.92.0: orbit.porkchop in, orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule, 29 and 71; 0.91.0: atom.slice_dense in, molecule.live_hot to All scenes, 30 and 70; 0.86.0: orbit.true_light_stars in place of blackhole.film_soft; 0.85.0: orbit.true_light, orbit.sun_edge, orbit.oort_region added to the Hard list; 0.84.0: 27 and 66): 29 Hard scenes first, 75 in All", app::kBenchHardScenes == 28 && app::kBenchAllScenes == 74 && int(v.size()) == 74);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
     // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[75] = {
+    static const char* const ids[74] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
-        "blackhole.real_move", "blackhole.film_tilt", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
+        "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
         "atom.nucleus_zoom", "atom.nucleon", "molecule.vib_density", "atom.slice_dirac_drag", "atom.jump_all", "ui.settings_open", "atom.side_all_glow", "orbit.real_fast",
         "orbit.heaviest", "atom.all_enlarged",
         "blackhole.dolly_spin", "blackhole.everything", "orbit.saturn_real_fast", "atom.emit_all", "atom.slice_dense",   // 0.96.0: blackhole.over_poles to All scenes. 0.91.0: atom.slice_dense in molecule.live_hot's place (moved to All scenes by the 1.5 x rule)
@@ -1233,8 +1233,9 @@ static void testBenchSceneNumbers() {
     // 0.87.0 (on purpose): 46 waits (response.blackhole_return, done once): 292.6 s, under the same 4.9 minutes
     // 0.92.0 (on purpose): 29 scenes (orbit.porkchop in; orbit.sun_edge and orbit.oort_region to All scenes by the owner's rule) and 47 waits (response.porkchop_grid, done once): 287.7 s
     // 0.94.0 (on purpose): 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the owner's rule) and 49 waits (response.sun_photo.network and .cache, once each): 290.9 s
+    // 0.100.2 (on purpose, the owner's decision of 30 Nov 2026): 28 scenes and 43 waits (blackhole.film_tilt, response.blackhole_look and _look_back removed with the Film look): 274.8 s
     checkTrue("benchmark run: planned within the owner's 4.9 minutes (0.85.0, raised once from 4.5; " + std::to_string(app::benchPlannedS()) + " s)", app::benchPlannedS() >= 210 && app::benchPlannedS() <= 4.9 * 60 && near(app::kBenchLimitS, 294) &&
-              app::kBenchResponseActions == 49);
+              app::kBenchResponseActions == 43);
     checkTrue("benchmark run: every scene's warm-up and counted time are 0.65 of 0.56.0's 2 s and 8 s", near(kBenchWarmupS, 1.3) && near(kBenchMeasureS, 5.2));
 }
 static void testBenchSummary() {
@@ -2505,7 +2506,7 @@ static void testRealisticDefaults() {
         rows[lab == "orbit" ? 0 : lab == "atom" ? 1 : lab == "molecule" ? 2 : 3]++;
     }
     // 0.97.0: Molecule 6 (the new Ortho and para row, "opara")
-    checkTrue("0.96.0: the list has rows for all four labs (13 Orbit, 16 Atom, 6 Molecule, 8 Black Hole)", rows[0] == 13 && rows[1] == 16 && rows[2] == 6 && rows[3] == 8);
+    checkTrue("0.96.0: the list has rows for all four labs (13 Orbit, 16 Atom, 6 Molecule, 7 Black Hole; 0.100.2: the look row gone with the Film look)", rows[0] == 13 && rows[1] == 16 && rows[2] == 6 && rows[3] == 7);
     {   // 0.97.0: the Ortho and para choice is saved only when it is In balance, and read back
         molecule::Settings st; st.spinMix = 1;
         const std::string line = molecule::saveSettings(st);

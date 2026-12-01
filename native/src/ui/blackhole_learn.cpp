@@ -127,27 +127,12 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "colour temperature. Each star is shifted as a black body at the temperature Ballesteros's (2012) formula gives for its B−V. For blue B and O stars that is "
           "well below their surface temperature (a B0 star: 16,600 K against 31,400 K, Mamajek's table after Pecaut & Mamajek 2013), so their shifted light is not exact: that needs their "
           "measured spectra. The automatic exposure follows, so the picture is not simply brighter: it is bluer, and the card says how much brighter it really is.")});
-    {   // 0.55.3: the Film look, one row per choice (blackhole/looks.h filmRows: the physics, the film's choice, the paper's reason, where in the paper)
-        std::string h = p("Controls › Look › <b>Film</b> draws the choices the makers of the film Interstellar made for its black hole, as James, von Tunzelmann, Franklin and "
-                          "Thorne (2015) state them, on the same calculated hole and the same light paths as the Real look. One row per choice:");
-        for (const blackhole::FilmRow& r : blackhole::filmRows())
-            h += "<p class=\"lrnP\"><b>" + r.physics + "</b><br>The film: " + r.choice + ".<br>Why: " + r.reason + ".<br><small>" + r.where + "</small></p>";
-        h += p("<b>The lab's own, not the film's.</b> The paper calls the film's disc \"physically thin and marginally optically thick\" (section 4.1.1). It does not "
-               "publish how much light gets through, nor the disc's texture or edges, so the Film look draws the paper's thin disc opaque, with hard edges at the "
-               "paper's radii. The lab adds only the moving gas's streaks and the clump, when they are on (see Moving gas). The film's lens flare (a soft glow) is "
-               "not drawn: it is the measured blur of the IMAX lenses, which is not published (section 4.3.1).") +
-             p("<b>Not in the app:</b> the artists' textures (fractal noise in the close-ups), the film's volume disc (built in Houdini, about 17 million voxels), the "
-               "real lens flare (the measured blur of the IMAX lenses) and the film's colour grading are not published (James et al. 2015, appendix A.6 and section "
-               "4.3.1). The paper gives no mass for the film's black hole.") +
-             p("<b>The Real look is still a model</b>, not a photograph: the standard thin disc, with every shift it calculates. A real disc would be blinding; Glare "
-               "draws the veil an average eye would see.");
-        v.push_back({"film", "🎬 What the film changed", h});
-    }
+    // (0.100.2: the guide's Film section is gone with the Film look)
     v.push_back({"moving", "⏱️ Moving gas",
         p("With the disc on, the gas moves (Controls › Gas disc: <b>Streaks and clump</b> Off or On, then <b>Pause</b> and the rate; the rest under More settings › Moving gas). "
           "Each ring goes round at its true speed, Ω = 1 / (r^3/2 + a) in the hole's units (Bardeen, Press and Teukolsky 1972): near the hole more than half "
           "the speed of light. One turn of the innermost gas takes about half an hour round Sagittarius A*, about a month round M87* and a few thousandths "
-          "of a second round a hole of 10 Suns; the rate sets how fast the film runs, from real time to much faster or slower.") +
+          "of a second round a hole of 10 Suns; the rate sets how fast the picture runs, from real time to much faster or slower.") +
         p("<b>What is real.</b> The speeds; the clocks drawn on the picture: far away (the hole's own time), on the clump (a clock riding with the gas runs slow, "
           "by α (1 − V²)^1/2, Cunningham 1975) and yours when it differs by more than 1 %; the bending of the light and its shifts of colour and brightness; the "
           "time the light takes to reach you, worked out exactly for every pixel (Gralla and Lupsasca 2020): each part of the picture shows the gas as it was when "
@@ -162,8 +147,7 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "turbulence makes long thin filaments, tilted about 15° from the orbit and trailing (Guan et al. 2009), about 25° long (Schnittman, Krolik and Hawley 2006) "
           "and 0.18 of that across (Guan et al.); the lab draws them as a random field with that shape (Lee and Gammie 2021), renewed every 0.3 of an orbit "
           "(Schnittman et al.). Where each streak is, is drawn at random; their strength is set so that the ring from 6 to 10 GM/c² flickers by the 43.8 % of "
-          "Schnittman et al.'s Table 2. In the Film look both are added by the lab: the film's own disc texture is not published and James et al. 2015 does not "
-          "say how it moved.") +
+          "Schnittman et al.'s Table 2.") +
         p("<b>The disc's thickness</b> (Real). The disc is drawn at its true thickness at every spin: its surface sits at the height h where the pressure "
           "of its own light (near the hole) and of its gas (far out) holds it up against the hole's pull, from the vertical balance of Zhu et al. 2012 (their "
           "appendix B, one zone in height). At a tenth of the Eddington limit it is at most about 1.5 % of its radius thick, near 20 GM/c²: the bright disc of a feeding "

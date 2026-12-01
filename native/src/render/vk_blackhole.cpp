@@ -84,7 +84,8 @@ Variants variantsOf(int p) {
     case VkBlackHole::pKerr: set(0, {kRgba8, kF32, kF32}); if (std::getenv("PL_BH_COMPARE")) set(1, {kF32}); break;   // (1: the tests' float outputs only)
     case VkBlackHole::pSky: set(0, {kRgba8, kF32, kF32, kR8}); set(1, {kF32}); break;   // (1: the exposure's samples, the probe)
     case VkBlackHole::pSkyTiny: case VkBlackHole::pSkyMath: case VkBlackHole::pMaxDown: case VkBlackHole::pExpSum:
-    case VkBlackHole::pGlareDown: case VkBlackHole::pGlareLevel: case VkBlackHole::pGlareSum: set(1, {kF32}); break;
+    case VkBlackHole::pGlareDown: case VkBlackHole::pGlareSum: set(1, {kF32}); break;
+    case VkBlackHole::pGlareLevel: set(0, {kF32, kF32, kF32, kF32}); break;   // 0.100.2: E, D, M1, M2 in one pass
     case VkBlackHole::pGlareAdd: set(0, {kRgba8}); break;
     default: set(0, {kRgba8}); set(1, {kF32}); set(2, {kR8}); break;               // pCopy: the low layers stretched over the picture's own
     }
@@ -150,6 +151,11 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
             qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
             qi.queryCount = 8;
             if (!x.check(vkCreateQueryPool(dev_, &qi, nullptr, &queries_), "vkCreateQueryPool (the sky's times)")) { queries_ = VK_NULL_HANDLE; timestamps_ = false; }
+            if (const char* e = std::getenv("PL_BH_PASSTIME"); e && timestamps_) {   // 0.100.2: the per-pass breakdown (vk_blackhole.h passQ_)
+                passEvery_ = std::max(1, std::atoi(e));
+                qi.queryCount = 4 * kPassN;
+                if (!x.check(vkCreateQueryPool(dev_, &qi, nullptr, &passQ_), "vkCreateQueryPool (the passes' times)")) { passQ_ = VK_NULL_HANDLE; passEvery_ = 0; }
+            }
         }
         char b[200];
         std::snprintf(b, sizeof b, "the sky pass's time on the card: %s (timestampValidBits %u, timestampPeriod %.3g ns)", timestamps_ ? "timestamp queries" : "none, this queue has no timestamps",
@@ -235,6 +241,8 @@ void VkBlackHole::destroy() {
     if (vs_) vkDestroyShaderModule(dev_, vs_, nullptr);
     for (VkSampler q : {nearest_, linear_}) if (q) vkDestroySampler(dev_, q, nullptr);
     if (queries_) vkDestroyQueryPool(dev_, queries_, nullptr);
+    if (passQ_) vkDestroyQueryPool(dev_, passQ_, nullptr);
+    passQ_ = VK_NULL_HANDLE;
     if (cache_) vkDestroyPipelineCache(dev_, cache_, nullptr);
     vs_ = VK_NULL_HANDLE; nearest_ = linear_ = VK_NULL_HANDLE; queries_ = VK_NULL_HANDLE; cache_ = VK_NULL_HANDLE;
     c_->collect();
@@ -814,7 +822,6 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     toneUniforms(u, L);
     const int dn[3] = {L.discFN, L.discC, 0};
     u.i("uDN", dn, 3);
-    u.f("uDFix", L.discFix, 4);
     u.f("uFido", L.fido, 2);                                         // 0.84.0
     u.f("uDL", L.discLight, 4); u.f("uLimb", L.limb, 4, 11);                                      // 0.87.0: the disc's real light; the camera for each ray's Carter constant (R10)
     u.f("uCam", L.skyCam, 4);
@@ -862,7 +869,6 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     u.f("uLP", L.lp, 4);
     const int dn[3] = {L.discFN, L.discC, 0};
     u.i("uDN", dn, 3);
-    u.f("uDFix", L.filmRaw, 4);
     i1("uGasFoot", L.gasNoFoot ? 0 : 1);
     const bool cardWhite = L.whiteMode == 1 && disc && !sum_.empty() && mode == 0;
     i1("uWhiteMode", cardWhite ? 1 : 0);
@@ -1018,6 +1024,7 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
         exposure(cb, L, [&](int nx, int ny) { skyPass(cb, L, fbW, fbH, 0, 0, 1, 10, false, 1, 0, 0, nx, ny); });
         skyStats_.expMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - e0).count();
     }
+    passStamp(cb, 1);
     double scale = 1;
     if (L.moving && L.lowRes && linearFloat_) {                       // (a card that cannot filter float pictures: every pixel always)
         const double full = L.slowMs > 0 ? L.slowMs : skyStats_.fullMs;
@@ -1053,6 +1060,7 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
         }
         skyStats_.lowDraws++;
     }
+    passStamp(cb, 2);
     if (timed) {
         if (timestamps_) vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, static_cast<std::uint32_t>(2 * slot + 1));
         qScale_[slot] = scale;
@@ -1134,20 +1142,17 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
         common(u, g);
         const int nc[2] = {c ? c->nx : 0, c ? c->ny : 0};
         u.i("uNc", nc, 2);
-        Tex* out[4] = {&g.E, &g.D, &g.M1, &g.M2};
-        for (int w = 0; w < 4; w++) {
-            u.i("uWhat", &w, 1);
-            Tex& src = c ? c->E : glareSrc_;
-            read(src);
-            if (c) { read(c->D); read(c->M1); read(c->M2); }
-            if (w >= 2) read(g.D);
-            begin(cb, {out[w]}, 0, 0, g.nx, g.ny, false);
-            draw(cb, pGlareLevel, 1, {{"uSrc", src.view, nearest_}, {"uCD", c ? c->D.view : VK_NULL_HANDLE, nearest_}, {"uCM1", c ? c->M1.view : VK_NULL_HANDLE, nearest_},
-                                      {"uCM2", c ? c->M2.view : VK_NULL_HANDLE, nearest_}, {"uOwnD", w >= 2 ? g.D.view : VK_NULL_HANDLE, nearest_}}, 0, 0, g.nx, g.ny);
-            end(cb);
-        }
+        Tex& src = c ? c->E : glareSrc_;                               // 0.100.2: the four textures in one pass (kGlareLevelPart)
+        read(src);
+        if (c) { read(c->D); read(c->M1); read(c->M2); }
+        begin(cb, {&g.E, &g.D, &g.M1, &g.M2}, 0, 0, g.nx, g.ny, false);
+        draw(cb, pGlareLevel, 0, {{"uSrc", src.view, nearest_}, {"uCD", c ? c->D.view : VK_NULL_HANDLE, nearest_}, {"uCM1", c ? c->M1.view : VK_NULL_HANDLE, nearest_},
+                                  {"uCM2", c ? c->M2.view : VK_NULL_HANDLE, nearest_}}, 0, 0, g.nx, g.ny);
+        end(cb);
     }
+    passStamp(cb, 4);
     for (int l = top; l >= 0; l--) {                                    // the veil, top level first
+        if (l == 0) passStamp(cb, 5);
         GlareLevel& g = gL_[static_cast<std::size_t>(l)];
         GlareLevel* pa = l < top ? &gL_[static_cast<std::size_t>(l + 1)] : nullptr;
         VkUniforms& u = prog_[pGlareSum].u;
@@ -1162,6 +1167,7 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
              0, 0, g.S.w, g.S.h);
         end(cb);
     }
+    passStamp(cb, 6);
     glareNx_ = j.nx; glareNy_ = j.ny; glareB_ = j.b;
     veilCard_ = true;
     return true;
@@ -1257,6 +1263,7 @@ void VkBlackHole::glarePump() {
         VkCommandBuffer cb = c_->cmd();
         if (cb) {
             glareDown(cb, job_.fbW, job_.fbH, job_.b, job_.nx, job_.ny);
+            passStamp(cb, 3);
             if (glareOnCard(cb, job_)) {                                // 0.85.5: the veil on the card, in this batch
                 glareStats_.b = job_.b; glareStats_.nx = job_.nx; glareStats_.ny = job_.ny; glareStats_.readMs = 0; glareStats_.veilMs = 0;
                 glareStats_.spread = glareStats_.laid = 0; glareStats_.made++;
@@ -1367,6 +1374,12 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     // gas changes the veil little) while the newest one's is made, and a veil that comes back is shown though newer pictures came meanwhile
     bool gasOnly = false;
     if (!same && lensValid_ && L.gas && last_.gas) { LensSky Lg = L; Lg.gasVer = last_.gasVer; gasOnly = Renderer2D::lensSameView(last_, Lg, ksky, skyDrawn_, ptW, lastPtW_); }
+    passRead();
+    if (!same && passQ_ && passSlot_ < 0 && passHead_ - passTail_ < 4) {   // 0.100.2: this picture's passes timed
+        passSlot_ = passHead_ % 4; passMark_ = 0;
+        vkCmdResetQueryPool(cb, passQ_, static_cast<std::uint32_t>(kPassN * passSlot_), kPassN);
+        passStamp(cb, 0);
+    }
     if (!same) {
         if (ksky) skyPicture(cb, L, fbW, fbH, glareOn);
         else {
@@ -1401,6 +1414,54 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     Tex& pic = pictureView_ == out_.view && out_.img ? out_ : lensTex_;
     use(cb, pic, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (maskValid_) use(cb, mask_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    if (passSlot_ >= 0) {                                              // (0.100.2: the last mark after the glare's add)
+        passStamp(cb, kPassN - 1);
+        passTicket_[passSlot_] = c_->pending();
+        passHead_++; passSlot_ = -1;
+    }
+}
+
+// 0.100.2 (PL_BH_PASSTIME): marks passMark_..mark of the picture being timed. The marks: 0 start, 1 after the exposure, 2 after the sky pass, 3 after
+// glareDown, 4 after the glare's levels, 5 after the coarse levels' sums, 6 after level 0's sum, 7 after the glare's add (and the rest of lens)
+void VkBlackHole::passStamp(VkCommandBuffer cb, int mark) {
+    if (passSlot_ < 0 || !cb) return;
+    for (; passMark_ <= mark && passMark_ < kPassN; passMark_++)
+        vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, passQ_, static_cast<std::uint32_t>(kPassN * passSlot_ + passMark_));
+}
+
+void VkBlackHole::passRead() {
+    static const char* const name[kPassN - 1] = {"exposure", "sky", "glareDown", "glareLevel", "glareSumCoarse", "glareSum0", "glareAdd"};
+    while (passTail_ < passHead_) {
+        const int t = passTail_ % 4;
+        if (!c_->done(passTicket_[t])) break;
+        std::uint64_t r[2 * kPassN] = {};
+        const VkResult res = vkGetQueryPoolResults(dev_, passQ_, static_cast<std::uint32_t>(kPassN * t), kPassN, sizeof r, r, 2 * sizeof(std::uint64_t),
+                                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        passTail_++;
+        if (res != VK_SUCCESS) continue;
+        bool all = true;
+        for (int k = 0; k < kPassN; k++) all = all && r[2 * k + 1] != 0;
+        if (!all) continue;
+        for (int k = 1; k < kPassN; k++) {
+            const std::uint64_t a = r[2 * k - 2] & tsMask_, b = r[2 * k] & tsMask_;
+            passMs_[k - 1].push_back(b > a ? static_cast<double>(b - a) * tsPeriodNs_ / 1e6 : 0.0);
+        }
+        {   const std::uint64_t a = r[0] & tsMask_, b = r[2 * kPassN - 2] & tsMask_;
+            passMs_[kPassN - 1].push_back(b > a ? static_cast<double>(b - a) * tsPeriodNs_ / 1e6 : 0.0); }
+        if (static_cast<int>(passMs_[0].size()) >= passEvery_) {
+            std::string line = "PLBHPASS n=" + std::to_string(passMs_[0].size());
+            for (int k = 0; k < kPassN; k++) {
+                std::vector<double>& v = passMs_[k];
+                std::sort(v.begin(), v.end());
+                char b[64];
+                std::snprintf(b, sizeof b, " %s=%.3f", k < kPassN - 1 ? name[k] : "lens", v[v.size() / 2]);
+                line += b;
+                v.clear();
+            }
+            std::printf("%s\n", line.c_str());
+            std::fflush(stdout);
+        }
+    }
 }
 
 // 0.56.0's skyProbe (the start-up check, the tests): its uMode 1..4 outputs side by side, the light check (uMode 11) above them; the probe's own picture

@@ -69,8 +69,7 @@ struct Settings {
     double expEV = 0;                      // 0.70.0: your choice, in photographic stops brighter (+) or darker (-) than automatic (tone.h kEvMin..kEvMax); back to 0
                                            // when the preset, the look or the disc changes. (Until 0.69: an absolute screen's white, kept across presets.)
     double spin = 0;                       // 0.55.2: a / M, 0 .. kSpinTop (spin_sky.h); 0 is exactly the non-spinning hole of 0.55.1 (its closed forms)
-    Look look = Look::Real;                // 0.55.3 (looks.h): Real (the dot) or Film. Film draws with the film's spin and disc (shown(), below); the user's own spin,
-                                           // disc, feeding rate and outer edge stay as they were and come back with Real
+    Look look = Look::Real;                // 0.55.3 (looks.h). 0.100.2: Real is the only look (the Film look was removed)
     // 0.55.4 (light.h), only while the disc is on and the look is Real: the sky beside the disc on the disc's own exposure (trueSky; off: Shown, today's
     // picture) and the eye's glare (on by default; off: 0.55.3's picture)
     bool trueSky = false;
@@ -78,7 +77,7 @@ struct Settings {
     // 0.58.0, Real only: "Light": What an eye sees (false, the default: the visible light by the CIE observer) or All light (true: each point's brightness the
     // total light of all wavelengths, disc.h allLightLinear; its colour the eye's). All light is not an eye's picture: no glare, the sky beside the disc as Shown.
     bool allLight = false;
-    // 0.72.0 (gas.h; PLAN_MOVINGGAS.md; owner's choice of 17 Nov 2026: Real and Film both): the moving gas, while the disc is drawn. gasMoving off: 0.71's still
+    // 0.72.0 (gas.h; PLAN_MOVINGGAS.md; owner's choice of 17 Nov 2026): the moving gas, while the disc is drawn. gasMoving off: 0.71's still
     // disc. gasRun: Pause / play. gasRate: seconds of the far clock per second on the screen (1: real time); gasRateAuto: set so that one turn of the innermost
     // gas takes kGasAutoSeconds on the screen at the hole shown (the start; any choice of the rate ends it, a preset starts it again). gasClump, gasPattern:
     // the clump (BL06) and the disc's streaks (0.79.0, gas.h; 0.72-0.78: SKH06 patches), both labelled models; gasClumpR: the clump's orbit (GM/c^2, at least the disc's inner edge)
@@ -106,15 +105,13 @@ double sliderToGasRate(double t);
 double gasClumpRadius(const Settings& s);  // gasClumpR, at least the shown disc's inner edge and at most its outer
 bool gasOn(const Settings& s);             // the moving gas is drawn: the shown disc on, bending on, gasMoving, the clump or the patches
 void gasTick(const Settings& s, double dt, double& T);   // T (GM/c^3) on by dt seconds of the screen at gasRateOf while gasOn and gasRun
-// 0.55.3, the looks (looks.h). shown: the settings the picture and the readout use: s itself for Real; for Film the film's spin and the disc on (J15, looks.h).
-// paperView: the camera where J15's Figure 13 has it (74.1 M, theta 1.511 rad from the spin axis; the turn round the axis and the field of view stay).
+// 0.55.3, the look (looks.h). shown: the settings the picture and the readout use (0.100.2: s itself, Real is the only look).
 void setLook(Settings& s, Look l);
 Settings shown(const Settings& s);
 // 0.55.4: whether the true exposure and the eye's glare are drawn: Real, the disc on and bending on (the true sky also needs our sky)
 bool trueSkyOn(const Settings& s);
 bool glareOn(const Settings& s);
 bool allLightOn(const Settings& s);        // 0.58.0: Real, the disc on and allLight
-void paperView(Settings& s);
 void setDistance(Settings& s, double dist);
 void setFov(Settings& s, double fovDeg);
 double camTheta(double pitch);                             // 0.99.8: Boyer-Lindquist theta in (0, pi) for any wrapped 360-degree camera pitch
@@ -166,14 +163,13 @@ double sliderToFeed(double t);
 double outerToSlider(double r);
 double sliderToOuter(double t);
 
-// 0.55.1: the disc's numbers for a picture (from disc.h): the physical disc of these settings and its edges (0.55.2: at the settings' spin, the gas orbiting with it;
-// 0.55.3: in the Film look the film's edges, looks.h)
+// 0.55.1: the disc's numbers for a picture (from disc.h): the physical disc of these settings and its edges (0.55.2: at the settings' spin, the gas orbiting with it)
 DiscPhys discPhys(const Settings& s);
 // 0.87.0 R11: the returning flux the disc is drawn with (returning.h): the Real look, the rule on and the spin's table made (else null: none yet)
 const ReturnFlux* discReturn(const Settings& s);
 DiscGeom discGeom(const Settings& s);
-// 0.55.3: the light of the disc at r for a ray with shift g, by the look's rule (looks.h lookRule): Real: the thin disc's T(r) seen at g T (Riazuelo (53)),
-// true colour; Film: one temperature, no shift, white-balanced (filmDiscLinear). T, Tobs, rgb, Y of a DiscPixel (hit untouched).
+// 0.55.3: the light of the disc at r for a ray with shift g, Real: the thin disc's T(r) seen at g T (Riazuelo (53)),
+// true colour. T, Tobs, rgb, Y of a DiscPixel (hit untouched).
 
 // the disc's axis on the view frame (right, up, towards the camera) of a view with these yaw and pitch: the sky frame's z, (0, -sin pitch, cos pitch)
 Vec3 discAxisView(const HoleView& v);
@@ -186,7 +182,7 @@ DiscPixel discPixelG(const DiscTable& t, const Settings& s, const DiscGeom& g, c
 // 0.79.0: the disc's thickness table (disc.h heightTable) for these settings: where discThickDrawn; null otherwise. Kept for the last 64 discs.
 const HeightTable* discHeight(const Settings& s);
 // 0.86.0: the disc is drawn at its calculated thickness: the Real look (0.95.0: at every spin, kerr_closed.h "THE DISC'S SURFACE"; 0.86.0 to 0.94: spin 0
-// only). Film: in its plane (J15's thin disc).
+// only).
 bool discThickDrawn(const Settings& s);
 // 0.86.0: the words that say which shape the disc is drawn with, so they follow the picture (tests/test_blackhole.cpp testDiscWords):
 //   discShapeWords: the disc's shape in "What is real in this picture" (Real look); discEdgeOnWords: the caption when the camera is exactly in the disc's plane;
@@ -194,8 +190,8 @@ bool discThickDrawn(const Settings& s);
 std::string discShapeWords(const Settings& s);
 std::string discEdgeOnWords(const Settings& s);
 std::string discThicknessWords(const Settings& s);
-// 0.55.3: the light of the disc at r for a ray with shift g, by the look's rule (looks.h lookRule): Real: the thin disc's T(r) seen at g T (Riazuelo (53)),
-// true colour; Film: one temperature, no shift, white-balanced (filmDiscLinear). Sets T, Tobs, rgb and Y (the hit is left as it is).
+// 0.55.3: the light of the disc at r for a ray with shift g, Real: the thin disc's T(r) seen at g T (Riazuelo (53)),
+// true colour. Sets T, Tobs, rgb and Y (the hit is left as it is).
 // 0.87.0 (disc.h, THE DISC'S REAL LIGHT): Real: T(r) includes the returning light (R11), the colour is f^-4 of a black body at g f T (R9: Tobs = g f T, the
 // colour temperature seen; T stays the effective temperature), times the limb-darkening factor at mu (R10). mu: the cosine of the angle from the disc's
 // normal at which the gas sends this ray, in the gas's own frame (disc.h emissionCos); mu < 0: no direction (numbers that are not a pixel's): factor 1.
@@ -206,8 +202,8 @@ void discLightT(const Settings& s, double T, double g, double mu, DiscPixel& o);
 // 0.84.0: THE CAMERA'S OWN SHIFT, drawn. The lab's camera is held at a fixed distance (not falling, not orbiting). Without spin it is a static observer;
 // round a spinning hole it is a FIDO (J15 (A.3)): held at this distance and carried round by the turning space at the rate omega. A ray with axial angular
 // momentum b per unit energy (p_t = -1) reaches it at f_c/f' = (1 - b omega) / alpha over the frequency sent at rest far away (J15 (A.16) with beta = 0;
-// kerr.h hoverShift). At spin 0 that is (1 - 2M/r)^(-1/2) for every ray; with spin it changes across the picture with each ray's b. Real only: Film is 1
-// (J15 draws no colour or brightness shifts, looks.h). Exact for that camera.
+// kerr.h hoverShift). At spin 0 that is (1 - 2M/r)^(-1/2) for every ray; with spin it changes across the picture with each ray's b.
+// Exact for that camera.
 double heldCameraShift(const Settings& s, double b);
 // the disc's light as the camera sees it: discLight at g x heldCameraShift(s, b), g against far away (Riazuelo (53): the colour temperature g f T; a black
 // body stays a black body, so its whole light goes up by f^4 and the eye's light as the black body's at that temperature, R19 (52))
@@ -231,7 +227,7 @@ inline bool imageSeen(double mag, double dmag) { return mag + dmag <= kImageMagL
 // (0.58.0: in All light (allLightOn) both are the total light against the Sun's surface's total light, disc.h bolometricVsSun)
 // 0.70.0: logAvg, Reinhard et al.'s log-average of the samples' Y (tone.h, delta = kToneDelta x brightY); k and lw: Real's exposure (L = k Y, the burn-out white
 // lw = k brightY; tone.h toneExposure at exposureStops). white: the screen's white in units of the Sun's surface for the faint light, which the curve shows
-// linearly (Real: 1 / k, the stars' true exposure, light.h; Film: brightMax over 2^stops, as until 0.69 with automatic).
+// linearly (1 / k, the stars' true exposure, light.h).
 struct DiscLook { double brightY = 0, brightMax = 0, white = 1; bool any = false; double logAvg = 0, k = 0, lw = 0; };
 DiscLook discLook(const DiscTable& t, const Settings& s, const HoleView& v, double W, double H, int step = 4);   // (the light from disc.h's tables: *Fast)
 // white, k and lw of L from its brightY, brightMax and logAvg (the card's read-back too); false: nothing to expose by (L keeps white, k and lw)
@@ -271,9 +267,9 @@ struct Readout {
     // a real hole's shadow seen from Earth at this spin, the spin axis at the camera's latitude to the line of sight: GLb's critical curve (55) across and up-down
     // (in GM/c^2) times the preset's GM/c^2 over its distance, in microarcseconds
     double earthWideMuas = 0, earthHighMuas = 0;
-    // 0.55.3: the look; the disc's drawn edges (Real: rIn and rOut above; Film: the paper's) and, for Film, its one temperature
+    // 0.55.3: the look; the disc's drawn edges (rIn and rOut above)
     Look look = Look::Real;
-    double discEdgeIn = 0, discEdgeOut = 0, filmT = 0;
+    double discEdgeIn = 0, discEdgeOut = 0;
 };
 // latest (0.67.0; the panels): a spinning hole's shadow size from a worker (the last finished one, a few frames behind while spin, distance or tilt move;
 // the same numbers once it has caught up); false: worked out at once (the tests, the Data panel)

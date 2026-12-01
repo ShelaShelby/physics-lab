@@ -109,22 +109,6 @@ std::string stopsText(double v) {                                      // 0.70.0
 }
 std::string timesText(double v) { if (v > 0 && v < 1e-3) return powText(v); return v >= 100 ? fmt::commas(std::round(v)) : sig(v, v >= 1 ? 3 : 2); }
 
-// 0.55.3: the Film look's labels, each from the module (blackhole/looks.h: James et al. 2015 and the place of each choice); the UI holds no number of its own
-std::string filmSpinText() { return sig(blackhole::filmChoices().spin, 2) + ", the spin the film drew: its story needs nearly 1, slowed so the picture would not confuse (James et al. 2015, section 4.1.1)"; }
-std::string filmDiscText() {
-    const blackhole::FilmChoices& c = blackhole::filmChoices();
-    return fmt::commas(c.discT) + " K all over (one temperature), thin, not feeding; from " + sig(c.rIn, 3) + " to " + sig(c.rOut, 4) + " GM/c², the edges of the paper's disc figure (Figure 13)";
-}
-const char* kFilmShifts = "None: no colour shift and no brightness shift from the gas's speed and gravity, and none from your own place (the film's choice, Figure 15a)";
-std::string filmColourText() { return "The paper's white balance: a " + fmt::commas(blackhole::filmChoices().whiteT) + " K black body drawn white (appendix A.6), by the app's CIE 1931 eye in place of the film stock's colours"; }
-// 0.86.0 (PLAN_REVIEW.md R6): Film shows only the paper's choices: the lab's own glow (0.55.3) and its soft, see-through disc (0.81.0) are gone
-const char* kFilmGlow = "Not drawn: the film's lens flare is the measured blur of the IMAX lenses, which is not published (James et al. 2015, section 4.3.1)";
-const char* kFilmHonest = "A copy of the film's stated choices, not of its pictures: the artists' textures, the film's Houdini volume disc, the real lens flare and the film's colour grading are not published and are not here.";
-// what the lab adds to the film's disc, labelled as its own (0.86.0: only the moving gas; until 0.85 also soft edges, a see-through disc and a glow)
-std::string filmOwnText() {
-    return "The lab's own, not the film's: only the moving gas's streaks and clump, when they are on (Moving gas). The disc is opaque with hard edges: the paper "
-           "publishes no texture, density or edge profile for it";
-}
 const char* kRealCaption = "A calculated model: the standard thin disc. Real for quasars and for small black holes feeding from a star. A real disc is blinding: Glare draws the veil an average eye would see. "
                            "The picture uses a camera's response curve (Reinhard et al. 2002), our display choice; the colours and the light's ratios are the physics.";
 // 0.55.4 (blackhole/light.h): the two controls of real light, and their honest limits
@@ -152,7 +136,7 @@ bool typedNumber(const char* id, char* buf, std::size_t n, const char* hint, flo
 
 ChipInfo blackholeChip(const AppState& app) {
     ChipInfo c;
-    const blackhole::Settings v = blackhole::shown(app.blackhole);         // 0.55.3: what the picture draws (the Film look's spin and disc)
+    const blackhole::Settings v = blackhole::shown(app.blackhole);         // 0.55.3: what the picture draws
     const blackhole::Readout r = blackhole::readout(v, true);
     c.title = "Black hole  ·  " + (r.hasPreset ? r.presetName : massText(r.massSun));
     const std::string spin = v.spin > 0 ? "spin " + sig(v.spin, 3) : std::string("no spin");
@@ -160,8 +144,6 @@ ChipInfo blackholeChip(const AppState& app) {
     if (v.disc && v.bend)
         c.sub = r.realPreset ? std::string(kWhatIf) : "A calculated model: " + spin + "; the standard thin disc, real for quasars and small black holes feeding from a star; dimmed" +
                 (blackhole::allLightOn(v) ? ", all light (not an eye's picture)" : "") + (blackhole::glareOn(v) ? ", an average eye's glare" : "") + (blackhole::trueSkyOn(v) ? "  ·  the stars at their true brightness beside it" : "  ·  our sky, seen from Earth");
-    if (v.look == blackhole::Look::Film)
-        c.sub = "The film's choices (James et al. 2015): " + spin + ", one temperature, no shifts; our own soft edges, see-through disc, streaks and glow  ·  a copy of stated choices, not of the film's pictures";
     c.play = false;
     auditNote("bhchip " + c.sub);
     return c;
@@ -174,11 +156,9 @@ std::string blackholeSubject(const AppState& app) {
 
 void blackholeCard(AppState& app, Panel& p) {
     const blackhole::Settings sv = blackhole::shown(app.blackhole);
-    const bool film = sv.look == blackhole::Look::Film;
     const blackhole::Readout r = blackhole::readout(sv, true);
     pStat(p, "Mass", massText(r.massSun) + (r.realPreset ? " (measured)" : r.hasPreset ? " (the model's)" : " (your choice)"));
-    if (film) pStat(p, "Spin", sig(r.spin, 3) + " of the largest possible (the film's, Film look)");
-    else if (r.spin > 0) pStat(p, "Spin", sig(r.spin, 3) + " of the largest possible (your choice; not measured for any real hole here)");
+    if (r.spin > 0) pStat(p, "Spin", sig(r.spin, 3) + " of the largest possible (your choice; not measured for any real hole here)");
     pStat(p, "Horizon radius", sig(r.horizonM, 3) + " GM/c²  ·  " + kmText(r.horizonKm) + "  ·  " + auText(r.horizonAU));
     pStat(p, "Your distance", distText(r.dist) + "  ·  " + kmText(r.distKm) + "  ·  " + auText(r.distAU));
     char b[200];
@@ -191,19 +171,15 @@ void blackholeCard(AppState& app, Panel& p) {
     }
     std::snprintf(b, sizeof b, "%.4g × the rate of a clock far away", r.clockRate);
     pStat(p, "Your clock", b);
-    if (sv.look == blackhole::Look::Film) std::snprintf(b, sizeof b, "%.4g × bluer, %.4g × brighter (Film does not draw it)", r.blueshift, r.brightening);
-    else if (r.spin > 0) std::snprintf(b, sizeof b, "%.4g × bluer, %.4g × brighter straight ahead; drawn ray by ray (light coming round with the turning space less, against it more)", r.blueshift, r.brightening);
+    if (r.spin > 0) std::snprintf(b, sizeof b, "%.4g × bluer, %.4g × brighter straight ahead; drawn ray by ray (light coming round with the turning space less, against it more)", r.blueshift, r.brightening);
     else std::snprintf(b, sizeof b, "%.4g × bluer, %.4g × brighter, drawn (the same for all light)", r.blueshift, r.brightening);   // 0.84.0: drawn (until 0.83.0 "not drawn")
     pStat(p, "Starlight reaching you", b);
     if (r.spin == 0 && r.dist < r.photonOrbitM) pCaption(p, "You are inside the photon orbit (" + sig(r.photonOrbitM, 2) + " GM/c²): the shadow covers more than half your sky.");
     if (r.spin > 0 && r.skyShare > 0.5) pCaption(p, "The shadow covers more than half your sky.");
     if (r.disc) {                                                           // 0.55.1: the disc's numbers (blackhole/lab.h readout, the view's discLook)
         const blackhole::DiscLook& L = app.blackholeView.stats().look;
-        if (r.realPreset && !film) pCaption(p, kWhatIf, false);
-        if (film) {                                                         // 0.55.3: the film's disc (blackhole/looks.h)
-            pStat(p, "The film's disc", filmDiscText());
-            pStat(p, "Shifts", kFilmShifts);
-        } else {
+        if (r.realPreset) pCaption(p, kWhatIf, false);
+        {
             pStat(p, "Disc's inner edge", sig(r.rIn, 3) + " GM/c²  ·  " + kmText(r.rInKm) + " (nothing shines inside it)");
             pStat(p, "Light from the infalling gas", sig(100 * r.efficiency, 3) + " % of its mass (the rest falls in)");
             pStat(p, "Hottest ring", tempText(r.tHot) + " at " + sig(r.rHot, 3) + " GM/c²  ·  " + kmText(r.rHotKm));
@@ -220,7 +196,7 @@ void blackholeCard(AppState& app, Panel& p) {
         else if (L.any) {
             pStat(p, "Brightest part", timesText(L.brightY) + (blackhole::allLightOn(sv) ? " × the Sun's surface in all light (all wavelengths)" : " × the Sun's surface in visible light"));
             const std::string how = app.blackhole.expAuto ? " (automatic)" : " (your choice: " + stopsText(app.blackhole.expEV) + ")";
-            if (sv.look == blackhole::Look::Real && L.k > 0)                // 0.70.0: the camera curve (blackhole/tone.h): what middle grey stands for
+            if (L.k > 0)                // 0.70.0: the camera curve (blackhole/tone.h): what middle grey stands for
                 pStat(p, "Exposure", std::string("middle grey = ") + timesText(blackhole::kToneKey / L.k) + " × the Sun's surface" + how);
             else pStat(p, "Exposure", std::string("screen white = ") + timesText(L.white) + " × the Sun's surface" + how);
         } else pCaption(p, "The disc is out of the picture from here.");
@@ -240,8 +216,8 @@ void blackholeCard(AppState& app, Panel& p) {
             auditNote(gq);
         }
         char d[320];
-        std::snprintf(d, sizeof d, "bhdisc on=1 feed=%.6g outer=%.6g rin=%.6g thot=%.6g rhot=%.6g bright=%.6g white=%.6g any=%d auto=%d edgein=%.6g edgeout=%.6g filmt=%.6g ret=%.9g rhot9=%.9g fcol=%.9g",
-                      r.feed, r.rOut, r.rIn, r.tHot, r.rHot, L.brightY, L.white, L.any ? 1 : 0, app.blackhole.expAuto ? 1 : 0, r.discEdgeIn, r.discEdgeOut, r.filmT,
+        std::snprintf(d, sizeof d, "bhdisc on=1 feed=%.6g outer=%.6g rin=%.6g thot=%.6g rhot=%.6g bright=%.6g white=%.6g any=%d auto=%d edgein=%.6g edgeout=%.6g ret=%.9g rhot9=%.9g fcol=%.9g",
+                      r.feed, r.rOut, r.rIn, r.tHot, r.rHot, L.brightY, L.white, L.any ? 1 : 0, app.blackhole.expAuto ? 1 : 0, r.discEdgeIn, r.discEdgeOut,
                       r.retShare, r.rHot, r.fcolHot);   // (0.89.0: the returning share and the colour correction at the hottest ring, as the card says them)
         auditNote(d);
     } else auditNote("bhdisc on=0");
@@ -328,13 +304,12 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
 }
 
 // 0.71.0 (DECISIONS 21 Nov 2026: one short panel, the rest under one More settings): the short panel holds the controls people use and fits a 1280 x 800 window unscrolled
-// (Real with the disc on, and Film: check_blackhole.py:short); every other control and every long caption (each limit and source sentence of 0.70.0's panel, word for word) is in the one section "More settings", closed
+// (Real with the disc on: check_blackhole.py:short); every other control and every long caption (each limit and source sentence of 0.70.0's panel, word for word) is in the one section "More settings", closed
 // by default and kept in prefs.shellPanels like every section. The closest-to-reality marks are set right before their own control, so a closed section marks nothing else.
 void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
     blackhole::Settings& s = app.blackhole;
     const Metrics& m = F().m;
-    const bool film = s.look == blackhole::Look::Film;
-    const double shownSpin = blackhole::shown(s).spin;                      // 0.55.3: the Film look shows the film's spin, locked
+    const double shownSpin = blackhole::shown(s).spin;
     if (section("preset", "Black hole", true)) {
         int n = 0;
         const blackhole::Preset* ps = blackhole::presets(n);
@@ -349,14 +324,9 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             std::snprintf(b, sizeof b, "Measured: mass %s (± %s), distance %s pc (± %s). Source: %s.", massText(q->massSun).c_str(), massText(q->massErr).c_str(), fmt::commas(q->distPc).c_str(), fmt::commas(q->distErr).c_str(), q->source);
             pCaption(p, b);
         }
-        int cur = film ? 1 : 0;                                             // 0.55.3 (blackhole/looks.h): the look
-        real::markLabels("blackhole", "look", {"Real", "Film"});
-        const std::vector<std::string> ln{"blackhole.look.real", "blackhole.look.film"};
-        if (pSegmented(p, "blackhole.look", {"Real", "Film"}, &cur, &ln)) blackhole::setLook(s, cur == 1 ? blackhole::Look::Film : blackhole::Look::Real);
-        if (s.look == blackhole::Look::Film) auditNote("bhfilm labels=5");
-        pStat(p, "Spin", shownSpin > 0 ? sig(shownSpin, 3) + " of the largest possible" + std::string(film ? " (the film's)" : "") : std::string("0: the hole does not spin"));   // 0.55.2
-        if (film) pCaption(p, "Film always draws the film's spin.", false);                // 0.82.1: a control that does nothing in Film is not drawn
-        else {
+        // (0.100.2: the Look switch, Real / Film, is gone with the Film look: DECISIONS.md 30 Nov 2026)
+        pStat(p, "Spin", shownSpin > 0 ? sig(shownSpin, 3) + " of the largest possible" : std::string("0: the hole does not spin"));   // 0.55.2
+        {
             float t = static_cast<float>(shownSpin);
             if (pSlider(p, "blackhole.spin", &t, 0.0f, static_cast<float>(blackhole::kSpinTop))) blackhole::setSpin(s, std::round(t * 100) / 100);
             // 0.95.0: the thickness is drawn at every spin (lab.h discThickDrawn; 0.86.0 to 0.94: at spin 0 only)
@@ -395,13 +365,12 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
         }
     }
     if (section("disc", "Gas disc (model)", true)) {                       // 0.55.1
-        int on = (s.disc || film) ? 1 : 0;
+        int on = s.disc ? 1 : 0;
         const std::vector<std::string> dn{"blackhole.disc.off", "blackhole.disc.on"};
-        if (film) pCaption(p, "Film always draws the film's disc.", false);          // 0.82.1: (until 0.82.0 the row was drawn greyed)
-        else if (pSegmented(p, "blackhole.disc", {"Off", "On"}, &on, &dn)) blackhole::setDisc(s, on == 1);
+        if (pSegmented(p, "blackhole.disc", {"Off", "On"}, &on, &dn)) blackhole::setDisc(s, on == 1);
         const blackhole::Readout r = blackhole::readout(s, true);
-        if (s.disc && r.realPreset && !film) pCaption(p, kWhatIf, false);
-        if (!film && s.disc) {
+        if (s.disc && r.realPreset) pCaption(p, kWhatIf, false);
+        if (s.disc) {
             char b[160];
             std::snprintf(b, sizeof b, "%.3g %% of the Eddington limit", 100 * s.feed);
             pStat(p, "Feeding rate", b);
@@ -411,7 +380,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 blackhole::setFeed(s, std::round(v / q) * q);
             }
         }
-        if (s.disc || film) {                                               // 0.82.1: the moving gas. 0.72.0 to 0.82.0 had a "Moving gas" button that looked like a label (the owner took his gas models for gone)
+        if (s.disc) {                                                       // 0.82.1: the moving gas. 0.72.0 to 0.82.0 had a "Moving gas" button that looked like a label (the owner took his gas models for gone)
             const bool gasShown = s.gasMoving && (s.gasClump || s.gasPattern);   // what blackhole::gasOn asks of the settings (Most realistic turns the clump and the streaks off)
             int gv = gasShown ? 1 : 0;
             pCaption(p, "Streaks and clump: the moving gas", false);
@@ -433,7 +402,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                     const double v = blackhole::sliderToGasRate(t), q = std::pow(10.0, std::floor(std::log10(v)) - 1);   // two significant digits
                     blackhole::setGasRate(s, std::round(v / q) * q);
                 }
-                if (ImGui::IsItemHovered()) ui::SetTooltip("How fast the film runs: %s (More settings: real time, the clump, the streaks)", rateText(blackhole::gasRateOf(s)).c_str());
+                if (ImGui::IsItemHovered()) ui::SetTooltip("How fast the gas moves: %s (More settings: real time, the clump, the streaks)", rateText(blackhole::gasRateOf(s)).c_str());
                 p.y += ch + static_cast<float>(m.s4); p.gap = static_cast<float>(m.s4);
             } else pCaption(p, s.gasMoving ? "Off: the clump and the streaks are both off in More settings, so the disc is still." : "Off: the disc is still. On sets the streaks and the clump moving.");
         }
@@ -442,20 +411,8 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
         pHeading(p, "Black hole");
         pCaption(p, s.preset.empty() ? std::string("Your own mass: no real black hole is chosen.") : presetSentence(s.preset));
         pHeading(p, "Look");
-        pCaption(p, film ? "Film: the choices the makers of the film Interstellar made for its black hole." : "Real: the standard disc model, with its true shifts of colour and brightness.");
-        if (film) {                                                         // 0.55.3: the film's choices, and the paper's view
-            pCaption(p, "The choices the makers of the film Interstellar made for its black hole, as James, von Tunzelmann, Franklin and Thorne (2015) state them. " + std::string(kFilmHonest));
-            pStat(p, "Spin", filmSpinText());
-            pStat(p, "Disc", filmDiscText());
-            pStat(p, "Shifts", kFilmShifts);
-            pStat(p, "Colour", filmColourText());
-            pStat(p, "Lens flare", kFilmGlow);
-            pStat(p, "Ours", filmOwnText());
-            if (pButton(p, "blackhole.paperview", "The paper's view")) blackhole::paperView(s);
-            const blackhole::FilmChoices& c = blackhole::filmChoices();
-            pCaption(p, "Puts the camera where the paper's disc figure has it: " + sig(c.camR, 3) + " GM/c², " + sig(c.camThetaDeg, 4) + "° from the spin axis (Figure 13). "
-                        "The paper gives no field of view; the camera stays yours. The paper gives no mass for the film's black hole, so the lab has no preset for it.");
-        } else pCaption(p, kRealCaption);
+        pCaption(p, "Real: the standard disc model, with its true shifts of colour and brightness.");
+        pCaption(p, kRealCaption);
         pHeading(p, "Mass");
         pStat(p, "Mass", massText(s.massSun));
         {   float t = static_cast<float>(blackhole::massToSlider(s.massSun));
@@ -488,12 +445,11 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             pCaption(p, "Drag to go round the hole (it stays in the middle; the sky behind it changes); the wheel or + − move you closer or farther; R resets the view; 1 2 3 4 switch lab. You hover in place.");
         }
         pHeading(p, "Spin");
-        {   if (film) pCaption(p, "Film always draws the film's spin: the film drew its black hole at this spin. The Real look gives your own spin back.", false);
-            else pCaption(p, "How fast the hole turns, as a share of the largest spin possible.");
+        {   pCaption(p, "How fast the hole turns, as a share of the largest spin possible.");
             char hint[160];
             std::snprintf(hint, sizeof hint, "0 to %.2g of the largest spin a black hole can have (its angular momentum over GM²/c). Or type one:", blackhole::kSpinTop);
             pCaption(p, hint);
-            if (!film) {                                                    // 0.82.1: not drawn in Film (it does nothing there)
+            {
                 static char typed[32] = "";
                 ImGui::SetCursorScreenPos(here(p));
                 double v;
@@ -514,11 +470,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
         }
         pHeading(p, "Gas disc");
         {   const blackhole::Readout r = blackhole::readout(s, true);
-            if (film) pCaption(p, "Film always draws the film's disc. The Real look gives your own disc settings back.", false);
-            if (film) {
-                pStat(p, "The film's disc", filmDiscText());
-                pStat(p, "Feeding rate", "none: the film's disc is not feeding (James et al. 2015, section 4.1.1)");
-            } else if (!s.disc) pCaption(p, "The standard thin disc of gas (Novikov and Thorne; Page and Thorne 1974), as round quasars and round small black holes feeding from a star.");
+            if (!s.disc) pCaption(p, "The standard thin disc of gas (Novikov and Thorne; Page and Thorne 1974), as round quasars and round small black holes feeding from a star.");
             else {
                 pCaption(p, "The light the disc gives, as a share of the Eddington limit (where the light's push balances gravity). Only " + sig(100 * blackhole::kThinMin, 2) + " % to " +
                             sig(100 * blackhole::kThinMax, 2) + " %: below it the gas no longer forms a thin disc (Yuan and Narayan 2014), above it the disc swells (Abramowicz and Fragile 2013).");
@@ -539,7 +491,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                     pCaption(p, blackhole::discThicknessWords(blackhole::shown(s)));   // 0.86.0: follows the shape drawn (lab.h)
                 }
             }
-            if (s.disc || film) {                                           // 0.72.0: the moving gas (blackhole/gas.h; PLAN_MOVINGGAS.md)
+            if (s.disc) {                                                   // 0.72.0: the moving gas (blackhole/gas.h; PLAN_MOVINGGAS.md)
                 pHeading(p, "Moving gas");
                 pCaption(p, "Real: each ring of gas turns at its true speed (more than half the speed of light near the hole), the clocks (far away, on the clump, yours), "
                             "the bending of the light, its shifts of colour and brightness, the time the light takes to reach you (each part of the picture shows the gas as it was "
@@ -568,22 +520,17 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                                 "trailing, and its size, 25° along by 0.18 of that across (Guan et al. 2009; Schnittman, Krolik and Hawley 2006). Each ring carries them round at "
                                 "its own speed, so they wind into spirals, and they are renewed every 0.3 of an orbit. A model: where each streak is (drawn at random), and their "
                                 "strength, set so that the ring from 6 to 10 GM/c² flickers by the simulation's 43.8 % (Schnittman et al., Table 2). The disc's total light is unchanged.");
-                if (film) pCaption(p, "Added by the lab: the film's own disc texture is not published and James et al. 2015 does not say how it moved.");
                 pHeading(p, "Exposure");
                 int ex = s.expAuto ? 0 : 1;
                 const std::vector<std::string> en{"blackhole.exp.auto", "blackhole.exp.manual"};
                 if (pSegmented(p, "blackhole.exp", {"Automatic", "Your choice"}, &ex, &en)) s.expAuto = ex == 0;
                 float e = static_cast<float>(s.expAuto ? 0.0 : s.expEV);   // 0.70.0: stops brighter (+) or darker (-) than automatic
                 if (pSlider(p, "blackhole.exposure", &e, static_cast<float>(blackhole::kEvMin), static_cast<float>(blackhole::kEvMax))) blackhole::setExposure(s, std::round(e * 4) / 4);
-                if (!film)
-                    pCaption(p, std::string("Your choice: ") + stopsText(s.expAuto ? 0.0 : s.expEV) + " from automatic (each stop doubles the light; it starts from 0 again when the "
-                                "preset, the look or the disc changes). Automatic: as a camera meters a scene, the disc's average brightness (its log-average, Reinhard et al. 2002) is "
+                pCaption(p, std::string("Your choice: ") + stopsText(s.expAuto ? 0.0 : s.expEV) + " from automatic (each stop doubles the light; it starts from 0 again when the "
+                                "preset or the disc changes). Automatic: as a camera meters a scene, the disc's average brightness (its log-average, Reinhard et al. 2002) is "
                                 "drawn as middle grey and its brightest part as the screen's white, through a camera's response curve that rolls off the highlights (our display "
                                 "choice; the colours and the light's ratios are the physics). A real disc is blinding: brighter than the Sun's surface everywhere, and blue-white. "
                                 "Here it is dimmed so the sky stays visible; a real disc this bright would drown out every star.");
-                else
-                    pCaption(p, std::string("Your choice: ") + stopsText(s.expAuto ? 0.0 : s.expEV) + " from automatic (each stop doubles the light). Automatic: the brightest part "
-                                "of the disc in the picture is drawn at full brightness.");
             }
         }
         pHeading(p, "Gravity bends light");
@@ -601,7 +548,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             pCaption(p, s.skyOurs ? "Our sky is the one we see from Earth (ESA's Gaia map and the brightest stars), placed behind the hole: no map of the sky as seen from the centre of our galaxy or from M87 exists."
                                   : s.disc ? "Black: nothing behind the hole and its disc." : "Black: nothing behind the hole. The hole gives no light of its own, so without the gas disc the whole picture is black.");
         }
-        if (s.disc && !film) {                                              // 0.58.0: Light: what an eye sees or all light (blackhole/disc.h allLightLinear)
+        if (s.disc) {                                                       // 0.58.0: Light: what an eye sees or all light (blackhole/disc.h allLightLinear)
             pHeading(p, "Light");
             int li = s.allLight ? 1 : 0;
             real::markLabels("blackhole", "light", {"What an eye sees", "All light"});
@@ -615,7 +562,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 pCaption(p, "Not an eye's picture: the eye's glare and the stars' true brightness are left out here.", false);
             }
         }
-        if (s.disc && !film && !s.allLight) {                               // 0.55.4: real light (blackhole/light.h), only for the Real look with the disc on
+        if (s.disc && !s.allLight) {                                        // 0.55.4: real light (blackhole/light.h), only with the disc on
             pHeading(p, "Sky beside the disc");
             int ts = s.trueSky ? 1 : 0;
             real::markLabels("blackhole", "skybeside", {"Shown", "True brightness"});
@@ -638,11 +585,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             if (s.glare) pCaption(p, std::string(kGlareLimits) + " The eye keeps " + sig(100 * (1 - blackhole::glareShare()), 3) + " % of each point's light within 0.1° and spreads the rest (CIE 1999; van den Berg et al. 2013).");
         }
         pHeading(p, "What is real in this picture");
-        if (film) {
-            pCaption(p, "The film's choices on a calculated black hole: spin " + sig(blackhole::filmChoices().spin, 2) + ", a thin disc at one temperature, no colour or brightness shift. "
-                        "Our own: the streaks and the clump, when they are on. The film's lens flare is not drawn: its measured blur is not published. " + std::string(kFilmHonest), false);
-            pCaption(p, "Exact: the shadow, the bending of the sky, the doubled stars, the disc's shape. The Real look is still a model, not a photograph.", false);
-        } else {
+        {
             const std::string kind = s.spin > 0 ? "a black hole spinning at " + sig(s.spin, 3) + " of the largest possible spin (your choice)" : std::string("a black hole that does not spin");
             pCaption(p, s.disc ? "A calculated model: " + kind + ", with a model disc of gas orbiting with the spin: " + blackhole::discShapeWords(s) + ", steady; each face's light by three approximate rules: bluer and dimmer than a black body (Done et al. 2012), darker towards its edge (Chandrasekhar 1946), with the light gravity bends back onto it (Cunningham 1976)." + (s.spin > 0 ? "" : " Real black holes spin; a spinning hole's disc reaches further in.")
                                : "A calculated model: " + kind + " with no gas around it. Real black holes have gas; switch on the gas disc to see the standard model of one.", false);
@@ -667,8 +610,6 @@ void blackholeSearch(AppState& app, const SearchAdd& add) {
     add("Gas", "Gas disc (model): on", "bhdisc:on", [&app] { app.blackhole.disc = true; });
     add("Gas", "Gas disc (model): off", "bhdisc:off", [&app] { app.blackhole.disc = false; });
     add("Black holes", "Spin: none (0)", "bhspin:0", [&app] { blackhole::setSpin(app.blackhole, 0); });
-    add("Look", "Look: Real (the closest to reality)", "bhlook:real", [&app] { blackhole::setLook(app.blackhole, blackhole::Look::Real); });
-    add("Look", "Look: Film (the film's choices, James et al. 2015)", "bhlook:film", [&app] { blackhole::setLook(app.blackhole, blackhole::Look::Film); });
     add("Light", "Sky beside the disc: shown", "bhtrue:off", [&app] { app.blackhole.trueSky = false; });                       // 0.55.4
     add("Light", "Sky beside the disc: true brightness", "bhtrue:on", [&app] { app.blackhole.trueSky = true; });
     add("Light", "Light: what an eye sees", "bhlight:eye", [&app] { app.blackhole.allLight = false; });                       // 0.58.0

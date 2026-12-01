@@ -68,7 +68,7 @@ struct BenchScene {
     double waitAvgMs = -1;       // 0.63.1: the frame thread's waits for the card a frame (fence, acquire, batches read back), not in cpuAvgMs; < 0 not measured
     std::vector<BenchFrameCost> worst;   // 0.63.1: the three worst counted frames, worst first, with where their time went
     double lagMs = -1;           // 0.83.0: a Black Hole Lab scene: the worst time the shown picture was behind the settings while counted (ms; behindMs); < 0 not such a scene
-    // 0.67.0: over the time the view moved (picturesS) where the scene has rests: a frame at rest needs no new picture (blackhole.film_tilt rests 40 % of its
+    // 0.67.0: over the time the view moved (picturesS) where the scene has rests: a frame at rest needs no new picture (0.100.2: blackhole.film_tilt, gone, rested 40 % of its
     // counted time, real_move about a third: until 0.67.0 their pictures were divided by the whole time, so they could never reach the frames' rate)
     double picturesPerS() const { const double t = picturesS > 0 ? picturesS : frames.totalS; return pictures < 0 ? frames.avgFps : t > 0 ? pictures / t : 0; }
 };

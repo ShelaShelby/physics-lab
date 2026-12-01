@@ -430,10 +430,10 @@ DiscLook cardReadLook(const render::Renderer2D::SkyStats& k) {
     if (k.whiteReads > 0 && k.white > 0 && k.whiteY > 0 && k.logAvg > 0) { c.brightMax = k.white; c.brightY = k.whiteY; c.logAvg = k.logAvg; c.any = true; }
     return c;
 }
-// 0.70.0: the exposure's fields of a picture (Real: the tone curve, k = 1 / white; Film: the screen's white), from the processor's or the last good look
+// 0.70.0: the exposure's fields of a picture (the tone curve, k = 1 / white; tone 0, the screen's white, only for the start-up check's probes), from the processor's or the last good look
 void BlackHoleView::toneFields(render::Renderer2D::LensSky& L, const Settings& s) const {
     L.white = st_.look.white > 0 ? st_.look.white : 1;
-    L.tone = s.look == Look::Real ? 1 : 0;
+    L.tone = 1;   // (0.100.2: Real, the only look)
     L.ev = exposureStops(s);
     L.toneLw = st_.look.lw;
     L.toneKey = kToneKey; L.toneDelta = kToneDelta;
@@ -468,7 +468,7 @@ void gasFields(render::Renderer2D::LensSky& L, const Settings& s, double T) {
 // 0.87.0 (disc.h, THE DISC'S REAL LIGHT): the shaders' uDL for these settings (render/renderer2d.h LensSky::discLight); tFix: the gas's own temperature over
 // tScale F^(1/4) (spin 0: 1 / the camera's own shift folded into tScale; else 1)
 static void discLightFields(render::Renderer2D::LensSky& L, const Settings& s, double tFix) {
-    const bool real = lookRule(s.look).shifts;
+    const bool real = true;                                              // (0.100.2: Real is the only look)
     const DiscLightRules& R = discLightRules();
     L.discLight[0] = real && R.fcol ? static_cast<float>(kFcolLow) : 1e30f;
     L.discLight[1] = 0.0f;
@@ -520,7 +520,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         kO[0] = static_cast<float>(dot(et, rows[0])); kO[1] = static_cast<float>(dot(et, rows[1]));
         kO[2] = static_cast<float>(dot(ep, rows[0])); kO[3] = static_cast<float>(dot(ep, rows[1]));
     };
-    if (lookRule(s.look).shifts && s.spin > 0) {                            // 0.84.0: the held camera's own shift per ray, f = 1 / alpha - b omega / alpha (lab.h heldCameraShift)
+    if (s.spin > 0) {                            // 0.84.0: the held camera's own shift per ray, f = 1 / alpha - b omega / alpha (lab.h heldCameraShift)
         const KerrMetric m = kerrMetric(s.spin, s.dist, camTheta(s.pitch));
         L.fido[0] = static_cast<float>(1 / m.alpha); L.fido[1] = static_cast<float>(m.omega / m.alpha);
     }
@@ -551,12 +551,6 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
             L.expStep = 4;
             gasFields(L, s, gasT);                                          // 0.72.0: the moving gas (the crossings' phi from the camera's)
             L.gasCam = static_cast<float>(std::remainder(cameraPhi(v), 2 * kPi));
-            if (!lookRule(s.look).shifts) {                                 // Film: the one colour before the white (the card divides and scales it)
-                DiscPixel q;
-                discLight(s, g.rIn, 1, q);
-                for (int k = 0; k < 3; k++) L.filmRaw[k] = static_cast<float>(q.rgb[static_cast<std::size_t>(k)]);
-                L.filmRaw[3] = 1;
-            }
             if (glareOn(s) && glareReady_) { L.glareKeep = static_cast<float>(1 - glareShare()); L.glareBlock = glareBlockFn; L.glareVeil = glareVeilFn; }
             L.glareAsync = async && !glareNow; L.glareThread = lowerThisThread; L.glareTables = glareCardOn() ? glareTablesFn : nullptr;
         }
@@ -599,14 +593,6 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
             heightFields(L, s, g);                                          // 0.95.0: the surface at every spin (with texC's slopes)
             skyCamera(L, s.spin, s.dist, camTheta(s.pitch));                // 0.87.0 R10: the camera's numbers for each ray's Carter constant (kKerrFS uCam, uMet)
             toneFields(L, s);
-            if (!lookRule(s.look).shifts) {                                 // 0.55.3, Film: one colour all over the disc (lab.h discLight), over the screen's white as discColour does
-                DiscPixel q;
-                discLight(s, g.rIn, 1, q);
-                double c[3] = {q.rgb[0] / L.white, q.rgb[1] / L.white, q.rgb[2] / L.white};
-                const double m = std::max({c[0], c[1], c[2]});
-                for (int k = 0; k < 3; k++) L.discFix[k] = static_cast<float>(m > 1 ? c[k] / m : c[k]);
-                L.discFix[3] = 1;
-            }
             if (glareOn(s) && glareReady_) { L.glareKeep = static_cast<float>(1 - glareShare()); L.glareBlock = glareBlockFn; L.glareVeil = glareVeilFn; }   // 0.55.4
             L.glareAsync = async && !glareNow; L.glareThread = lowerThisThread; L.glareTables = glareCardOn() ? glareTablesFn : nullptr;   // 0.55.5
         }
@@ -840,7 +826,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
         const int nStar = static_cast<int>(all.size()), nChunk = (nStar + kStarChunk - 1) / kStarChunk;
         std::vector<std::vector<Cand>> found(static_cast<std::size_t>(nChunk));
         const SpinStars& SS = *spinStars_;
-        const bool shifts = lookRule(s.look).shifts;                         // 0.84.0 (Film: none)
+        const bool shifts = true;                                            // 0.84.0
         parallelFor(nChunk, [&](int ck) {
             std::vector<SpinImage> sc;
             std::vector<Cand>& out = found[static_cast<std::size_t>(ck)];
@@ -1423,7 +1409,7 @@ bool BlackHoleView::skyReady(render::Renderer2D& R) {
             static const bool forced = std::getenv("PL_BH_SKYFAIL") != nullptr;   // (tests: as if the check had failed)
             if (forced) { skyCheck_.ok = false; skyCheck_.why = "the check was made to fail (test switch PL_BH_SKYFAIL)"; }
             char b[600];
-            std::snprintf(b, sizeof b, "%s: %s; far direction %.1e / %.1e rad, b %.1e / %.1e, disc r %.1e / %.1e, g %.1e / %.1e (benchmark / Film); light %.2f / %.2f of "
+            std::snprintf(b, sizeof b, "%s: %s; far direction %.1e / %.1e rad, b %.1e / %.1e, disc r %.1e / %.1e, g %.1e / %.1e (benchmark / far view); light %.2f / %.2f of "
                           "its limit (eye / all light); %.0f ms on the processor",
                           skyReadText_.c_str(), skyCheck_.ok ? "passed" : "FAILED", skyCheck_.m[0].dir, skyCheck_.m[1].dir, skyCheck_.m[0].b, skyCheck_.m[1].b,
                           skyCheck_.m[0].r, skyCheck_.m[1].r, skyCheck_.m[0].g, skyCheck_.m[1].g, skyCheck_.light[0].worst, skyCheck_.light[1].worst, skyCheck_.ms);
@@ -1515,7 +1501,7 @@ std::uint64_t realCaseHash(render::Renderer2D& R, int W, int H, const SpinFill& 
 }  // namespace
 
 // 0.55.6 (PL_BH_COMPARE=card): the card's light paths against the processor's. The shader's double functions against the C++ library's; the start-up check;
-// for the benchmark's case, the Film case and spin 0.99, the card's whole fine table against the processor's node by node (the processor's table is the
+// for the benchmark's case, J15's far view and spin 0.99, the card's whole fine table against the processor's node by node (the processor's table is the
 // reference: blackhole_physics tests it against the integrator); the conservation laws on rays the card followed (the null condition and Carter's q at the end)
 namespace {
 void cardCompare(render::Renderer2D& R) {
@@ -1557,9 +1543,9 @@ void cardCompare(render::Renderer2D& R) {
         }
         std::printf("PLBHRET a=%g rel=%.3e unanswered=%d fo_card=%.5f fo_cpu=%.5f cardms=%.0f\n", a, w, bad, G.fo.front(), C.fo.front(), gms);
     }
-    const FilmChoices film;
     struct Case { const char* name; double a, r, th; };
-    const Case cases[3] = {{"benchmark", 0.9, 20, 80 * kPi / 180}, {"film", film.spin, film.camR, film.camThetaDeg * kPi / 180}, {"top", kSpinTop, 6, 1.4}};
+    // ("film": 0.55.3's far view, spin 0.6 at 74.1 M and 86.56 degrees, J15 Figure 13's camera; kept as a geometry after the Film look's removal, 0.100.2)
+    const Case cases[3] = {{"benchmark", 0.9, 20, 80 * kPi / 180}, {"film", 0.6, 74.1, 86.56 * kPi / 180}, {"top", kSpinTop, 6, 1.4}};
     for (const Case& cs : cases) {
         const auto t0 = std::chrono::steady_clock::now();
         const std::shared_ptr<SpinTable> G = cardTableNow(*K, cs.a, cs.r, cs.th, kSpinChiFine, kSpinSFine, kSpinEdge);
@@ -1646,7 +1632,7 @@ void toneCompare(render::Renderer2D& R) {
     // 0.79.0, case "streaks": the feeding preset at the lab's starting view with its surface, the streaks and the clump at 10^6 M of running (kSkyGasT), read
     // with no footprint (kLensFS uGasFoot 0); the processor's reference: discPixel's surface hit, phi and t at its swept angle (DiscTable::lookupT), gas.h's
     // factor and clump, T x (S (1 + A n))^(1/4) seen at g T. The same limit.
-    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
+    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0, yaw = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
     // 0.84.0: the held camera's own shift (lab.h heldCameraShift) at the closest distance (kDistMin) with no spin and the top spin (kSpinTop), and from over
     // the pole (8 degrees from the axis, the top spin): the same limit
     static const Tc kCases[] = {Tc{"near", 0, 20, 90, 0}, Tc{"far", 0, 50, 45, 85}, Tc{"spin", 0.9, 30, 60, 80}, Tc{"streaks", 0, 50, 45, 0},
@@ -1673,17 +1659,20 @@ void toneCompare(render::Renderer2D& R) {
                         Tc{"upside9", 0.9, 30, 60, 280},
                         // 0.99.9: the owner's 0.99.8 dotted loop: spin 0.99, 3.4 % Eddington, 100 billion Suns, 12 GM/c^2 at the camera rule's limit above
                         // the disc, with the moving gas drawn (untimed pixels below the shadow's prograde edge)
-                        Tc{"spin99gasclose", kSpinTop, 12, 60, -1, 1e11, 0.034}};
+                        Tc{"spin99gasclose", kSpinTop, 12, 60, -1, 1e11, 0.034},
+                        // 0.100.2: the owner's dotted arc (the benchmark's blackhole.thick_spin): the closest distance, the widest view, the camera just under the
+                        // disc (93.4 degrees from the pole). Rays leaving the camera sideways turn at its own radius; the card dropped some as black pixels
+                        Tc{"spin99under", kSpinTop, kDistMin, kFovMax, 93.4}};
     std::vector<Tc> cases(std::begin(kCases), std::end(kCases));
-    // 0.99.9 (by hand): PL_BH_TONEVIEW="spin,dist,fov,tilt,mass,feed,outer" adds case "view" (tilt -1: the camera rule's limit above the disc)
+    // 0.99.9 (by hand): PL_BH_TONEVIEW="spin,dist,fov,tilt,mass,feed,outer,yaw" adds case "view" (tilt -1: the camera rule's limit above the disc)
     if (const char* tv = std::getenv("PL_BH_TONEVIEW")) {
         Tc t{"view", 0, 20, 60, 0};
-        std::sscanf(tv, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &t.spin, &t.dist, &t.fov, &t.tiltDeg, &t.mass, &t.feed, &t.outer);
+        std::sscanf(tv, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &t.spin, &t.dist, &t.fov, &t.tiltDeg, &t.mass, &t.feed, &t.outer, &t.yaw);
         cases.push_back(t);
     }
     for (const Tc& c : cases) {
         if (const char* only = std::getenv("PL_BH_TONECASE")) if (std::strcmp(only, c.name) != 0) continue;   // (by hand: one case)
-        const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0;   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
+        const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONETABLE"));   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
         const bool streaks = std::strcmp(c.name, "streaks") == 0;
         const bool gasOnly = std::strcmp(c.name, "thick30streaks") == 0 || std::strcmp(c.name, "spin99gasclose") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONEGAS"));   // (0.99.9: view with PL_BH_TONEGAS)  // 0.99.7: the card's streaks without a reference for their light
         BlackHoleView view;
@@ -1692,6 +1681,7 @@ void toneCompare(render::Renderer2D& R) {
         u.skyOurs = false; u.glare = false;
         setDistance(u, c.dist); setFov(u, c.fov);
         if (c.tiltDeg > 0) u.pitch = c.tiltDeg * kPi / 180;
+        if (c.yaw != 0) u.yaw = c.yaw;
         setSpin(u, c.spin);
         if (c.mass > 0) setMass(u, c.mass);
         if (c.feed > 0) setFeed(u, c.feed);
@@ -1880,7 +1870,10 @@ void toneCompare(render::Renderer2D& R) {
                         if (dbgPx && spots <= 40) std::printf("TONEDBG spot case=%s px=%d,%d (from the top %d) ord=%d r=%.4f card=%d ref=%d nbmean=%.1f\n", c.name, i, j, H - 1 - j, ord[at], rad[at], card, refMax, nb / 8.0);
                     }
                 }
-                if (none && card > 8) stray++;
+                if (none && card > 8) {
+                    stray++;
+                    if (dbgPx && stray <= 60) std::printf("TONEDBG stray case=%s px=%d,%d (from the top %d) ord=%d r=%.4f card=%d\n", c.name, i, j, H - 1 - j, ord[at], rad[at], card);
+                }
             }
         // 0.99.9: with the moving gas drawn, untimed: a pixel of the first disc image whose gas has no time on the card (uMode 5: t < 0, the still disc's light)
         // while at least 6 of its 8 neighbours have one (0.99.8's dotted loop: case (3)'s Pi of r+ was NaN where alpha of r+ passes infinity)
@@ -1969,11 +1962,49 @@ void skyTimeHook(render::Renderer2D& R) {
     g_gasHookOff = true;
 }
 
+// 0.100.2: part 0c of compareHook, also alone (PL_BH_COMPARE=glare)
+void glareCardCompare(render::Renderer2D& R) {
+    // 0c. 0.85.5, the eye's glare veil on the card against the processor's (light.cpp glareVeil, the reference): a ring of light like a disc seen at a slant,
+    //     three bright points and a faint patch, on two grids (1280 x 800 in blocks of 4 pixels, 800 x 500 in blocks of 2). The difference is over the largest veil value.
+    for (int g = 0; g < 2; g++) {
+        const int W = g == 0 ? 1280 : 800, H = g == 0 ? 800 : 500;     // (the second smaller: the software card on the build machine is slow)
+        const double cx = g == 0 ? 640.3 : 400.3, cy = g == 0 ? 400.7 : 250.7, K = g == 0 ? 1222.3 : 600.0;
+        const GlareGrid G = glareGrid(W, H, cx, cy, K);
+        std::vector<float> src(static_cast<std::size_t>(G.nx) * G.ny * 3, 0.0f), cpu, card;
+        for (int j = 0; j < G.ny; j++)
+            for (int i = 0; i < G.nx; i++) {
+                const double X = (i + 0.5) * G.b - cx, Y = (j + 0.5) * G.b - cy, e = std::hypot(X / 220.0, Y / 70.0);
+                float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
+                if (e > 0.8 && e < 1.2) { const float v = static_cast<float>(3.0 + 2.0 * X / 220.0); p[0] = 1.3f * v; p[1] = v; p[2] = 0.7f * v; }
+                if (X > 300 && X < 360 && Y > 150 && Y < 200) p[0] = p[1] = p[2] = 0.05f;
+            }
+        const int pts[3][2] = {{G.nx / 5, G.ny / 4}, {G.nx - 3, G.ny / 2}, {G.nx / 2 + 1, G.ny / 2}};
+        for (const auto& q : pts) for (int k = 0; k < 3; k++) src[3 * (static_cast<std::size_t>(q[1]) * G.nx + q[0]) + k] = 400.0f;
+        const auto t0 = std::chrono::steady_clock::now();
+        glareVeil(G, src, cpu);
+        const double cpuMs = msSince(t0);
+        const auto t1 = std::chrono::steady_clock::now();
+        R.glareVeilCard(W, H, cx, cy, K, G.b, src, card, glareTablesFn);
+        const double cardMs = msSince(t1);
+        double peak = 0, worst = 0, worstRel = 0;
+        for (float v : cpu) peak = std::max(peak, static_cast<double>(v));
+        if (card.size() == cpu.size())
+            for (std::size_t k = 0; k < cpu.size(); k++) {
+                const double d = std::fabs(static_cast<double>(card[k]) - cpu[k]);
+                worst = std::max(worst, d);
+                if (cpu[k] > 1e-2 * peak) worstRel = std::max(worstRel, d / cpu[k]);
+            }
+        std::printf("PLBHGLARECARD grid=%dx%d b=%d made=%d peak=%.6g diff=%.3g reldiff=%.3g cpums=%.1f cardms=%.1f\n", G.nx, G.ny, G.b, card.size() == cpu.size() ? 1 : 0, peak,
+                    peak > 0 ? worst / peak : 1.0, worstRel, cpuMs, cardMs);
+    }
+}
+
 void compareHook(render::Renderer2D& R, const char* spec) {
     if (!R.vulkan()) { std::printf("PLBHCOMPARE skipped: no Vulkan\n"); return; }   // on Vulkan
     g_gasHookOff = true;                                                    // 0.72.0: the hooks' pictures without the moving gas (but 2a's)
     if (spec && std::string(spec) == "card") { cardCompare(R); return; }
     if (spec && std::string(spec) == "skytime") { skyTimeHook(R); return; }   // 0.95.0
+    if (spec && std::string(spec) == "glare") { glareCardCompare(R); return; }   // 0.100.2
     if (spec && std::string(spec) == "tone") {                             // 0.99.7 (by hand: toneCompare alone; PL_BH_TONECASE: one case)
         for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
         render::KerrSky& K = R.kerrSky();                                  // (the sky pass made first, as skyCompareHook does)
@@ -1993,15 +2024,13 @@ void compareHook(render::Renderer2D& R, const char* spec) {
         // the exposure found on the card (the brightest channel of the first disc image at the scan's points, reduced on the card) against the processor's
         // scan of the same points (prepare: lab.h discLook's rule through the fine table, or the disc table at spin 0), 640 x 400, at rest
         const int W = 640, H = 400;
-        const FilmChoices film;
-        struct Ex { const char* name; double spin; bool filmLook; bool all; };   // 0.58.0: all, the Light mode All light
-        for (const Ex& e : {Ex{"benchmark", 0.9, false, false}, Ex{"film", 0, true, false}, Ex{"spin0", 0, false, false}, Ex{"all", 0.9, false, true}, Ex{"allspin0", 0, false, true}}) {
+        struct Ex { const char* name; double spin; bool all; };   // 0.58.0: all, the Light mode All light (0.100.2: the Film case is gone with the look)
+        for (const Ex& e : {Ex{"benchmark", 0.9, false}, Ex{"spin0", 0, false}, Ex{"all", 0.9, true}, Ex{"allspin0", 0, true}}) {
             BlackHoleView view;
             Settings u = settingsDefaults();
             applyPreset(u, kFeedingKey);
             u.dist = 20; u.pitch = 80 * kPi / 180;
-            if (e.filmLook) { setLook(u, Look::Film); paperView(u); setFov(u, 30); }
-            else setSpin(u, e.spin);
+            setSpin(u, e.spin);
             u.allLight = e.all;
             const Settings s = shown(u);
             view.exact_ = true;
@@ -2016,7 +2045,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
             Fbo f = makeFbo(W, H, false);
             R.begin(W, H); R.lensSky(L); endFbo(R, W, H, f);
             R.skyWhiteWait();
-            DiscLook cl = cardReadLook(R.skyStats());                       // 0.70.0: the whole exposure (Real: k from the log-average; Film: the brightest channel)
+            DiscLook cl = cardReadLook(R.skyStats());                       // 0.70.0: the whole exposure (k from the log-average)
             const double card = cl.any && finishLook(cl, s) ? cl.white : 0;
             dropFbo(f);
             double la = view.st_.look.logAvg;
@@ -2049,13 +2078,14 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                         cpu, card, card > 0 ? std::fabs(card / cpu - 1) : 1.0, R.skyStats().expN, la, lt, lc, la > 0 ? std::fabs(lc / la - 1) : 1.0);
         }
         toneCompare(R);                                                     // 0.70.0
-        // the card's moving picture and its picture at rest come from the same formulas: at the same resolution not one pixel differs (Film, the paper's
-        // view and 3 degrees below the plane); at half the resolution (a pass forced slow) the pixels that differ by more than 8 levels of 255 are counted
-        for (double tilt : {film.camTheta, kPi / 2 + 3 * kPi / 180}) {
+        // the card's moving picture and its picture at rest come from the same formulas: at the same resolution not one pixel differs (spin 0.6 at
+        // 74.1 M, J15 Figure 13's view at 86.56 degrees, and 3 degrees below the plane); at half the resolution (a pass forced slow) the pixels that differ by
+        // more than 8 levels of 255 are counted. (0.100.2: in the Real look; until 0.100.1 the Film look)
+        for (double tilt : {86.56 * kPi / 180, kPi / 2 + 3 * kPi / 180}) {
             BlackHoleView view;
             Settings u = settingsDefaults();
             applyPreset(u, kFeedingKey);
-            setLook(u, Look::Film); paperView(u); setFov(u, 30);
+            setSpin(u, 0.6); setDistance(u, 74.1); setFov(u, 30);
             u.pitch = tilt;
             const Settings s = shown(u);
             const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
@@ -2105,9 +2135,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
         std::fflush(stdout);
         return;
     }
-    // 0. 0.55.3, the looks: Real's saved case to the pixel; Film at the paper's view (J15 Figure 13: 74.1 M, 86.56 deg; field of view 30 degrees) against the double
-    //    lookup of the same table: the disc's image and edges where the module puts the paper's edges, one colour over the whole disc (0.86.0: J15's opaque,
-    //    hard-edged disc; the lab's own glow and see-through disc are gone, PLAN_REVIEW.md R6).
+    // 0. 0.55.3: Real's saved case to the pixel (0.100.2: the Film look's check is gone with the look)
     {
         // 0.55.9: the fine table's rays now come from the closed forms (spin_sky.h kSpinFineFill, kerr_closed.h): the same picture drawn with 0.55.8's rays
         // (Mino's form, kSpinFineFillMino) gives 0.55.8's saved hash, and the two pictures differ by at most one level of 255 (their largest difference and
@@ -2127,115 +2155,6 @@ void compareHook(render::Renderer2D& R, const char* spec) {
         }
         std::printf("PLBHREAL hash=%016llx old=%016llx maxdiff=%d differ=%ld pixels=%zu\n", static_cast<unsigned long long>(hNew), static_cast<unsigned long long>(hOld), maxDiff,
                     differ, pNew.size() / 4);
-        const int W0 = 1280, H0 = 800;
-        BlackHoleView view;
-        Settings u = settingsDefaults();
-        applyPreset(u, kFeedingKey);
-        setLook(u, Look::Film);
-        paperView(u);
-        setFov(u, 30);
-        const Settings s = shown(u);
-        view.ensureSpin(s, true);
-        const SpinTable& T = *view.spinTable();
-        const HoleView v = holeView(s, W0, H0, W0 / 2.0, H0 / 2.0);
-        {   Fbo f = makeFbo(W0, H0, false);                                     // a frame as the app draws it: the exposure (st_.look) for these settings
-            R.begin(W0, H0); view.draw(R, s, W0, H0, W0 / 2.0, H0 / 2.0); endFbo(R, W0, H0, f); dropFbo(f); }
-        const DiscGeom g = discGeom(s);
-        const auto readF = [&](const render::Renderer2D::LensSky& L, std::vector<float>& out) {
-            R.lensFloat(L, W0, H0, out);   // (0.69.0: the float outputs on Vulkan)
-            out.resize(static_cast<std::size_t>(W0) * H0 * 4);
-        };
-        const auto read8 = [&](const render::Renderer2D::LensSky& L, std::vector<unsigned char>& out) {
-            Fbo f = makeFbo(W0, H0, false);
-            R.begin(W0, H0); R.lensSky(L); endFbo(R, W0, H0, f);
-            out.resize(static_cast<std::size_t>(W0) * H0 * 4);
-            std::memcpy(out.data(), f.px.data(), f.px.size());
-            dropFbo(f);
-        };
-        render::Renderer2D::LensSky L = view.lensFor(s, v);
-        L.debugDisc = true;
-        std::vector<float> dbg;
-        readF(L, dbg);
-        render::Renderer2D::LensSky Lc = view.lensFor(s, v);
-        std::vector<unsigned char> discOnly;
-        Lc.sky = false;                                                     // the disc's own light (0.86.0: Film is J15's hard-edged opaque disc, no glow)
-        read8(Lc, discOnly);
-        // the double lookup at every pixel (row 0 at the bottom, as read back)
-        std::vector<int> kk(static_cast<std::size_t>(W0) * H0, -2), km(kk.size(), 0);
-        std::vector<double> rr(kk.size(), 0);
-        // 0.86.0 (PLAN_REVIEW.md R6): the CPU Film reference: J15's opaque disc, so a pixel whose ray crosses the disc in [rIn, rOut] is the film's one colour
-        // (the first crossing covers it all); km, the mask of its crossings on the disc. (0.81.0 to 0.85: the lab's own see-through layers.)
-        double fixD[3] = {Lc.discFix[0], Lc.discFix[1], Lc.discFix[2]};
-        const double* fix = fixD;
-        std::vector<std::array<double, 3>> refC(kk.size(), std::array<double, 3>{0, 0, 0});
-        for (int j = 0; j < H0; j++)
-            for (int i = 0; i < W0; i++) {
-                const double X = i + 0.5, Y = H0 - 1 - j + 0.5, dx = X - v.cx, dy = v.cy - Y, d = std::hypot(dx, dy), th = d / v.K;
-                if (!(th <= kPi) || d == 0) continue;
-                double chi = std::atan2(-dx / d, dy / d);
-                if (chi < 0) chi += 2 * kPi;
-                const SpinHit h = T.lookup(th, chi);
-                const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, surfaceOf(g));
-                const std::size_t at = static_cast<std::size_t>(j) * W0 + i;
-                kk[at] = sd.order; rr[at] = sd.r;
-                for (int k = 0; k < kSpinCross && k < 4; k++) {
-                    if (!(h.u[k] > 0) || 1 / h.u[k] < g.rIn || 1 / h.u[k] > g.rOut) continue;
-                    km[at] |= 1 << k;
-                }
-                if (km[at]) refC[at] = {fix[0], fix[1], fix[2]};
-            }
-        const auto enc8 = [](double l) { l = std::clamp(l, 0.0, 1.0); return static_cast<int>(std::lround(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1 / 2.4) - 0.055))); };
-        int maxOff = 0;
-        int discPx = 0, wrong = 0, edgeWrong = 0, colours = 0, offColour = 0;
-        double rMin = 1e9, rMax = 0, shift = 0;
-        unsigned char want[3];
-        for (int k = 0; k < 3; k++) {
-            const double l = std::clamp(fix[k], 0.0, 1.0), e = l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1 / 2.4) - 0.055;
-            want[k] = static_cast<unsigned char>(std::lround(e * 255));
-        }
-        std::vector<std::uint32_t> seen;
-        for (int j = 1; j + 1 < H0; j++)
-            for (int i = 1; i + 1 < W0; i++) {
-                const std::size_t at = static_cast<std::size_t>(j) * W0 + i;
-                if (kk[at] == -2) continue;
-                const int gk = static_cast<int>(std::lround(dbg[at * 4]));
-                bool edge = false;
-                for (const std::size_t nb : {at - 1, at + 1, at - W0, at + W0}) if (kk[nb] != kk[at]) edge = true;
-                if (gk != kk[at]) { if (edge) edgeWrong++; else wrong++; continue; }
-                if (kk[at] < 0) continue;
-                rMin = std::min(rMin, static_cast<double>(dbg[at * 4 + 1])); rMax = std::max(rMax, static_cast<double>(dbg[at * 4 + 1]));
-                if (edge) {                                                     // an image's edge: how far the card moves it, in pixels
-                    double grad = 0;
-                    for (const std::size_t nb : {at - 1, at + 1, at - W0, at + W0}) if (kk[nb] == kk[at]) grad = std::max(grad, std::fabs(rr[nb] - rr[at]));
-                    if (grad > 0) shift = std::max(shift, std::fabs(dbg[at * 4 + 1] - rr[at]) / grad);
-                    continue;
-                }
-                // the colour where the pixel is fully on the disc: its 8 neighbours on the same image and its radius more than twice the largest step to a
-                // neighbour from either edge (the card's anti-aliasing covers a pixel's radius range r +- fwidth/2)
-                bool inner = true;
-                double step = 0;
-                for (int dj = -1; dj <= 1; dj++)
-                    for (int di = -1; di <= 1; di++) {
-                        const std::size_t nb = at + static_cast<std::size_t>(dj * W0 + di);
-                        if (kk[nb] != kk[at] || km[nb] != km[at]) inner = false; else step = std::max(step, std::fabs(rr[nb] - rr[at]));
-                    }
-                if (!inner || rr[at] - g.rIn < 2 * step || g.rOut - rr[at] < 2 * step) continue;
-                discPx++;
-                const unsigned char* q = &discOnly[at * 4];                     // (the disc alone)
-                const std::uint32_t key = (static_cast<std::uint32_t>(q[0]) << 16) | (static_cast<std::uint32_t>(q[1]) << 8) | q[2];
-                if (std::find(seen.begin(), seen.end(), key) == seen.end()) seen.push_back(key);
-                int off = 0;                                                    // 0.86.0: the one colour want everywhere again (0.81.0 to 0.85: the laid colour)
-                for (int k = 0; k < 3; k++) off = std::max(off, std::abs(int(q[k]) - enc8(refC[at][static_cast<std::size_t>(k)])));
-                maxOff = std::max(maxOff, off);
-                if (off > 1) {
-                    offColour++;
-                    if (std::getenv("PL_BH_DBG")) std::printf("DBGFILM i=%d j=%d order=%d mask=%d r=%.6f rcpu=%.6f rgb=%d,%d,%d ref=%d,%d,%d nb=%.5f,%.5f,%.5f,%.5f\n", i, j, kk[at], km[at], dbg[at * 4 + 1], rr[at], q[0], q[1], q[2],
-                                                              enc8(refC[at][0]), enc8(refC[at][1]), enc8(refC[at][2]), rr[at - 1], rr[at + 1], rr[at - W0], rr[at + W0]);
-                }
-            }
-        colours = static_cast<int>(seen.size());
-        std::printf("PLBHFILM spin=%g dist=%g theta=%.6f rin=%g rout=%g pixels=%d wrong=%d edgewrong=%d edgeshift=%.3e rmin=%.6f rmax=%.6f colours=%d offcolour=%d maxoff=%d want=%d,%d,%d white=%.6g\n",
-                    s.spin, s.dist, s.pitch, g.rIn, g.rOut, discPx, wrong, edgeWrong, shift, rMin, rMax, colours, offColour, maxOff, want[0], want[1], want[2], view.st_.look.white);
     }
     // 0b. 0.55.4, the eye's glare on Real's saved case: the light the veil lays on the picture against the light it spreads (light leaving the picture: the
     //     difference, which is small and positive here), the picture with Glare Off = without the glare's passes (the hash above), the glare's time at
@@ -2278,39 +2197,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                         gs.spread, gs.laid, 1 - glareShare(), gs.readMs, gs.veilMs, best[0], best[1], best[1] - best[0]);
         }
     }
-    // 0c. 0.85.5, the eye's glare veil on the card against the processor's (light.cpp glareVeil, the reference): a ring of light like a disc seen at a slant,
-    //     three bright points and a faint patch, on two grids (1280 x 800 in blocks of 4 pixels, 800 x 500 in blocks of 2). The difference is over the largest veil value.
-    for (int g = 0; g < 2; g++) {
-        const int W = g == 0 ? 1280 : 800, H = g == 0 ? 800 : 500;     // (the second smaller: the software card on the build machine is slow)
-        const double cx = g == 0 ? 640.3 : 400.3, cy = g == 0 ? 400.7 : 250.7, K = g == 0 ? 1222.3 : 600.0;
-        const GlareGrid G = glareGrid(W, H, cx, cy, K);
-        std::vector<float> src(static_cast<std::size_t>(G.nx) * G.ny * 3, 0.0f), cpu, card;
-        for (int j = 0; j < G.ny; j++)
-            for (int i = 0; i < G.nx; i++) {
-                const double X = (i + 0.5) * G.b - cx, Y = (j + 0.5) * G.b - cy, e = std::hypot(X / 220.0, Y / 70.0);
-                float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
-                if (e > 0.8 && e < 1.2) { const float v = static_cast<float>(3.0 + 2.0 * X / 220.0); p[0] = 1.3f * v; p[1] = v; p[2] = 0.7f * v; }
-                if (X > 300 && X < 360 && Y > 150 && Y < 200) p[0] = p[1] = p[2] = 0.05f;
-            }
-        const int pts[3][2] = {{G.nx / 5, G.ny / 4}, {G.nx - 3, G.ny / 2}, {G.nx / 2 + 1, G.ny / 2}};
-        for (const auto& q : pts) for (int k = 0; k < 3; k++) src[3 * (static_cast<std::size_t>(q[1]) * G.nx + q[0]) + k] = 400.0f;
-        const auto t0 = std::chrono::steady_clock::now();
-        glareVeil(G, src, cpu);
-        const double cpuMs = msSince(t0);
-        const auto t1 = std::chrono::steady_clock::now();
-        R.glareVeilCard(W, H, cx, cy, K, G.b, src, card, glareTablesFn);
-        const double cardMs = msSince(t1);
-        double peak = 0, worst = 0, worstRel = 0;
-        for (float v : cpu) peak = std::max(peak, static_cast<double>(v));
-        if (card.size() == cpu.size())
-            for (std::size_t k = 0; k < cpu.size(); k++) {
-                const double d = std::fabs(static_cast<double>(card[k]) - cpu[k]);
-                worst = std::max(worst, d);
-                if (cpu[k] > 1e-2 * peak) worstRel = std::max(worstRel, d / cpu[k]);
-            }
-        std::printf("PLBHGLARECARD grid=%dx%d b=%d made=%d peak=%.6g diff=%.3g reldiff=%.3g cpums=%.1f cardms=%.1f\n", G.nx, G.ny, G.b, card.size() == cpu.size() ? 1 : 0, peak,
-                    peak > 0 ? worst / peak : 1.0, worstRel, cpuMs, cardMs);
-    }
+    glareCardCompare(R);                                                // 0c (0.100.2: its own function, PL_BH_COMPARE=glare runs it alone)
     if (std::getenv("PL_BH_COMPARE_LOOKS")) { R.begin(1280, 800); return; }   // (by hand: the looks part only)
     const bool onlySpin = std::getenv("PL_BH_COMPARE_SPIN") != nullptr;   // (by hand: the spin part only)
     const int W = 1280, H = 800;

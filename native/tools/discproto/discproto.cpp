@@ -239,7 +239,6 @@ std::array<double, 3> todayLight(const Settings& s, double r, double phi, double
     const double fac = gp.factor(r, phi, 0) * (1 + cl.A * cl.density(r, phi, 0));
     DiscPixel q;
     discLight(s, r, g, q);
-    if (s.look == Look::Film) { for (double& c : q.rgb) c *= fac; return q.rgb; }
     const double T = discPhys(s).temperature(r) * std::pow(fac, 0.25);   // flux x fac: T x fac^(1/4) (render/shaders.h kGasPart's Real rule)
     return blackBodyLinearFast(g * T);
 }

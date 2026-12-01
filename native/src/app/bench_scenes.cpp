@@ -15,9 +15,6 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(true, "blackhole.real_move", BenchKind::BlackHole, -1, "Black Hole Lab, the spinning hole's sky and disc while the view moves",
             "A feeding hole spinning at 0.9, seen from 20 GM/c\xC2\xB2, 10\xC2\xB0 above its disc, a 90\xC2\xB0 view, our sky, Real look with the glare: the camera turns, tilts "
             "and comes closer (0.65 s each, with rests), then the same at spin 0 going back. The sky and disc per pixel on the graphics card where its check passed.");
-        add(true, "blackhole.film_tilt", BenchKind::BlackHoleFilmTilt, -1, "Black Hole Lab, the Film look tilted through the disc's plane, then at rest",
-            "The Film look at the paper's view (74.1 GM/c\xC2\xB2, 86.6\xC2\xB0 from the spin axis) with a 30\xC2\xB0 view (the disc fills it): the camera tilts 6\xC2\xB0 down through the "
-            "disc's plane and back, three times, then rests. The picture at rest is compared with the last moving one: the pixels that change between disc and not-disc and the largest patch.");
         add(true, "blackhole.extreme", BenchKind::BlackHoleExtreme, -1, "Black Hole Lab, the top spin, the closest distance and the widest view",
             "A feeding hole, Real look: the spin dragged from 0 to 0.99 (the control's top) and back, then at 0.99 the camera at 2.2 GM/c\xC2\xB2 (the closest the control allows) "
             "with a 360\xC2\xB0 view (the widest), turning and tilting.");
@@ -265,6 +262,7 @@ double benchPlannedS() {
 // 0.92.0: 29 scenes (orbit.porkchop in; orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule) and 47 waits (response.porkchop_grid): 287.7 s planned, under the limit.
 // 0.93.0: 29 scenes (atom.stark_drag in; blackhole.edge_on to All scenes by the 1.5 x refresh rule).
 // 0.94.0: 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the 1.5 x refresh rule) and 49 waits (response.sun_photo.network and .cache, each once): 290.9 s planned.
+// 0.100.2: 28 scenes (blackhole.film_tilt removed with the Film look, the owner's decision of 30 Nov 2026) and 43 waits (response.blackhole_look and _look_back, 3 tries each): 274.8 s planned.
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS <= kBenchLimitS,
               "the default benchmark run is planned at about four minutes");
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS >= 3.5 * 60,

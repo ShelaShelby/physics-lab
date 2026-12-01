@@ -1,6 +1,7 @@
 # The full test suite of Physics Lab (native/): every unit test and every ui_* test, which start the real app headless
 # (SDL's offscreen video driver and Mesa's software Vulkan, lavapipe: no screen and no GPU needed).
-# Sharded across 3 parallel runners (quick + vk_cards + ui_smoke, ui-1, ui-2) with ccache and FetchContent caching.
+# Sharded across 6 parallel runners with ccache and FetchContent caching (0.100.2, the owner's decision of 30 Nov 2026): quick (+ vk_cards, ui_smoke),
+# ui-orbit, ui-blackhole, ui-atom, ui-atom-classic, ui-molecule. Every ui_* test of native/CMakeLists.txt is in exactly one shard.
 # It runs on every push to `native` that changes native/ or this file, and by hand (Actions tab, Run workflow).
 # It is separate from the Windows build: a failure here does not stop the Windows zip or the "latest" release.
 name: Native full tests
@@ -28,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [quick, ui-1, ui-2]
+        shard: [quick, ui-orbit, ui-blackhole, ui-atom, ui-atom-classic, ui-molecule]
     steps:
       - uses: actions/checkout@v4
 
@@ -82,11 +83,20 @@ jobs:
               native/tools/check.sh quick build 2>&1 | tee full-tests.log
               ctest --test-dir build -R '^(vk_cards|ui_smoke)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee -a full-tests.log
               ;;
-            ui-1)
-              ctest --test-dir build -R '^(ui_shell|ui_screens|ui_orbit|ui_orbit_card|ui_blackhole|ui_blackhole_sky)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+            ui-orbit)
+              ctest --test-dir build -R '^(ui_shell|ui_screens|ui_orbit|ui_orbit_card)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
               ;;
-            ui-2)
-              ctest --test-dir build -R '^(ui_atom|ui_atom_card|ui_atom_classic|ui_atom_classic2|ui_molecule|ui_molecule_card|ui_blackhole_disc)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+            ui-blackhole)
+              ctest --test-dir build -R '^(ui_blackhole|ui_blackhole_sky|ui_blackhole_disc)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ;;
+            ui-atom)
+              ctest --test-dir build -R '^(ui_atom|ui_atom_card)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ;;
+            ui-atom-classic)
+              ctest --test-dir build -R '^(ui_atom_classic|ui_atom_classic2)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
+              ;;
+            ui-molecule)
+              ctest --test-dir build -R '^(ui_molecule|ui_molecule_card)$' -j"$n" --output-on-failure --timeout 900 2>&1 | tee full-tests.log
               ;;
             *)
               echo "Unknown shard: $SHARD"; exit 2 ;;

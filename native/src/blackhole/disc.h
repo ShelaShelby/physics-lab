@@ -269,6 +269,10 @@ constexpr int kSurfMarch = 8, kSurfBisect = 6, kSurfMarch2 = 2;
 constexpr double kSurfKeep = 2e-4;    // rad: a second root this close to the first keeps the first exact point (no second exact value)
 constexpr double kSurfWall = 0.98;     // the probes just inside the rim's wall (surfaceRoot)
 constexpr double kSurfLineEnd = 1.2;   // the line's search range (0.95.0's largest phi, kerr_closed.h): the line through a crossing is no ray far from it
+// 0.100.2: the table's line through a crossing is trusted only while its surface hit stays within this factor of the crossing's radius. A crossing
+// near the tangent (dr/ddelta of 250 to 1100 where its neighbours have 3) gave hits far inside along the line (r 1.58 for a crossing at 27 M, shift g 61.7),
+// and the cubic stencil spread them over 4 x 4 cells (the owner's bright blocks under the disc at 2.2 M, spin 0.99). Beyond it: the plane crossing
+constexpr double kSurfLineSpan = 2.0;
 struct SurfModel {
     double p0 = 0;                   // the near end: the crossing (0), or the ray's end on a stretch with no crossing (THE LAST STRETCH, kerr_closed.h)
     double u0 = 0, d0 = 0;           // u and du/ddelta at the near end

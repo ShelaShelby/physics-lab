@@ -11,9 +11,8 @@
 //    neighbouring rays (Riazuelo (45)-(51)); light conserved over the whole sky;
 //  - the flat limit: no hole gives exactly the night sky's own projection (orbit/sky.h skyDirection);
 //  - the presets: the saved papers' tables read as received (data/blackhole/arxiv/*.txt.gz), the derived sizes, and agreement with orbit/sky_data.inc and far_masses.h.
-//  - 0.55.3, the looks (looks.h): every number of the Film look read from James et al. 2015 (the extract; with PL_SOURCES_DIR set, the saved original itself,
-//    and every block of the extract found in it); the Film disc's colour = the CIE black body at the paper's temperature through the paper's white balance;
-//    no shift: the same light from the approaching and the receding side (and Real not); the glow's reference adds light only and spreads it without loss.
+//  - 0.55.3, the looks (looks.h): 0.100.2: J15's far view's numbers from James et al. 2015 (the extract; with PL_SOURCES_DIR set, the saved original
+//    itself, and every block of the extract found in it); the Film look is gone, an old file's look=film loads as Real (testLookFilmLoad).
 #include <algorithm>
 #include <cstdint>
 #include <thread>
@@ -390,8 +389,7 @@ static void testCameraShift() {
     check(wb < 1e-14, "spin: b = 0 gives 1 / alpha: " + f(wb));
     {   Settings q = s; setSpin(q, 0.9); setDistance(q, 3); q.pitch = kPi / 2;
         check(heldCameraShift(q, 4) < heldCameraShift(q, 0) && heldCameraShift(q, -4) > heldCameraShift(q, 0), "spin: light coming round with the turning space (b > 0) is less blue, against it more blue");
-        Settings fm = q; setLook(fm, Look::Film);
-        check(heldCameraShift(shown(fm), 4) == 1 && heldCameraShift(shown(fm), 0) == 1, "Film: no camera shift (J15 draws no colour or brightness shifts)"); }
+    }
     // the disc's light: colour temperature g (against far away) x f_c/f' x T; all light (bolometric) by f^4; the eye's light by the black body at that temperature
     {   Settings q = s; setSpin(q, 0.9); setDistance(q, 5); q.pitch = 1.2;
         const RealLightOff off;                                            // (0.87.0: the camera's rule of 0.84.0, the real light off)
@@ -1252,8 +1250,9 @@ static void testDiscSettings() {
     {   Settings e = s;                                                 // 0.70.0: the chosen stops start from 0 again when the preset, the look or the disc changes
         setExposure(e, 99); const bool top = e.expEV == kEvMax;
         Settings a = e, l = e, d = e, same = e;
-        applyPreset(a, "m87"); setLook(l, Look::Film); setDisc(d, false); setDisc(same, true); setLook(same, Look::Real);
-        check(top && a.expEV == 0 && l.expEV == 0 && d.expEV == 0 && same.expEV == kEvMax && !a.expAuto, "the stops: clamped; back to 0 on a new preset, look or disc, kept otherwise");
+        (void)l;                                                        // (0.100.2: the look's change is gone with the Film look)
+        applyPreset(a, "m87"); setDisc(d, false); setDisc(same, true); setLook(same, Look::Real);
+        check(top && a.expEV == 0 && d.expEV == 0 && same.expEV == kEvMax && !a.expAuto, "the stops: clamped; back to 0 on a new preset or disc, kept otherwise");
         std::map<std::string, std::string> old{{"exposure", "2.25"}};      // a 0.69 file: an absolute screen's white
         const Settings o = loadSettings(old);
         check(!o.expAuto && o.expEV == 0, "an old file's absolute exposure is read as your choice at 0 stops"); }
@@ -2278,83 +2277,36 @@ static void testLooks() {
         check(blocks >= 10 && found == blocks, "J15: every block of the extract is in the original (" + std::to_string(found) + " of " + std::to_string(blocks) + ")");
         text = orig;
     }
-    const FilmChoices& c = filmChoices();
     const auto one = [&](const char* key, int n, int k) { const std::vector<double> v = numbersAfter(text, key, n); return static_cast<int>(v.size()) > k ? v[static_cast<std::size_t>(k)] : -1.0; };
-    check(one("slowed the spin to a/M = ", 1, 0) == c.spin, "Film spin = J15 section 4.1.1 p. 26 (" + f(c.spin) + ")");
-    check(one("time losses in Interstellar, to a/M = ", 1, 0) == c.spin && one("has a moderate spin a/M = ", 1, 0) == c.spin, "Film spin = J15 section 1.2 and App. A.3.1");
-    check(one("slowed from a/M = ", 1, 0) == c.paperSpin, "the paper's own disc figures' spin = Figure 15's caption (0.999)");
-    check(text.find("with a/M = 0.999, as viewed") != std::string::npos, "Figure 13 drawn at a/M = 0.999 (its caption)");
-    check(one("position-independent temperature T = ", 1, 0) == c.discT, "Film disc temperature = J15 section 4.1.1 p. 26 (" + f(c.discT) + " K)");
-    check(text.find("at which it emits a black-body spectrum") != std::string::npos && text.find("It is physically thin and marginally") != std::string::npos, "J15: black body, thin (section 4.1.1)");
-    check(one("outer radii r = ", 1, 0) == c.rIn && one("\nand r = ", 1, 0) == c.rOut, "Film disc edges = Figure 13's caption (" + f(c.rIn) + ", " + f(c.rOut) + " M)");
-    check(one("a camera at rc = ", 1, 0) == c.camR && one("M and θc = ", 2, 0) == c.camThetaPrinted && one("M and θc = ", 2, 1) == c.camThetaDeg, "the paper's view = Figure 13's caption (74.1 M, 1.511 rad, 86.56 deg)");
-    // the caption's two angles agree only one way: 86.56 deg = 1.51076 rad rounds to the printed 1.511, while 1.511 rad = 86.574 deg does not round to 86.56;
-    // the lab uses the degrees (the more digits), REPORT 0.55.3
-    check(std::round(c.camThetaDeg * kPi / 180 * 1000) / 1000 == c.camThetaPrinted && std::fabs(c.camTheta - c.camThetaDeg * kPi / 180) < 1e-15, "Figure 13's 86.56 deg is its 1.511 rad to the printed digits; the camera at 86.56 deg");
-    check(one("to render a ", 1, 0) == c.whiteT && text.find("spectrum with equal red, green and blue pixel values") != std::string::npos, "Film white balance = App. A.6 p. 43 (" + f(c.whiteT) + " K)");
-    check(one("multiplicative factors of order ", 2, 0) == c.approachShift && one("multiplicative factors of order ", 2, 1) == c.recedeShift && one("speeds of roughly ", 1, 0) == c.gasSpeed,
-          "the shifts the film left out = J15 section 4.1.2 (1.5, 0.4 at 0.55 c)");
-    check(text.find("Figure 15: (a) The moderately realistic accretion disk of Figure 14") != std::string::npos && text.find("(no colour or brightness shifts) with lens") != std::string::npos,
-          "no shifts in the film's disc (Figures 15a, 16)");
-    check(text.find("lens flare to an image by convolving it with this point spread function") != std::string::npos, "the flare: a measured point-spread function (section 4.3.1)");
-    // the rule
-    const LookRule F = lookRule(Look::Film), R = lookRule(Look::Real);
-    check(!F.shifts && F.oneTemperature && F.discT == c.discT && F.whiteBalance && F.whiteT == c.whiteT && F.fixedSpin && F.spin == c.spin && F.rIn == c.rIn && F.rOut == c.rOut,
-          "lookRule(Film) = the paper's choices");
-    check(R.shifts && !R.oneTemperature && !R.whiteBalance && !R.fixedSpin, "lookRule(Real): the model, unchanged (shifts on, no white balance)");
-    Look l;
-    check(lookFromKey("film", l) && l == Look::Film && lookFromKey("real", l) && l == Look::Real && !lookFromKey("Film", l) && std::string(lookKey(Look::Film)) == "film", "look keys");
-    // the colour: the CIE black body at 4500 K (disc.h blackBodyLinear) through one gain per channel that makes 6500 K grey with its own luminance
-    const std::array<double, 3> g = whiteBalanceGains(c.whiteT), w = blackBodyLinear(c.whiteT), b = blackBodyLinear(c.discT), d = filmDiscLinear();
-    const double Yw = visibleVsSun(c.whiteT);
-    check(std::fabs(g[0] * w[0] / Yw - 1) < 1e-12 && std::fabs(g[1] * w[1] / Yw - 1) < 1e-12 && std::fabs(g[2] * w[2] / Yw - 1) < 1e-12, "white balance: a 6500 K black body has equal channels (its Y)");
-    check(std::fabs((0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]) / Yw - 1) < 2e-4, "the sRGB luminance row gives the CIE Y of the table (" + f((0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]) / Yw - 1) + ")");
-    check(std::fabs(d[0] / (g[0] * b[0]) - 1) < 1e-14 && std::fabs(d[1] / (g[1] * b[1]) - 1) < 1e-14 && std::fabs(d[2] / (g[2] * b[2]) - 1) < 1e-14, "the Film disc = the CIE black body at 4500 K, white-balanced");
-    {   const std::array<double, 3> X = blackBodyXYZ(c.discT);           // its chromaticity from the CIE sums directly (IEC 61966-2-1's matrix), the same gains
-        const double lr = 3.2406 * X[0] - 1.5372 * X[1] - 0.4986 * X[2], lg = -0.9689 * X[0] + 1.8758 * X[1] + 0.0415 * X[2], lb = 0.0557 * X[0] - 0.2040 * X[1] + 1.0570 * X[2];
-        check(std::fabs((b[0] / b[1]) / (lr / lg) - 1) < 2e-3 && std::fabs((b[2] / b[1]) / (lb / lg) - 1) < 2e-3, "4500 K: blackBodyLinear's colour = the CIE 1931 sums through the sRGB matrix");
-        check(d[0] > d[1] && d[1] > d[2] && d[2] > 0, "4500 K through a 6500 K white balance is warm (red > green > blue)"); }
-    // no shift: the same light whatever the ray's g and wherever on the disc; Real: brighter and bluer on the approaching side
+    // 0.100.2: the Film look is gone (DECISIONS.md 30 Nov 2026). J15's far view stays as a geometry for the sky and table checks (sky_card.cpp kFarView,
+    // blackhole_view.cpp's "film" table case): spin 0.6, the disc from 9.26 to 18.70 M, the camera at 74.1 M and 86.56 deg from the spin axis
+    check(one("slowed the spin to a/M = ", 1, 0) == 0.6, "far view: spin 0.6 = J15 section 4.1.1 p. 26");
+    check(one("outer radii r = ", 1, 0) == 9.26 && one("\nand r = ", 1, 0) == 18.70, "far view: disc edges 9.26 and 18.70 M = Figure 13's caption");
+    check(one("a camera at rc = ", 1, 0) == 74.1 && one("M and θc = ", 2, 1) == 86.56, "far view: camera at 74.1 M, 86.56 deg = Figure 13's caption");
+}
+
+// 0.100.2 (the owner's decision of 30 Nov 2026: the Film look removed): a settings file from 0.100.1 or older that chose Film loads cleanly as Real, and
+// saving writes "real". This fails on 0.100.1, where "film" loaded as the Film look.
+static void testLookFilmLoad() {
+    Look l = Look::Real;
+    check(lookFromKey("film", l) && l == Look::Real && lookFromKey("real", l) && l == Look::Real && !lookFromKey("cinema", l), "look keys: real, and an old film as Real");
+    check(std::string(lookKey(Look::Real)) == "real", "the look key written: real");
     Settings s = settingsDefaults();
     applyPreset(s, kFeedingKey);
     setSpin(s, 0.3);
-    DiscPixel a1, a2, a3, r1, r2;
-    Settings sf = s; setLook(sf, Look::Film);
-    const Settings v = shown(sf);
-    discLight(v, 10, c.approachShift, a1); discLight(v, 10, c.recedeShift, a2); discLight(v, 17, 1.0, a3);
-    check(a1.rgb == a2.rgb && a1.Y == a2.Y && a1.rgb == a3.rgb && a1.T == c.discT && a1.Tobs == c.discT && a1.rgb == d && a1.Y == filmDiscY(), "Film: the same light on the approaching and the receding side and at every radius");
-    discLight(s, 10, c.approachShift, r1); discLight(s, 10, c.recedeShift, r2);
-    check(r1.Y > 2 * r2.Y && r1.rgb[2] / r1.rgb[0] > r2.rgb[2] / r2.rgb[0], "Real: the approaching side brighter and bluer (" + f(r1.Y / r2.Y) + " x)");
-    {   const RealLightOff off;                                            // (0.87.0: with the real light off)
-        DiscPixel r0; discLight(s, 10, c.approachShift, r0); r1 = r0;
-        const DiscPhys P = discPhys(s);                                    // Real's rule is 0.55.2's, to the bit
-        const double T = P.temperature(10);
-        check(r1.T == T && r1.Tobs == c.approachShift * T && r1.rgb == blackBodyLinearFast(c.approachShift * T) && r1.Y == visibleVsSunFast(c.approachShift * T), "Real: the light of 0.55.2 (T(r), g T, the fast table)"); }
-    // the settings: shown(), the locked spin and disc, the paper's view, the file
-    check(v.spin == c.spin && v.disc && v.look == Look::Film && sf.spin == 0.3 && shown(s) == s, "Film shows the film's spin and disc; the user's spin is kept; Real shows itself");
-    sf.disc = false;
-    check(shown(sf).disc && discGeom(shown(sf)).rIn == c.rIn && discGeom(shown(sf)).rOut == c.rOut && discGeom(s).rIn == discInner(0.3), "Film's disc edges; Real's at r_ms");
-    Settings pv = s;
-    paperView(pv);
-    check(pv.dist == c.camR && pv.pitch == c.camTheta && pv.yaw == s.yaw && pv.fovDeg == s.fovDeg, "the paper's view: distance and angle from the spin axis, the turn and field of view kept");
     std::map<std::string, std::string> m;
-    saveSettings(sf, m);
-    check(m["look"] == "film" && loadSettings(m).look == Look::Film && loadSettings(m).spin == 0.3, "the look is saved and read back (with the user's own spin)");
+    saveSettings(s, m);
+    m["look"] = "film";
+    const Settings o = loadSettings(m);
+    check(o.look == Look::Real && o.spin == 0.3 && o.disc && o.preset == kFeedingKey, "an old file with look=film opens as Real, with its own spin, disc and preset");
+    check(shown(o).spin == 0.3 && shown(o).disc == o.disc, "and the picture shows the file's own spin and disc (no film spin)");
+    std::map<std::string, std::string> back;
+    saveSettings(o, back);
+    check(back["look"] == "real", "saved again: look=real (" + back["look"] + ")");
     m.erase("look");
     check(loadSettings(m).look == Look::Real, "a settings file without the look opens as Real");
     m["look"] = "cinema";
     check(loadSettings(m).look == Look::Real, "an unknown look opens as Real");
-    const Readout rf = readout(shown(sf));
-    check(rf.look == Look::Film && rf.filmT == c.discT && rf.discEdgeIn == c.rIn && rf.discEdgeOut == c.rOut && rf.spin == c.spin, "the readout in the Film look");
-    // 0.86.0 (PLAN_REVIEW.md R6): Film shows only J15's choices: no glow of the lab's own (the film's flare is a measured point-spread function the paper does not
-    // publish, checked above) and no see-through, soft-edged disc; the guide's row says the flare is not drawn
-    {   bool rowSays = false, rowOwn = false;
-        for (const FilmRow& r : filmRows()) {
-            if (r.choice.find("Lens flare") == 0) rowSays = r.choice.find("not drawn") != std::string::npos;
-            if (r.choice.find("our own glow") != std::string::npos) rowOwn = true;
-        }
-        check(rowSays && !rowOwn, "Film: the guide's lens-flare row says the flare is not drawn and names no glow of the lab's own");
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -2420,8 +2372,6 @@ static void testTrueLight() {
     check(!s.trueSky && s.glare && !trueSkyOn(s) && glareOn(s), "defaults: the sky Shown, the eye's glare on (with the disc, Real)");
     s.trueSky = true;
     check(trueSkyOn(s), "True brightness on with the disc and Real");
-    Settings f2 = s; setLook(f2, Look::Film);
-    check(!trueSkyOn(f2) && !glareOn(f2), "Film: neither (the film's own look)");
     Settings d2 = s; d2.disc = false;
     check(!trueSkyOn(d2) && !glareOn(d2), "no disc: neither");
     std::map<std::string, std::string> m;
@@ -3000,7 +2950,7 @@ static bool sameBits(double x, double y) { return std::memcmp(&x, &y, sizeof x) 
 static bool sameBits(const Vec3& x, const Vec3& y) { return sameBits(x.x, y.x) && sameBits(x.y, y.y) && sameBits(x.z, y.z); }
 static void testTimedOnRequest() {
     const double spins[4] = {0, 0.6, 0.9, 0.99};
-    const Camera cams[4] = {{20, 80 * kPi / 180, 0}, {74.1, 86.56 * kPi / 180, 0}, {6, 1.2, 0}, {60, kPi / 2, 0}};   // the benchmark's, the Film's (paper), close, in the plane
+    const Camera cams[4] = {{20, 80 * kPi / 180, 0}, {74.1, 86.56 * kPi / 180, 0}, {6, 1.2, 0}, {60, kPi / 2, 0}};   // the benchmark's, J15's far view, close, in the plane
     int rays = 0, diff = 0, made = 0, timedCross = 0;
     for (double a : spins)
         for (const Camera& c : cams)
@@ -3023,7 +2973,7 @@ static void testTimedOnRequest() {
             }
     check(diff == 0 && made == 0 && timedCross > 0, "traceClosed without phi and t: every other number the same bit for bit as with them (" + f(rays) + " rays, " + f(diff) +
                                                      " differ), phi and t not made (" + f(made) + ")");
-    // the tables: the moving (coarse) one at every spin from the benchmark's and the Film's cameras, the fine one at the benchmark's spin 0.9
+    // the tables: the moving (coarse) one at every spin from the benchmark's and J15's far-view cameras, the fine one at the benchmark's spin 0.9
     for (double a : spins)
         for (int q = 0; q < 2; q++)
             for (int fine = 0; fine < 2; fine++) {
@@ -3523,8 +3473,6 @@ static void testReturning087() {
         }
         check(w < 1e-14, "R11 (d): T = ((F + F_o) / sigma)^(1/4)");
         check(R->fluxAt(1.4) == 0 && R->fluxAt(1.46) > 0, "R11 (d): no returning flux inside r_ms (" + f(discInner(0.99)) + ")");
-        Settings f0 = s; setLook(f0, Look::Film);
-        check(discPhys(shown(f0)).ret == nullptr, "R11 (d): Film: no returning light");
         double sent = 0, back = 0;                                              // the whole disc's: Int 2 pi r F dr (flat measure, a check of size only)
         for (int k = 0; k < 4000; k++) {
             const double r0 = discInner(0.99) * std::exp(std::log(1000 / discInner(0.99)) * k / 4000.0), r1 = discInner(0.99) * std::exp(std::log(1000 / discInner(0.99)) * (k + 1) / 4000.0);
@@ -3873,7 +3821,7 @@ static void testDiscWords() {
     int bad = 0, n = 0;
     std::string why;
     const auto has = [](const std::string& t, const char* w) { return t.find(w) != std::string::npos; };
-    for (Look look : {Look::Real, Look::Film})
+    for (Look look : {Look::Real})                                      // (0.100.2: the Film look is gone)
         for (double a : {0.0, 0.5, 0.99}) {
             Settings s = settingsDefaults();
             applyPreset(s, kFeedingKey);
@@ -3883,7 +3831,7 @@ static void testDiscWords() {
             const bool thick = discGeom(v).height != nullptr && discGeom(v).height->on();
             const std::string shape = discShapeWords(v), edge = discEdgeOnWords(v), thk = discThicknessWords(v);
             const bool saysThick = has(shape, "calculated thickness (") && has(edge, "drawn at its calculated thickness") && has(thk, "drawn at its calculated thickness");
-            const bool saysFlat = has(shape, "no thickness") && has(edge, "no thickness") && has(edge, "it is a line") && (look == Look::Film || has(thk, "no thickness"));
+            const bool saysFlat = has(shape, "no thickness") && has(edge, "no thickness") && has(edge, "it is a line") && has(thk, "no thickness");
             const bool flatWords = has(shape, "no thickness") || has(edge, "it is a line") || has(edge, "no thickness") || has(shape, "thin,");
             const bool thickWords = has(shape, "calculated thickness (") || has(edge, "drawn at its calculated thickness");
             n++;
@@ -3892,7 +3840,7 @@ static void testDiscWords() {
     Settings s = settingsDefaults();
     applyPreset(s, kFeedingKey);
     check(discThickDrawn(s) && discGeom(s).height, "words: the feeding preset at spin 0 (Real) is drawn thick (the case the old words got wrong)");
-    check(bad == 0, "words: for Real and Film at spins 0, 0.5, 0.99 the disc's words name a thickness exactly when it is drawn (" + std::to_string(n) + " cases, wrong:" + (why.empty() ? std::string(" none") : why) + ")");
+    check(bad == 0, "words: for Real at spins 0, 0.5, 0.99 the disc's words name a thickness exactly when it is drawn (" + std::to_string(n) + " cases, wrong:" + (why.empty() ? std::string(" none") : why) + ")");
 }
 
 // THE STREAKS (gas.h StreakField):
@@ -4395,6 +4343,49 @@ static void testCarlsonStop095() {
     std::printf("Carlson stop 095: eps %.3g on %d argument sets: R_F %.3e (bound %.3e), R_J %.3e (bound %.3e)\n", eps, n, wF, bF, wJ, bJ);
     check(n > 300 && wF <= bF && wJ <= bJ, "Carlson's stop at 0.03: R_F within " + f(bF) + " (" + f(wF) + ") and R_J within " + f(bJ) + " (" + f(wJ) + "), below single precision");
 }
+// 0.100.2: the spin table's line through a crossing (spin_sky.cpp spinDisc, kKerrFS) from the owner's view under the disc at the closest distance
+// (spin 0.99, the feeding preset, 2.2 M, pitch 1.6301 rad). Crossings near the tangent (slopes 250 to 1100 beside 3) put surface hits far inside along
+// the line (r 1.58 M for a crossing at 27 M, g 61.7): the bright blocks. Reference: the exact closed forms with the surface (traceClosed) on a grid of
+// directions. No table hit may have a shift over 1.1 times the largest exact one (0.100.1: 26 to 38 times)
+static void testSpinTableLine0100() {
+    Settings s = settingsDefaults();
+    applyPreset(s, kFeedingKey);
+    setSpin(s, 0.99); setDistance(s, kDistMin);
+    s.pitch = 1.6301427595412366;
+    const double a = s.spin, thC = camTheta(s.pitch);
+    DiscGeom g;
+    g.rIn = discInner(a); g.rOut = s.outer;
+    DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = a;
+    const HeightTable ht = heightTable(P);
+    g.height = &ht;
+    const SpinTable T(a, s.dist, thC, kSpinChiFine, kSpinSFine, kSpinEdge, nullptr, 0, kSpinFineFill);
+    const Camera cam{s.dist, thC, 0};
+    double gExact = 0;
+    for (int i = 0; i < 120; i++)
+        for (int j = 0; j < 120; j++) {
+            const ClosedEnd e = traceClosed(a, cam, lookAt(kPi * (i + 0.5) / 120, 2 * kPi * j / 120), kClosedCross, false, &g);
+            for (int k = 0; k < e.nCross; k++) {
+                const double R = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
+                if (R >= g.rIn && R <= g.rOut) { gExact = std::max(gExact, discShiftKerr(R, e.b, a)); break; }
+            }
+        }
+    double gTable = 0, worstTh = 0, worstChi = 0, worstR = 0;
+    for (int i = 0; i < 900; i++)
+        for (int j = 0; j < 900; j++) {
+            const double th = kPi * (i + 0.5) / 900, chi = 2 * kPi * j / 900;
+            const SpinDisc d = spinDisc(T.lookup(th, chi), a, g.rIn, g.rOut, &ht);
+            if (d.order < 0) continue;
+            if (d.g > gTable) { gTable = d.g; worstTh = th; worstChi = chi; worstR = d.r; }
+        }
+    // (the exact shift at the table's worst direction joins the grid's: the largest shift sits at the inner edge, finer than the grid)
+    const ClosedEnd e = traceClosed(a, cam, lookAt(worstTh, worstChi), kClosedCross, false, &g);
+    for (int k = 0; k < e.nCross; k++) {
+        const double R = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
+        if (R >= g.rIn && R <= g.rOut) { gExact = std::max(gExact, discShiftKerr(R, e.b, a)); break; }
+    }
+    check(gExact > 0 && gTable <= 1.1 * gExact, "0.100.2: the spin table's disc under the disc at 2.2 M (spin 0.99): its largest shift " + f(gTable) + " (psi " + f(worstTh) +
+          ", chi " + f(worstChi) + ", r " + f(worstR) + ") within 1.1 x the exact largest " + f(gExact));
+}
 
 // 0.95.0, THE SPINNING HOLE'S DISC SURFACE (kerr_closed.h "THE DISC'S SURFACE"): traceClosed's surface hit against the integrator (geodesic.h KerrBL in double,
 // rtol 1e-11) followed from the camera, in steps of at most 0.3 of its height above the surface, until it first meets |z| <= h(R) over the disc (R in
@@ -4652,12 +4643,6 @@ static void testCameraOutsideDisc094() {
         Settings u = settingsDefaults(); setDistance(u, 30); u.pitch = 80 * kPi / 180;   // Sagittarius A*: no disc
         for (int i = 0; i < 400; i++) turn(u, 0, 0.001);
         check(u.pitch > kPi / 2 + 0.1, "camera 094: with no disc the camera crosses the plane");
-    }
-    {   // Film: its disc has no thickness (J15's thin disc): the margin alone; 0.99.8: crosses cleanly to underside while never resting inside the margin
-        Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setLook(s, Look::Film); setDistance(s, 15); s.pitch = 80 * kPi / 180;   // (15: inside the paper's disc, 9.26 to 18.70 GM/c^2)
-        bool inside = false;
-        for (int i = 0; i < 400; i++) { turn(s, 0, 0.001); if (std::fabs(s.dist * std::cos(s.pitch)) < kCamDiscMargin - 1e-9) inside = true; }
-        check(s.pitch > kPi / 2 && !inside, "camera 094: Film crosses its flat disc cleanly without resting inside the margin");
     }
     {   // a spinning hole: the thickness with its spin term; 0.99.8: crosses cleanly to underside while never resting inside the calculated thickness
         Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setSpin(s, 0.9); setDistance(s, 20); s.pitch = 80 * kPi / 180;
@@ -5101,9 +5086,11 @@ int main() {
         if (!std::strcmp(only, "streaks")) testStreaks();
         if (!std::strcmp(only, "real")) { testColourCorrection087(); testLimb087(); testReturning087(); }   // 0.87.0: the disc's real light
         if (!std::strcmp(only, "surface")) testDiscSurface();
+        if (!std::strcmp(only, "lookfilm")) { testLooks(); testLookFilmLoad(); }   // 0.100.2
         if (!std::strcmp(only, "fix0982")) testKerrFixes0982();
         if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
+        if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
         if (!std::strcmp(only, "carlson")) testCarlsonStop095();
         if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
@@ -5155,6 +5142,7 @@ int main() {
     testMovingTable();
     testSpinLab();
     testLooks();
+    testLookFilmLoad();
     testCameraMotion();
     testTrueLight();
     testGlare();
@@ -5167,6 +5155,7 @@ int main() {
     testDiscSurface();
     testCarlsonStop095();
     testSpinSurface095();
+    testSpinTableLine0100();
     testDiscSpin095();
     testHotModel();
     testHotEmissivity();

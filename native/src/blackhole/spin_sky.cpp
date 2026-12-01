@@ -374,10 +374,13 @@ SpinHit SpinTable::lookup(double psi, double chi) const {
             const double w = wr[r] * wc[c];
             d = d + h.dir * w;
             out.b += w * h.b;
-            for (int k = 0; k < kSpinCross; k++) { out.u[k] += w * h.u[k]; out.sl[k] += w * h.sl[k]; }
+            for (int k = 0; k < kSpinCross; k++) { out.u[k] += w * h.u[k]; out.sl[k] += w * std::atan(h.sl[k]); }
             out.cn += w * h.cn;
         }
     }
+    // 0.100.2: the slopes dr/ddelta through their angles. A slope grows as 1 / sin of the crossing's angle: near the tangent a node of 56,000 under a
+    // weight of -0.04 made 14.5 of the exact 1.33, and the line's surface hit fell far inside (r 1.70 M, shift 43: the owner's bright blocks)
+    for (int k = 0; k < kSpinCross; k++) out.sl[k] = std::tan(out.sl[k]);
     const double L = length(d);
     out.dir = L > 0 ? d * (1 / L) : d;
     return out;
@@ -394,7 +397,7 @@ SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const Hei
             SurfModel m;                                                   // 0.99.7: the first root on the line (disc.h THE SURFACE'S ROOT)
             m.u0 = 1 / r; m.d0 = h.sl[k] / (r * r); m.pE = kSurfLineEnd;
             double delta, rl;
-            if (surfaceHit(m, h.cn, *ht, gm, nullptr, nullptr, delta, rl)) {
+            if (surfaceHit(m, h.cn, *ht, gm, nullptr, nullptr, delta, rl) && rl * kSurfLineSpan >= r && rl <= r * kSurfLineSpan) {   // (0.100.2: kSurfLineSpan)
                 z = rl * h.cn * std::sin(delta);
                 r = std::sqrt(std::max(rl * rl - z * z, 0.0));
             }

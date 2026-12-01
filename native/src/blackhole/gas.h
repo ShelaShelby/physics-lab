@@ -1,6 +1,6 @@
 // Black Hole Lab (0.56.4): moving gas, step 1 (PLAN_MOVINGGAS.md section 7): the physics on the processor in double precision, the reference the graphics card
 // will be checked against (step 2). Moved from tools/movinggas (0.56.3), which now calls this file. No graphics. G = c = 1, lengths and times in M
-// (one M of time = GM/c^3). The owner's choice of 17 Nov 2026 (DECISIONS.md): Real and Film both get the moving pattern and the clump.
+// (one M of time = GM/c^3). The owner's choice of 17 Nov 2026 (DECISIONS.md): Real and Film both get the moving pattern and the clump (0.100.2: Film removed).
 //
 // THE CLOCKS. Far away: Boyer-Lindquist t (the hole's time). Gas on a circular equatorial orbit, Omega = 1 / (r^(3/2) + a) (BPT (2.16), disc.h orbitOmega), moves
 //   at V = (varpi / alpha)(Omega - omega) in the locally non-rotating frame (C. T. Cunningham, ApJ 202, 788 (1975) ("C75") (A7c) = J15 (A.7)); its own clock

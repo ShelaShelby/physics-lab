@@ -228,14 +228,7 @@ if ($Parts -contains 'bh') {
         $kvs = ($x.Keys | Sort-Object | ForEach-Object { "$_=$($x[$_])" }) -join ' '
         Add-Info "3c.bh.skypic.$($x['case'])" $kvs
     }
-    # the full picture at the owner's window (2560 x 1369) against the double-precision reference, at four tilts
-    $r = Invoke-App 'bh_skyfull' (Merge $GL @{ PL_BH_COMPARE = 'sky'; PL_BH_SKYFULL = '2560,1369,30' }) 1 840
-    $full = Get-Rows $r.Out 'PLBHSKYFULL'
-    Add-Check '3c.bh.skyfull.count' ($full.Count -eq 4) "Film at 2560 x 1369 compared at four tilts ($($full.Count); exit $($r.Code), $([math]::Round($r.Seconds,1)) s)"
-    foreach ($x in $full) {
-        $bad = @('lost', 'reflost', 'endsfar', 'dirbad', 'discwrongout', 'rbad', 'ubad') | Where-Object { $x[$_] -and [int]$x[$_] -ne 0 } | ForEach-Object { "$_=$($x[$_])" }
-        Add-Check "3c.bh.skyfull.$($x['case'])" (-not $bad) "every pixel within the limits ($(if ($bad) { $bad -join ' ' } else { 'none over' }); dir $($x['dir']), r $($x['r']), u $($x['u']))"
-    }
+    # (0.100.2: 3c.bh.skyfull, the Film look's hole at 2560 x 1369, is gone with the look)
     # the shadow's edge and the bent sky at three distances (PLBHCMP)
     $r = Invoke-App 'bh_precision' (Merge $GL @{ PL_BH_COMPARE = '1' }) 3 840
     foreach ($d in (Get-Rows $r.Out 'PLBHCMP')) {
