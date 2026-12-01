@@ -756,6 +756,7 @@ void VkBlackHole::lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     i1("uDisc", disc ? 1 : 0);
     i1("uRaw", raw ? 1 : 0);
     gasUniforms(u, L);
+    if (L.eqPaper) paperUniforms(p, L, Kpx, 0, 0);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.79.0: the surface (no table on the card: the plane)
     u.f("uHgtR", hr, 4);
     u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
@@ -814,6 +815,7 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     i1("uDebug", L.debugDisc ? 2 : L.debug ? 1 : 0);
     i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
     i1("uDisc", kdisc ? 1 : 0);
+    if (L.eqPaper) paperUniforms(p, L, Kpx, 0, 0);
     f1("uBright", std::clamp(L.bright, 0.0, 1.0));
     const float dr[4] = {static_cast<float>(L.rIn), static_cast<float>(L.rOut), static_cast<float>(L.discFLog0), static_cast<float>(L.discFDl)};
     u.f("uDR", dr, 4);
@@ -879,6 +881,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     u.f("uSamp", samp, 4);
     i1("uRaw", raw ? 1 : 0);
     gasUniforms(u, L);
+    if (L.eqPaper) paperUniforms(p, L, Kpx * scale, 0, 0);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.95.0: the surface (none on the card: the plane)
     u.f("uHgtR", hr, 4);
     u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
@@ -950,7 +953,7 @@ void VkBlackHole::gasUniforms(VkUniforms& u, const LensSky& L) {
     u.f("uGasTau", &L.gasTau, 1);
     u.f("uGasCam", &L.gasCam, 1);
     const float none[2] = {0, 0};
-    u.f("uTimeR", L.gas ? L.timeR : none, 2);
+    u.f("uTimeR", L.gas || L.eqPaper ? L.timeR : none, 2);   // 0.101.1: the Equations paper's ink needs each crossing's phi and t too
     u.f("uGasT", L.gasT, 4);
     u.f("uGasC", L.gasC, 4);
     u.f("uGasG", L.gasG, 4);
@@ -959,6 +962,17 @@ void VkBlackHole::gasUniforms(VkUniforms& u, const LensSky& L) {
     u.f("uStrkB", L.strkB, 4, 17);
     u.f("uGasE1", L.gasE1, 3);
     u.f("uGasE2", L.gasE2, 3);
+}
+
+// 0.101.1: the Equations paper's numbers (renderer2d.h LensSky papA ..; render/shaders.h kDiscLightPart): its angles in the pass's pixels (kpx per radian)
+void VkBlackHole::paperUniforms(int p, const LensSky& L, double kpx, double, double) {
+    VkUniforms& u = prog_[p].u;
+    const float a[4] = {L.papA[0], L.papA[1], static_cast<float>(L.papA[2] * kpx), 0.0f};
+    const float b[4] = {static_cast<float>(L.papC[0] * kpx), static_cast<float>(L.papC[1] * kpx), 0.0f, 0.0f};
+    u.f("uPapA", a, 4);
+    u.f("uPapB", b, 4);
+    setMat3T(p, "uPapM", L.papM);
+    u.f("uPapR", L.papR, 4, 4);
 }
 
 // 0.79.0: the streaks' field (once: it never changes) and the thickness table (when a new one comes)
@@ -1343,7 +1357,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
         discVer_ = L.discVersion;
         discTtOk_ = false;
     }
-    if (disc && L.gas && L.discTime && !discTtOk_ && L.discTime->size() == L.discU->size()) {   // 0.72.0: the travel times, when the moving gas asks
+    if (disc && (L.gas || L.eqPaper) && L.discTime && !discTtOk_ && L.discTime->size() == L.discU->size()) {   // 0.72.0: the travel times, when the moving gas asks (0.101.1: or the Equations paper)
         upload(cb, discTt_, L.discT, 2 * L.discS, kR32, L.discTime->data(), 1, "the disc's travel times");
         discTtOk_ = true;
     }

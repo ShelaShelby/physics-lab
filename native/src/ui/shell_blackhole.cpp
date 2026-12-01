@@ -256,7 +256,7 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
         if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.bend ? "Gravity bends light (on). Click to see the same sky without the hole's bending." : "Gravity bends light: off (the plain sky, to compare). Click to turn it on.");
         bx += static_cast<float>(bw + m.s12);
         if (toolToggle("blackhole.bar.eqpaper", ImVec2(bx, by), ImVec2(static_cast<float>(ew), ch), eqName, s.eqPaper)) s.eqPaper = !s.eqPaper;
-        if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.eqPaper ? "Equations paper (visual skin, on): warm paper covered in the lab's real equations, bent by the hole. Click to return to the sky." : "Equations paper (visual skin): warm paper covered in the lab's real equations, bent around the hole by the same light paths. Most realistic switches it off.");
+        if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.eqPaper ? "Equations paper (visual skin, on): clean paper, the disc engraved with the lab's real equations. Click to return to the sky." : "Equations paper (visual skin): clean paper, the disc engraved with the lab's real equations, the shadow with the horizon's. Most realistic switches it off.");
         bx += static_cast<float>(ew + m.s12);
         if (button("blackhole.bar.reset", ImVec2(bx, by), ImVec2(static_cast<float>(rw), ch), resetName, Face::Quiet)) { blackhole::resetView(s); blackhole::stopMotion(app.bhCam); }
         if (ImGui::IsItemHovered()) ui::SetTooltip("Back to the first view: distance, field of view and direction (key R)");
@@ -553,7 +553,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 else if (sky == 1) { s.skyOurs = false; s.eqPaper = false; }
                 else { s.eqPaper = true; }
             }
-            pCaption(p, s.eqPaper ? "Equations paper (visual skin): warm matte paper covered in the real equations this lab uses, bent around the hole by the exact same light paths. When the gas disc is on, it is drawn in black ink on the paper with glare off. Most realistic switches back to Our sky."
+            pCaption(p, s.eqPaper ? "Equations paper (visual skin): the hole on clean warm paper. The gas disc becomes rings of the lab's real equations in black ink, turning with the gas; the shadow holds white horizon equations that turn at the horizon's rate. Decoration on the real picture, not something the light carries. Most realistic switches back to Our sky."
                                   : s.skyOurs ? "Our sky is the one we see from Earth (ESA's Gaia map and the brightest stars), placed behind the hole: no map of the sky as seen from the centre of our galaxy or from M87 exists."
                                   : s.disc ? "Black: nothing behind the hole and its disc." : "Black: nothing behind the hole. The hole gives no light of its own, so without the gas disc the whole picture is black.");
         }

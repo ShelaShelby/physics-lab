@@ -105,7 +105,9 @@ double gasRateToSlider(double rate);
 double sliderToGasRate(double t);
 double gasClumpRadius(const Settings& s);  // gasClumpR, at least the shown disc's inner edge and at most its outer
 bool gasOn(const Settings& s);             // the moving gas is drawn: the shown disc on, bending on, gasMoving, the clump or the patches
-void gasTick(const Settings& s, double dt, double& T);   // T (GM/c^3) on by dt seconds of the screen at gasRateOf while gasOn and gasRun
+// 0.101.1: the Equations paper's clock: its disc ink orbits and its horizon ink turns (shown eqPaper, bending on, the disc or a spin), moving gas or not
+bool paperClockOn(const Settings& s);
+void gasTick(const Settings& s, double dt, double& T);   // T (GM/c^3) on by dt seconds of the screen at gasRateOf while gasOn or paperClockOn, and gasRun
 // 0.55.3, the look (looks.h). shown: the settings the picture and the readout use (0.100.2: s itself, Real is the only look).
 void setLook(Settings& s, Look l);
 Settings shown(const Settings& s);

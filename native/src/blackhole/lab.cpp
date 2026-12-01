@@ -104,8 +104,9 @@ void setGasRate(Settings& s, double r) { s.gasRate = std::clamp(r, kGasRateMin, 
 double gasRateToSlider(double r) { return logT(r, kGasRateMin, kGasRateMax); }
 double sliderToGasRate(double t) { return logV(t, kGasRateMin, kGasRateMax); }
 bool gasOn(const Settings& s) { const Settings v = shown(s); return v.disc && v.bend && v.gasMoving && (v.gasClump || v.gasPattern); }
+bool paperClockOn(const Settings& s) { const Settings v = shown(s); return v.eqPaper && v.bend && (v.disc || v.spin > 0); }
 void gasTick(const Settings& s, double dt, double& T) {
-    if (!gasOn(s) || !s.gasRun || !(dt > 0)) return;
+    if (!(gasOn(s) || paperClockOn(s)) || !s.gasRun || !(dt > 0)) return;
     T += dt * gasRateOf(s) / massTimeSeconds(shown(s).massSun);
 }
 double gasClumpRadius(const Settings& s) {

@@ -833,49 +833,52 @@ def part_whiteout(binary, work):
               f"over: {bad[:5]}, missing clicks: {r.scripted_missing()})")
 
 def part_eqpaper(binary, work):
-    # 0.101.0: Equations paper visual skin: Bending ON vs OFF, Gas disc ON (monochrome black ink, no fire), Most realistic reset, and GPU-vs-CPU parity
-    on = run_app(binary, work, "bh_eq_on", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_SCRIPT="6:click=blackhole.bar.eqpaper", PL_BH_SETTLE="14:2"), frames=120)
-    off = run_app(binary, work, "bh_eq_off", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;bend=off", PL_BH_SETTLE="12:2"), frames=120)
+    # 0.101.1 (Option B, DECISIONS.md 1 Dec 2026): the Equations paper skin. Clean paper round the hole (no writing in the sky); a pitch-black shadow with white
+    # ink that turns with a spinning hole; the gas disc an opaque engraving in black ink that moves with the gas; Most realistic resets; GPU-vs-CPU parity
+    on = run_app(binary, work, "bh_eq_on", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="disc=off", PL_SCRIPT="6:click=blackhole.bar.eqpaper", PL_BH_SETTLE="14:2"), frames=120)
+    pap = run_app(binary, work, "bh_eq_paper", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;disc=off", PL_BH_SETTLE="14:2"), frames=120)
+    off = run_app(binary, work, "bh_eq_off", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;bend=off;disc=off", PL_BH_SETTLE="12:2"), frames=120)
+    # (the horizon's clock runs with the gas's: PL_BH_GAS removed, so it is not held still)
+    sp1 = run_app(binary, work, "bh_eq_spin1", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;disc=off;spin=0.9"), frames=60)
+    sp2 = run_app(binary, work, "bh_eq_spin2", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;disc=off;spin=0.9"), frames=240)
     disc = run_app(binary, work, "bh_eq_disc", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="preset=feeding;sky=equations", PL_BH_SETTLE="14:2"), frames=120)
     mr = run_app(binary, work, "bh_eq_realest", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="sky=equations", PL_SCRIPT="6:click=blackhole.realest"), frames=16)
     check(not on.scripted_missing() and not mr.scripted_missing(), f"eqpaper: controls were there ({on.scripted_missing()} {mr.scripted_missing()})")
     s_on, s_mr = bh(on), bh(mr)
     check(s_on is not None and s_on["sky"] == "equations", f"eqpaper: click switches to Equations paper ({s_on})")
     check(s_mr is not None and s_mr["sky"] == "ours", f"eqpaper: Most realistic resets to Our sky ({s_mr})")
-    if os.path.exists(on.bmp) and os.path.exists(off.bmp) and os.path.exists(disc.bmp):
-        Bon, Boff, Bdisc = Bmp(on.bmp), Bmp(off.bmp), Bmp(disc.bmp)
-        st = stat(on)
+    if all(os.path.exists(r.bmp) for r in (pap, off, sp1, sp2, disc)):
+        Bon, Boff, B1, B2, Bdisc = Bmp(pap.bmp), Bmp(off.bmp), Bmp(sp1.bmp), Bmp(sp2.bmp), Bmp(disc.bmp)
+        st = stat(pap)
         cx, cy = (int(float(st["cx"])), int(float(st["cy"]))) if st else (460, 420)
-        mid = [(cx + dx, cy + dy) for dx in (-10, 0, 10) for dy in (-10, 0, 10)]
-        check(all(max(Bon.px(x, y)) < 8 for x, y in mid), f"eqpaper: middle of shadow is pitch-black with Bending ON ({[Bon.px(x, y) for x, y in mid[:3]]})")
-        check(sum(1 for x, y in mid if min(Boff.px(x, y)) > 200) >= 5, f"eqpaper: Bending OFF shows bright warm paper in the middle ({[Boff.px(x, y) for x, y in mid[:3]]})")
-        # Warm paper (> 200) and dark ink (< 100) outside the shadow
-        paper_px = ink_px = 0
-        for y in range(60, 740, 4):
-            for x in range(20, 900, 4):
-                if (x - cx) ** 2 + (y - cy) ** 2 < 120 ** 2: continue
-                r, g, b = Bon.px(x, y)
-                if r > 200 and g > 195 and b > 185: paper_px += 1
-                if r < 110 and g < 110 and b < 110: ink_px += 1
-        check(paper_px > 5000 and ink_px > 30, f"eqpaper: warm white paper ({paper_px}) with dark ink equations ({ink_px}) around shadow")
-        diff_bend = sum(1 for y in range(60, 740, 4) for x in range(20, 900, 4) if sum(abs(a - b) for a, b in zip(Bon.px(x, y), Boff.px(x, y))) > 20)
-        check(diff_bend > 1500, f"eqpaper: Bending ON vs OFF visibly warps the equations ({diff_bend} samples differ)")
-        # Gas disc ON: dark ink wash over warm white paper, zero orange/blue fire pixels, shadow stays dark
-        fire = dark_disc = 0
-        for y in range(60, 740, 4):
-            for x in range(20, 900, 4):
-                r, g, b = Bdisc.px(x, y)
-                if max(r, g, b) - min(r, g, b) > 35: fire += 1
-                if 20 < r < 190 and (x - cx) ** 2 + (y - cy) ** 2 >= 90 ** 2: dark_disc += 1
-        check(fire == 0, f"eqpaper disc: monochrome black ink only, zero coloured fire pixels ({fire})")
-        check(dark_disc > 500, f"eqpaper disc: charcoal/ink disc wash drawn over warm paper ({dark_disc} samples)")
-        check(all(max(Bdisc.px(x, y)) < 24 for x, y in mid), f"eqpaper disc: shadow middle stays dark ({[Bdisc.px(x, y) for x, y in mid[:3]]})")
-    # GPU vs CPU parity (spin 0 and spin 0.9, with and without disc, <= 1 % over 8 levels per view)
+        inner = [(x, y) for y in range(cy - 40, cy + 41, 2) for x in range(cx - 40, cx + 41, 2) if (x - cx) ** 2 + (y - cy) ** 2 < 40 ** 2]
+        outer = [(x, y) for y in range(110, 740, 4) for x in range(20, 900, 4) if (x - cx) ** 2 + (y - cy) ** 2 > 200 ** 2]   # (below the card's lab menu)
+        black = sum(1 for p in inner if max(Bon.px(*p)) < 8)
+        white = sum(1 for p in inner if min(Bon.px(*p)) > 120)
+        check(black > len(inner) // 3 and white > 10, f"eqpaper: the shadow is pitch black ({black} of {len(inner)}) with white ink ({white})")
+        paper = sum(1 for p in outer if min(Bon.px(*p)) > 200)
+        ink = sum(1 for p in outer if max(Bon.px(*p)) < 180)
+        check(paper > 0.98 * len(outer) and ink == 0, f"eqpaper: clean paper round the hole, no writing in the sky ({paper} of {len(outer)} paper, {ink} inked)")
+        check(sum(1 for p in inner if min(Boff.px(*p)) > 200) > 0.9 * len(inner), "eqpaper: Bending OFF shows plain paper in the middle")
+        turned = sum(1 for p in inner if sum(abs(a - b) for a, b in zip(B1.px(*p), B2.px(*p))) > 60)
+        check(turned > 10, f"eqpaper: the white ink turns with the spinning horizon ({turned} samples changed)")
+        fire = sum(1 for y in range(60, 740, 4) for x in range(20, 900, 4) if max(Bdisc.px(x, y)) - min(Bdisc.px(x, y)) > 35)
+        dink = sum(1 for y in range(60, 740, 4) for x in range(20, 900, 4) if (x - cx) ** 2 + (y - cy) ** 2 >= 90 ** 2 and max(Bdisc.px(x, y)) < 110)
+        check(fire == 0, f"eqpaper disc: black ink only, no coloured pixels ({fire})")
+        check(dink > 30, f"eqpaper disc: the disc is drawn in dark ink ({dink} samples)")
+    # GPU vs CPU parity (spin 0 and spin 0.9, with and without disc, <= 1 % over 8 levels per view) and the motion 25 M later (PLBHEQMOVE)
     cmp = run_app(binary, work, "bh_eq_cmp", dict(GL, PL_BLACKHOLE="1", PL_BH_COMPARE="eqpaper", PL_EXIT_AFTER_FRAMES="1"), frames=1, timeout=180)
     rows = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in cmp.out.splitlines() if ln.startswith("PLBHEQCASE ")]
     check({r["name"] for r in rows} == {"spin0_nodisc", "spin0_disc", "spin9_nodisc", "spin9_disc"}, f"eqpaper GPU-vs-CPU parity ran all 4 views ({len(rows)})")
     for r in rows:
         check(r["ok"] == "1" and float(r["share"]) <= 0.01, f"eqpaper GPU-vs-CPU {r['name']}: {r['over8']} of {r['pixels']} over 8 levels (share {r['share']}, max {r['maxdiff']})")
+    mv = {m["name"]: {k: (v if k == "name" else int(v)) for k, v in m.items()} for m in (dict(kv.split("=") for kv in ln.split()[1:]) for ln in cmp.out.splitlines() if ln.startswith("PLBHEQMOVE "))}
+    check(len(mv) == 4, f"eqpaper motion ran all 4 views ({len(mv)})")
+    for n, m in mv.items():
+        if m["disc"] > 0: check(m["discmoved"] > 0.01 * m["disc"], f"eqpaper motion {n}: the disc's ink moves ({m['discmoved']} of {m['disc']})")
+        check(m["backink"] == 0 and m["backmoved"] <= 0.01 * max(m["back"], 1), f"eqpaper motion {n}: the paper behind stays clean and still ({m['backink']} inked, {m['backmoved']} of {m['back']} changed)")
+        if n.startswith("spin0"): check(m["shadowmoved"] == 0, f"eqpaper motion {n}: the horizon's ink is still at spin 0 ({m['shadowmoved']})")
+        else: check(m["shadowmoved"] > 0.01 * m["shadow"], f"eqpaper motion {n}: the horizon's ink turns at spin 0.9 ({m['shadowmoved']} of {m['shadow']})")
 
 PARTS = {"sky": precision_sky, "skyfull": precision_skyfull, "open": part_open, "presets": part_presets, "distance": part_distance, "light": part_light, "realest": part_realest, "orbitcard": part_orbitcard,
          "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout, "eqpaper": part_eqpaper}

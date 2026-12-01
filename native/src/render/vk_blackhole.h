@@ -168,6 +168,7 @@ private:
     void toneUniforms(VkUniforms& u, const LensSky& L);   // 0.70.0
     void gasTextures(VkCommandBuffer cb, const LensSky& L);   // 0.79.0: the streaks' field and the thickness table to the card when new
     void gasUniforms(VkUniforms& u, const LensSky& L);    // 0.72.0
+    void paperUniforms(int p, const LensSky& L, double kpx, double cx, double cy);   // 0.101.1: the Equations paper's (kDiscLightPart uPap*)
     std::vector<Tex> exp_;
     std::vector<Tex> sum_;                 // 0.70.0: the log-average's chain (kExpSumFS); its last texel is the whole exposure
     Tex table_, discU_, discP_, discC_, kA_, kB_, kC_, kE_, kT_, kF_, discTt_;   // (0.95.0: kC_, the spin table's slopes)

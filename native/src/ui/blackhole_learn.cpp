@@ -35,11 +35,15 @@ std::vector<BhLearnSection> blackholeLearnSections() {
         p("The black disc is the hole's <b>shadow</b>: every direction in it leads to the horizon, so no light comes from there. Round it the hole bends the light of the "
           "sky: the bright circle is the <b>Einstein ring</b>, the sky straight behind the hole spread into a ring, and inside it, hugging the shadow, the whole sky "
           "appears again and again, thinner each time.") +
-        p("<b>Equations paper (visual skin).</b> Switch on Equations paper (bottom bar, or More settings › Sky) to replace the night sky with warm off-white "
-          "paper covered in the real equations this lab uses (Kerr metric, horizons, ergosphere, photon orbits, ISCO, Carter's Q, elliptic integrals, Page–Thorne flux, "
-          "Synge's shadow, Doppler shift and CIE glare). The exact same light-path calculation bends the equations into Einstein rings around the pitch-black shadow; "
-          "when the gas disc is on, its real tone-mapped light is drawn as monochrome black ink on the paper with glare off. It is a visual skin — Most realistic "
-          "switches back to Our sky.")});
+        p("<b>Equations paper (visual skin).</b> Switch on Equations paper (bottom bar, or More settings › Sky) to draw the hole on clean warm paper instead of "
+          "the night sky. The gas disc, when it is on, becomes an engraving: rings of the real equations this lab uses (the Kerr metric, horizons, photon orbits, "
+          "the innermost stable orbit, Page–Thorne flux, Synge's shadow ...) with fine orbital lines, seen through the exact same light paths. Each ring of writing "
+          "goes round at the orbital speed of the gas at its middle, as the light that left it shows it, and stops when the gas motion is paused. The ink is bold and "
+          "black where the disc is bright and fades to grey where it is dim. In the pitch-black shadow, white equations of the horizon (r₊, the Kerr metric, frame "
+          "dragging ω, the photon orbit) sit on a sphere that turns at the horizon's own rate, Ω_H = a / (2 M r₊) (the frame dragging ω of James et al. 2015 at the "
+          "horizon r₊ of Bardeen, Press and Teukolsky 1972), and stays still for a hole that does not spin. "
+          "This is a visual skin: the writing is decoration laid on the real picture, not something the light carries (the horizon sphere is drawn facing you, "
+          "not as the bent image of the horizon). Most realistic switches back to Our sky.")});
     v.push_back({"exact", "✅ What is exact",
         p("<b>The shadow.</b> Its edge is Synge's formula for an observer held still (Perlick and Tsupko 2022, eq. 7), tested for every pixel.") +
         p("<b>The bending.</b> Every pixel's light path is the exact closed form of the non-spinning hole (Luminet 1979; Gralla and Lupsasca 2020), worked out "

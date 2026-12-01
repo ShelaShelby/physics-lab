@@ -657,6 +657,48 @@ float limbOf(float mu) {                              // (off: every node 1)
     int i = min(int(q), 39), j = i + 1;
     return mix(uLimb[i >> 2][i & 3], uLimb[j >> 2][j & 3], q - float(i));
 }
+// 0.101.1, the Equations paper skin (uSky 2; blackhole/equations_paper.h, Option B: DECISIONS.md 1 Dec 2026), shared by the three shaders, read only when uSky
+// is 2. Its atlas tx (kEqPaperSlot): r the disc's ink at (phi / 2 pi, ln r / 6), g the horizon's white ink at (phi_H / 2 pi, theta_H / pi), b the paper's grain
+// per screen pixel. uPapA: (Omega_H T mod 2 pi, a, the shadow sphere's radius (px), 0); uPapB: (its centre from uCentre (px), 0, 0); uPapM: the view's
+// (right, up, towards the camera) on the hole's frame; uPapR: ring i's Omega_i T mod 2 pi. The CPU twins: equations_paper.cpp (paperAt, paperHorizonUV,
+// paperDiscUV, paperFinal).
+uniform vec4 uPapA;
+uniform vec4 uPapB;
+uniform mat3 uPapM;
+uniform vec4 uPapR[4];
+vec3 papPaper(sampler2D tx) {                         // #F5F0E6 decoded, times the grain's 0.985 .. 1.015
+    ivec2 n = textureSize(tx, 0), p = ivec2(gl_FragCoord.xy);
+    return vec3(0.913099, 0.871367, 0.791298) * (0.985 + 0.03 * texelFetch(tx, ivec2(p.x % n.x, p.y % n.y), 0).b);
+}
+float papHorizon(sampler2D tx, vec2 o) {              // (every pixel of the 2 x 2 block: its derivatives)
+    vec2 q = (o - uPapB.xy) / max(uPapA.z, 1.0);
+    float q2 = dot(q, q);
+    vec3 n = q2 < 1.0 ? vec3(q, sqrt(1.0 - q2)) : vec3(q * inversesqrt(max(q2, 1e-30)), 0.0);
+    vec3 w = uPapM * n;
+    vec2 uv = vec2((uPapA.x - atan(w.y, w.x)) * 0.15915494, acos(clamp(-w.z, -1.0, 1.0)) * 0.31830989);   // (seen from outside: u against phi; v from the bottom)
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5);
+    return textureGrad(tx, uv, dx, dy).g * (q2 < 1.0 ? clamp(3.0 * n.z - 0.3, 0.0, 1.0) : 0.0);   // (equations_paper.cpp paperHorizonFade)
+}
+float papDisc(sampler2D tx, float r, float ph, float t, vec2 gph, vec2 glr) {   // gph, glr: ph's (wrapped) and ln r's pixel steps
+    float lr = log(r);
+    int i = clamp(int(floor(lr / 0.4)), 0, 14);
+    float ri = exp((float(i) + 0.5) * 0.4);
+    vec2 uv = vec2((ph - uPapR[i >> 2][i & 3] + max(t, 0.0) / (ri * sqrt(ri) + uPapA.y)) * 0.15915494, lr / 6.0);
+    glr = clamp(glr, vec2(-0.5), vec2(0.5));
+    vec2 gx = vec2(gph.x * 0.15915494, glr.x / 6.0), gy = vec2(gph.y * 0.15915494, glr.y / 6.0);
+    float rho = max(length(gx * vec2(4096.0, 2048.0)), length(gy * vec2(4096.0, 2048.0)));   // (equations_paper.cpp paperInkFade: too small to read fades out)
+    float fade = rho > 0.0 ? clamp(0.5 * (5.0 - log2(rho)), 0.0, 1.0) : 1.0;
+    return textureGrad(tx, uv, gx, gy).r * fade;
+}
+vec3 papFinal(vec3 paper, float xpx, float hInk, float a, float dInk, vec3 acc) {   // a: the disc's cover; dInk: its ink; acc: its light on the screen
+    float sc = 1.0 - clamp(xpx - 1.0, 0.0, 1.0), wc = clamp(-xpx - 2.0, 0.0, 1.0);
+    vec3 behind = mix(paper, vec3(0.80, 0.78, 0.74) * (hInk * wc), sc);
+    float y = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float sy = y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1.0 / 2.4) - 0.055;
+    float k = clamp(dInk * (0.6 + 1.6 * sy), 0.0, 1.0) * (0.25 + 0.75 * sy);
+    return mix(behind, mix(paper * (1.0 - 0.08 * sy), vec3(0.006, 0.0055, 0.005), k), clamp(a, 0.0, 1.0));
+}
 )";
 
 // 0.55.0, the Black Hole Lab: our sky seen past a non-spinning black hole at the middle (uCentre, window pixels, y up) of the picture, uKpx pixels per radian, by the
@@ -937,6 +979,7 @@ void main() {
     if (uBend == 0) {
         vec3 v = vec3(sin(th) * dn.x, sin(th) * dn.y, -cos(th));
         if (uDebug == 1) { fragColor = vec4(v, 1e6); return; }
+        if (uSky == 2) { fragColor = vec4(encS(papPaper(uTex)), 1.0); return; }   // 0.101.1: Bending off: the paper alone
         if (th > PI || uSky == 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
         skyOut = vec4(decS(textureLod(uTex, mapUV(v), uLod).rgb) * uBright, 1.0);   // (0.99.0: decoded before the brightness)
         fragColor = vec4(encS(skyOut.rgb), 1.0);
@@ -953,7 +996,9 @@ void main() {
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
     vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
-    if (uDisc == 0) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); return; }
+    float hInk = 0.0;                                    // 0.101.1: the Equations paper's horizon ink (uniform control flow: derivatives)
+    if (uSky == 2) hInk = papHorizon(uTex, o);
+    if (uDisc == 0) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); return; }
     // the disc: the radius at each of the four crossings (every pixel, before any choice: fwidth needs the 2 x 2 block)
     float x = xpx / uKpx, ax = max(abs(x), 1e-30);
     int side = x > 0.0 ? 0 : 1;
@@ -992,7 +1037,7 @@ void main() {
             }
             vec3 nk = vec3(sin(psi) * dn, cos(psi));
             pk[k] = atan(dot(nk, uGasE2), dot(nk, uGasE1));
-            tk[k] = uGas == 1 ? tLook(row0, wr, psi, P) : -1.0;
+            tk[k] = (uGas == 1 || uSky == 2) ? tLook(row0, wr, psi, P) : -1.0;   // 0.101.1: the paper's ink is read at the light's emission time
         }
         rk[k] = rr;
         onB = onB || (rr >= uDR.z && rr <= uDR.w);
@@ -1002,6 +1047,8 @@ void main() {
     vec4 pdx = dFdx(pk), pdy = dFdy(pk);                 // 0.72.0: the footprint in phi (a whole turn between neighbours taken off)
     pdx -= 2.0 * PI * floor(pdx / (2.0 * PI) + 0.5); pdy -= 2.0 * PI * floor(pdy / (2.0 * PI) + 0.5);
     vec4 fph = 0.3 * (abs(pdx) + abs(pdy));
+    vec4 lrx = vec4(0.0), lry = vec4(0.0);               // 0.101.1: ln r's pixel steps for the paper's ink (uniform control flow)
+    if (uSky == 2) { vec4 lr = log(clamp(vec4(rk[0], rk[1], rk[2], rk[3]), vec4(1.0), vec4(1e6))); lrx = dFdx(lr); lry = dFdy(lr); }
     float b = uDR.y * sin(th);
     if (uExp == 1) {
         for (int k = 0; k < 4; k++)
@@ -1025,7 +1072,7 @@ void main() {
     for (int k = 0; k < 4; k++) if (first < 0 && rk[k] >= uDR.z && rk[k] <= uDR.w) first = k;
     if (uDebug == 3 && first < 0) { fragColor = vec4(0.0, -1.0, 0.0, 0.0); return; }
     vec3 acc = vec3(0.0), accRaw = vec3(0.0);
-    float tr = 1.0;
+    float tr = 1.0, dInk = 0.0;
     for (int k = 0; k < 4; k++) {
         float w = max(fw[k], 1e-7);
         float cov = (k < 2 && sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.w) - max(rk[k] - 0.5 * w, uDR.z)) / w, 0.0, 1.0) : ((rk[k] >= uDR.z && rk[k] <= uDR.w) ? 1.0 : 0.0));   // 0.82.1, 0.99.8: opaque thick-disc surface (including outer rim wall) has cov = 1
@@ -1043,16 +1090,12 @@ void main() {
         vec3 cr = discColourRaw(rc, g, gf, emitCos0(g, b, LzB, rc));
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
+        if (uSky == 2) dInk += tr * cov * papDisc(uTex, rc, pk[k], tk[k], vec2(pdx[k], pdy[k]), vec2(lrx[k], lry[k]));
         tr *= 1.0 - cov;
     }
     if (uTone == 1) acc = toneRGB(accRaw, gLw);         // 0.70.0: Real: the pixel's light through the curve (the crossings laid over each other first)
     vec3 finalLin = acc + tr * back;
-    if (uSky == 2) {                                    // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
-        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
-        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
-        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
-    }
+    if (uSky == 2) finalLin = papFinal(papPaper(uTex), xpx, hInk, 1.0 - tr, dInk / max(1.0 - tr, 1e-6), acc);   // 0.101.1: Option B
     fragColor = vec4(encS(finalLin), 1.0);              // (laid over each other in linear light; the map's colours are sRGB-encoded)
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
@@ -1243,7 +1286,9 @@ void main() {
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
     vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
-    if (uDisc == 0 && uDebug != 2) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); return; }
+    float hInk = 0.0;                                    // 0.101.1: the Equations paper's horizon ink (uniform control flow: derivatives)
+    if (uSky == 2) hInk = papHorizon(uTex, o);
+    if (uDisc == 0 && uDebug != 2) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); return; }
     vec4 A = A0, B = B0, Cs = C0;
     if (x <= 0.0) tableAt(1, -x, pe, chi, A, B, Cs);
     float rk[4];
@@ -1287,12 +1332,7 @@ void main() {
     }
     if (uTone == 1) acc = toneRGB(accRaw, uLw);          // 0.70.0: Real: the curve (uDT.y is k here: L = k Y)
     vec3 finalLin = acc + tr * back;
-    if (uSky == 2) {                                     // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
-        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
-        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
-        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
-    }
+    if (uSky == 2) finalLin = papFinal(papPaper(uTex), xpx, hInk, 1.0 - tr, 0.0, acc);   // 0.101.1: the table has no azimuth: the disc is paper without ink
     fragColor = vec4(encS(finalLin), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
@@ -3142,6 +3182,7 @@ void main() {
     discOut = vec4(0.0); skyOut = vec4(0.0); maskOut = vec4(0.0);
     vec3 acc = vec3(0.0), accRaw = vec3(0.0), back = vec3(0.0);
     float tr = 1.0, lw = uLw, cover = 0.0, x12 = 0.0;
+    float xe = 1e3, hInk = 0.0, dInk = 0.0;              // 0.101.1: the Equations paper's edge distance (px), horizon ink and disc ink
     if (uMode == 12) {                                // 0.70.0: the camera curve on one colour from 10^-3 to 10^4 of it, even in log over the pass's pixels, at uLw
         float kk = (floor(gl_FragCoord.y) - uLP.y) * uLP.z + floor(gl_FragCoord.x) - uLP.x;
         x12 = pow(10.0, -3.0 + 7.0 * (kk + 0.5) / uLP.w);
@@ -3180,6 +3221,9 @@ void main() {
     vec4 pdx = dFdx(R.ph), pdy = dFdy(R.ph);              // 0.72.0: the footprint in phi (a whole turn between neighbours taken off)
     pdx -= 2.0 * PI * floor(pdx / (2.0 * PI) + 0.5); pdy -= 2.0 * PI * floor(pdy / (2.0 * PI) + 0.5);
     vec4 fph = 0.3 * (abs(pdx) + abs(pdy));
+    vec4 lrx = vec4(0.0), lry = vec4(0.0);               // 0.101.1: the Equations paper's ln r steps and horizon ink (uniform control flow: derivatives)
+    xe = xpx;
+    if (uSky == 2) { vec4 lr = log(clamp(rk, vec4(1.0), vec4(1e6))); lrx = dFdx(lr); lry = dFdy(lr); hInk = papHorizon(uTex, o); }
     if (uMode == 1) { fragColor = skyEnd ? vec4(R.dir, xpx) : vec4(0.0, 0.0, 0.0, xpx); return; }
     if (uMode == 3) { fragColor = vec4(float(R.kind), R.b, R.q, float(R.sub)); return; }
     if (uMode == 4) { fragColor = R.u; return; }
@@ -3194,7 +3238,7 @@ void main() {
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     cover = skyEnd && th <= PI ? clamp(xpx + 0.5, 0.0, 1.0) : 0.0;
     back = uSky == 0 ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light, then the brightness and coverage
-    if (uDisc == 0 && !probe) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); maskOut = vec4(cover); return; }
+    if (uDisc == 0 && !probe) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); maskOut = vec4(cover); return; }
     float inv = uDT.y;                                   // 0.70.0: a card's exposure with no light keeps the processor's (or the last good), never 1
     if (uWhiteMode == 1) cardExposure(texelFetch(uWhite, ivec2(0, 0), 0), inv, lw);
     for (int k = 0; k < 4; k++) {
@@ -3216,18 +3260,14 @@ void main() {
         vec3 cr = raw * inv;
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
+        if (uSky == 2) dInk += tr * cov * papDisc(uTex, rc, R.ph[k] + uGasCam, R.tt[k], vec2(pdx[k], pdy[k]), vec2(lrx[k], lry[k]));
         tr *= 1.0 - cov;
     }
     }
     if (uTone == 1 || uMode == 12) acc = toneRGB(accRaw, lw);   // 0.70.0: Real: the pixel's light through the curve
     if (uMode == 12) { fragColor = vec4(acc, x12); return; }
     vec3 finalLin = acc + tr * back;
-    if (uSky == 2) {                                    // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
-        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
-        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
-        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
-    }
+    if (uSky == 2) finalLin = papFinal(papPaper(uTex), xe, hInk, 1.0 - tr, dInk / max(1.0 - tr, 1e-6), acc);   // 0.101.1: Option B
     fragColor = vec4(encS(finalLin), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);

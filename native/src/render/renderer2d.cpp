@@ -82,7 +82,9 @@ bool Renderer2D::lensSameView(const LensSky& P, const LensSky& L, bool ksky, boo
                       std::equal(L.skyMet2, L.skyMet2 + 4, P.skyMet2) && std::equal(L.kM, L.kM + 9, P.kM) &&
                       std::equal(L.kO, L.kO + 4, P.kO) && P.whiteMode == L.whiteMode && P.expStep == L.expStep && P.moving == L.moving && P.spin == L.spin &&
                       P.discFVersion == L.discFVersion && ksky == skyDrawn)) && (L.kerrSky || !skyDrawn) && P.whiteMode == L.whiteMode && P.expStep == L.expStep &&
-                      P.gas == L.gas && (!L.gas || P.gasVer == L.gasVer);   // 0.72.0: the moving gas: a new picture whenever its time or settings change
+                      P.gas == L.gas && (!L.gas || P.gasVer == L.gasVer) &&   // 0.72.0: the moving gas: a new picture whenever its time or settings change
+                      (!L.eqPaper || (std::equal(L.papA, L.papA + 4, P.papA) && std::equal(L.papC, L.papC + 2, P.papC) && std::equal(L.papM, L.papM + 9, P.papM) &&
+                                      std::equal(L.papR, L.papR + 16, P.papR) && P.gasCam == L.gasCam && P.timeR[0] == L.timeR[0] && P.timeR[1] == L.timeR[1]));   // 0.101.1
 }
 
 void Renderer2D::skyProbe(const LensSky& L, int w, int h, bool queue, std::vector<float>* out) {

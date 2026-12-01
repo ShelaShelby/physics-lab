@@ -74,8 +74,8 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "granulation in every pixel (NASA's photo held off), time at 1 minute a second, the camera turning 0.5 rad a second as a drag does.");
         // 0.101.0: Equations paper visual skin with spinning black hole and monochrome black-ink moving gas disc
         add(true, "blackhole.equations", BenchKind::BlackHoleEquations, -1, "Black Hole Lab, Equations paper skin with spinning hole and black-ink disc",
-            "A feeding hole spinning at 0.9 with Equations paper on (warm matte paper covered in the lab's real equations, bent by the same light paths), "
-            "gas disc on (monochrome black-ink charcoal wash with moving streaks and clump at the fastest rate), from 10 GM/c\xC2\xB2 with a 60\xC2\xB0 view, "
+            "A feeding hole spinning at 0.9 with Equations paper on (clean paper; the disc engraved in rings of the lab's real equations that turn with the "
+            "gas; white horizon equations turning in the shadow), gas disc on (moving streaks and clump at the fastest rate), from 10 GM/c\xC2\xB2 with a 60\xC2\xB0 view, "
             "turning slowly round the axis.");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense

@@ -26,7 +26,7 @@ Rules for new checks are in CLAUDE.md (Build and test). Git keeps every deleted 
 | check_orbit_ui.py:planets | 30 (new in 0.77.0; 0.99.3: +7 s) | KEEP | ui_orbit_card | GPU vs CPU: six balls with maps (measured brightness, Earth's clouds and air) and (0.99.3) Jupiter close up in 3D through the pinhole, against tests/planet_picture.cpp |
 | check_orbit_ui.py:review085 | 26 (new in 0.85.0, alone on the build machine) | KEEP | ui_orbit_card | GPU vs CPU: True sunlight (Earth, Jupiter, Neptune followed; 0.96.0: Saturn at 125° phase and Jupiter at 91° in 2D, the giants' measured laws), an eclipse with the Sun's measured edge, the Sun with its sunspot groups (0.94.0: filled), against tests/planet_picture.cpp |
 | check_orbit_ui.py:sun094 | 22 (new in 0.94.0, alone on the build machine) | KEEP | ui_orbit_card | GPU vs CPU (a new drawing the owner asked for): the Sun's granulation close up, a photo in the cache close up and on the whole disc, against tests/planet_picture.cpp |
-| check_blackhole.py:eqpaper | ~18 (new in 0.101.0) | KEEP | ui_blackhole | GPU vs CPU & UI (new visual skin): Equations paper Bending ON vs OFF, monochrome black-ink gas disc (no coloured fire), Most realistic reset, and GPU-vs-CPU parity (spin 0 and 0.9, with and without disc, <= 1 % over 8 levels) |
+| check_blackhole.py:eqpaper | ~25 (0.101.1: 6 runs) | KEEP | ui_blackhole | GPU vs CPU & UI (visual skin, Option B): clean paper round the hole, a pitch-black shadow with white ink that turns at spin 0.9, Bending OFF plain paper, the disc in black ink (no coloured pixels), Most realistic reset, GPU-vs-CPU parity (spin 0 and 0.9, with and without disc, <= 1 % over 8 levels) and the ink's motion 25 M later |
 
 ## The groups in 0.76.0 (seconds, build machine, 4 at a time)
 

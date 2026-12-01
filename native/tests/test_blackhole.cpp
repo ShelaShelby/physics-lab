@@ -5082,37 +5082,80 @@ static void testBlackHole0999() {
 }
 
 static void testEquationsPaper0101() {
-    // 1. Procedural Equations paper generator: warm off-white paper with crisp dark ink across latitudes & longitudes, clean polar caps
-    const EqPaperImage img = generateEquationsPaper(1024, 512);
-    check(img.w == 1024 && img.h == 512 && img.rgba.size() == 1024u * 512u * 4u, "eqpaper: image dimensions and buffer size");
-    long paperPx = 0, inkPx = 0;
-    int bandsWithInk = 0;
-    for (int b = 0; b < 8; b++) {
-        int y0 = 64 + b * 48, y1 = y0 + 48;
-        long bandInk = 0;
-        for (int y = y0; y < y1; y++)
-            for (int x = 0; x < img.w; x++) {
-                const uint8_t* p = &img.rgba[(static_cast<std::size_t>(y) * img.w + x) * 4];
-                if (p[0] > 230 && p[1] > 225 && p[2] > 215 && p[0] > p[2]) paperPx++;
-                if (p[0] < 90 && p[1] < 90 && p[2] < 90) { inkPx++; bandInk++; }
-            }
-        if (bandInk > 100) bandsWithInk++;
+    // 0.101.1 (Option B, DECISIONS.md 1 Dec 2026; blackhole/equations_paper.h): the skin's numbers and the CPU twins of its shader functions. The atlas
+    // itself (fonts) is checked by tests/test_eqpaper.cpp. Written before the code; 0.101.0 had none of these functions.
+    // 1. the paper is #F5F0E6 decoded by IEC 61966-2-1 (its own formula here), and the grain moves it by at most 1.5 %
+    const auto dec = [](double e) { return e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4); };
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
+    double pl[3];
+    paperLinear(pl);
+    check(std::fabs(pl[0] - dec(245 / 255.0)) < 1e-12 && std::fabs(pl[1] - dec(240 / 255.0)) < 1e-12 && std::fabs(pl[2] - dec(230 / 255.0)) < 1e-12, "eqpaper: the paper is #F5F0E6");
+    double p0[3], p1[3], pm[3];
+    paperAt(0, p0); paperAt(255, p1); paperAt(128, pm);
+    check(std::fabs(p0[0] / pl[0] - 0.985) < 1e-5 && std::fabs(p1[0] / pl[0] - 1.015) < 1e-5 && std::lround(255 * enc(pm[0])) == 245 && std::lround(255 * enc(pm[1])) == 240 && std::lround(255 * enc(pm[2])) == 230,
+          "eqpaper: the grain is within 1.5 % and the middle grain gives #F5F0E6 again");
+    // 2. the motion: Omega_i is BPT (2.16) (disc.h orbitOmega); Omega_H is J15's omega at r+ (kerr.h kerrMetric, its own formula); r+ is kerr.h horizon
+    bool om = true;
+    for (double a : {0.0, 0.3, 0.9, 0.99, 1.0})
+        for (double r : {1.5, 3.0, 6.0, 30.0}) om = om && std::fabs(keplerOmega(r, a) - orbitOmega(r, a)) <= 1e-14 * orbitOmega(r, a);
+    check(om, "eqpaper: ring Omega = BPT (2.16) (disc.h orbitOmega)");
+    bool oh = true;
+    for (double a : {0.1, 0.5, 0.9, 0.99}) {
+        const double rp = horizon(a), w = kerrMetric(a, rp, kPi / 2).omega, w2 = kerrMetric(a, rp, 0.3).omega;
+        oh = oh && std::fabs(horizonRadius(a) - rp) < 1e-13 && std::fabs(horizonOmega(a) - w) < 1e-12 && std::fabs(horizonOmega(a) - w2) < 1e-12;
     }
-    check(paperPx > 250000, "eqpaper: warm off-white paper background dominates (" + std::to_string(paperPx) + ")");
-    check(inkPx > 4000, "eqpaper: crisp dark ink pixels present (" + std::to_string(inkPx) + ")");
-    check(bandsWithInk == 8, "eqpaper: equations span all 8 mid-latitude bands (" + std::to_string(bandsWithInk) + ")");
-    long poleInk = 0;
-    for (int x = 0; x < img.w; x++) if (img.rgba[static_cast<std::size_t>(x) * 4] < 120) poleInk++;
-    check(poleInk == 0, "eqpaper: clean polar cap with zero pinched ink (" + std::to_string(poleInk) + ")");
-
-    // 2. CPU sampler and monochrome ink wash blend: finite, bounded, darker ink where disc is brighter
-    double back[3] = {}, dimOut[3] = {}, brightOut[3] = {};
-    sampleEquationsPaper(img, 1.0, 0.0, 0.0, back);
-    check(std::isfinite(back[0]) && back[0] >= 0.0 && back[0] <= 1.0 && back[1] >= 0.0 && back[2] >= 0.0, "eqpaper: CPU sampleEquationsPaper finite in [0,1]");
-    const double dimDisc[3] = {0.05, 0.05, 0.05}, brightDisc[3] = {0.9, 0.9, 0.9};
-    paperInkBlend(back, dimDisc, 0.0, dimOut);
-    paperInkBlend(back, brightDisc, 0.0, brightOut);
-    check(brightOut[0] < dimOut[0] && dimOut[0] < back[0], "eqpaper: brighter disc produces darker monochrome ink on warm paper");
+    check(oh && horizonOmega(0) == 0 && std::fabs(horizonOmega(1) - 0.5) < 1e-15, "eqpaper: Omega_H = J15 omega at r+ at every theta; 0 at a = 0, 1/2 at a = 1");
+    // 3. paperFrame: ring i's phase is Omega_i T mod 2 pi; inner rings turn faster; the horizon's phase is Omega_H T mod 2 pi
+    const double rows[9] = {1, 0, 0, 0, 0, 1, 0, -1, 0};
+    const PaperFrame f0 = paperFrame(0.9, 0, 0, 0, 0.1, rows), f1 = paperFrame(0.9, 37.5, 0, 0, 0.1, rows);
+    bool ph = true;
+    for (int i = 0; i < kPaperRings; i++) {
+        const double want = std::fmod(keplerOmega(std::exp((i + 0.5) * kPaperRingLn), 0.9) * 37.5, 2 * kPi);
+        ph = ph && f0.R[i] == 0 && std::fabs(f1.R[i] - want) < 2e-6;
+    }
+    check(ph && std::fabs(f1.A[0] - std::fmod(horizonOmega(0.9) * 37.5, 2 * kPi)) < 2e-6, "eqpaper: ring and horizon phases are Omega T mod 2 pi");
+    check(paperRingOf(1.0) == 0 && paperRingOf(std::exp(0.41)) == 1 && paperRingOf(1e9) == kPaperRings - 1 && std::fabs(paperRingRadius(0) - std::exp(0.2)) < 1e-14, "eqpaper: rings every 0.4 in ln r");
+    // 4. the disc's ink moves with the gas: dT later the same azimuth reads the atlas Omega_i dT / 2 pi earlier in u; a travel time t adds Omega_i t / 2 pi
+    double ua, va, ub, vb, uc, vc;
+    paperDiscUV(f0, 6.5, 1.0, -1, ua, va);
+    paperDiscUV(f1, 6.5, 1.0, -1, ub, vb);
+    paperDiscUV(f1, 6.5, 1.0, 10, uc, vc);
+    const int ring = paperRingOf(6.5);
+    const double wr = keplerOmega(paperRingRadius(ring), 0.9);
+    const auto dwrap = [](double d) { return d - std::floor(d + 0.5); };
+    check(va == vb && std::fabs(va - std::log(6.5) / kPaperLnSpan) < 1e-15 && std::fabs(dwrap(ub - ua + wr * 37.5 / (2 * kPi))) < 1e-6 && std::fabs((uc - ub) - wr * 10 / (2 * kPi)) < 1e-8,   // (the frame holds the spin in float, as the GPU gets it)
+          "eqpaper: the disc's ink orbits at Omega_i and is read at the light's emission time");
+    // 4b. the disc's ink fades into the paper where the writing is too small to read (the atlas's mip level 3 to 5: 8 to 32 texels a pixel), not a grey smear
+    const double tx = 1.0 / kPaperW;
+    check(paperInkFade(4 * tx, 0, 0, 4 * tx) == 1 && paperInkFade(8 * tx, 0, 0, tx) == 1 && std::fabs(paperInkFade(16 * tx, 0, 0, tx) - 0.5) < 1e-12 &&
+          paperInkFade(32 * tx, 0, 0, tx) == 0 && paperInkFade(0, 0, 0, 64.0 / kPaperH) == 0, "eqpaper: the disc's ink fades out between 8 and 32 atlas texels a pixel");
+    // 5. the horizon's sphere: its centre is the point facing the camera; the ink turns at Omega_H
+    double hu0, hv0, hu1, hv1;
+    paperHorizonUV(f0, 0, 0, 0, 0, 100, hu0, hv0);
+    paperHorizonUV(f1, 0, 0, 0, 0, 100, hu1, hv1);
+    check(std::fabs(hv0 - 0.5) < 1e-6 && std::fabs(dwrap(hu1 - hu0 - horizonOmega(0.9) * 37.5 / (2 * kPi))) < 1e-6, "eqpaper: the horizon's ink turns at Omega_H (the facing point on its equator)");
+    double hu2, hv2;
+    paperHorizonUV(f0, 0, 50, 0, 0, 100, hu2, hv2);
+    // (v = acos(-w_z) / pi. With these rows w_z = n_y, so the point above the centre has v > 1/2. The sign was set by looking at the 2560 x 1369 shots
+    // of 0.101.1 (upright letters at the lab's cameras). This check holds it)
+    check(hv2 > 0.5 && paperHorizonFade(0, 0, 0, 0, 100) == 1 && paperHorizonFade(0, 99.9, 0, 0, 100) == 0 && paperHorizonFade(0, 150, 0, 0, 100) == 0,
+          "eqpaper: the horizon atlas's top row (the letters' tops) toward the screen's top; its ink fades out at the sphere's limb");
+    // 6. the picture: clean paper far from the hole; a pitch-black shadow; white ink in it; the disc opaque, its ink black where it is bright, faint where it is dim
+    const auto lv = [&](const double c[3]) { int m = 0; for (int k = 0; k < 3; k++) m = std::max(m, static_cast<int>(std::lround(255 * enc(c[k])))); return m; };
+    double o[3], o2[3];
+    paperFinal(pm, 200, 1, 0, 0, 0, o);
+    check(std::lround(255 * enc(o[0])) == 245 && std::lround(255 * enc(o[1])) == 240 && std::lround(255 * enc(o[2])) == 230, "eqpaper: the background is clean paper (no ink even where the horizon atlas has some)");
+    paperFinal(pm, -20, 0, 0, 0, 0, o);
+    check(lv(o) < 8, "eqpaper: the shadow is pitch black without ink");
+    paperFinal(pm, -20, 1, 0, 0, 0, o);
+    check(lv(o) > 200, "eqpaper: white ink in the shadow");
+    paperFinal(pm, 0.5, 1, 0, 0, 0, o);
+    check(lv(o) < 8, "eqpaper: a black ink rim on the shadow's edge with no white ink in it");
+    paperFinal(pm, -20, 1, 1, 0, 0.2, o); paperFinal(pm, 200, 0, 1, 0, 0.2, o2);
+    check(std::fabs(o[0] - o2[0]) < 1e-15 && lv(o) > 200, "eqpaper: the disc is opaque (the same over the shadow and the paper)");
+    double bright[3], dim[3];
+    paperFinal(pm, 200, 0, 1, 1, 1, bright); paperFinal(pm, 200, 0, 1, 1, 0.002, dim);
+    check(lv(bright) < 24 && lv(dim) > 180 && lv(dim) < 240, "eqpaper: bold black ink where the disc is bright (" + std::to_string(lv(bright)) + "), fine grey where it is dim (" + std::to_string(lv(dim)) + ")");
 
     // 3. Settings save/load round-trip and glare/trueSky disabled in Equations paper mode
     Settings s = settingsDefaults();

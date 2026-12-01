@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.101.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.101.1 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -418,6 +418,12 @@ if(PL_BUILD_APP)
   target_include_directories(font_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_definitions(font_tests PRIVATE PL_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets" PL_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src")
   add_test(NAME font_coverage COMMAND font_tests)
+  # 0.101.1: the Equations paper skin's atlas (blackhole/equations_atlas.cpp: the bundled fonts through imstb_truetype), checked without the app
+  add_executable(eqpaper_tests tests/test_eqpaper.cpp src/blackhole/equations_atlas.cpp ${CMAKE_BINARY_DIR}/embedded_fonts.cpp)
+  target_include_directories(eqpaper_tests SYSTEM PRIVATE ${imgui_SOURCE_DIR})
+  target_link_libraries(eqpaper_tests PRIVATE blackhole_core)
+  target_compile_options(eqpaper_tests PRIVATE ${PL_WARNINGS})
+  add_test(NAME eqpaper_atlas COMMAND eqpaper_tests)
 
   # the free fonts (assets/fonts, OFL) built into the .exe
   file(GLOB PL_FONT_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/fonts/*.ttf ${CMAKE_SOURCE_DIR}/assets/fonts/*.otf)
@@ -564,6 +570,7 @@ if(PL_BUILD_APP)
     src/ui/realest.cpp
     src/ui/molecule_learn.cpp
     src/blackhole/blackhole_view.cpp
+    src/blackhole/equations_atlas.cpp
     src/ui/shell_blackhole.cpp
     src/ui/blackhole_learn.cpp
     src/ui/orbit_panel.cpp

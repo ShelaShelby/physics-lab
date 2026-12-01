@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.1", "Black Hole Lab: Equations paper redesigned as clean paper with an engraved disc",
+     "Equations paper is now clean warm paper with nothing written in the sky. With the gas disc on, the disc is an opaque engraving: rings of the lab's "
+     "real equations in proper type, with fine orbital lines, each ring turning at the gas's own orbital speed and stopping when the gas motion is paused. "
+     "The ink is bold black where the disc is bright and fades to grey where it is dim, and writing too small to read fades into the paper. The shadow "
+     "holds white horizon equations that turn at the horizon's own rate (still for a hole that does not spin), with a thin black rim. It is a visual skin: "
+     "the guide says so. The picture with any other sky is unchanged."},
     {"0.101.0", "Black Hole Lab: Equations paper visual skin, immediate moving-gas toggle, and a spin-0.99 ray fix",
      "The Black Hole Lab has a new visual skin, Equations paper, one click away on the bottom bar (or under More settings, Sky). It replaces the night sky "
      "with warm off-white paper covered in the real equations the lab uses — the Kerr metric, horizons, ergosphere, photon orbits, innermost stable "
