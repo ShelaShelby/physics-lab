@@ -407,7 +407,7 @@ bool isBlackHoleKind(app::BenchKind k) {
     using K = app::BenchKind;
     return k == K::BlackHole || k == K::BlackHoleExtreme || k == K::BlackHoleAllLight || k == K::BlackHoleMovingGas ||
            k == K::BlackHoleDiscStreaks || k == K::BlackHoleCircleSpin || k == K::BlackHoleDolly || k == K::BlackHoleOverPoles ||
-           k == K::BlackHoleEverything || k == K::BlackHoleEdgeOn || k == K::UiSettingsOverBlackHole || k == K::UiResizeBlackHole || k == K::BlackHoleCloseSpin || k == K::BlackHoleThickSpin;
+           k == K::BlackHoleEverything || k == K::BlackHoleEdgeOn || k == K::UiSettingsOverBlackHole || k == K::UiResizeBlackHole || k == K::BlackHoleCloseSpin || k == K::BlackHoleThickSpin || k == K::BlackHoleEquations;
 }
 // blackhole.dolly_spin, over_poles, everything, edge_on, ui.resize_blackhole: the lab's settings from blackhole/bench_settings.h (tested in test_app);
 // frameScene then moves the camera. PL_BENCH_LIGHT=all: blackhole.everything with All light; PL_BENCH_ZOOM="dist,fov": another view (the trials)
@@ -795,6 +795,7 @@ void setupScene(AppState& app, BenchState& b, int idx) {
         case K::UiResizeBlackHole: blackholeBench(app, "ui.resize_blackhole"); break;
         case K::BlackHoleCloseSpin: blackholeBench(app, "blackhole.close_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.84.0
         case K::BlackHoleThickSpin: blackholeBench(app, "blackhole.thick_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.95.0
+        case K::BlackHoleEquations: blackholeBench(app, "blackhole.equations"); break;   // 0.101.0
         case K::UiGuideScroll: {
             commonSetup(app);
             // the longest Learn guide (measured in 0.56.1 at 1280 x 800: the Orbit Lab's timeline, 7,157 px of scrolling; the next the Orbit Lab's "What am I looking
@@ -936,7 +937,7 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
             }
             break;
         }
-        case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: {   // 0.72.0: turning slowly round the axis (0.15 rad a second), as a user looks round
+        case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleEquations: {   // 0.72.0: turning slowly round the axis (0.15 rad a second), as a user looks round
             if (u - warm < 0) break;
             blackhole::turn(app.blackhole, 0.15 * dt, 0.0);
             break;
@@ -1085,7 +1086,7 @@ std::string scenePath(AppState& app, BenchState& b, int idx, int runIdx) {
             return molecule::molCardPaths().pathText(app.moleculeView.gpuCloud, app.computeOk) + "; " + (molecule::surfaceCardState() == 1 || g_vk ? molecule::surfaceCardPathText(g_vk != nullptr) :   // 0.68.0
                    std::string("the surface: the processor (its triangles ") + (t.kind == K::MoleculeVibDensity ? "made again for each new phase of the swing, and sorted and coloured each frame)" : "sorted again and coloured each frame as the camera turns)"));
         case K::BlackHole: case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
-        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::UiResizeBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: {
+        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::UiResizeBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations: {
             const auto it = b.bhByScene.find(runIdx);
             if (it != b.bhByScene.end() && !it->second.skyPath.empty()) return "the sky and disc: " + it->second.skyPath;
             const blackhole::BlackHoleView& v = app.blackholeView;
@@ -1115,7 +1116,7 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
                           app.molecule.vibOn() ? (", vibration mode " + std::to_string(app.molecule.vibMode + 1)).c_str() : "");
             return z;
         case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
-        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin:
+        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations:
             std::snprintf(z, sizeof z, "Black Hole Lab: distance %.1f GM/c\xC2\xB2, field of view %.0f\xC2\xB0, pitch %.3f rad (at the set-up)", app.blackhole.dist, app.blackhole.fovDeg, app.blackhole.pitch);
             return z;
         case K::UiGuideScroll: return "Learn guide " + b.pickedGuide + " (lab:guide)";

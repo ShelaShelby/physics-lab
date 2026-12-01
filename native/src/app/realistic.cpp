@@ -190,7 +190,7 @@ std::string get(const blackhole::Settings& s, const std::string& k) {
     if (k == "bend") return s.bend ? "On" : "Off";
     if (k == "gasclump") return onOff(s.gasClump);
     if (k == "gaspattern") return onOff(s.gasPattern);
-    if (k == "sky") return s.skyOurs ? "Our sky" : "Black";
+    if (k == "sky") return s.eqPaper ? "Equations" : (s.skyOurs ? "Our sky" : "Black");
     if (k == "skybeside") return s.trueSky ? "True brightness" : "Shown";
     if (k == "light") return s.allLight ? "All light" : "What an eye sees";
     if (k == "glare") return s.glare ? "As an eye sees it" : "Off";
@@ -200,7 +200,12 @@ bool set(blackhole::Settings& s, const std::string& k, const std::string& x) {
     if (k == "bend") return pick2(x, "On", "Off", s.bend);
     if (k == "gasclump") return readOnOff(x, s.gasClump);
     if (k == "gaspattern") return readOnOff(x, s.gasPattern);
-    if (k == "sky") return pick2(x, "Our sky", "Black", s.skyOurs);
+    if (k == "sky") {
+        if (x == "Our sky") { s.skyOurs = true; s.eqPaper = false; return true; }
+        if (x == "Black") { s.skyOurs = false; s.eqPaper = false; return true; }
+        if (x == "Equations") { s.eqPaper = true; return true; }
+        return false;
+    }
     if (k == "skybeside") return pick2(x, "True brightness", "Shown", s.trueSky);
     if (k == "light") return pick2(x, "All light", "What an eye sees", s.allLight);
     if (k == "glare") return pick2(x, "As an eye sees it", "Off", s.glare);

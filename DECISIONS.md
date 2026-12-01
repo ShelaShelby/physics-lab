@@ -4,6 +4,7 @@ A record of the owner's decisions, one or two lines each. Sessions do not have t
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
 ## 1 Dec 2026
+- Build the Black Hole Lab's "Equations paper" visual skin (originally planned 15 Nov 2026, PLAN_BLACKHOLE.md step 7): warm off-white matte paper covered in the real, verified equations the lab uses, bent into Einstein rings around the pitch-black shadow by the exact same light paths; with Gas disc ON, draw the disc as monochrome black ink / charcoal wash on the paper with glare off. Labelled clearly as a visual skin; Most realistic always switches it off and keeps Our sky (job 0.101.0).
 - Nine scenes leave the Hard list for All scenes (ids and set-ups the same): orbit.real_fast, orbit.heaviest, atom.all_enlarged, orbit.true_light, atom.slice_dirac_drag, molecule.vib_density, atom.slice_dense, atom.jump_all, orbit.jupiter_limb. The Hard list has 19 scenes (job 0.100.3).
 
 ## 30 Nov 2026

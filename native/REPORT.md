@@ -1,23 +1,19 @@
-# 0.100.3: RX 9060 XT speed sweep: glare sums, atom.emit_all, orbit.porkchop, Hard list trim (1 Dec 2026)
+# Report: native 0.101.0
 
 ## What changed
-- atom.emit_all: a valence jump with every electron is built by a job on its own threads (atom_sim.cpp startManyJob). The job also joins the two populations and works out each dot's group. Same dots, bit for bit. With PL_FIXED_DT > 0 (the UI checks) the jump still shows on the old build's 4th frame.
-- orbit.porkchop: the plot is one GPU image, one pixel a cell, up to 256 x 256, drawn with the nearest sampler (render/panel_image.h, vk_backend.cpp). Same ramp colours, ring and hover. Before, at most 96 x 96 squares were drawn.
-- Glare sums (kGlareSumPart): u and v of the near table made once per block in the level pass, rows and columns of dark parents skipped, one reciprocal in psf and psiSpread, a series for small asin.
-- Hard list: 19 scenes. orbit.real_fast, orbit.heaviest, atom.all_enlarged, orbit.true_light, atom.slice_dirac_drag, molecule.vib_density, atom.slice_dense, atom.jump_all and orbit.jupiter_limb moved to All scenes (DECISIONS.md).
-- orbit.porkchop sets the Orbit Lab's default view behind the panel. It kept the scene before it (True sunlight, every star: 3 ms a frame). toneCompare prints the first three holes. pc_tests 3b smoke runs the Atom Lab at zoom 1.2, as ui_smoke does.
+- Added the Black Hole Lab's "Equations paper" visual skin (`equations_paper.h/.cpp`, `shaders.h`, `vk_blackhole.cpp`, `shell_blackhole.cpp`): lazily generates a seamless 4096×2048 warm matte paper map (`~250 ms`, zero startup cost) covered in the 18 verified equations the lab uses, with `1/cos(lat)` compensation and clean polar caps.
+- Bent the paper through the exact same GPU light-path calculation (`kLensFS`, `kKerrFS`, `kKerrSkyFS`) and CPU reference, with a 1-click bottom-bar toggle (`Equations paper`), `More settings › Sky: Equations`, monochrome black-ink disc wash (`glare` off), and `Most realistic` resetting back to `Our sky`.
+- Added `blackhole.equations` to the benchmark Hard list (now 20 Hard scenes, 75 All scenes).
+- Fixed the spin-0 moving-gas toggle bug (`blackhole_view.h/.cpp`): added `gasMoving`, `gasClump`, `gasPattern`, `gasClumpR`, and `eqPaper` to `BlackHoleView::Key` so toggling Streaks and clump updates immediately in async mode.
+- Fixed the 1-pixel `spin99under` lavapipe hole (`shaders.h` `kKerrSkyTracePart`): added the exact closed-form `E/F` antiderivative when `r4` lands within `1e-3 * r43` of `r_-` (or `r_+`), eliminating the `1/r4_^2` NaN (`0 holes`, `maxdiff=1`).
 
 ## Tests run
-- Windows, MSVC 14.52, Release: ctest -E vk_cards 19/19. atom_tests 12457 checks, 0 failed (new: the job's joined dots and groups equal the frame's). app_tests 202618, 0 failed.
-- check_shaders.py with glslang: 47 shaders, 0 failed. RX 9060 XT: toneCompare 23/23 ok (spin99under 0 holes). Sky check ok. Glare card against CPU: diff 8.2e-7, reldiff 2.7e-5.
-- vk_compare_tests from a clean folder: 792 checks, 6 failed. The 0.100.2 build gives the same 6 there.
-- Per pass, thick_spin, ms: glareSum0 2.9-3.0 to 1.9-2.0, glareSumCoarse 2.3-2.4 to 1.7-1.8, lens 13.1-13.4 to 11.7. everything lens 11.4. circle_spin lens 8.1-8.3.
-- pc_tests.ps1 on the PC: 74 passed, 13 failed (docs/hardware/pc_0.100.3.md). Benchmark 1 % low: atom.emit_all 71.2 to 363.3 fps, orbit.porkchop 190.1 to 270.4 fps, both reach 255 Hz.
+- `check_shaders.py`: 47 shaders, 0 failed (5-loop and `oneloop`).
+- `blackhole_tests`: 1,279 checks, 0 failed; `app_tests`: 202,623 checks, 0 failed; all remaining `check.sh job` quick tests + `ui_smoke`: 100 % passed.
+- `check_blackhole.py` parts: `eqpaper` (15/15; GPU-vs-CPU 0.008–0.051 % over 8 levels), `gasrow` (14/14, incl. async spin-0 toggle), `open` (8/8), `light` (7/7), `realest` (2/2), `settings` (4/4), `sky` (27/27), `skyfull` (36/36, `spin99under` 0 holes), `gasglare` (1/1).
 
 ## Not done
-- Glare sums are 3.6 ms, not 1 ms. A compute version was slower (fine 3.4, coarse 3.6 ms). ROADMAP.
-- spin99under's lavapipe hole: not seen on the Radeon (5-loop and one-loop). The check now prints where it is (ROADMAP).
-- vk_compare's 6 Radeon failures and 3c.bh.precision.27 are unchanged (ROADMAP). 3b smoke Orbit is below its 8 % share. 3b smoke Black Hole is black on a new exe's first start (kLensFS made in 2.5 s, cold driver cache).
+- Real-hardware checks: owner should inspect the Equations paper skin (with and without the gas disc, Bending ON/OFF) on his PC and run a benchmark if he wants `blackhole.equations` measured on his RX 9060 XT.
 
 ## References changed on purpose
-- test_app: the benchmark lists are 19 and 74 scenes (were 28 and 74).
+- `app::kBenchHardScenes` / `kBenchAllScenes` updated from 19 / 74 to 20 / 75 for the new Hard scene `blackhole.equations` (`test_app.cpp`).

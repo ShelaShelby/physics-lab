@@ -61,7 +61,7 @@ void Renderer2D::begin(double w, double h) {
 }
 
 void Renderer2D::lensSky(const LensSky& L) {
-    if (!hasMap(Map::Sky) || L.kRad <= 0) return;
+    if ((!L.eqPaper && !hasMap(Map::Sky)) || (L.eqPaper && !hasEqPaper()) || L.kRad <= 0) return;
     closeTriangles();
     Segment sg{};
     sg.kind = Kind::Lens; sg.slot = static_cast<int>(lens_.size());
@@ -72,7 +72,7 @@ void Renderer2D::lensSky(const LensSky& L) {
 bool Renderer2D::lensSameView(const LensSky& P, const LensSky& L, bool ksky, bool skyDrawn, double width, double lastPtW) {
     return P.cx == L.cx && P.cy == L.cy && P.kRad == L.kRad && std::equal(L.M, L.M + 9, P.M) && std::equal(L.fido, L.fido + 2, P.fido) && P.bright == L.bright && P.bend == L.bend &&
                       P.alphaSh == L.alphaSh && P.s0 == L.s0 && P.ds == L.ds && P.tableVersion == L.tableVersion && width == lastPtW &&
-                      P.sky == L.sky && P.disc == L.disc && (!L.disc || (P.discVersion == L.discVersion && P.colVersion == L.colVersion && std::equal(L.discAxis, L.discAxis + 3, P.discAxis) &&
+                      P.sky == L.sky && P.eqPaper == L.eqPaper && P.disc == L.disc && (!L.disc || (P.discVersion == L.discVersion && P.colVersion == L.colVersion && std::equal(L.discAxis, L.discAxis + 3, P.discAxis) &&
                       P.rO == L.rO && P.rIn == L.rIn && P.rOut == L.rOut && P.tScale == L.tScale && P.white == L.white &&
                       std::equal(L.discLight, L.discLight + 4, P.discLight) && P.retVersion == L.retVersion)) &&
                       P.kerr == L.kerr && (!L.kerr || (P.kVersion == L.kVersion && std::equal(L.kM, L.kM + 9, P.kM) && std::equal(L.kO, L.kO + 4, P.kO) && P.spin == L.spin &&

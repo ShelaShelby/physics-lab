@@ -35,6 +35,11 @@ Settings benchSettings(const std::string& id, bool allLight, bool& ok) {
     else if (id == "blackhole.thick_spin") {          // 0.95.0: the camera at the disc's surface from above (lab.h camDiscPitch), then dragged as blackhole.circle_spin
         setSpin(s, kSpinTop); setDistance(s, kDistMin); setFov(s, kFovMax);
         s.pitch = camDiscPitch(s, kDistMin, 1);
+    } else if (id == "blackhole.equations") {         // 0.101.0: Equations paper visual skin, spinning hole with monochrome black-ink moving gas disc
+        setSpin(s, 0.9); setDistance(s, 10); setFov(s, 60);
+        s.pitch = 80 * 3.14159265358979323846 / 180;
+        s.eqPaper = true;
+        gasAllOn(s, true);
     }
     else ok = false;
     return s;

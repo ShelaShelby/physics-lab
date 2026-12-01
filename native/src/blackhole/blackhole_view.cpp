@@ -1,5 +1,6 @@
 #include "app/frame_cost.h"
 #include "blackhole/blackhole_view.h"
+#include "blackhole/equations_paper.h"
 #include "blackhole/returning.h"
 #include "blackhole/sky_card.h"
 
@@ -121,9 +122,10 @@ void BlackHoleView::trueNumbers(const Settings& s, const HoleView& v) {
 }
 
 bool BlackHoleView::Key::operator==(const Key& o) const {
-    return W == o.W && H == o.H && cx == o.cx && cy == o.cy && dist == o.dist && fov == o.fov && yaw == o.yaw && pitch == o.pitch && bend == o.bend && sky == o.sky &&
+    return W == o.W && H == o.H && cx == o.cx && cy == o.cy && dist == o.dist && fov == o.fov && yaw == o.yaw && pitch == o.pitch && bend == o.bend && sky == o.sky && eqPaper == o.eqPaper &&
            disc == o.disc && outer == o.outer && feed == o.feed && mass == o.mass && exp == o.exp && expAuto == o.expAuto && spin == o.spin && spinVer == o.spinVer && look == o.look &&
-           trueSky == o.trueSky && glare == o.glare && allLight == o.allLight && ret == o.ret;
+           trueSky == o.trueSky && glare == o.glare && allLight == o.allLight &&
+           gasMoving == o.gasMoving && gasClump == o.gasClump && gasPattern == o.gasPattern && gasClumpR == o.gasClumpR && ret == o.ret;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -503,7 +505,8 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         L.s0 = table_->s0(); L.ds = table_->ds();
         L.tableVersion = tableVer_;
     }
-    L.sky = s.skyOurs && !trueSkyOn(s);                                    // 0.55.4: under the true exposure the map is not drawn (light.h)
+    L.eqPaper = s.eqPaper;                                                  // 0.101.0: Equations paper visual skin (kEqPaperSlot, uSky = 2)
+    L.sky = s.eqPaper || (s.skyOurs && !trueSkyOn(s));                      // 0.55.4: under the true exposure the map is not drawn (light.h)
     const auto spinFrame = [&](float kM[9], float kO[4]) {                  // the chart's axes to galactic, the screen directions of e_theta and e_phi
         Vec3 rows[3];
         viewRows(v, rows);
@@ -649,8 +652,8 @@ int BlackHoleView::lookStep(double W, double H, bool exact) {
 BlackHoleView::Key BlackHoleView::keyOf(const Settings& s, double W, double H, double cx, double cy) {
     const bool spinning = s.spin > 0 && s.bend;
     const bool disc = spinning ? s.disc : s.disc && s.bend;
-    return Key{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, spinning ? s.spin : 0.0, 0,
-               static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s), disc ? discReturn(s) : nullptr};
+    return Key{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, spinning ? s.spin : 0.0, 0,
+               static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s), s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
 }
 
 // 0.55.5: the processor's part of a picture (until 0.55.4 the first half of draw): the tables, the exposure and the stars' images, only when the view changed
@@ -661,11 +664,11 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
     st_.shadowPx = s.bend ? (kPi - table_->edge()) * v.K : 0;
     st_.cx = cx; st_.cy = cy;
     const bool disc = s.disc && s.bend;
-    if (!s.skyOurs && !disc) { dots_.clear(); key_ = Key{}; lit_ = false; return true; }   // Sky: Black and no disc: nothing is lit, the picture is black
+    if (!s.skyOurs && !s.eqPaper && !disc) { dots_.clear(); key_ = Key{}; lit_ = false; return true; }   // Sky: Black and no disc: nothing is lit, the picture is black
     lit_ = true;
     if (disc) ensureDisc(s.dist, movingEngine_);
-    const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, 0.0, 0, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
-                disc ? discReturn(s) : nullptr};
+    const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, 0.0, 0, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
+                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
     const bool changed = !(k == key_) || (exact_ && !keyExact_);
     DiscLook cardLook = skyLook_;                                           // 0.70.0: the card's last exposure, at these settings' look and stops
     const bool cardOk = cardLook.any && finishLook(cardLook, s);
@@ -681,7 +684,7 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
         st_.lookFills++;
         made_[0] = s.yaw; made_[1] = s.pitch; made_[2] = s.dist; made_[3] = 0;
     }
-    if (!s.skyOurs) { dots_.clear(); key_ = k; keyExact_ = exact_; return true; }
+    if (!s.skyOurs || s.eqPaper) { dots_.clear(); key_ = k; keyExact_ = exact_; return true; }
     if (changed) {                                                          // the stars' images only when the view changed
         key_ = k;
         keyExact_ = exact_;
@@ -749,11 +752,11 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
     st_.shadowPx = mean * v.K;
     st_.cx = cx; st_.cy = cy;
     const bool disc = s.disc;
-    if (!s.skyOurs && !disc) { dots_.clear(); key_ = Key{}; lit_ = false; return true; }
+    if (!s.skyOurs && !s.eqPaper && !disc) { dots_.clear(); key_ = Key{}; lit_ = false; return true; }
     lit_ = true;
     if (disc) ensureDiscF(s.spin);
-    const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, s.spin, spinVer_, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
-                disc ? discReturn(s) : nullptr};
+    const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, s.spin, spinVer_, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
+                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
     const bool changed = !(k == key_) || (exact_ && !keyExact_);
     if (changed) {
         made_[0] = s.yaw; made_[1] = s.pitch; made_[2] = s.dist; made_[3] = s.spin;
@@ -807,7 +810,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
         st_.look = L;
         st_.lookMs = msSince(tl);
     } else if (changed) st_.look = DiscLook{};
-    if (!s.skyOurs) { dots_.clear(); key_ = k; keyExact_ = exact_; return true; }
+    if (!s.skyOurs || s.eqPaper) { dots_.clear(); key_ = k; keyExact_ = exact_; return true; }
     if (changed) {                                                          // the stars' images by inverting the table (spin_sky.h SpinStars)
         key_ = k;
         keyExact_ = exact_;
@@ -869,9 +872,17 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
     return true;
 }
 
+static void ensureEqPaperOnGpu(render::Renderer2D& R) {
+    if (R.hasEqPaper() || !R.vulkan()) return;
+    const EqPaperImage& img = equationsPaper();
+    std::string why;
+    R.uploadEqPaper(img.w, img.h, img.rgba, why);
+}
+
 // hands the prepared picture to the renderer (until 0.55.4 the second half of draw)
 void BlackHoleView::emit(render::Renderer2D& R, const Settings& s, double W, double H, double cx, double cy, const Key& restKey) {
     if (!lit_) return;
+    if (s.eqPaper) ensureEqPaperOnGpu(R);
     glareRest(restKey);
     // 0.55.5, 0.99.8: the CPU fallback's glare waits for the picture asked for; the GPU's runs on while only the camera moves. 0.99.9: not over a picture of
     // other settings (a new preset, exposure, look or disc): 0.99.8 laid the eye's glare of M87* at +12 stops over the first frame after a click on the
@@ -1303,10 +1314,11 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     st_.lookCard = cardLook && s.disc;
     if (st_.lookCard) { DiscLook c = cardReadLook(ks); if (c.any && finishLook(c, s)) st_.look = c; }   // (0.70.0: the whole exposure, your stops too)
     if (sky) {                                                              // 0.56.0: the sky and the disc of the settings asked for, the stars of the last picture
+        if (s.eqPaper) ensureEqPaperOnGpu(R);
         glareRest(want);
         if (!glareCardOn() && skyMoving_) glareReady_ = glareNow;           // 0.99.8: GPU glare stays on while moving
         R.lensSky(lensFor(s, holeView(s, W, H, cx, cy)));
-        if (hasShown_ && lit_) for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
+        if (hasShown_ && lit_ && !s.eqPaper) for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
         return;
     }
     if (hasShown_) {
@@ -2001,12 +2013,233 @@ void glareCardCompare(render::Renderer2D& R) {
     }
 }
 
+// 0.101.0: Equations paper GPU-vs-CPU parity check (PL_BH_COMPARE=eqpaper): spin 0 and spin 0.9, with and without disc,
+// comparing the card's picture against the CPU reference (lensPixel / traceClosed + sampleEquationsPaper + paperInkBlend).
+void eqPaperCompare(render::Renderer2D& R) {
+    ensureEqPaperOnGpu(R);
+    const EqPaperImage& paper = equationsPaper();
+    for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    render::KerrSky& K = R.kerrSky();
+    struct NoSteps : render::KerrSteps { void begin(const std::string&) override {} void end(const std::string&, const std::string&) override {} } steps;
+    std::string why;
+    for (int st = 0; st < render::KerrSky::kStages; st++)
+        for (int t = 0;; t++) {
+            if (!K.build(st, &steps, why) || t > 6000) { std::printf("PLBHEQNONE why=%s\n", why.c_str()); return; }
+            if (!K.building()) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    // Build CPU mipmap pyramid matching Vulkan's 2x2 box-filter mipmaps for exact textureGrad parity
+    std::vector<EqPaperImage> mips;
+    mips.push_back(paper);
+    while (mips.back().w > 1 || mips.back().h > 1) {
+        const EqPaperImage& src = mips.back();
+        EqPaperImage dst;
+        dst.w = std::max(1, src.w / 2);
+        dst.h = std::max(1, src.h / 2);
+        dst.rgba.resize(static_cast<std::size_t>(dst.w) * dst.h * 4);
+        for (int y = 0; y < dst.h; y++)
+            for (int x = 0; x < dst.w; x++) {
+                const int sx0 = std::min(x * 2, src.w - 1), sx1 = std::min(x * 2 + 1, src.w - 1);
+                const int sy0 = std::min(y * 2, src.h - 1), sy1 = std::min(y * 2 + 1, src.h - 1);
+                for (int ch = 0; ch < 4; ch++) {
+                    const int sum = src.rgba[(static_cast<std::size_t>(sy0) * src.w + sx0) * 4 + ch] +
+                                    src.rgba[(static_cast<std::size_t>(sy0) * src.w + sx1) * 4 + ch] +
+                                    src.rgba[(static_cast<std::size_t>(sy1) * src.w + sx0) * 4 + ch] +
+                                    src.rgba[(static_cast<std::size_t>(sy1) * src.w + sx1) * 4 + ch];
+                    dst.rgba[(static_cast<std::size_t>(y) * dst.w + x) * 4 + ch] = static_cast<std::uint8_t>((sum + 2) / 4);
+                }
+            }
+        mips.push_back(std::move(dst));
+    }
+    const auto sampleMip = [&](int lv, double u, double v, double outSrgb[3]) {
+        const EqPaperImage& im = mips[static_cast<std::size_t>(std::clamp(lv, 0, int(mips.size()) - 1))];
+        u -= std::floor(u);
+        v = std::clamp(v, 0.0, 1.0);
+        const double fx = u * im.w - 0.5, fy = v * im.h - 0.5;
+        const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+        const double tx = fx - x0, ty = fy - y0;
+        const auto wx = [w = im.w](int x) { int r = x % w; return r < 0 ? r + w : r; };
+        const int ax = wx(x0), bx = wx(x0 + 1);
+        const int ay = std::clamp(y0, 0, im.h - 1), by = std::clamp(y0 + 1, 0, im.h - 1);
+        for (int ch = 0; ch < 3; ch++) {
+            const double c00 = im.rgba[(static_cast<std::size_t>(ay) * im.w + ax) * 4 + ch] / 255.0;
+            const double c10 = im.rgba[(static_cast<std::size_t>(ay) * im.w + bx) * 4 + ch] / 255.0;
+            const double c01 = im.rgba[(static_cast<std::size_t>(by) * im.w + ax) * 4 + ch] / 255.0;
+            const double c11 = im.rgba[(static_cast<std::size_t>(by) * im.w + bx) * 4 + ch] / 255.0;
+            outSrgb[ch] = (c00 * (1 - tx) + c10 * tx) * (1 - ty) + (c01 * (1 - tx) + c11 * tx) * ty;
+        }
+    };
+    const auto decS = [](double e) { return e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4); };
+    const int W = 640, H = 400;
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
+    struct Case { const char* name; double spin; bool disc; };
+    const Case kCases[] = {
+        {"spin0_nodisc", 0.0, false},
+        {"spin0_disc", 0.0, true},
+        {"spin9_nodisc", 0.9, false},
+        {"spin9_disc", 0.9, true},
+    };
+    for (const Case& c : kCases) {
+        BlackHoleView view;
+        Settings u = settingsDefaults();
+        if (c.disc) applyPreset(u, kFeedingKey);
+        u.eqPaper = true; u.skyOurs = true; u.glare = false;
+        setDistance(u, 20); setFov(u, 55);
+        u.pitch = 78 * kPi / 180;
+        setSpin(u, c.spin);
+        const Settings s = shown(u);
+        if (s.disc) returnFluxNow(s.spin);
+        view.exact_ = true;
+        if (s.spin > 0) view.ensureSpin(s, true);
+        view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        view.skyUse_ = s.spin > 0; view.lookUse_ = true;
+        if (s.spin > 0 && s.disc) view.ensureSkyF(s.spin);
+        render::Renderer2D::LensSky L = view.lensFor(s, v);
+        L.glareKeep = 0;
+        Fbo f = makeFbo(W, H, false);
+        R.skyWhiteWait();
+        R.begin(W, H); R.lensSky(L); endFbo(R, W, H, f);
+        R.skyWhiteWait();
+        ToneExposure e;
+        if (s.disc) {
+            DiscLook cl = cardReadLook(R.skyStats());
+            e.ok = cl.any && finishLook(cl, s);
+            e.k = cl.k; e.lw = cl.lw;
+        }
+        double M[9];
+        orbit::skyViewToGalactic(orbit::skyData(), v.ca, v.sa, v.cb, v.sb, M);
+        const double thC = camTheta(s.pitch);
+        const Camera cam{s.dist, thC, 0};
+        const double phC = cameraPhi(v);
+        const double cp = std::cos(phC), sp = std::sin(phC);
+        Vec3 rows[3];
+        viewRows(v, rows);
+        double RV[3][3], kM[9];
+        for (int r = 0; r < 3; r++) {
+            const Vec3 col[3] = {Vec3{cp, sp, 0}, Vec3{-sp, cp, 0}, Vec3{0, 0, 1}};
+            for (int colIdx = 0; colIdx < 3; colIdx++) RV[r][colIdx] = dot(rows[r], col[colIdx]);
+        }
+        for (int r = 0; r < 3; r++)
+            for (int colIdx = 0; colIdx < 3; colIdx++)
+                kM[3 * r + colIdx] = M[3 * r] * RV[0][colIdx] + M[3 * r + 1] * RV[1][colIdx] + M[3 * r + 2] * RV[2][colIdx];
+        const auto mulM = [](const double A[9], const Vec3& uVec) {
+            return Vec3{A[0] * uVec.x + A[1] * uVec.y + A[2] * uVec.z,
+                        A[3] * uVec.x + A[4] * uVec.y + A[5] * uVec.z,
+                        A[6] * uVec.x + A[7] * uVec.y + A[8] * uVec.z};
+        };
+        std::vector<int> skyKind(static_cast<std::size_t>(W) * H, 0);
+        std::vector<int> discOrd(static_cast<std::size_t>(W) * H, -1);
+        std::vector<std::array<double, 2>> uvMap(static_cast<std::size_t>(W) * H, {0.5, 0.5});
+        std::vector<std::array<double, 3>> discTone(static_cast<std::size_t>(W) * H, {0, 0, 0});
+        for (int j = 0; j < H; j++) {
+            for (int i = 0; i < W; i++) {
+                const double X = i + 0.5, Y = H - 1 - j + 0.5;
+                const std::size_t at = static_cast<std::size_t>(j) * W + i;
+                if (s.spin == 0) {
+                    Vec3 d;
+                    const int k = lensPixel(*view.table_, v, X, Y, d);
+                    skyKind[at] = (k == 0) ? 1 : 0;
+                    if (k == 0) {
+                        const Vec3 dv{dot(rows[0], d), dot(rows[1], d), dot(rows[2], d)};
+                        const Vec3 g = mulM(M, dv);
+                        uvMap[at] = {0.5 - std::atan2(g.y, g.x) / (2 * kPi), 0.5 - std::asin(std::clamp(g.z, -1.0, 1.0)) / kPi};
+                    }
+                } else {
+                    const double dx = X - v.cx, dy = v.cy - Y, dd = std::hypot(dx, dy), th = dd / v.K;
+                    const double nx = dd > 0 ? dx / dd : 0.0, ny = dd > 0 ? dy / dd : 1.0;
+                    double chi = std::atan2(nx * L.kO[2] + ny * L.kO[3], nx * L.kO[0] + ny * L.kO[1]);
+                    if (chi < 0) chi += 2 * kPi;
+                    const double thc = std::min(th, kPi);
+                    const Vec3 dir0{-std::cos(thc), std::sin(thc) * std::cos(chi), std::sin(thc) * std::sin(chi)};
+                    const ClosedEnd cr = traceClosed(s.spin, cam, dir0, 0);
+                    skyKind[at] = cr.kind == RayEnd::Sky && th <= kPi ? 1 : 0;
+                    if (skyKind[at] == 1) {
+                        const Vec3 g = mulM(kM, cr.dir);
+                        uvMap[at] = {0.5 - std::atan2(g.y, g.x) / (2 * kPi), 0.5 - std::asin(std::clamp(g.z, -1.0, 1.0)) / kPi};
+                    }
+                }
+                if (s.disc) {
+                    const DiscPixel q = s.spin > 0 ? spinPixelExact(s, v, X, Y, true) : discPixel(*view.discTable(), s, v, X, Y);
+                    discOrd[at] = q.hit.order;
+                    if (q.hit.order >= 0) discTone[at] = toneRGB(q.rgb, e);
+                }
+            }
+        }
+        // Evaluate trilinear textureGrad reference matching the shader's 2x2 quad derivatives
+        long total = 0, over8 = 0;
+        int maxd = 0;
+        for (int j = 2; j + 2 < H; j++) {
+            for (int i = 2; i + 2 < W; i++) {
+                const std::size_t at = static_cast<std::size_t>(j) * W + i;
+                bool uniform = true;
+                for (int dj = -1; dj <= 1 && uniform; dj++)
+                    for (int di = -1; di <= 1 && uniform; di++) {
+                        const std::size_t nb = static_cast<std::size_t>(j + dj) * W + i + di;
+                        if (skyKind[nb] != skyKind[at] || discOrd[nb] != discOrd[at]) uniform = false;
+                    }
+                if (!uniform) continue;
+                double backLin[3] = {0, 0, 0};
+                if (skyKind[at] == 1) {
+                    const int i0 = i & ~1, j0 = j & ~1;
+                    const std::size_t q00 = static_cast<std::size_t>(j0) * W + i0;
+                    const std::size_t q10 = q00 + 1, q01 = q00 + W;
+                    double dux = uvMap[q10][0] - uvMap[q00][0], dvx = uvMap[q10][1] - uvMap[q00][1];
+                    double duy = uvMap[q01][0] - uvMap[q00][0], dvy = uvMap[q01][1] - uvMap[q00][1];
+                    dux -= std::floor(dux + 0.5); duy -= std::floor(duy + 0.5);
+                    dux = std::clamp(dux, -0.25, 0.25); dvx = std::clamp(dvx, -0.25, 0.25);
+                    duy = std::clamp(duy, -0.25, 0.25); dvy = std::clamp(dvy, -0.25, 0.25);
+                    const double rho = std::max(std::hypot(dux * paper.w, dvx * paper.h), std::hypot(duy * paper.w, dvy * paper.h));
+                    const double lod = std::clamp(rho > 0 ? std::log2(rho) : 0.0, 0.0, double(mips.size() - 1));
+                    const int l0 = static_cast<int>(std::floor(lod)), l1 = std::min(l0 + 1, int(mips.size()) - 1);
+                    const double lf = lod - l0;
+                    double s0[3], s1[3];
+                    sampleMip(l0, uvMap[at][0], uvMap[at][1], s0);
+                    sampleMip(l1, uvMap[at][0], uvMap[at][1], s1);
+                    for (int ch = 0; ch < 3; ch++) backLin[ch] = decS(s0[ch] * (1 - lf) + s1[ch] * lf);
+                }
+                double finalLin[3] = {backLin[0], backLin[1], backLin[2]};
+                if (s.disc && discOrd[at] >= 0) {
+                    const double dl[3] = {discTone[at][0], discTone[at][1], discTone[at][2]};
+                    paperInkBlend(backLin, dl, 0.0, finalLin);
+                }
+                total++;
+                int d = 0;
+                for (int ch = 0; ch < 3; ch++) {
+                    const int refC = static_cast<int>(std::lround(255.0 * enc(finalLin[ch])));
+                    d = std::max(d, std::abs(int(f.px[at * 4 + ch]) - refC));
+                }
+                maxd = std::max(maxd, d);
+                if (d > 8) over8++;
+            }
+        }
+        const double share = total > 0 ? static_cast<double>(over8) / total : 1.0;
+        const bool ok = total > 10000 && share <= 0.01;
+        std::printf("PLBHEQCASE name=%s spin=%g disc=%d pixels=%ld over8=%ld share=%.5f maxdiff=%d ok=%d\n",
+                    c.name, c.spin, c.disc ? 1 : 0, total, over8, share, maxd, ok ? 1 : 0);
+        if (const char* dir = std::getenv("PL_BH_EQDUMP")) {
+            const std::string fn = std::string(dir) + "/" + c.name + ".ppm";
+            if (FILE* fp = std::fopen(fn.c_str(), "wb")) {
+                std::fprintf(fp, "P6 %d %d 255\n", W, H);
+                for (int jj = H - 1; jj >= 0; jj--)
+                    for (int i = 0; i < W; i++) {
+                        const std::size_t at = static_cast<std::size_t>(jj) * W + i;
+                        std::fwrite(&f.px[at * 4], 1, 3, fp);
+                    }
+                std::fclose(fp);
+            }
+        }
+    }
+    std::fflush(stdout);
+}
+
 void compareHook(render::Renderer2D& R, const char* spec) {
     if (!R.vulkan()) { std::printf("PLBHCOMPARE skipped: no Vulkan\n"); return; }   // on Vulkan
     g_gasHookOff = true;                                                    // 0.72.0: the hooks' pictures without the moving gas (but 2a's)
     if (spec && std::string(spec) == "card") { cardCompare(R); return; }
     if (spec && std::string(spec) == "skytime") { skyTimeHook(R); return; }   // 0.95.0
     if (spec && std::string(spec) == "glare") { glareCardCompare(R); return; }   // 0.100.2
+    if (spec && std::string(spec) == "eqpaper") { eqPaperCompare(R); return; }   // 0.101.0
     if (spec && std::string(spec) == "tone") {                             // 0.99.7 (by hand: toneCompare alone; PL_BH_TONECASE: one case)
         for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
         render::KerrSky& K = R.kerrSky();                                  // (the sky pass made first, as skyCompareHook does)

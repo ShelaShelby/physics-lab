@@ -78,6 +78,7 @@ float catalogueBrightestMag();   // 0.55.4: the brightest catalogue star seen wi
 class BlackHoleView {
     friend void compareHook(render::Renderer2D& R, const char* spec);
     friend void toneCompare(render::Renderer2D& R);
+    friend void eqPaperCompare(render::Renderer2D& R);
     friend void skyTimeHook(render::Renderer2D& R);   // 0.95.0 (PL_BH_COMPARE=skytime)
 // 0.69.0: the tests' 8-bit pictures (compareHook, PL_BH_COMPARE): what the renderer recorded, drawn off screen and read back, RGBA, rows from the bottom;
 // set by main.cpp (render/vk_backend.h renderToImage); false: not drawn
@@ -275,7 +276,8 @@ private:
     void trueNumbers(const Settings& s, const HoleView& v);
     std::vector<Dot> dots_;
     std::vector<StarImage> scratch_;
-    struct Key { double W = -1, H, cx, cy, dist, fov, yaw, pitch; bool bend, sky; bool disc; double outer, feed, mass, exp; bool expAuto; double spin; std::uint64_t spinVer; int look; bool trueSky = false, glare = false; bool allLight = false;
+    struct Key { double W = -1, H, cx, cy, dist, fov, yaw, pitch; bool bend, sky, eqPaper = false; bool disc; double outer, feed, mass, exp; bool expAuto; double spin; std::uint64_t spinVer; int look; bool trueSky = false, glare = false; bool allLight = false;
+                 bool gasMoving = false, gasClump = false, gasPattern = false; double gasClumpR = 0;   // 0.101.0: moving-gas toggle bug fix at spin 0
                  const void* ret = nullptr;   // 0.87.0: the returning light's table drawn with (lab.h discReturn)
                  bool operator==(const Key& o) const; } key_;
     static Key keyOf(const Settings& s, double W, double H, double cx, double cy);   // 0.55.5: the view asked for (spinVer 0)

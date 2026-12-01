@@ -44,6 +44,7 @@ double logV(double t, double lo, double hi) { return std::exp(std::log(lo) + std
 
 bool Settings::operator==(const Settings& o) const {
     return preset == o.preset && massSun == o.massSun && dist == o.dist && fovDeg == o.fovDeg && yaw == o.yaw && pitch == o.pitch && bend == o.bend && skyOurs == o.skyOurs &&
+           eqPaper == o.eqPaper &&
            disc == o.disc && feed == o.feed && outer == o.outer && expAuto == o.expAuto && expEV == o.expEV && spin == o.spin && look == o.look &&
            trueSky == o.trueSky && glare == o.glare && allLight == o.allLight && gasMoving == o.gasMoving && gasRun == o.gasRun && gasRateAuto == o.gasRateAuto &&
            gasClump == o.gasClump && gasPattern == o.gasPattern && gasRate == o.gasRate && gasClumpR == o.gasClumpR;
@@ -126,8 +127,8 @@ void setDisc(Settings& s, bool on) { if (s.disc != on) s.expEV = 0; s.disc = on;
 void setSpin(Settings& s, double a) { s.spin = std::clamp(a, 0.0, kSpinTop); }
 void setLook(Settings& s, Look l) { if (s.look != l) s.expEV = 0; s.look = l; }
 bool allLightOn(const Settings& s) { return s.look == Look::Real && s.disc && s.allLight; }
-bool trueSkyOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.skyOurs && s.trueSky && !s.allLight; }
-bool glareOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.glare && !s.allLight; }
+bool trueSkyOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.skyOurs && !s.eqPaper && s.trueSky && !s.allLight; }
+bool glareOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && !s.eqPaper && s.glare && !s.allLight; }
 Settings shown(const Settings& s) { return s; }                         // 0.100.2: Real only (looks.h)
 constexpr double kPoleEps = 0.005;                                      // 0.99.8: stays off exact 0 and pi so sin(theta) never divides by zero
 double wrapPitch(double p, double dir) {
@@ -252,7 +253,7 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["yaw"] = text(s.yaw);
     out["pitch"] = text(s.pitch);
     out["bend"] = s.bend ? "on" : "off";
-    out["sky"] = s.skyOurs ? "ours" : "black";
+    out["sky"] = s.eqPaper ? "equations" : (s.skyOurs ? "ours" : "black");
     out["disc"] = s.disc ? "on" : "off";
     out["feed"] = text(s.feed);
     out["outer"] = text(s.outer);
@@ -282,7 +283,11 @@ Settings loadSettings(const std::map<std::string, std::string>& in, const Settin
     if (num(in, "yaw", -kPi - 1e-9, kPi + 1e-9, v)) s.yaw = v;
     if (num(in, "pitch", -2 * kPi, 2 * kPi, v)) s.pitch = wrapPitch(v, 1.0);
     if (const auto it = in.find("bend"); it != in.end() && (it->second == "on" || it->second == "off")) s.bend = it->second == "on";
-    if (const auto it = in.find("sky"); it != in.end() && (it->second == "ours" || it->second == "black")) s.skyOurs = it->second == "ours";
+    if (const auto it = in.find("sky"); it != in.end()) {
+        if (it->second == "ours") { s.skyOurs = true; s.eqPaper = false; }
+        else if (it->second == "black") { s.skyOurs = false; s.eqPaper = false; }
+        else if (it->second == "equations") { s.eqPaper = true; }
+    }
     if (const auto it = in.find("disc"); it != in.end() && (it->second == "on" || it->second == "off")) s.disc = it->second == "on";
     if (num(in, "feed", kThinMin, kThinMax, v)) s.feed = v;
     if (num(in, "outer", kOuterMin, kOuterMax, v)) s.outer = v;

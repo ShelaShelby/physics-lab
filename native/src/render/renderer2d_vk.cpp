@@ -132,7 +132,8 @@ bool Renderer2D::vkCardsFrame(bool forShot, int fbW, int fbH) {
         else if (sg.kind == Kind::Lines) classicOk_[i] = vkLinesRecord(linesCard_, sg.slot, linesDraws_[std::size_t(sg.slot)]) ? 1 : 0;   // 0.68.0
         else if (sg.kind == Kind::Surface) classicOk_[i] = vkSurfaceRecord(surfaceCard_, surfaceDraws_[std::size_t(sg.slot)]) ? 1 : 0;
         else if (sg.kind == Kind::Lens && vkbh_) {                             // 0.62.0: the Black Hole Lab's passes, before the frame (render/vk_blackhole.h)
-            vkbh_->lens(lens_[std::size_t(sg.slot)], width_, height_, texW_[static_cast<int>(Map::Sky)], fbW, fbH);
+            const LensSky& L = lens_[std::size_t(sg.slot)];
+            vkbh_->lens(L, width_, height_, L.eqPaper && eqPaperW_ > 0 ? eqPaperW_ : texW_[static_cast<int>(Map::Sky)], fbW, fbH);
             skyStats_ = vkbh_->skyStats(); glareStats_ = vkbh_->glareStats(); lensRedraws_ = vkbh_->redraws(); vkGlareBusy_ = vkbh_->glareBusy();
             maskValid_ = vkbh_->mask() != VK_NULL_HANDLE;
         }
@@ -229,7 +230,7 @@ bool Renderer2D::cloudNearGpuOk() const {   // 0.90.0
 // 0.69.0: the Black Hole Lab's test hooks on Vulkan (render/vk_blackhole.h)
 void Renderer2D::lensFloat(const LensSky& L, int w, int h, std::vector<float>& out) {
     out.clear();
-    if (vkbh_) vkbh_->debugPicture(L, w, h, texW_[static_cast<int>(Map::Sky)], w, h, out);
+    if (vkbh_) vkbh_->debugPicture(L, w, h, L.eqPaper && eqPaperW_ > 0 ? eqPaperW_ : texW_[static_cast<int>(Map::Sky)], w, h, out);
 }
 void Renderer2D::skyMath(const std::vector<float>& in, std::vector<float>& out) {
     if (vkbh_) vkbh_->math(in, out);
@@ -237,7 +238,7 @@ void Renderer2D::skyMath(const std::vector<float>& in, std::vector<float>& out) 
 }
 void Renderer2D::skyTime(const LensSky& L, int w, int h, int reps, std::vector<double>& ms) {
     ms.clear();
-    if (vkbh_) vkbh_->skyTime(L, w, h, texW_[static_cast<int>(Map::Sky)], reps, ms);
+    if (vkbh_) vkbh_->skyTime(L, w, h, L.eqPaper && eqPaperW_ > 0 ? eqPaperW_ : texW_[static_cast<int>(Map::Sky)], reps, ms);
 }
 void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int b, const std::vector<float>& src, std::vector<float>& out,
                                void (*tables)(int, int, double, double, double, std::vector<float>&, std::vector<float>&, double[2])) {
@@ -250,6 +251,14 @@ double Renderer2D::skyWhiteWait() { if (!vkbh_) return 0; const double w = vkbh_
 bool Renderer2D::uploadSunPhoto(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why) {   // 0.94.0: linear grey (UNORM), with mip levels
     if (!vk_) { why = "no Vulkan"; return false; }
     return vk_->upload(kSunPhotoSlot, w, h, rgba, false, why);
+}
+
+bool Renderer2D::uploadEqPaper(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why) {    // 0.101.0: sRGB-in-UNORM with mip levels (matching Map::Sky)
+    if (!vk_) { why = "no Vulkan"; return false; }
+    if (!vk_->upload(kEqPaperSlot, w, h, rgba, false, why)) return false;
+    eqPaperOnGpu_ = true;
+    eqPaperW_ = w;
+    return true;
 }
 
 bool Renderer2D::loadMapsVulkan(std::string& why) {

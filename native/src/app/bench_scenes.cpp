@@ -72,6 +72,11 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(true, "orbit.sun_surface", BenchKind::OrbitSunSurface, -1, "Orbit Lab, the Sun's surface at the closest zoom, turning, time running",
             "The Sun in 3D at true scale from the closest the camera may come (1.5 radii), 10 May 2024 (7 groups filled, region 3664 the darkest), the "
             "granulation in every pixel (NASA's photo held off), time at 1 minute a second, the camera turning 0.5 rad a second as a drag does.");
+        // 0.101.0: Equations paper visual skin with spinning black hole and monochrome black-ink moving gas disc
+        add(true, "blackhole.equations", BenchKind::BlackHoleEquations, -1, "Black Hole Lab, Equations paper skin with spinning hole and black-ink disc",
+            "A feeding hole spinning at 0.9 with Equations paper on (warm matte paper covered in the lab's real equations, bent by the same light paths), "
+            "gas disc on (monochrome black-ink charcoal wash with moving streaks and clump at the fastest rate), from 10 GM/c\xC2\xB2 with a 60\xC2\xB0 view, "
+            "turning slowly round the axis.");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz

@@ -242,8 +242,9 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
     const double W = fr.window.w, H = fr.window.h;
     const auto widthOf = [&](const std::string& t) { return sh::width(Type::Body, false, t) + 2.0 * m.s12; };
     const char* bendName = "Bending";
+    const char* eqName = "Equations paper";
     const char* resetName = "Reset view";
-    const double bw = widthOf(bendName), rw = widthOf(resetName), total = 2.0 * m.s8 + bw + m.s12 + rw;
+    const double bw = widthOf(bendName), ew = widthOf(eqName), rw = widthOf(resetName), total = 2.0 * m.s8 + bw + m.s12 + ew + m.s12 + rw;
     const double freeW = fr.freeW > 0 ? fr.freeW : W;
     const double x = std::max<double>(m.s12, std::min(freeW / 2 - total / 2, freeW - m.s12 - total));
     const Rect r{x, H - m.s12 - m.toolbarH, total, static_cast<double>(m.toolbarH)};
@@ -254,6 +255,9 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
         if (toolToggle("blackhole.bar.bend", ImVec2(bx, by), ImVec2(static_cast<float>(bw), ch), bendName, s.bend)) s.bend = !s.bend;
         if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.bend ? "Gravity bends light (on). Click to see the same sky without the hole's bending." : "Gravity bends light: off (the plain sky, to compare). Click to turn it on.");
         bx += static_cast<float>(bw + m.s12);
+        if (toolToggle("blackhole.bar.eqpaper", ImVec2(bx, by), ImVec2(static_cast<float>(ew), ch), eqName, s.eqPaper)) s.eqPaper = !s.eqPaper;
+        if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.eqPaper ? "Equations paper (visual skin, on): warm paper covered in the lab's real equations, bent by the hole. Click to return to the sky." : "Equations paper (visual skin): warm paper covered in the lab's real equations, bent around the hole by the same light paths. Most realistic switches it off.");
+        bx += static_cast<float>(ew + m.s12);
         if (button("blackhole.bar.reset", ImVec2(bx, by), ImVec2(static_cast<float>(rw), ch), resetName, Face::Quiet)) { blackhole::resetView(s); blackhole::stopMotion(app.bhCam); }
         if (ImGui::IsItemHovered()) ui::SetTooltip("Back to the first view: distance, field of view and direction (key R)");
         endPanel(p);
@@ -261,7 +265,7 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
     char b[640];
     const blackhole::Settings v = blackhole::shown(s);
     std::snprintf(b, sizeof b, "blackhole preset=%s dist=%.6g fov=%.6g yaw=%.6f pitch=%.6f bend=%d sky=%s disc=%d feed=%.6g outer=%.6g exp=%s spin=%.9g fine=%d look=%s shownspin=%.9g showndisc=%d skybeside=%s glare=%s trueon=%d glareon=%d behind=%d light=%s gasclump=%d gaspattern=%d gasshown=%d", s.preset.empty() ? "none" : s.preset.c_str(), s.dist, s.fovDeg,
-                  s.yaw, s.pitch, s.bend ? 1 : 0, s.skyOurs ? "ours" : "black", s.disc ? 1 : 0, s.feed, s.outer, s.expAuto ? "auto" : fmt::precision(s.expEV, 6).c_str(), s.spin,
+                  s.yaw, s.pitch, s.bend ? 1 : 0, s.eqPaper ? "equations" : (s.skyOurs ? "ours" : "black"), s.disc ? 1 : 0, s.feed, s.outer, s.expAuto ? "auto" : fmt::precision(s.expEV, 6).c_str(), s.spin,
                   app.blackholeView.stats().spinFine ? 1 : 0, blackhole::lookKey(s.look), v.spin, v.disc ? 1 : 0, s.trueSky ? "true" : "shown", s.glare ? "eye" : "off",
                   blackhole::trueSkyOn(s) ? 1 : 0, blackhole::glareOn(s) ? 1 : 0, app.blackholeView.stats().behind ? 1 : 0, s.allLight ? "all" : "eye",
                   s.gasClump ? 1 : 0, s.gasPattern ? 1 : 0, s.gasMoving && (s.gasClump || s.gasPattern) ? 1 : 0);   // (0.77.0: the moving gas's two models, for check_blackhole.py realest; 0.82.1: gasshown, what the Streaks and clump row reads)
@@ -541,11 +545,16 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             if (!s.bend) pCaption(p, "Off: the same sky as if the hole were not there, to compare.");
         }
         pHeading(p, "Sky");
-        {   int sky = s.skyOurs ? 0 : 1;
-            real::markLabels("blackhole", "sky", {"Our sky", "Black"});
-            const std::vector<std::string> sn{"blackhole.sky.ours", "blackhole.sky.black"};
-            if (pSegmented(p, "blackhole.sky", {"Our sky", "Black"}, &sky, &sn)) s.skyOurs = sky == 0;
-            pCaption(p, s.skyOurs ? "Our sky is the one we see from Earth (ESA's Gaia map and the brightest stars), placed behind the hole: no map of the sky as seen from the centre of our galaxy or from M87 exists."
+        {   int sky = s.eqPaper ? 2 : (s.skyOurs ? 0 : 1);
+            real::markLabels("blackhole", "sky", {"Our sky", "Black", "Equations"});
+            const std::vector<std::string> sn{"blackhole.sky.ours", "blackhole.sky.black", "blackhole.sky.equations"};
+            if (pSegmented(p, "blackhole.sky", {"Our sky", "Black", "Equations"}, &sky, &sn)) {
+                if (sky == 0) { s.skyOurs = true; s.eqPaper = false; }
+                else if (sky == 1) { s.skyOurs = false; s.eqPaper = false; }
+                else { s.eqPaper = true; }
+            }
+            pCaption(p, s.eqPaper ? "Equations paper (visual skin): warm matte paper covered in the real equations this lab uses, bent around the hole by the exact same light paths. When the gas disc is on, it is drawn in black ink on the paper with glare off. Most realistic switches back to Our sky."
+                                  : s.skyOurs ? "Our sky is the one we see from Earth (ESA's Gaia map and the brightest stars), placed behind the hole: no map of the sky as seen from the centre of our galaxy or from M87 exists."
                                   : s.disc ? "Black: nothing behind the hole and its disc." : "Black: nothing behind the hole. The hole gives no light of its own, so without the gas disc the whole picture is black.");
         }
         if (s.disc) {                                                       // 0.58.0: Light: what an eye sees or all light (blackhole/disc.h allLightLinear)
@@ -603,8 +612,9 @@ void blackholeSearch(AppState& app, const SearchAdd& add) {
     for (int i = 0; i < n; i++) { const std::string k = ps[i].key; add("Black holes", std::string(ps[i].name), "bh:" + k, [&app, k] { blackhole::applyPreset(app.blackhole, k); }); }
     add("Light", "Gravity bends light: on", "bhbend:on", [&app] { app.blackhole.bend = true; });
     add("Light", "Gravity bends light: off (the plain sky)", "bhbend:off", [&app] { app.blackhole.bend = false; });
-    add("Light", "Sky: our sky", "bhsky:ours", [&app] { app.blackhole.skyOurs = true; });
-    add("Light", "Sky: black", "bhsky:black", [&app] { app.blackhole.skyOurs = false; });
+    add("Light", "Sky: our sky", "bhsky:ours", [&app] { app.blackhole.skyOurs = true; app.blackhole.eqPaper = false; });
+    add("Light", "Sky: black", "bhsky:black", [&app] { app.blackhole.skyOurs = false; app.blackhole.eqPaper = false; });
+    add("Light", "Sky: equations paper (visual skin)", "bhsky:equations", [&app] { app.blackhole.eqPaper = true; });
     add("Camera", "Reset view", "bhreset", [&app] { blackhole::resetView(app.blackhole); blackhole::stopMotion(app.bhCam); });
     add("Black holes", std::string(blackhole::kFeedingName), "bh:feeding", [&app] { blackhole::applyPreset(app.blackhole, blackhole::kFeedingKey); });
     add("Gas", "Gas disc (model): on", "bhdisc:on", [&app] { app.blackhole.disc = true; });

@@ -33,6 +33,7 @@
 
 #include "blackhole/disc.h"
 #include "blackhole/elliptic.h"
+#include "blackhole/equations_paper.h"
 #include "blackhole/gas.h"
 #include "blackhole/hot.h"
 #include "blackhole/geodesic.h"
@@ -5080,6 +5081,62 @@ static void testBlackHole0999() {
     }
 }
 
+static void testEquationsPaper0101() {
+    // 1. Procedural Equations paper generator: warm off-white paper with crisp dark ink across latitudes & longitudes, clean polar caps
+    const EqPaperImage img = generateEquationsPaper(1024, 512);
+    check(img.w == 1024 && img.h == 512 && img.rgba.size() == 1024u * 512u * 4u, "eqpaper: image dimensions and buffer size");
+    long paperPx = 0, inkPx = 0;
+    int bandsWithInk = 0;
+    for (int b = 0; b < 8; b++) {
+        int y0 = 64 + b * 48, y1 = y0 + 48;
+        long bandInk = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = 0; x < img.w; x++) {
+                const uint8_t* p = &img.rgba[(static_cast<std::size_t>(y) * img.w + x) * 4];
+                if (p[0] > 230 && p[1] > 225 && p[2] > 215 && p[0] > p[2]) paperPx++;
+                if (p[0] < 90 && p[1] < 90 && p[2] < 90) { inkPx++; bandInk++; }
+            }
+        if (bandInk > 100) bandsWithInk++;
+    }
+    check(paperPx > 250000, "eqpaper: warm off-white paper background dominates (" + std::to_string(paperPx) + ")");
+    check(inkPx > 4000, "eqpaper: crisp dark ink pixels present (" + std::to_string(inkPx) + ")");
+    check(bandsWithInk == 8, "eqpaper: equations span all 8 mid-latitude bands (" + std::to_string(bandsWithInk) + ")");
+    long poleInk = 0;
+    for (int x = 0; x < img.w; x++) if (img.rgba[static_cast<std::size_t>(x) * 4] < 120) poleInk++;
+    check(poleInk == 0, "eqpaper: clean polar cap with zero pinched ink (" + std::to_string(poleInk) + ")");
+
+    // 2. CPU sampler and monochrome ink wash blend: finite, bounded, darker ink where disc is brighter
+    double back[3] = {}, dimOut[3] = {}, brightOut[3] = {};
+    sampleEquationsPaper(img, 1.0, 0.0, 0.0, back);
+    check(std::isfinite(back[0]) && back[0] >= 0.0 && back[0] <= 1.0 && back[1] >= 0.0 && back[2] >= 0.0, "eqpaper: CPU sampleEquationsPaper finite in [0,1]");
+    const double dimDisc[3] = {0.05, 0.05, 0.05}, brightDisc[3] = {0.9, 0.9, 0.9};
+    paperInkBlend(back, dimDisc, 0.0, dimOut);
+    paperInkBlend(back, brightDisc, 0.0, brightOut);
+    check(brightOut[0] < dimOut[0] && dimOut[0] < back[0], "eqpaper: brighter disc produces darker monochrome ink on warm paper");
+
+    // 3. Settings save/load round-trip and glare/trueSky disabled in Equations paper mode
+    Settings s = settingsDefaults();
+    applyPreset(s, kFeedingKey);
+    s.eqPaper = true;
+    s.glare = true;
+    s.trueSky = true;
+    check(!glareOn(s) && !trueSkyOn(s), "eqpaper: glare and trueSky are disabled in Equations paper mode");
+    std::map<std::string, std::string> saved;
+    saveSettings(s, saved);
+    check(saved["sky"] == "equations", "eqpaper: saveSettings writes sky=equations");
+    const Settings loaded = loadSettings(saved);
+    check(loaded.eqPaper && loaded == s, "eqpaper: loadSettings round-trips sky=equations");
+    saved["sky"] = "ours";
+    const Settings loadedOurs = loadSettings(saved);
+    check(!loadedOurs.eqPaper && loadedOurs.skyOurs, "eqpaper: sky=ours clears eqPaper");
+
+    // 4. Regression check for moving-gas toggle bug at spin 0: BlackHoleView::Key includes gasMoving, gasClump, gasPattern, gasClumpR
+    const std::string bhViewH = readSrc("blackhole/blackhole_view.h");
+    check(bhViewH.find("gasMoving") != std::string::npos && bhViewH.find("gasClump") != std::string::npos &&
+          bhViewH.find("gasPattern") != std::string::npos && bhViewH.find("gasClumpR") != std::string::npos,
+          "0.101.0: BlackHoleView::Key includes moving-gas fields (fixes spin-0 toggle bug)");
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5172,6 +5229,8 @@ int main() {
     testColourCorrection087();
     testLimb087();
     testReturning087();
+    testEquationsPaper0101();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
+

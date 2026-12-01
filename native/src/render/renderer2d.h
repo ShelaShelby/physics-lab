@@ -103,6 +103,8 @@ public:
     bool vulkan() const { return vk_ != nullptr; }
     bool loadMapsVulkan(std::string& why);
     bool uploadSunPhoto(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why);   // 0.94.0: NASA SDO/HMI's photo (kSunPhotoSlot)
+    bool uploadEqPaper(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why);    // 0.101.0: Black Hole Equations paper skin (kEqPaperSlot)
+    bool hasEqPaper() const { return eqPaperOnGpu_; }
     // 0.61.0 (Vulkan, step 3 of 5): the card programs on Vulkan (render/vk_card.h), made here, each under its own guard (app/gpu_guard.h: groups,
     // outline, rocks and the Glow dots at once; the Slice, the jump and the Density cloud by their labs' paths): compute(), outlineCompute(),
     // rockCompute(), cloudGpuOk(), atomCard() and moleculeCard() then give Vulkan's objects. why: a line for each program that could not be made.
@@ -153,6 +155,7 @@ public:
     };
     void sunBall(double x, double y, double r, const float* K, const float* spots, int nSpots, const SunSurface* surf = nullptr);
     static constexpr int kMaxSunSpots = 64;
+    static constexpr int kEqPaperSlot = 30;     // 0.101.0: Black Hole Equations paper texture (VkDraw2D map slots 0-31)
     static constexpr int kSunPhotoSlot = 31;    // 0.94.0: the photo's texture (VkDraw2D map slots 0-31; the maps use 1-18)
     void sunDisc(double x, double y, double r, Color c);                    // a star's disc (Alpha Centauri): 0.98.0: Eddington's grey limb darkening in linear light (kFragmentShader mode 3)
     void fadeDisc(double x, double y, double r, Color c);                   // a soft dot: full colour in the middle, fading to nothing at radius r
@@ -298,6 +301,7 @@ public:
         // 0.55.1: the gas disc in front of the sky (blackhole/disc.h DiscTable: u = 1/r against s and the swept angle, the ray's end Phi per row; the colour of a
         // black body against log10 T in units of the Sun's surface). Drawn only with bend. debugDisc (tests): the first crossing's order, r and g, and x in pixels.
         bool sky = true;                    // false: nothing behind (black), the disc alone
+        bool eqPaper = false;               // 0.101.0: true: Equations paper visual skin (kEqPaperSlot, uSky = 2)
         bool disc = false, debugDisc = false;
         bool debugGas = false;              // 0.72.0 (tests): the first crossing's phi, t and the moving gas's (factor, n) with no footprint (kLensFS uDebug 3)
         // 0.72.0: the moving gas (blackhole/gas.h; render/shaders.h kGasPart): gas on; gasT (unused, c, 1: the streaks on, the clump's A or 0), gasC (r_c, its
@@ -436,6 +440,8 @@ private:
     SunSurface sunSurf_;                      // 0.94.0: this frame's Sun's surface (one Sun a frame; its pointers are not kept)
     int sunPhotoUploaded_ = 0;                // the photo version on the GPU (0: none)
     bool sunPhotoOnGpu_ = false;
+    bool eqPaperOnGpu_ = false;               // 0.101.0: Equations paper texture uploaded (kEqPaperSlot)
+    int eqPaperW_ = 0;
     std::vector<float> inst_;                 // square centres for all square draws of this frame
     std::size_t triStart_ = 0;
     int texW_[static_cast<int>(Map::Count)] = {};    // the maps' widths (the sky's: the Black Hole Lab's lens)

@@ -1124,6 +1124,14 @@ static void testBenchNewScenes() {
     checkTrue("blackhole.thick_spin: a feeding hole at kSpinTop, Real, the disc drawn thick, at kDistMin with kFovMax, the camera at the disc's surface from above",
               ok && ts.preset == bh::kFeedingKey && ts.disc && ts.look == bh::Look::Real && bh::discThickDrawn(bh::shown(ts)) && near(ts.spin, bh::kSpinTop) &&
               near(ts.dist, bh::kDistMin) && near(ts.fovDeg, bh::kFovMax) && ts.pitch < 1.5707963267948966 && near(ts.pitch, bh::camDiscPitch(ts, bh::kDistMin, 1)));
+    const bh::Settings eq = bh::benchSettings("blackhole.equations", false, ok);   // 0.101.0
+    checkTrue("blackhole.equations: a feeding hole at spin 0.9 with Equations paper on, disc on, moving gas on",
+              ok && eq.preset == bh::kFeedingKey && eq.disc && eq.eqPaper && near(eq.spin, 0.9) && eq.gasMoving && !bh::glareOn(eq));
+    {
+        bh::Settings eqr = eq;
+        realistic::apply(eqr);
+        checkTrue("0.101.0: Most realistic switches Equations paper off and restores Our sky", !eqr.eqPaper && eqr.skyOurs && realistic::get(eqr, "sky") == "Our sky");
+    }
     bh::benchSettings("no.such", false, ok);
     checkTrue("benchSettings: an unknown id says so", !ok);
     // atom.emit_all: radium-226 (the heaviest with level clouds), every electron, Glow, Ultra, Cloud 3D, Emit and Absorb on offer (level clouds)
@@ -1146,12 +1154,12 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.100.3: nine scenes to All scenes by the owner's job of 1 Dec 2026, 19 and 74; 0.100.2: blackhole.film_tilt removed with the Film look, 28 and 74; 0.96.0: orbit.jupiter_limb in, blackhole.over_poles to All scenes by the 1.5 x refresh rule, 29 and 75; 0.95.0: blackhole.thick_spin in, blackhole.close_spin to All scenes, 29 and 74; 0.94.0: orbit.sun_surface in, blackhole.moving_gas to All scenes by the 1.5 x refresh rule, 29 and 73; 0.93.0: atom.stark_drag in, blackhole.edge_on to All scenes by the 1.5 x refresh rule, 29 and 72; 0.92.0: orbit.porkchop in, orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule, 29 and 71; 0.91.0: atom.slice_dense in, molecule.live_hot to All scenes, 30 and 70; 0.86.0: orbit.true_light_stars in place of blackhole.film_soft; 0.85.0: orbit.true_light, orbit.sun_edge, orbit.oort_region added to the Hard list; 0.84.0: 27 and 66): 19 Hard scenes first, 74 in All", app::kBenchHardScenes == 19 && app::kBenchAllScenes == 74 && int(v.size()) == 74);
+    checkTrue("benchmark lists (on purpose, 0.101.0: + blackhole.equations, 20 and 75; 0.100.3: 19 and 74): 20 Hard scenes first, 75 in All", app::kBenchHardScenes == 20 && app::kBenchAllScenes == 75 && int(v.size()) == 75);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
     // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[74] = {
+    static const char* const ids[75] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
         "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
         "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
@@ -1162,6 +1170,7 @@ static void testBenchSceneNumbers() {
         "orbit.true_light_stars",                                                // 0.86.0 (in place of blackhole.film_soft, removed with its drawing: R6)
         "orbit.porkchop",                                                        // 0.92.0
         "orbit.sun_surface",                                                     // 0.94.0 (blackhole.moving_gas went to All scenes by the 1.5 x rule)
+        "blackhole.equations",                                                   // 0.101.0: Equations paper visual skin
         // 0.100.3: moved to All scenes by the owner's job of 1 Dec 2026 (ids and set-ups the same)
         "orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all",
         "orbit.jupiter_limb",

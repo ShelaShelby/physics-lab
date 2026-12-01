@@ -492,6 +492,14 @@ def part_gasrow(binary, work):
           "an old look=film opens as Real: the Spin slider and the Gas disc row drawn, no Film text")
     g = run_app(binary, work, "bh_real_ctl", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="preset=feeding", PL_PANELS="blackhole.card=c"), frames=14)
     check(any(k.startswith("slider.blackhole.spin") for k in g.rects) and any(k.startswith("seg.blackhole.disc.") for k in g.rects), "Real: the Spin slider and the Gas disc row are drawn")
+    # 4. (0.101.0, bug the owner saw on 0.100.3): in async mode at spin 0, clicking Streaks and clump Off -> On updates the picture immediately without moving the camera
+    AGAS = dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_ASYNC="1", PL_BH_GAST="3000", PL_BH_SETTLE="20:6")
+    ast = "preset=feeding;glare=off;gas=off;gasrun=off;gasclump=on;gaspattern=on"
+    a0 = run_app(binary, work, "bh_gas_async0", dict(AGAS, PL_BH_SET=ast), frames=90)
+    a1 = run_app(binary, work, "bh_gas_async1", dict(AGAS, PL_BH_SET=ast, PL_SCRIPT="10:click=blackhole.gas.on"), frames=90)
+    check(not a1.scripted_missing(), f"async spin-0 gas toggle: On button was there ({a1.scripted_missing()})")
+    if os.path.exists(a0.bmp) and os.path.exists(a1.bmp):
+        check(diff(a0, a1) > 2000, f"0.101.0: async spin-0 toggle Off -> On updates picture immediately without moving camera ({diff(a0, a1)} pixels)")
 
 def part_gasglare(binary, work):   # 0.100.0: split from part_gasrow
     # 0.99.9 (the owner's 0.99.8: the moving gas "changes the picture a few times a second"): while only the gas moves, the eye's glare over it is made anew
@@ -824,8 +832,53 @@ def part_whiteout(binary, work):
         check(len(w) >= 64 and not r.scripted_missing() and not bad, f"{args[2]}: no frame over 30 % pure white ({len(w)} frames, worst {max(w or [1]):.3f}, "
               f"over: {bad[:5]}, missing clicks: {r.scripted_missing()})")
 
+def part_eqpaper(binary, work):
+    # 0.101.0: Equations paper visual skin: Bending ON vs OFF, Gas disc ON (monochrome black ink, no fire), Most realistic reset, and GPU-vs-CPU parity
+    on = run_app(binary, work, "bh_eq_on", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_SCRIPT="6:click=blackhole.bar.eqpaper", PL_BH_SETTLE="14:2"), frames=120)
+    off = run_app(binary, work, "bh_eq_off", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="sky=equations;bend=off", PL_BH_SETTLE="12:2"), frames=120)
+    disc = run_app(binary, work, "bh_eq_disc", dict(BASE, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_SET="preset=feeding;sky=equations", PL_BH_SETTLE="14:2"), frames=120)
+    mr = run_app(binary, work, "bh_eq_realest", dict(BASE, PL_BLACKHOLE="1", PL_BH_SET="sky=equations", PL_SCRIPT="6:click=blackhole.realest"), frames=16)
+    check(not on.scripted_missing() and not mr.scripted_missing(), f"eqpaper: controls were there ({on.scripted_missing()} {mr.scripted_missing()})")
+    s_on, s_mr = bh(on), bh(mr)
+    check(s_on is not None and s_on["sky"] == "equations", f"eqpaper: click switches to Equations paper ({s_on})")
+    check(s_mr is not None and s_mr["sky"] == "ours", f"eqpaper: Most realistic resets to Our sky ({s_mr})")
+    if os.path.exists(on.bmp) and os.path.exists(off.bmp) and os.path.exists(disc.bmp):
+        Bon, Boff, Bdisc = Bmp(on.bmp), Bmp(off.bmp), Bmp(disc.bmp)
+        st = stat(on)
+        cx, cy = (int(float(st["cx"])), int(float(st["cy"]))) if st else (460, 420)
+        mid = [(cx + dx, cy + dy) for dx in (-10, 0, 10) for dy in (-10, 0, 10)]
+        check(all(max(Bon.px(x, y)) < 8 for x, y in mid), f"eqpaper: middle of shadow is pitch-black with Bending ON ({[Bon.px(x, y) for x, y in mid[:3]]})")
+        check(sum(1 for x, y in mid if min(Boff.px(x, y)) > 200) >= 5, f"eqpaper: Bending OFF shows bright warm paper in the middle ({[Boff.px(x, y) for x, y in mid[:3]]})")
+        # Warm paper (> 200) and dark ink (< 100) outside the shadow
+        paper_px = ink_px = 0
+        for y in range(60, 740, 4):
+            for x in range(20, 900, 4):
+                if (x - cx) ** 2 + (y - cy) ** 2 < 120 ** 2: continue
+                r, g, b = Bon.px(x, y)
+                if r > 200 and g > 195 and b > 185: paper_px += 1
+                if r < 110 and g < 110 and b < 110: ink_px += 1
+        check(paper_px > 5000 and ink_px > 30, f"eqpaper: warm white paper ({paper_px}) with dark ink equations ({ink_px}) around shadow")
+        diff_bend = sum(1 for y in range(60, 740, 4) for x in range(20, 900, 4) if sum(abs(a - b) for a, b in zip(Bon.px(x, y), Boff.px(x, y))) > 20)
+        check(diff_bend > 1500, f"eqpaper: Bending ON vs OFF visibly warps the equations ({diff_bend} samples differ)")
+        # Gas disc ON: dark ink wash over warm white paper, zero orange/blue fire pixels, shadow stays dark
+        fire = dark_disc = 0
+        for y in range(60, 740, 4):
+            for x in range(20, 900, 4):
+                r, g, b = Bdisc.px(x, y)
+                if max(r, g, b) - min(r, g, b) > 35: fire += 1
+                if 20 < r < 190 and (x - cx) ** 2 + (y - cy) ** 2 >= 90 ** 2: dark_disc += 1
+        check(fire == 0, f"eqpaper disc: monochrome black ink only, zero coloured fire pixels ({fire})")
+        check(dark_disc > 500, f"eqpaper disc: charcoal/ink disc wash drawn over warm paper ({dark_disc} samples)")
+        check(all(max(Bdisc.px(x, y)) < 24 for x, y in mid), f"eqpaper disc: shadow middle stays dark ({[Bdisc.px(x, y) for x, y in mid[:3]]})")
+    # GPU vs CPU parity (spin 0 and spin 0.9, with and without disc, <= 1 % over 8 levels per view)
+    cmp = run_app(binary, work, "bh_eq_cmp", dict(GL, PL_BLACKHOLE="1", PL_BH_COMPARE="eqpaper", PL_EXIT_AFTER_FRAMES="1"), frames=1, timeout=180)
+    rows = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in cmp.out.splitlines() if ln.startswith("PLBHEQCASE ")]
+    check({r["name"] for r in rows} == {"spin0_nodisc", "spin0_disc", "spin9_nodisc", "spin9_disc"}, f"eqpaper GPU-vs-CPU parity ran all 4 views ({len(rows)})")
+    for r in rows:
+        check(r["ok"] == "1" and float(r["share"]) <= 0.01, f"eqpaper GPU-vs-CPU {r['name']}: {r['over8']} of {r['pixels']} over 8 levels (share {r['share']}, max {r['maxdiff']})")
+
 PARTS = {"sky": precision_sky, "skyfull": precision_skyfull, "open": part_open, "presets": part_presets, "distance": part_distance, "light": part_light, "realest": part_realest, "orbitcard": part_orbitcard,
-         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout}
+         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout, "eqpaper": part_eqpaper}
 
 if __name__ == "__main__":
     binary, work = sys.argv[1], sys.argv[2]

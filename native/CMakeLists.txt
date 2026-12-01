@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.100.3 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.101.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -195,6 +195,7 @@ add_library(blackhole_core STATIC
   src/blackhole/geodesic.cpp
   src/blackhole/mino.cpp
   src/blackhole/kerr_closed.cpp
+  src/blackhole/equations_paper.cpp
   src/blackhole/gas.cpp
   src/blackhole/schwarzschild.cpp
   src/blackhole/presets.cpp
@@ -674,7 +675,7 @@ if(PL_BUILD_APP)
       # ui_blackhole: the Black Hole Lab: its tab, presets, distances against Synge, bending and sky, Most realistic, the Orbit Lab's card, settings, the disc, spin, all light
       add_test(NAME ui_blackhole COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_blackhole
                check_blackhole.py:open check_blackhole.py:presets check_blackhole.py:distance check_blackhole.py:light check_blackhole.py:realest check_blackhole.py:orbitcard
-               check_blackhole.py:settings check_blackhole.py:disc check_blackhole.py:spin check_blackhole.py:alllight check_blackhole.py:gasglare)
+               check_blackhole.py:settings check_blackhole.py:disc check_blackhole.py:spin check_blackhole.py:alllight check_blackhole.py:gasglare check_blackhole.py:eqpaper)
       set_tests_properties(ui_blackhole PROPERTIES TIMEOUT 900 COST 200)
       # ui_blackhole_disc (0.99.9: split from ui_blackhole, which reached its 900 s limit on a slow GitHub runner): the moving gas's row and its glare, the disc
       # nearly edge on, and the card's bent sky against the double-precision reference

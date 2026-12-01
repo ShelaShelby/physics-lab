@@ -1046,7 +1046,14 @@ void main() {
         tr *= 1.0 - cov;
     }
     if (uTone == 1) acc = toneRGB(accRaw, gLw);         // 0.70.0: Real: the pixel's light through the curve (the crossings laid over each other first)
-    fragColor = vec4(encS(acc + tr * back), 1.0);    // (laid over each other in linear light; the map's colours are sRGB-encoded)
+    vec3 finalLin = acc + tr * back;
+    if (uSky == 2) {                                    // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
+        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
+        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
+        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
+    }
+    fragColor = vec4(encS(finalLin), 1.0);              // (laid over each other in linear light; the map's colours are sRGB-encoded)
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
 }
@@ -1279,7 +1286,14 @@ void main() {
         tr *= 1.0 - cov;
     }
     if (uTone == 1) acc = toneRGB(accRaw, uLw);          // 0.70.0: Real: the curve (uDT.y is k here: L = k Y)
-    fragColor = vec4(encS(acc + tr * back), 1.0);
+    vec3 finalLin = acc + tr * back;
+    if (uSky == 2) {                                     // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
+        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
+        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
+        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
+    }
+    fragColor = vec4(encS(finalLin), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
 }
@@ -2633,7 +2647,8 @@ SkyRay traceRay(vec3 look) {
         al[u] = 0.0;
         if (two) {
             float r3_ = rr - r3, r4_ = rr - r4;
-            n = r3_ * r41 / (r4_ * r31); nc = -(rr - r1) * r43 / (r4_ * r31);
+            e = abs(r4_) < 1e-3 * max(r43, 1e-3);              // 0.101.0: r4 near r- (or r+) in sub 5/2: avoid 1/r4_^2 and huge n blow-up (spin99under)
+            n = e ? 0.0 : r3_ * r41 / (r4_ * r31); nc = e ? 1.0 : -(rr - r1) * r43 / (r4_ * r31);
         } else if (sub == 3) {
             float q1 = rr - r1, q2 = rr - r2;
             al[u] = (BB * q2 + AA * q1) / (BB * q2 - AA * q1);
@@ -2710,7 +2725,7 @@ SkyRay traceRay(vec3 look) {
         } else if (it == 2) run = sub == 1;
         else if (it <= 4) {
             es = as_[it - 3]; ec = ac_[it - 3];
-            if (sky && sub != 1) { nJ = 2; en.xy = vec2(rN[0], rN[1]); enc.xy = vec2(rNc[0], rNc[1]); eE.xy = bvec2(rE[0], rE[1]); eD.xy = bvec2(two, two); }
+            if (sky && sub != 1) { nJ = 2; en.xy = vec2(rN[0], rN[1]); enc.xy = vec2(rNc[0], rNc[1]); eE.xy = bvec2(rE[0], rE[1]); eD.xy = bvec2(two && !rE[0], two && !rE[1]); }
         } else if (it == 5) {
             run = sky && !eq0 && !noG;
             float jj = floor(ps / PI + 0.5), pp = ps - jj * PI;
@@ -2769,7 +2784,7 @@ SkyRay traceRay(vec3 look) {
             es = ia == 0 ? as_[0] : sin(pa); ec = ia == 0 ? ac_[0] : cos(pa);
             nJ = 4;
             en = vec4(oN, 0.0, rN[0], rN[1]); enc = vec4(oNc, 1.0, rNc[0], rNc[1]);
-            eE = bvec4(false, true, sub == 3 && rE[0], sub == 3 && rE[1]); eD = bvec4(false, false, two, two);
+            eE = bvec4(false, true, (sub == 3 || two) && rE[0], (sub == 3 || two) && rE[1]); eD = bvec4(false, false, two && !rE[0], two && !rE[1]);
         }
         float F = 0.0;
         vec4 P = vec4(0.0);
@@ -2879,7 +2894,11 @@ SkyRay traceRay(vec3 look) {
         }
         if (sub == 1 || two) for (int u = 0; u < 2; u++) {
             float rr = u == 0 ? rp : rm, Pv = u == 0 ? Pr.x : Pr.y;
-            if (two) { float r4_ = rr - r4; ipm[u] = -pref / r4_ * (Fu + r43 * r41 / (r4_ * r31) * Pv); }
+            if (two) {
+                float r4_ = rr - r4;
+                if (rE[u]) ipm[u] = pref * (r31 / (r43 * r41) * (-c * d / max(s, 1e-30) + Fu - Pv) - Fu / r43);
+                else ipm[u] = -pref / r4_ * (Fu + r43 * r41 / (r4_ * r31) * Pv);
+            }
             else { float q1 = rr - r1, q2 = rr - r2; ipm[u] = -Fr / q1 - pref * r21 / (q1 * q2) * Pv; }
         }
         if (ipSet) { ipC[it - 3] = ipm[0]; imC[it - 3] = ipm[1]; continue; }
@@ -3202,7 +3221,14 @@ void main() {
     }
     if (uTone == 1 || uMode == 12) acc = toneRGB(accRaw, lw);   // 0.70.0: Real: the pixel's light through the curve
     if (uMode == 12) { fragColor = vec4(acc, x12); return; }
-    fragColor = vec4(encS(acc + tr * back), 1.0);
+    vec3 finalLin = acc + tr * back;
+    if (uSky == 2) {                                    // 0.101.0: Equations paper visual skin: monochrome black-ink charcoal wash over warm paper
+        float dy = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+        float sy = dy <= 0.0031308 ? 12.92 * dy : 1.055 * pow(dy, 1.0 / 2.4) - 0.055;
+        float wash = clamp((1.0 - tr) * clamp(pow(sy, 1.45) * 0.95, 0.0, 0.95), 0.0, 1.0);
+        finalLin = mix(back, vec3(0.008, 0.007, 0.006), wash);
+    }
+    fragColor = vec4(encS(finalLin), 1.0);
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
     maskOut = vec4(tr * cover);

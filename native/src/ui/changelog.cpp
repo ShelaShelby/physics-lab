@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.0", "Black Hole Lab: Equations paper visual skin, immediate moving-gas toggle, and a spin-0.99 ray fix",
+     "The Black Hole Lab has a new visual skin, Equations paper, one click away on the bottom bar (or under More settings, Sky). It replaces the night sky "
+     "with warm off-white paper covered in the real equations the lab uses — the Kerr metric, horizons, ergosphere, photon orbits, innermost stable "
+     "orbit, Carter's constant, elliptic integrals, Page–Thorne flux, Synge's shadow, Doppler shift and CIE glare — bent around the black shadow by the "
+     "exact same light paths. When the gas disc is on, it is drawn in monochrome black ink over the paper with glare off; Most realistic always switches "
+     "back to Our sky. Fixed a bug where switching Streaks and clump on at spin 0 waited until you moved the picture, and fixed a rare single-pixel "
+     "black hole in the fast-spinning disc when a ray's radial root touched the inner horizon."},
     {"0.100.3", "Smoother Emit and Absorb with every electron, every cell of the porkchop plot, and a faster glare",
      "In the Atom Lab, a jump with every electron is now prepared beside the picture, not in it, so pressing Emit or Absorb no longer makes the picture "
      "stutter. The jump looks the same. The Data panel's porkchop plot now shows every cell of its grid, up to 256 x 256, drawn by the graphics card, "

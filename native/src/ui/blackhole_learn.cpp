@@ -34,7 +34,12 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "(round a spinning hole you are carried round by the turning space), looking straight at it. Behind it is our own sky as seen from Earth: ESA's Gaia map of the Milky Way and the 2,874 brightest stars of the app's catalogue.") +
         p("The black disc is the hole's <b>shadow</b>: every direction in it leads to the horizon, so no light comes from there. Round it the hole bends the light of the "
           "sky: the bright circle is the <b>Einstein ring</b>, the sky straight behind the hole spread into a ring, and inside it, hugging the shadow, the whole sky "
-          "appears again and again, thinner each time.")});
+          "appears again and again, thinner each time.") +
+        p("<b>Equations paper (visual skin).</b> Switch on Equations paper (bottom bar, or More settings › Sky) to replace the night sky with warm off-white "
+          "paper covered in the real equations this lab uses (Kerr metric, horizons, ergosphere, photon orbits, ISCO, Carter's Q, elliptic integrals, Page–Thorne flux, "
+          "Synge's shadow, Doppler shift and CIE glare). The exact same light-path calculation bends the equations into Einstein rings around the pitch-black shadow; "
+          "when the gas disc is on, its real tone-mapped light is drawn as monochrome black ink on the paper with glare off. It is a visual skin — Most realistic "
+          "switches back to Our sky.")});
     v.push_back({"exact", "✅ What is exact",
         p("<b>The shadow.</b> Its edge is Synge's formula for an observer held still (Perlick and Tsupko 2022, eq. 7), tested for every pixel.") +
         p("<b>The bending.</b> Every pixel's light path is the exact closed form of the non-spinning hole (Luminet 1979; Gralla and Lupsasca 2020), worked out "

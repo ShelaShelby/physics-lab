@@ -752,7 +752,7 @@ void VkBlackHole::lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     i1("uN", lensN_);
     i1("uBend", bend ? 1 : 0);
     i1("uDebug", L.debugGas ? 3 : L.debugDisc ? 2 : L.debug ? 1 : 0);
-    i1("uSky", L.sky ? 1 : 0);
+    i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
     i1("uDisc", disc ? 1 : 0);
     i1("uRaw", raw ? 1 : 0);
     gasUniforms(u, L);
@@ -786,7 +786,7 @@ void VkBlackHole::lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     const float tw = static_cast<float>(std::max(skyTexW_, 1));
     f1("uLod", std::max(0.0f, std::log2(tw / 6.2831853f / std::max(static_cast<float>(L.kRad), 1.0f))));
     VkDraw2D* d2 = c_->draw2d();
-    const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
+    const VkImageView sky = d2 ? d2->mapView(L.eqPaper ? Renderer2D::kEqPaperSlot : static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
     const VkSampler skyS = d2 ? d2->mapSampler() : VK_NULL_HANDLE;
     const int vw = exp ? (exp_.empty() ? 0 : exp_[0].w) : fbW, vh = exp ? (exp_.empty() ? 0 : exp_[0].h) : fbH;
     draw(cb, p, variant, {{"uTex", sky, skyS}, {"uTable", table_.view, nearest_}, {"uDU", discU_.view, nearest_}, {"uDP", discP_.view, nearest_},
@@ -812,7 +812,7 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     u.f("uKS", ks, 4);
     u.f("uKO", L.kO, 4);
     i1("uDebug", L.debugDisc ? 2 : L.debug ? 1 : 0);
-    i1("uSky", L.sky ? 1 : 0);
+    i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
     i1("uDisc", kdisc ? 1 : 0);
     f1("uBright", std::clamp(L.bright, 0.0, 1.0));
     const float dr[4] = {static_cast<float>(L.rIn), static_cast<float>(L.rOut), static_cast<float>(L.discFLog0), static_cast<float>(L.discFDl)};
@@ -832,7 +832,7 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     u.f("uHgtR", hr, 4);
     u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
     VkDraw2D* d2 = c_->draw2d();
-    const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
+    const VkImageView sky = d2 ? d2->mapView(L.eqPaper ? Renderer2D::kEqPaperSlot : static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
     draw(cb, p, variant, {{"uTex", sky, d2 ? d2->mapSampler() : VK_NULL_HANDLE}, {"uKA", kA_.view, nearest_}, {"uKB", kB_.view, nearest_}, {"uKE", kE_.view, nearest_},
                     {"uKT", kT_.view, nearest_}, {"uDC", discC_.view, nearest_}, {"uDF", kF_.view, nearest_}, {"uKC", kC_.img ? kC_.view : white_.view, nearest_},
                     {"uHgt", hgt_.img ? hgt_.view : white_.view, nearest_}}, 0, 0, fbW, fbH);
@@ -858,7 +858,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     u.f("uKO", L.kO, 4);
     i1("uMode", mode);
     f1("uBright", std::clamp(L.bright, 0.0, 1.0));
-    i1("uSky", L.sky ? 1 : 0);
+    i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
     i1("uDisc", disc ? 1 : 0);
     const float dr[4] = {static_cast<float>(L.rIn), static_cast<float>(L.rOut), static_cast<float>(L.discFLog0), static_cast<float>(L.discFDl)};
     u.f("uDR", dr, 4);
@@ -883,7 +883,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     u.f("uHgtR", hr, 4);
     u.f("uHgtC", &L.hgtC, 1);                                              // 0.99.7
     VkDraw2D* d2 = c_->draw2d();
-    const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
+    const VkImageView sky = d2 ? d2->mapView(L.eqPaper ? Renderer2D::kEqPaperSlot : static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
     draw(cb, p, variant, {{"uTex", sky, d2 ? d2->mapSampler() : VK_NULL_HANDLE}, {"uDC", discC_.view, nearest_}, {"uDF", kF_.view, nearest_},
                           {"uWhite", cardWhite ? sum_.back().view : white_.view, nearest_}, {"uStreak", streak_.img ? streak_.view : white_.view, nearest_},
                           {"uHgt", hgt_.img ? hgt_.view : white_.view, nearest_}}, vx, vy, vw, vh);

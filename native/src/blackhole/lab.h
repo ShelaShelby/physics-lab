@@ -62,6 +62,7 @@ struct Settings {
     double yaw = 0, pitch = 0;             // the view (orbit/sky.h skyScreen's angles), radians
     bool bend = true;                      // gravity bends light (off: the plain sky, to compare)
     bool skyOurs = true;                   // the sky behind: ours (the Gaia map and the catalogue stars) or black
+    bool eqPaper = false;                  // 0.101.0: visual skin: warm off-white paper with the lab's real equations bent by the hole (monochrome black-ink disc when disc is on)
     bool disc = false;                     // 0.55.1: the gas disc (model)
     double feed = kFeedDefault;            // L / L_Edd
     double outer = kOuterDefault;          // the disc's outer edge, GM/c^2
