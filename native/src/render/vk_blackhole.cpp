@@ -62,7 +62,8 @@ Code codeOf(int p) {
         if (k == 3) return {k_r2d_skystop3, sizeof k_r2d_skystop3};
         if (k == 4) return {k_r2d_skystop4, sizeof k_r2d_skystop4};
         if (k == 5) return {k_r2d_skystop5, sizeof k_r2d_skystop5};
-        if (g_cpuDevice.load()) return {k_r2d_sky1loop, sizeof k_r2d_sky1loop};
+        static const bool oneLoop = std::getenv("PL_BH_SKY1LOOP") != nullptr;   // 0.100.3: the processor's one-loop shader on a graphics card (tests only)
+        if (g_cpuDevice.load() || oneLoop) return {k_r2d_sky1loop, sizeof k_r2d_sky1loop};
         return {k_r2d_sky_frag, sizeof k_r2d_sky_frag}; }
     case VkBlackHole::pMaxDown: return {k_r2d_maxdown_frag, sizeof k_r2d_maxdown_frag};
     case VkBlackHole::pExpSum: return {k_r2d_expsum_frag, sizeof k_r2d_expsum_frag};
@@ -1160,10 +1161,11 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
         const int isTop = l == top ? 1 : 0;
         u.i("uTop", &isTop, 1); u.i("uLevel", &l, 1);
         for (Tex* t : {&g.E, &g.D, &g.M1, &g.M2, &glareNear_, &glareCorr_}) read(*t);
-        if (pa) read(pa->S);
+        if (pa) { read(pa->S); read(pa->E); }
         begin(cb, {&g.S}, 0, 0, g.S.w, g.S.h, false);
         draw(cb, pGlareSum, 1, {{"uE", g.E.view, nearest_}, {"uD", g.D.view, nearest_}, {"uM1", g.M1.view, nearest_}, {"uM2", g.M2.view, nearest_},
-                                {"uPS", pa ? pa->S.view : VK_NULL_HANDLE, nearest_}, {"uNear", glareNear_.view, nearest_}, {"uCorr", glareCorr_.view, nearest_}},
+                                {"uPS", pa ? pa->S.view : VK_NULL_HANDLE, nearest_}, {"uPE", pa ? pa->E.view : VK_NULL_HANDLE, nearest_},
+                                {"uNear", glareNear_.view, nearest_}, {"uCorr", glareCorr_.view, nearest_}},
              0, 0, g.S.w, g.S.h);
         end(cb);
     }

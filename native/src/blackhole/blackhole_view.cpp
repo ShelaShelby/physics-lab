@@ -1844,6 +1844,8 @@ void toneCompare(render::Renderer2D& R) {
                     for (int k = 0; k < 3; k++) refMax = std::max(refMax, static_cast<int>(std::lround(255 * enc(ref[at][static_cast<std::size_t>(k)]))));
                     if (card <= 4 && refMax >= 32) {
                         holes++;
+                        // 0.100.3: the first three holes always (GitHub run 46545110665: one hole in spin99under on lavapipe only, none on the owner's card): the next failing run says where
+                        if (!dbgPx && !gasOnly && holes <= 3) std::printf("PLBHTONEHOLE case=%s px=%d,%d (from the top %d) ord=%d r=%.6g card=%d ref=%d\n", c.name, i, j, H - 1 - j, ord[at], rad[at], card, refMax);
                         if (dbgPx) std::printf("TONEDBG hole case=%s px=%d,%d (from the top %d) ord=%d r=%.4f card=%d ref=%d probe=%g,%g,%g\n", c.name, i, j, H - 1 - j, ord[at], rad[at], card, refMax,
                                                gpuProbe[at * 4], gpuProbe[at * 4 + 1], gpuProbe[at * 4 + 2]);
                         if (skyPr.size() >= static_cast<std::size_t>(32) * W * H)

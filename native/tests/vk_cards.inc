@@ -516,6 +516,7 @@ static void vkGlowNearCheck(render::VkCards& cards) {
             plainGroups(L.usesWheel(), L.s.ph.data(), L.s.sg.data(), cnt, grp.data());
         } else {
             benchSetup(L, kBenchJumpAll, w, h);
+            AtomLab::manyJumpInFrames = true;                                    // 0.100.3: the jump shows on the frame the old build finished (its job is waited for there), as before
             for (int f = 0; f < 4000 && !(L.jumpDrawn() && L.s.trans); f++) { benchFrame(L, kBenchJumpAll, f, f); L.step(1.0 / 60); }
             benchFrame(L, kBenchJumpAll, 0, 0);
             check("Vulkan Glow core: radium's jump is drawn", L.jumpDrawn());

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.100.2 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.100.3 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -130,6 +130,7 @@ add_library(atom_core STATIC
   ${CMAKE_BINARY_DIR}/embedded_grasp.cpp
 )
 target_link_libraries(atom_core PUBLIC orbit_core)
+target_link_libraries(atom_core PUBLIC blackhole_core)   # 0.100.3: a valence jump's job off the frame thread (blackhole/low_priority.h: threads below normal priority)
 target_compile_options(atom_core PRIVATE ${PL_WARNINGS})
 
 # App-wide settings and themes (the saved settings file; no graphics)

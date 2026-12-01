@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 1 Dec 2026
+- Nine scenes leave the Hard list for All scenes (ids and set-ups the same): orbit.real_fast, orbit.heaviest, atom.all_enlarged, orbit.true_light, atom.slice_dirac_drag, molecule.vib_density, atom.slice_dense, atom.jump_all, orbit.jupiter_limb. The Hard list has 19 scenes (job 0.100.3).
+
 ## 30 Nov 2026
 - The Film look is removed completely: the switcher, its drawing paths and shader branches, its guide text, the benchmark scene blackhole.film_tilt, the waits response.blackhole_look and _look_back, its tests and pc_tests checks. An old settings file with look=film loads as Real (job 0.100.2).
 - .github/workflows/native-full-tests.yml runs in 6 shards: quick (+ vk_cards, ui_smoke), ui-orbit, ui-blackhole, ui-atom, ui-atom-classic, ui-molecule. Every ui_* test is in exactly one shard (job 0.100.2).

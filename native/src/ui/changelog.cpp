@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.100.3", "Smoother Emit and Absorb with every electron, every cell of the porkchop plot, and a faster glare",
+     "In the Atom Lab, a jump with every electron is now prepared beside the picture, not in it, so pressing Emit or Absorb no longer makes the picture "
+     "stutter. The jump looks the same. The Data panel's porkchop plot now shows every cell of its grid, up to 256 x 256, drawn by the graphics card, "
+     "with the same colours, ring and pointer as before. In the Black Hole Lab, the eye's glare is worked out faster on the graphics card. The benchmark's "
+     "default run is shorter: nine scenes that now run with room to spare moved to All scenes."},
     {"0.100.2", "Black Hole Lab: two drawing faults fixed, and one look only",
      "A black dotted arc that could cross the picture with the camera just under the disc is gone. So are the bright, blocky patches beside "
      "the shadow in the quick first picture, close to a fast-spinning hole. The Film look is removed: the lab now has one look, the standard "

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <complex>
 #include <optional>
 #include <string>
@@ -124,9 +125,12 @@ struct AtomState {
     long jn = 0;                         // dots in each population
     // The jump's dots are built over a few frames (0.10.6 stage 8), not all in the frame the jump starts: the new dots are independent samples of the target state (0.37), made with the
     // jump's own random generator (seeded from the cloud's at the start), so the result is the same whether it is built over the frames or at once; and the amplitudes at the old and the new dots.
-    struct JumpBuild { std::uint32_t rng = 0; double nA = 0, nB = 0; long done = 0; int from = 0, to = 0; bool many = false; int fromJ2 = 0, toJ2 = 0; };   // fromJ2, toJ2 (0.49.3): a Dirac cloud's 2j at both ends (0: not a Dirac jump)   // many (0.46): a valence jump of an alkali atom (from, to: alkaliOrbitals indices)
+    struct JumpBuild { std::uint32_t rng = 0; double nA = 0, nB = 0; long done = 0; int from = 0, to = 0; bool many = false; int fromJ2 = 0, toJ2 = 0; long framed = 0; };   // framed (0.100.3): how far the old frame-by-frame build would be (manyJumpInFrames)   // fromJ2, toJ2 (0.49.3): a Dirac cloud's 2j at both ends (0: not a Dirac jump)   // many (0.46): a valence jump of an alkali atom (from, to: alkaliOrbitals indices)
     std::vector<float> jph;              // 0.46, a valence jump: each new dot's colour phase (its shell, or its wave's sign as a phase), as recordDot writes s.ph
     std::vector<signed char> jsg;        // ... and its sign
+    std::vector<float> jAll;             // 0.100.3, a valence jump from its job: both populations' dots (the old then the new), and each dot's group when shown (empty: not made)
+    std::vector<unsigned char> jFixed;
+    bool jFixedWheel = false;            // ... worked out for the phase wheel (usesWheel) or for the sign
     int valN = 0, valL = 0;              // 0.46 (B3): the outer electron's orbital of an alkali atom with every electron shown (valN = 0: the ground level); reset when the element changes
     int lvl = 0;                         // 0.47.3: a level atom (levels.h, levelOn): the level the atom is in (an index into jumpLevels; 0 = the ground level); reset when the element changes
     bool round = false;                  // 0.47.3 (owner decision D6): draw the free atom's round average over M_J (only D_0) instead of the lined-up M_J = J state (the default)
@@ -378,9 +382,11 @@ public:
     bool jumpDrawn() const { return jumpCloud() && jumpReady(); }
     static constexpr long kManyJumpChunk = 1024;          // 0.89.0: buildManyJump's chunk of dots, each chunk on its own random stream (manyJumpChunkSeed)
     static int manyJumpThreadsOverride;                   // 0.89.0: > 0: buildManyJump uses this many threads (the tests); 0: manyJumpThreads()
+    static bool manyJumpInFrames;                         // 0.100.3: a valence jump's job is taken on the frame the old build (a quarter a frame) finished, waited for if need be, so a run with a fixed frame time shows the jump on the same frame each time (default: PL_FIXED_DT > 0, the automatic checks; the tests set it)
     static int manyJumpThreads();
     static std::uint32_t manyJumpChunkSeed(std::uint32_t base, long chunk);
-    void completeJump() { if (!jumpReady()) { if (s.jb.many) buildManyJump(s.jn); else buildJump(s.jn); } }   // build what is left now (anything that reads the jump's arrays calls this first)
+    // build what is left now (anything that reads the jump's arrays calls this first; 0.100.3: a valence jump's job off the frame thread is waited for)
+    void completeJump() { if (!jumpReady()) { if (s.jb.many) { if (!takeManyJob(true)) buildManyJump(s.jn); } else buildJump(s.jn); } }
     // 0.13 stage 2: the same two results from the GPU. They return false when the compute path cannot run (the caller then uses the CPU functions). The CPU functions stay the reference.
     render::SuperGroupParams superGpuParams(double theta) const;      // a, b, exp(-i theta), overlap: what the kernel needs each frame
     render::JumpGroupParams jumpGpuParams() const;                    // the terms of this frame's jump
@@ -529,6 +535,17 @@ private:
     void startValenceJump(const std::string& kind, int toIdx, double nm = 0);
     void startLevelJump(const std::string& kind, int to, int line = -1);   // 0.47.3: the jump between levels along a NIST line   // 0.46: the alkali jump: the photon is one of the NIST fine-structure components (alkaliPickLine)
     void buildManyJump(long upTo);                        // 0.46: the new dots of a valence jump: samples of the atom with the electron in the new orbital
+    // 0.100.3: a valence jump's dots are built off the frame thread (benchmark atom.emit_all: Absorb's 240,000 dots of radium took 4 frames of 18 ms each).
+    // The job works on a copy of the lab's settings (no dots) and its own arrays, with the same chunks and the same random streams: the dots are the same,
+    // bit for bit, as buildManyJump's. step() takes them when the job is done; until then the picture shows the cloud as it was (jumpReady), as before
+    struct ManyJumpSetup { const hf::Atom* a = nullptr; int one = -1, vi = -1; const GraspLevel* gl = nullptr; std::vector<int> vset; bool slice = false; int axis = 1; double off = 0; hf::Plane pl; };
+    struct ManyJumpJob;
+    bool manyJumpSetup(ManyJumpSetup& S) const;           // the target atom and its tables, filled here (false: no such atom)
+    void manyJumpChunk(const ManyJumpSetup& S, std::uint32_t rng, long c, long upTo, float* jp, float* jph, signed char* jsg) const;   // chunk c's dots
+    void startManyJob();                                  // the whole jump (s.jn dots) on a job of its own
+    bool takeManyJob(bool wait);                          // the job's dots into s.jp, s.jph, s.jsg once it is done (wait: until it is); false: no job
+    void dropManyJob() { manyJob_.reset(); }              // a job under way stopped (its destructor waits for its threads)
+    std::shared_ptr<ManyJumpJob> manyJob_;
     void manyColour(const hf::Atom& a, int sub, int shell, double& x, double& y, double& z, signed char& sg, float& ph) const;   // 0.46: a many-electron dot's colour (and the enlarged-shells mapping), as recordDot does
     int manySubOf(const hf::Atom& a) const;               // 0.46: manySub() for another atom (the target of a valence jump)
     struct NoJump { std::string text; double ms; };

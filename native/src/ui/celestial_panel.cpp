@@ -22,6 +22,7 @@
 #include "orbit/solar_data.h"
 #include "orbit/time_scale.h"
 #include "orbit/units.h"
+#include "render/panel_image.h"
 #include "ui/porkchop_runner.h"
 #include "ui/shell_test.h"
 
@@ -44,6 +45,7 @@ struct CM {
     bool have = false;
     orbit::lambert::PorkchopInput in;
     orbit::lambert::PorkchopGrid grid;
+    long gridSerial = 0;                                                           // 0.100.3: one more for each grid taken (the plot's picture is made again)
     int selI = -1, selJ = -1;
     double madeAtMs = 0;
     // ephemeris
@@ -282,29 +284,56 @@ void drawTransfer(sh::Panel& p, AppState& app) {
     if (G.nDep == 0) return;
     // range: the best cell to a few times it (the colours), NaN cells dark
     const std::vector<float>& V = C.trShow == 0 ? G.c3 : G.vinf;
-    double vmin = 1e300;
-    for (float v : V) if (std::isfinite(v) && v < vmin) vmin = v;
+    // 0.100.3: the range, the best cell and the plot's pixels are made once a grid (and again when the colour's quantity changes), not every frame
+    static long plotSerial = -1;
+    static int plotShow = -1;
+    static double vmin = 1e300;
+    static int bi = -1, bj = -1;
+    static std::vector<std::uint32_t> px;                                        // one pixel a cell, departure to the right, arrival upwards (row 0: the last arrival)
+    const bool newPlot = plotSerial != C.gridSerial || plotShow != C.trShow || px.size() != std::size_t(G.nDep) * std::size_t(G.nArr);
+    if (newPlot) {
+        plotSerial = C.gridSerial; plotShow = C.trShow;
+        vmin = 1e300;
+        for (float v : V) if (std::isfinite(v) && v < vmin) vmin = v;
+        const double vmax0 = vmin * 3.0;
+        bi = -1; bj = -1;
+        for (int i = 0; i < G.nDep; i++) for (int j = 0; j < G.nArr; j++) { const float v = V[std::size_t(i) * std::size_t(G.nArr) + std::size_t(j)]; if (std::isfinite(v) && v <= vmin) { bi = i; bj = j; } }
+        px.assign(std::size_t(G.nDep) * std::size_t(G.nArr), IM_COL32(20, 20, 24, 255));   // dark: no transfer (the plot's background)
+        for (int i = 0; i < G.nDep; i++)
+            for (int j = 0; j < G.nArr; j++) {
+                const float v = V[std::size_t(i) * std::size_t(G.nArr) + std::size_t(j)];
+                if (std::isfinite(v)) px[std::size_t(G.nArr - 1 - j) * std::size_t(G.nDep) + std::size_t(i)] = ramp((v - vmin) / (vmax0 - vmin));
+            }
+    }
     const double vmax = vmin * 3.0;
     const float side = p.w - static_cast<float>(m.em(2.6));
-    const float cellsOnScreen = float(std::min(G.nDep, 96));
     const ImVec2 o = sh::here(p);
     const float lh = sh::lineH(Type::Caption);
     const float Lx = o.x + static_cast<float>(m.em(2.6)), T = o.y + lh;
     ImDrawList* dl = p.dl;
-    dl->AddRectFilled(ImVec2(Lx, T), ImVec2(Lx + side, T + side), IM_COL32(20, 20, 24, 255));
-    const int step = std::max(1, int(std::ceil(G.nDep / cellsOnScreen)));
     const float cs = side / float(G.nDep);
-    for (int i = 0; i < G.nDep; i += step)
-        for (int j = 0; j < G.nArr; j += step) {
-            const float v = V[std::size_t(i) * std::size_t(G.nArr) + std::size_t(j)];
-            if (!std::isfinite(v)) continue;
-            const float x = Lx + cs * i, y = T + side - cs * (j + step);       // departure to the right, arrival upwards
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + cs * step + 0.5f, y + cs * step + 0.5f), ramp((v - vmin) / (vmax - vmin)));
-        }
+    // every cell: a picture on the GPU (render/panel_image.h), one pixel a cell, drawn with the nearest sampler (each cell one flat colour, as the squares were)
+    const std::uint64_t tex = newPlot ? render::panelImageNew(G.nDep, G.nArr, px.data()) : render::panelImageAgain();
+    if (tex) {
+        const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+        if (pio.DrawCallback_SetSamplerNearest) dl->AddCallback(pio.DrawCallback_SetSamplerNearest, nullptr);
+        dl->AddImage(ImTextureRef(static_cast<ImTextureID>(tex)), ImVec2(Lx, T), ImVec2(Lx + side, T + side), ImVec2(0, 0),
+                     ImVec2(float(G.nDep) / float(render::kPanelImageSide), float(G.nArr) / float(render::kPanelImageSide)));
+        if (pio.DrawCallback_SetSamplerLinear) dl->AddCallback(pio.DrawCallback_SetSamplerLinear, nullptr);
+    } else {   // no picture (no Vulkan window, or every image still drawn by a frame in flight): one square a cell in the draw list
+        if (newPlot) plotSerial = -1;                                            // (the picture is tried again next frame)
+        dl->AddRectFilled(ImVec2(Lx, T), ImVec2(Lx + side, T + side), IM_COL32(20, 20, 24, 255));
+        const int step = std::max(1, int(std::ceil(G.nDep / float(std::min(G.nDep, 96)))));   // (as before 0.100.3: at most 96 squares on a side)
+        for (int i = 0; i < G.nDep; i += step)
+            for (int j = 0; j < G.nArr; j += step) {
+                if (!std::isfinite(V[std::size_t(i) * std::size_t(G.nArr) + std::size_t(j)])) continue;
+                const float x = Lx + cs * i, y = T + side - cs * (j + step);
+                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + cs * step + 0.5f, y + cs * step + 0.5f), px[std::size_t(G.nArr - 1 - j) * std::size_t(G.nDep) + std::size_t(i)]);
+            }
+    }
     dl->AddRect(ImVec2(Lx, T), ImVec2(Lx + side, T + side), sh::cEdge());
     // the best cell and the selected one
-    int bi = -1, bj = -1;
-    for (int i = 0; i < G.nDep; i++) for (int j = 0; j < G.nArr; j++) { const float v = V[std::size_t(i) * std::size_t(G.nArr) + std::size_t(j)]; if (std::isfinite(v) && v <= vmin) { bi = i; bj = j; } }
+
     const auto centre = [&](int i, int j) { return ImVec2(Lx + cs * (i + 0.5f), T + side - cs * (j + 0.5f)); };
     if (bi >= 0) dl->AddCircle(centre(bi, bj), 4.5f, IM_COL32(255, 255, 255, 230), 12, 1.5f);
     if (C.selI >= 0) { const ImVec2 c = centre(C.selI, C.selJ); dl->AddLine(ImVec2(c.x - 8, c.y), ImVec2(c.x + 8, c.y), IM_COL32(255, 70, 70, 255), 1.6f); dl->AddLine(ImVec2(c.x, c.y - 8), ImVec2(c.x, c.y + 8), IM_COL32(255, 70, 70, 255), 1.6f); }
@@ -519,7 +548,7 @@ void celestialTick(AppState& app) {
     PorkchopRunner& r = porkchopRunner();
     if (!r.busy() && !r.stepping()) return;
     orbit::lambert::PorkchopGrid g;
-    if (r.poll(app, g)) C.grid = std::move(g);
+    if (r.poll(app, g)) { C.grid = std::move(g); C.gridSerial++; }
 }
 
 namespace {
@@ -534,7 +563,7 @@ void celestialBenchRestore() {
 }
 
 std::string celestialPorkchopPathText(bool computeOk) {
-    return porkchopRunner().pathText(computeOk) + "; the plot: the panel's draw list, which the graphics card draws (the grid's colours are made on the processor)";
+    return porkchopRunner().pathText(computeOk) + "; the plot: a picture on the graphics card, one pixel a cell (its colours are made on the processor once a grid)";
 }
 
 long celestialBenchPorkchop(AppState& app, double phase) {

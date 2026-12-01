@@ -1,22 +1,23 @@
-# 0.100.2: Black Hole Lab: the dotted arc and the bright blocks fixed, the Film look removed, 6 test shards (1 Dec 2026)
+# 0.100.3: RX 9060 XT speed sweep: glare sums, atom.emit_all, orbit.porkchop, Hard list trim (1 Dec 2026)
 
 ## What changed
-- Dotted arc (the owner saw it under the disc): kKerrSkyTracePart. With the camera at the ray's turning point (sub 2, rc < r4), the nearer root is now replaced (r3 = rc gives sub 1). Before, r4 was always replaced.
-- Bright blocks next to the shadow (the table pass, spin 0.99 close in): the spin table now interpolates the slopes as atan, then tan. A surface hit counts only within kSurfLineSpan = 2 of the crossing radius (disc.h). Both changes are made on the CPU (spin_sky.cpp) and in the shader (tableAt, kKerrFS).
-- The Film look is removed (DECISIONS.md, 30 Nov 2026). Removed: the switcher, uDFix, discFix and filmRaw, the guide section, Most realistic's look row, blackhole.film_tilt, the two look waits, the Film tests and pc_tests 3c.bh.skyfull. An old look=film loads as Real. uTone stays, because the sky's start-up probes use tone 0.
-- native-full-tests.yml now runs 6 shards: quick, ui-orbit, ui-blackhole, ui-atom, ui-atom-classic and ui-molecule. Each of the 14 ui_* tests is in exactly one shard (checked against CMakeLists).
-- Glare levels: one MRT pass per level (kGlareLevelPart). The per-pass GPU timer stays (PL_BH_PASSTIME).
+- atom.emit_all: a valence jump with every electron is built by a job on its own threads (atom_sim.cpp startManyJob). The job also joins the two populations and works out each dot's group. Same dots, bit for bit. With PL_FIXED_DT > 0 (the UI checks) the jump still shows on the old build's 4th frame.
+- orbit.porkchop: the plot is one GPU image, one pixel a cell, up to 256 x 256, drawn with the nearest sampler (render/panel_image.h, vk_backend.cpp). Same ramp colours, ring and hover. Before, at most 96 x 96 squares were drawn.
+- Glare sums (kGlareSumPart): u and v of the near table made once per block in the level pass, rows and columns of dark parents skipped, one reciprocal in psf and psiSpread, a series for small asin.
+- Hard list: 19 scenes. orbit.real_fast, orbit.heaviest, atom.all_enlarged, orbit.true_light, atom.slice_dirac_drag, molecule.vib_density, atom.slice_dense, atom.jump_all and orbit.jupiter_limb moved to All scenes (DECISIONS.md).
+- orbit.porkchop sets the Orbit Lab's default view behind the panel. It kept the scene before it (True sunlight, every star: 3 ms a frame). toneCompare prints the first three holes. pc_tests 3b smoke runs the Atom Lab at zoom 1.2, as ui_smoke does.
 
 ## Tests run
-- Windows, MSVC 14.52, Release: ctest -E vk_cards 19/19. blackhole_tests 1267 checks, 0 failed. New tests: testSpinTableLine0100 (old code g 4754, now under 1.1 x exact 1.624) and testLookFilmLoad (fails on 0.100.1).
-- check_shaders.py with glslang: 47 shaders, 0 failed. RX 9060 XT: toneCompare 23/23 cases ok (spin99under maxdiff 1, no holes). skyCompare, exposures and moving=rest ok. Glare card against CPU 2.3e-6.
-- Per pass at 2560 x 1369, before and after, ms. thick_spin: glareLevel 1.6 → 1.0, lens 14.4 → 13.1-13.4 (67.4 → 72.9 fps). everything 69.1 → 74.0 fps. circle_spin 112.3 → 114.2 fps. real_move 104.9 → 114.0 fps.
-- pc_tests.ps1 -NoKeys on the local build: 74 passed, 13 failed. These are the same 13 known failures as 0.100.0 (docs/hardware/pc_0.100.2.md, bench_0.100.2.txt).
+- Windows, MSVC 14.52, Release: ctest -E vk_cards 19/19. atom_tests 12457 checks, 0 failed (new: the job's joined dots and groups equal the frame's). app_tests 202618, 0 failed.
+- check_shaders.py with glslang: 47 shaders, 0 failed. RX 9060 XT: toneCompare 23/23 ok (spin99under 0 holes). Sky check ok. Glare card against CPU: diff 8.2e-7, reldiff 2.7e-5.
+- vk_compare_tests from a clean folder: 792 checks, 6 failed. The 0.100.2 build gives the same 6 there.
+- Per pass, thick_spin, ms: glareSum0 2.9-3.0 to 1.9-2.0, glareSumCoarse 2.3-2.4 to 1.7-1.8, lens 13.1-13.4 to 11.7. everything lens 11.4. circle_spin lens 8.1-8.3.
+- pc_tests.ps1 on the PC: 74 passed, 13 failed (docs/hardware/pc_0.100.3.md). Benchmark 1 % low: atom.emit_all 71.2 to 363.3 fps, orbit.porkchop 190.1 to 270.4 fps, both reach 255 Hz.
 
 ## Not done
-- Faint grey bars stay in the table pass's first picture at spin 0.99 and 2.2 GM/c^2. They come from table rows switching from a crossing to none. The picture at rest is clean (ROADMAP).
-- No speedup to the exposure pass (0.48 ms) or the sky pass (6.0 ms) in this job (ROADMAP). check.sh and the Linux UI scripts were not run on this PC. GitHub runs them.
+- Glare sums are 3.6 ms, not 1 ms. A compute version was slower (fine 3.4, coarse 3.6 ms). ROADMAP.
+- spin99under's lavapipe hole: not seen on the Radeon (5-loop and one-loop). The check now prints where it is (ROADMAP).
+- vk_compare's 6 Radeon failures and 3c.bh.precision.27 are unchanged (ROADMAP). 3b smoke Orbit is below its 8 % share. 3b smoke Black Hole is black on a new exe's first start (kLensFS made in 2.5 s, cold driver cache).
 
 ## References changed on purpose
-- New tone case spin99under. The PLBHSKYSTOP pair now uses Real at J15's far view (was Film). The PLBHSKYEXP film case is gone.
-- test_app: the benchmark lists are 28 and 74 scenes with 43 waits (were 29, 75 and 49). Most realistic has 7 Black Hole rows (was 8).
+- test_app: the benchmark lists are 19 and 74 scenes (were 28 and 74).

@@ -2341,7 +2341,7 @@ static void testCardReference057() {
 // Built over frames or at once with 8 threads gives the same dots too.
 static void testManyJumpThreads089() {
     using namespace atom;
-    struct Out { std::vector<float> jp, jph; std::vector<signed char> jsg; long jn = 0; bool many = false; };
+    struct Out { std::vector<float> jp, jph; std::vector<signed char> jsg; long jn = 0; bool many = false, jobMade = false, allSame = false, groupsSame = false; };
     const auto run = [](int Z, int N, const char* view, int threads, bool frames) {
         Out o;
         AtomLab lab; lab.nowMs = [] { return 0.0; };
@@ -2370,6 +2370,16 @@ static void testManyJumpThreads089() {
             std::printf("PLMANYJUMP Z=%d view=%s threads=%d frames=%d dots=%ld ms=%.1f\n", Z, view, threads, frames ? 1 : 0, lab.s.jn,
                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             o.jp = lab.s.jp; o.jph = lab.s.jph; o.jsg = lab.s.jsg; o.jn = lab.s.jn; o.many = lab.s.jb.many;
+            // 0.100.3: the job also puts both populations together and works out each dot's group; the same as the frame does from the dots
+            const long jn = lab.s.jn;
+            o.jobMade = lab.s.jAll.size() == std::size_t(6 * jn) && lab.s.jFixed.size() == std::size_t(2 * jn);
+            std::vector<float> all(lab.s.pts.begin(), lab.s.pts.begin() + 3 * jn); all.insert(all.end(), lab.s.jp.begin(), lab.s.jp.begin() + 3 * jn);
+            o.allSame = lab.s.jAll == all;
+            std::vector<unsigned char> gJob, gFrame;
+            lab.jumpFixedGroups(gJob);
+            const std::vector<unsigned char> keep = lab.s.jFixed;
+            lab.s.jFixed.clear(); lab.jumpFixedGroups(gFrame); lab.s.jFixed = keep;
+            o.groupsSame = !gJob.empty() && gJob == gFrame;
         }
         AtomLab::manyJumpThreadsOverride = 0;
         return o;
@@ -2378,6 +2388,7 @@ static void testManyJumpThreads089() {
     for (const Case& c : {Case{88, 138, "Cloud 3D", "radium-226, a level jump"}, Case{11, 12, "Cloud 3D", "sodium, a valence jump"}, Case{11, 12, "Slice", "sodium on the Slice"}}) {
         const Out one = run(c.Z, c.N, c.view, 1, false);
         checkTrue(std::string("many-electron jump on threads, ") + c.name + ": a valence or level jump with dots (" + std::to_string(one.jn) + ")", one.many && one.jn > 20000);
+        checkTrue(std::string("many-electron jump on threads, ") + c.name + ": the job put both populations together and gave each dot its group, as the frame does", one.jobMade && one.allSame && one.groupsSame);
         for (int t : {2, 8, 16}) {
             const Out o = run(c.Z, c.N, c.view, t, false);
             checkTrue(std::string("many-electron jump on threads, ") + c.name + ": " + std::to_string(t) + " threads give the 1 thread's dots exactly", o.jn == one.jn && o.jp == one.jp && o.jph == one.jph && o.jsg == one.jsg);

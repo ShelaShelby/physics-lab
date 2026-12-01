@@ -1,6 +1,7 @@
 // 0.59.0: Vulkan, step 1 of 5 (render/vk_backend.h, the Vulkan plan, done in 0.69.0 (git keeps it))
 #include "app/frame_cost.h"
 #include "render/vk_backend.h"
+#include "render/panel_image.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -142,6 +143,23 @@ struct VkBackend::Impl {
     std::vector<std::uint64_t> fenceSerial;                // per swapchain image: the serial of the frame last submitted with its fence
     int benchRejected = 0;
     std::vector<BenchFrame> benchPending;
+    // 0.100.3: the panels' pictures (render/panel_image.h): a ring of RGBA images, each with a host-visible buffer for its pixels. A slot is written again only when
+    // every frame that drew it has finished (usedUpTo <= doneSerial).
+    struct PanelSlot {
+        VkImage image = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; VkDeviceMemory imageMem = VK_NULL_HANDLE;
+        VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory bufMem = VK_NULL_HANDLE; void* map = nullptr;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        std::uint64_t usedUpTo = 0;
+        bool pending = false, touched = false;
+        int w = 0, h = 0;
+    };
+    static constexpr int kPanelSlots = 6;
+    PanelSlot panel[kPanelSlots];
+    bool panelTried = false, panelOk = false;
+    int panelCurrent = -1;
+    bool makePanelSlots();
+    void dropPanelSlots();
+    void recordPanelImages(VkCommandBuffer cmd);
     int errors = 0, warnings = 0, failedCalls = 0, rebuilds = 0;
     std::string lastFailure;
     mutable std::mutex checkMx;
@@ -289,6 +307,10 @@ struct VkBackend::Impl {
         return true;
     }
 };
+
+namespace {
+VkBackend::Impl* g_panelOwner = nullptr;   // 0.100.3: the window's backend once Dear ImGui's Vulkan backend is up (set in init, cleared in shutdown)
+}
 
 namespace {
 void checkFromImGui(VkResult r) {
@@ -561,12 +583,12 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
 
     // ---- pipelines: Dear ImGui's (its own SPIR-V) and ours (render/vk/fill.*) ----
     guard.begin("pipelines");
-    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE},
+    VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE + Impl::kPanelSlots},   // (0.100.3: the panels' pictures)
                                     {VK_DESCRIPTOR_TYPE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE}};
     VkDescriptorPoolCreateInfo pi{};
     pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    pi.maxSets = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE;
+    pi.maxSets = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE + Impl::kPanelSlots + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE;
     pi.poolSizeCount = 2;
     pi.pPoolSizes = sizes;
     if (!d.check(vkCreateDescriptorPool(d.device, &pi, nullptr, &d.pool), "vkCreateDescriptorPool")) { d.pool = VK_NULL_HANDLE; return fail("pipelines", d.lastFailure); }
@@ -592,6 +614,7 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
         return fail("pipelines", "Dear ImGui's Vulkan backend did not start" + (d.lastFailure.empty() ? std::string() : " (" + d.lastFailure + ")"));
     }
     d.imguiOn = true;
+    g_panelOwner = &d;                                                   // 0.100.3 (render/panel_image.h)
     {   // ours: one triangle over the target, one colour from the push constant; viewport and scissor set when drawn
         VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
         VkShaderModuleCreateInfo si{};
@@ -687,6 +710,7 @@ void VkBackend::shutdown() {
     if (d.benchBuf && d.device) { vkDestroyBuffer(d.device, d.benchBuf, nullptr); d.benchBuf = VK_NULL_HANDLE; }
     if (d.benchMem && d.device) { vkFreeMemory(d.device, d.benchMem, nullptr); d.benchMem = VK_NULL_HANDLE; d.benchMap = nullptr; }
     d.benchOn = false; d.benchPending.clear();
+    g_panelOwner = nullptr; d.dropPanelSlots(); d.panelTried = false;   // 0.100.3 (before Dear ImGui's backend: its descriptor sets)
     if (d.d2) { delete d.d2; d.d2 = nullptr; }  // 0.60.0 (its destructor frees what it made)
     if (d.imguiOn) { ImGui_ImplVulkan_Shutdown(); d.imguiOn = false; }
     if (d.device) {
@@ -763,6 +787,7 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
         vkCmdResetQueryPool(fd.CommandBuffer, d.benchPool, static_cast<uint32_t>(2 * timed), 2);
         vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, static_cast<uint32_t>(2 * timed));
     }
+    d.recordPanelImages(fd.CommandBuffer);                                // 0.100.3: the panels' new pictures copied in
     bool pictured = false;
     if (pic && d.d2 && pw > 0 && ph > 0) {                                // 0.60.0: the lab's picture first, in passes of its own (render/vk_draw2d.cpp)
         d.d2->beginFrame(static_cast<int>(wd.FrameIndex), static_cast<int>(wd.ImageCount), fd.CommandBuffer);
@@ -1046,6 +1071,126 @@ static void barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkIm
                     static_cast<VkAccessFlags2>(dstAccess));
 }
 
+// ---- 0.100.3: the panels' pictures (render/panel_image.h) ----
+bool VkBackend::Impl::makePanelSlots() {
+    if (panelTried) return panelOk;
+    panelTried = true;
+    const VkDeviceSize bytes = VkDeviceSize(kPanelImageSide) * VkDeviceSize(kPanelImageSide) * 4;
+    for (PanelSlot& s : panel) {
+        VkImageCreateInfo ii{};
+        ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        ii.imageType = VK_IMAGE_TYPE_2D;
+        ii.format = VK_FORMAT_R8G8B8A8_UNORM;                  // (sampled and a copy target: required of every Vulkan device for this format)
+        ii.extent = {static_cast<uint32_t>(kPanelImageSide), static_cast<uint32_t>(kPanelImageSide), 1u};
+        ii.mipLevels = 1;
+        ii.arrayLayers = 1;
+        ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (!check(vkCreateImage(device, &ii, nullptr, &s.image), "vkCreateImage (panel picture)")) { s.image = VK_NULL_HANDLE; dropPanelSlots(); return false; }
+        VkMemoryRequirements req{};
+        vkGetImageMemoryRequirements(device, s.image, &req);
+        uint32_t type = memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (type == UINT32_MAX) type = memoryType(req.memoryTypeBits, 0);
+        VkMemoryAllocateInfo mi{};
+        mi.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        mi.allocationSize = req.size;
+        mi.memoryTypeIndex = type;
+        if (type == UINT32_MAX || !check(vkAllocateMemory(device, &mi, nullptr, &s.imageMem), "vkAllocateMemory (panel picture)")) { s.imageMem = VK_NULL_HANDLE; dropPanelSlots(); return false; }
+        if (!check(vkBindImageMemory(device, s.image, s.imageMem, 0), "vkBindImageMemory (panel picture)")) { dropPanelSlots(); return false; }
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = s.image;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (!check(vkCreateImageView(device, &vi, nullptr, &s.view), "vkCreateImageView (panel picture)")) { s.view = VK_NULL_HANDLE; dropPanelSlots(); return false; }
+        VkBufferCreateInfo bi{};
+        bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bi.size = bytes;
+        bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (!check(vkCreateBuffer(device, &bi, nullptr, &s.buf), "vkCreateBuffer (panel picture)")) { s.buf = VK_NULL_HANDLE; dropPanelSlots(); return false; }
+        vkGetBufferMemoryRequirements(device, s.buf, &req);
+        type = memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        mi.allocationSize = req.size;
+        mi.memoryTypeIndex = type;
+        if (type == UINT32_MAX || !check(vkAllocateMemory(device, &mi, nullptr, &s.bufMem), "vkAllocateMemory (panel picture's pixels)")) { s.bufMem = VK_NULL_HANDLE; dropPanelSlots(); return false; }
+        if (!check(vkBindBufferMemory(device, s.buf, s.bufMem, 0), "vkBindBufferMemory (panel picture's pixels)") ||
+            !check(vkMapMemory(device, s.bufMem, 0, VK_WHOLE_SIZE, 0, &s.map), "vkMapMemory (panel picture's pixels)")) { s.map = nullptr; dropPanelSlots(); return false; }
+        s.set = ImGui_ImplVulkan_AddTexture(s.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (s.set == VK_NULL_HANDLE) { dropPanelSlots(); return false; }
+    }
+    panelOk = true;
+    if (guard) guard->log("panel pictures: " + std::to_string(kPanelSlots) + " images of " + std::to_string(kPanelImageSide) + " x " + std::to_string(kPanelImageSide) + " RGBA made");
+    return true;
+}
+
+void VkBackend::Impl::dropPanelSlots() {
+    if (!device) return;
+    for (PanelSlot& s : panel) {
+        if (s.set && imguiOn) ImGui_ImplVulkan_RemoveTexture(s.set);
+        if (s.view) vkDestroyImageView(device, s.view, nullptr);
+        if (s.image) vkDestroyImage(device, s.image, nullptr);
+        if (s.imageMem) vkFreeMemory(device, s.imageMem, nullptr);
+        if (s.buf) vkDestroyBuffer(device, s.buf, nullptr);
+        if (s.bufMem) vkFreeMemory(device, s.bufMem, nullptr);   // (unmapped with it)
+        s = PanelSlot();
+    }
+    panelOk = false;
+    panelCurrent = -1;
+}
+
+// the new pictures: copied from their buffers (the host's writes are visible to the GPU at the submit), then ready for the fragment shader. Every slot drawn this frame
+// is kept until this frame has finished.
+void VkBackend::Impl::recordPanelImages(VkCommandBuffer cmd) {
+    if (!panelOk) return;
+    for (PanelSlot& s : panel) {
+        if (s.pending) {
+            vkImageBarrier2(cmd, s.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);   // (the earlier contents are not kept: every pixel shown is written)
+            VkBufferImageCopy c{};
+            c.bufferOffset = 0;
+            c.bufferRowLength = static_cast<uint32_t>(s.w);
+            c.bufferImageHeight = static_cast<uint32_t>(s.h);
+            c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            c.imageOffset = {0, 0, 0};
+            c.imageExtent = {static_cast<uint32_t>(s.w), static_cast<uint32_t>(s.h), 1u};
+            vkCmdCopyBufferToImage(cmd, s.buf, s.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            vkImageBarrier2(cmd, s.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            s.pending = false;
+        }
+        if (s.touched) { s.usedUpTo = frameSerial + 1; s.touched = false; }   // (the serial this frame is given at its submit)
+    }
+}
+
+std::uint64_t panelImageNew(int w, int h, const std::uint32_t* rgba) {
+    VkBackend::Impl* d = g_panelOwner;
+    if (!d || w <= 0 || h <= 0 || w > kPanelImageSide || h > kPanelImageSide || !rgba || !d->makePanelSlots()) return 0;
+    int pick = -1;
+    for (int k = 1; k <= VkBackend::Impl::kPanelSlots && pick < 0; k++) {   // the next free slot after the current one
+        const int i = (d->panelCurrent + k + VkBackend::Impl::kPanelSlots) % VkBackend::Impl::kPanelSlots;
+        const VkBackend::Impl::PanelSlot& s = d->panel[i];
+        if (i != d->panelCurrent && !s.pending && !s.touched && s.usedUpTo <= d->doneSerial) pick = i;
+    }
+    if (pick < 0) return 0;
+    VkBackend::Impl::PanelSlot& s = d->panel[pick];
+    std::memcpy(s.map, rgba, std::size_t(w) * std::size_t(h) * 4);
+    s.w = w; s.h = h; s.pending = true; s.touched = true;
+    d->panelCurrent = pick;
+    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(s.set));
+}
+std::uint64_t panelImageAgain() {
+    VkBackend::Impl* d = g_panelOwner;
+    if (!d || !d->panelOk || d->panelCurrent < 0) return 0;
+    VkBackend::Impl::PanelSlot& s = d->panel[d->panelCurrent];
+    s.touched = true;
+    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(s.set));
+}
+
 // the bytes of an 8-bit BGRA or RGBA image to RGBA (or RGB), top row first
 static void unpack(const uint8_t* src, int w, int h, bool bgra, int channels, std::vector<uint8_t>& out) {
     out.resize(std::size_t(w) * std::size_t(h) * std::size_t(channels));
@@ -1139,6 +1284,7 @@ bool VkBackend::renderToImage(ImDrawData* dd, int w, int h, const float clear[4]
     const bool timeIt = d.benchImage && d.benchPool;
     if (ok) ok = runOnce(d, [&](VkCommandBuffer cmd) {
         if (timeIt) { vkCmdResetQueryPool(cmd, d.benchPool, tq, 2); vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, tq); }
+        d.recordPanelImages(cmd);                                         // 0.100.3
         if (pic && d.d2) {                                                // 0.60.0: the lab's picture (one sample)
             d.d2->beginFrame(static_cast<int>(d.wd.FrameIndex), std::max(1, static_cast<int>(d.wd.ImageCount)), cmd);
             pic->endVulkan(w, h, clear, true);

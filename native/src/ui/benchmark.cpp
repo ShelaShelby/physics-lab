@@ -763,6 +763,8 @@ void setupScene(AppState& app, BenchState& b, int idx) {
         case K::OrbitPorkchop:                                               // 0.92.0: the Data panel open on the transfer planner, Earth to Mars, the largest grid
             commonSetup(app);
             app.lab = 0;
+            resetToToday(app);                                               // 0.100.3: behind the panel, the Orbit Lab's default view of the Solar System today (it was whatever
+            app.set = orbit::ViewSettings(); app.view = orbit::OrbitView();  // the scene before left: after orbit.true_light_stars, True sunlight and every star, 3 ms a frame more)
             dataBenchOpenTool(app, "cm:transfer");
             celestialBenchPorkchop(app, 0);
             break;

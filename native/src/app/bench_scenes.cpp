@@ -29,27 +29,10 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "lawrencium-266, Orbit view, Accurate quarks, + Sea, Nucleons, the largest zoom (x10,000,000; log10 7), the camera turning 0.15 rad every frame as a fast drag does.");
         add(true, "atom.nucleon", BenchKind::Atom, 2, "Atom Lab, one nucleon",
             "uranium-238, Accurate quarks, + Sea detail, zoomed all the way into the first nucleon: its quarks and the sea, drawn every frame.");
-        add(true, "molecule.vib_density", BenchKind::MoleculeVibDensity, -1, "Molecule Lab, the vibrating density playing",
-            "water (the only molecule with a vibrating density file, H2O_vib.pld, 1.7 MB), Density style, its first mode playing, 100,000 dots, cloud and surface, "
-            "zoom x1.6: the density is blended and its surface made again for every new phase of the swing.");
-        add(true, "atom.slice_dirac_drag", BenchKind::Atom, atom::kBenchSliceDirac, "Atom Lab, the Slice of a Dirac state, the cut dragged",
-            "uranium-238 (one electron), 4f, Relativity Dirac, Slice view, Classic, Ultra (48,000 dots), zoom 0: the cut moves 0.01 every frame as atom.slice_drag.");
-        add(true, "atom.jump_all", BenchKind::Atom, atom::kBenchJumpAll, "Atom Lab, a jump with every electron held in flight",
-            "The heaviest atom with level clouds (radium-226), Cloud 3D, every electron, Shells enlarged, Glow, Ultra: a jump between two measured levels held half way "
-            "(the two levels' clouds cross-faded every frame), zoom 0 (the cloud fills the picture), the camera turning 0.8 rad a second.");
         add(true, "ui.settings_open", BenchKind::UiSettingsOpen, -1, "Panels, Settings over the heaviest Orbit view, Pick a body open and scrolled",
             "The heaviest Orbit view (orbit.heaviest) with the Settings page open over it, and the Controls panel's Pick a body list open and scrolled down and up.");
         add(true, "atom.side_all_glow", BenchKind::Atom, atom::kBenchSideAll, "Atom Lab, the side view with every electron, Glow",
             "oganesson-294, every electron, Whole atom, Shells enlarged, Cloud (the side view), Glow, Ultra (240,000 dots), zoom -0.5, zoomed in to +0.5 and back as a wheel does.");
-        add(true, "orbit.real_fast", BenchKind::OrbitRealFast, -1, "Orbit Lab, Real planet physics with relativity at the fastest time",
-            "Planet physics Real (the n-body integration, general relativity 1PN on), moons on, 3D, every extra, zoom x1, the fastest time (1 s = about 50 years): "
-            "the integrator walks about 50 years a second and makes its stretches ahead on a thread of its own.");
-        add(true, "orbit.heaviest", BenchKind::OrbitHeaviest, -1, "Orbit Lab, the heaviest view",
-            "3D, belts and Oort cloud (6,000 rocks), every extra, the full night sky with constellation lines and names, far-away things, full orbit trails, true scale, "
-            "the fastest time (1 s = about 50 years), zoom x1, Simple planet physics. The rocks' places come from the graphics card where it can (Vulkan).");
-        add(true, "atom.all_enlarged", BenchKind::Atom, atom::kBenchAllEnlarged, "Atom Lab, every electron, Shells enlarged, Glow, Ultra, the camera turning",
-            "The heaviest atom with every electron (oganesson-294, 118 electrons; its decay clock held), Cloud 3D, Whole atom, Radius Shells enlarged, Glow, Cloud density "
-            "Ultra (240,000 dots: 48,000 per electron, at most 240,000), zoom 0.5 (log10; the cloud fills the picture), the camera turning 0.8 rad a second.");
         // 0.83.0: the new hard scenes (the owner's job of 24 Nov 2026; atom.bfield_drag was dropped: a field change remakes nothing heavy, REPORT 0.83.0)
         add(true, "blackhole.dolly_spin", BenchKind::BlackHoleDolly, -1, "Black Hole Lab, the wheel moving the camera in and out at spin 0.9",
             "A feeding hole spinning at 0.9, the disc on, Real: the wheel turned a notch every 0.06 s, the camera moving in eased steps with the glide from 1000 "
@@ -63,9 +46,6 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(true, "atom.emit_all", BenchKind::Atom, atom::kBenchEmitAll, "Atom Lab, Emit and Absorb in turn with every electron",
             "The heaviest atom with level clouds (radium-226), Cloud 3D, every electron, Shells enlarged, Glow, Ultra, zoom 0: Emit and Absorb pressed in turn every "
             "0.5 s; a jump still in flight is ended and an absorbed photon lands at once, so each press starts a jump. The camera turning 0.8 rad a second.");
-        add(true, "atom.slice_dense", BenchKind::Atom, atom::kBenchSliceDense, "Atom Lab, the Slice's outer electron alone, the cut dragged",
-            "0.91.0: sodium-23, every electron, its outer electron put in 3d, Slice view, Outer electron's dots: Outer electron alone (every dot the outer electron's), Glow, "
-            "Ultra (the most dots), zoom 0: the cut moves 0.01 every frame from -0.90 to +0.90 and back, as atom.slice_drag.");
         add(true, "atom.stark_drag", BenchKind::Atom, atom::kBenchStarkDrag, "Atom Lab, the electric field dragged at n = 5",
             "Hydrogen-1, Cloud 3D, 5s as the parabolic state (4, 0, 0) (its dots made on the card), Glow, Ultra, zoom 0, levels up to n = 5: the field "
             "slider moves from 0 to its top (the saddle-point field of n = 5) and back every 240 frames. The data sheet open on Spectrum draws the Stark levels "
@@ -80,26 +60,18 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(true, "blackhole.thick_spin", BenchKind::BlackHoleThickSpin, -1, "Black Hole Lab, the top spin's thick disc from the closest place at its surface",
             "A feeding hole at spin 0.99 (the top), the disc on at its calculated thickness, Real, the camera at 2.2 GM/cÂ² (the closest) just above the disc's "
             "surface with a 360Â° view (the widest): dragged round 2 rad a second and down onto the surface and up again for 0.6 s, then let go to glide 0.6 s.");
-        // 0.85.0 (the outside review, PLAN_REVIEW.md R1-R4; the limit raised once to 4.9 minutes by the owner, 25 Nov 2026)
-        add(true, "orbit.true_light", BenchKind::OrbitTrueLight, -1, "Orbit Lab, True sunlight: Neptune followed, then Earth, in turn",
-            "Lighting True sunlight (each body by its distance from the Sun, the exposure set for the followed one, its readout), 3D, true scale, moons on: Neptune followed "
-            "close up (zoom 3.9) and Earth (zoom 4.5) in turn every 1.6 s, the camera turning 0.5 rad a second. Each switch sets a new exposure for every ball and ring.");
         // 0.86.0: the stars on the camera's exposure (orbit/star_light.h); in the Hard list in place of blackhole.film_soft (its drawing removed, PLAN_REVIEW.md R6)
         add(true, "orbit.true_light_stars", BenchKind::OrbitTrueLightStars, -1, "Orbit Lab, True sunlight with the stars on Neptune's exposure, turning",
             "Lighting True sunlight, Stars Full, 3D, true scale, Neptune followed from the closest zoom (1.5 of its radii): the exposure set for Neptune shows the "
             "most stars (about 2,900 of the catalogue's; their number does not depend on the zoom), each by its true light. The camera turns 0.5 rad a second as a user drags.");
         // 0.92.0: the Data panel's transfer planner (orbit/lambert.h, render/porkchop_card.h): the porkchop grid solved on the card and drawn by the panel
         add(true, "orbit.porkchop", BenchKind::OrbitPorkchop, -1, "Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged",
-            "The Data panel open on the transfer planner, Earth to Mars, the largest grid the controls reach (256 x 256 = 65,536 cells, each one Lambert's problem): the "
+            "The Data panel open on the transfer planner over the Orbit Lab's default view (the Solar System today, 0.100.3), Earth to Mars, the largest grid the controls reach (256 x 256 = 65,536 cells, each one Lambert's problem): the "
             "departure window slides back and forth as a drag moves it, so a new grid is solved every frame (on the card once its start-up check has passed) and drawn.");
         // 0.94.0: the Sun's surface (render/sun_surface.h): the granulation in every pixel at the closest zoom (54 cells a pixel on the graphics card), the record's spots filled
         add(true, "orbit.sun_surface", BenchKind::OrbitSunSurface, -1, "Orbit Lab, the Sun's surface at the closest zoom, turning, time running",
             "The Sun in 3D at true scale from the closest the camera may come (1.5 radii), 10 May 2024 (7 groups filled, region 3664 the darkest), the "
             "granulation in every pixel (NASA's photo held off), time at 1 minute a second, the camera turning 0.5 rad a second as a drag does.");
-        // 0.96.0 (outside review of 28 Nov 2026, part C): Jupiter's own edge and phase law in every pixel of its ball (kPlanetFS uGiant, render/giant_photometry.h)
-        add(true, "orbit.jupiter_limb", BenchKind::OrbitJupiterLimb, -1, "Orbit Lab, Jupiter filling the view with its own edge and phase law, turning",
-            "Jupiter followed in 3D at true scale from the closest the camera may come (1.5 radii: the ball fills the picture, every pixel through the law), True "
-            "sunlight, time stopped: the camera turns 0.5 rad a second and tilts, so the phase angle and the law's factors change every frame.");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz
@@ -109,6 +81,36 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         // and dragged through the plane, so its camera stops at the disc's surface too)
         // 0.84.0: the held camera's own shift drawn ray by ray (blackhole.extreme reaches the same view but drags the spin for 40 % of its time and turns by setting the angles)
         // 0.96.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.jupiter_limb: 1 % low 639.3 fps in bench_0.85.2, over 1.5 x 255 Hz
+        // 0.100.3: moved here from the Hard list by the owner's job of 1 Dec 2026 (the RX 9060 XT speed sweep): orbit.real_fast, orbit.heaviest, atom.all_enlarged,
+        // orbit.true_light, atom.slice_dirac_drag, molecule.vib_density, atom.slice_dense, atom.jump_all and orbit.jupiter_limb (ids and set-ups the same)
+        add(false, "orbit.real_fast", BenchKind::OrbitRealFast, -1, "Orbit Lab, Real planet physics with relativity at the fastest time",
+            "Planet physics Real (the n-body integration, general relativity 1PN on), moons on, 3D, every extra, zoom x1, the fastest time (1 s = about 50 years): "
+            "the integrator walks about 50 years a second and makes its stretches ahead on a thread of its own.");
+        add(false, "orbit.heaviest", BenchKind::OrbitHeaviest, -1, "Orbit Lab, the heaviest view",
+            "3D, belts and Oort cloud (6,000 rocks), every extra, the full night sky with constellation lines and names, far-away things, full orbit trails, true scale, "
+            "the fastest time (1 s = about 50 years), zoom x1, Simple planet physics. The rocks' places come from the graphics card where it can (Vulkan).");
+        add(false, "atom.all_enlarged", BenchKind::Atom, atom::kBenchAllEnlarged, "Atom Lab, every electron, Shells enlarged, Glow, Ultra, the camera turning",
+            "The heaviest atom with every electron (oganesson-294, 118 electrons; its decay clock held), Cloud 3D, Whole atom, Radius Shells enlarged, Glow, Cloud density "
+            "Ultra (240,000 dots: 48,000 per electron, at most 240,000), zoom 0.5 (log10; the cloud fills the picture), the camera turning 0.8 rad a second.");
+        // 0.85.0 (the outside review, PLAN_REVIEW.md R1-R4; the limit raised once to 4.9 minutes by the owner, 25 Nov 2026)
+        add(false, "orbit.true_light", BenchKind::OrbitTrueLight, -1, "Orbit Lab, True sunlight: Neptune followed, then Earth, in turn",
+            "Lighting True sunlight (each body by its distance from the Sun, the exposure set for the followed one, its readout), 3D, true scale, moons on: Neptune followed "
+            "close up (zoom 3.9) and Earth (zoom 4.5) in turn every 1.6 s, the camera turning 0.5 rad a second. Each switch sets a new exposure for every ball and ring.");
+        add(false, "atom.slice_dirac_drag", BenchKind::Atom, atom::kBenchSliceDirac, "Atom Lab, the Slice of a Dirac state, the cut dragged",
+            "uranium-238 (one electron), 4f, Relativity Dirac, Slice view, Classic, Ultra (48,000 dots), zoom 0: the cut moves 0.01 every frame as atom.slice_drag.");
+        add(false, "molecule.vib_density", BenchKind::MoleculeVibDensity, -1, "Molecule Lab, the vibrating density playing",
+            "water (the only molecule with a vibrating density file, H2O_vib.pld, 1.7 MB), Density style, its first mode playing, 100,000 dots, cloud and surface, "
+            "zoom x1.6: the density is blended and its surface made again for every new phase of the swing.");
+        add(false, "atom.slice_dense", BenchKind::Atom, atom::kBenchSliceDense, "Atom Lab, the Slice's outer electron alone, the cut dragged",
+            "0.91.0: sodium-23, every electron, its outer electron put in 3d, Slice view, Outer electron's dots: Outer electron alone (every dot the outer electron's), Glow, "
+            "Ultra (the most dots), zoom 0: the cut moves 0.01 every frame from -0.90 to +0.90 and back, as atom.slice_drag.");
+        add(false, "atom.jump_all", BenchKind::Atom, atom::kBenchJumpAll, "Atom Lab, a jump with every electron held in flight",
+            "The heaviest atom with level clouds (radium-226), Cloud 3D, every electron, Shells enlarged, Glow, Ultra: a jump between two measured levels held half way "
+            "(the two levels' clouds cross-faded every frame), zoom 0 (the cloud fills the picture), the camera turning 0.8 rad a second.");
+        // 0.96.0 (outside review of 28 Nov 2026, part C): Jupiter's own edge and phase law in every pixel of its ball (kPlanetFS uGiant, render/giant_photometry.h)
+        add(false, "orbit.jupiter_limb", BenchKind::OrbitJupiterLimb, -1, "Orbit Lab, Jupiter filling the view with its own edge and phase law, turning",
+            "Jupiter followed in 3D at true scale from the closest the camera may come (1.5 radii: the ball fills the picture, every pixel through the law), True "
+            "sunlight, time stopped: the camera turns 0.5 rad a second and tilts, so the phase angle and the law's factors change every frame.");
         add(false, "blackhole.over_poles", BenchKind::BlackHoleOverPoles, -1, "Black Hole Lab, dragged over both poles at the top spin",
             "A feeding hole at spin 0.99 (the control's top), the disc on, Real, the starting view: dragged up and down from the pitch limit near one pole to the "
             "other and back (0.01 to pi - 0.01 rad from the axis) at 1.2 rad a second, through the disc's plane.");
@@ -263,6 +265,7 @@ double benchPlannedS() {
 // 0.93.0: 29 scenes (atom.stark_drag in; blackhole.edge_on to All scenes by the 1.5 x refresh rule).
 // 0.94.0: 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the 1.5 x refresh rule) and 49 waits (response.sun_photo.network and .cache, each once): 290.9 s planned.
 // 0.100.2: 28 scenes (blackhole.film_tilt removed with the Film look, the owner's decision of 30 Nov 2026) and 43 waits (response.blackhole_look and _look_back, 3 tries each): 274.8 s planned.
+// 0.100.3: 19 scenes (nine to All scenes by the owner's job of 1 Dec 2026) and the same 43 waits: 216.3 s planned.
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS <= kBenchLimitS,
               "the default benchmark run is planned at about four minutes");
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS >= 3.5 * 60,

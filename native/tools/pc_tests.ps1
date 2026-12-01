@@ -169,7 +169,8 @@ if ($Parts -contains 'device') {
 }
 
 # ---- 3b: start, each lab draws, clean exit (ui_smoke, without the validation layers unless installed) ----
-$labs = [ordered]@{ orbit = @{}; atom = @{ PL_ATOM = '1' }; molecule = @{ PL_MOLECULE = 'H2O' }; blackhole = @{ PL_BLACKHOLE = '1' } }
+# 0.100.3: the Atom Lab at zoom 1.2, as ui_smoke (check_shell.py SMOKE_LABS): the same scene as the check it repeats
+$labs = [ordered]@{ orbit = @{}; atom = @{ PL_ATOM = '1'; PL_ATOM_SET = 'zoom=1.2' }; molecule = @{ PL_MOLECULE = 'H2O' }; blackhole = @{ PL_BLACKHOLE = '1' } }
 if ($Parts -contains 'smoke') {
     foreach ($lab in $labs.Keys) {
         $r = Invoke-App "smoke_$lab" $labs[$lab] 30 300

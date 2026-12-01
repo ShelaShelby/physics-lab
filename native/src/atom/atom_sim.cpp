@@ -10,10 +10,13 @@
 #include "levels.h"
 #include "zeeman.h"
 #include "stark.h"
+#include "blackhole/low_priority.h"
 
 #include <algorithm>
 #include <atomic>
 #include <thread>
+#include <memory>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <chrono>
@@ -79,6 +82,7 @@ int AtomLab::cloudCap() const {
 }
 
 void AtomLab::restart() {
+    dropManyJob();
     s = AtomState();
     init();
 }
@@ -96,7 +100,8 @@ void AtomLab::init() {
     if (superOn()) { s.sa.assign(std::size_t(cloudCap()) * 4, 0.f); sup_ = superState(); nA_ = normFactor(sup_.idA, p.Z); nB_ = normFactor(sup_.idB, p.Z); overlap_ = overlapAB(sup_.idA, sup_.idB) != 0.0; } else overlap_ = false;
     s.yaw = 0.6; s.pitch = 0.35; s.oyaw = 0; s.opitch = kPi / 2; s.spin = !reducedMotion;   // Cloud 3D turns by itself, unless motion is reduced
     s.fc = {}; s.focus = -1; s.zoomTo.reset(); s.layer = "Atom"; s.hits.clear();
-    s.trans.reset(); s.photon.reset(); s.jp.clear(); s.jA.clear(); s.jB.clear(); s.jph.clear(); s.jsg.clear(); s.jn = 0; s.jb = AtomState::JumpBuild(); s.landT = 99; s.lines.clear(); s.autoPhotons = false; s.autoSaid.clear(); s.wait = 0.3; s.boost = 0;
+    dropManyJob();                                             // (0.100.3: a jump's job under way is stopped first: it is this cloud's)
+    s.trans.reset(); s.photon.reset(); s.jAll.clear(); s.jFixed.clear(); s.jp.clear(); s.jA.clear(); s.jB.clear(); s.jph.clear(); s.jsg.clear(); s.jn = 0; s.jb = AtomState::JumpBuild(); s.landT = 99; s.lines.clear(); s.autoPhotons = false; s.autoSaid.clear(); s.wait = 0.3; s.boost = 0;
     s.last.clear(); s.msg.clear(); s.szCur.reset();
     s.crng = std::uint32_t(random() * 4294967296.0);       // the cloud's own generator (0.37: no burn-in; every dot is an exact sample from the start)
     s.sliceAxis = sliceAxisNow(); s.sliceOff = sliceOffNow(); s.sliceFresh = 0;
@@ -538,6 +543,7 @@ std::string AtomLab::levelShapeNote() const {
 // index: the same dots for any number of threads and any split over frames (tested exactly for 1, 2, 8 and 16 threads). The chunks run on up to manyJumpThreads threads.
 // The sampler's lazy caches (hf.cpp prep, AtomLab::enlargedRadius, manyExtM) are filled on this thread first; inside the threads they are only read.
 int AtomLab::manyJumpThreadsOverride = 0;
+bool AtomLab::manyJumpInFrames = std::getenv("PL_FIXED_DT") && std::atof(std::getenv("PL_FIXED_DT")) > 0;
 std::uint32_t AtomLab::manyJumpChunkSeed(std::uint32_t base, long chunk) {     // splitmix32-style mixing of the jump's seed and the chunk number
     std::uint32_t z = base + 0x9E3779B9u * (std::uint32_t(chunk) + 1u);
     z = (z ^ (z >> 16)) * 0x85EBCA6Bu;
@@ -548,44 +554,51 @@ int AtomLab::manyJumpThreads() {
     if (manyJumpThreadsOverride > 0) return manyJumpThreadsOverride;
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 16);   // (one core left for the frame's other work)
 }
+bool AtomLab::manyJumpSetup(ManyJumpSetup& S) const {
+    const AtomState::JumpBuild& b = s.jb;
+    S.a = nullptr;
+    if (levelOn()) { if (const GraspLevel* g = levelCloud(p.Z, b.to)) S.a = &g->atom; }   // 0.47.3
+    else {
+        const std::vector<AlkOrbital> orbs = alkaliOrbitals(p.Z);
+        const AlkOrbital t = orbs[std::size_t(b.to)];
+        S.a = alkaliAtom(p.Z, t.n, t.l, p.mrel != "Non-relativistic", s.valJ2Next > 0 ? s.valJ2Next : -1);
+    }
+    if (!S.a) return false;
+    const hf::Atom& a = *S.a;
+    S.one = manySubOf(a); S.vi = valenceSub(*this, a);
+    S.gl = graspOfAtom(S.a);
+    S.vset = levelValenceSet(*this, a);
+    S.slice = sliceDots();
+    S.axis = sliceAxisNow();
+    S.off = S.slice ? sliceOffNow() : 0;
+    if (S.slice) S.pl = hf::planeOf(a, S.off);
+    for (const hf::Subshell& sh : a.sub) (void)hf::radialCdf(sh, 1.0);     // (fills every subshell's table: sampleRadius, radialR, totalRadial only read them now)
+    if (p.rscale == "Shells enlarged") (void)enlargedRadius(a, 1.0);
+    return true;
+}
+void AtomLab::manyJumpChunk(const ManyJumpSetup& S, std::uint32_t rng, long c, long upTo, float* jp, float* jph, signed char* jsg) const {
+    orbit::Mulberry32 r(manyJumpChunkSeed(rng, c));
+    const long i1 = std::min(upTo, (c + 1) * kManyJumpChunk);
+    for (long i = c * kManyJumpChunk; i < i1; i++) {
+        double x = 0, y = 0, z = 1e4;
+        int shell = -1;
+        bool ok = false;
+        for (int k = 0; k < 4096 && !ok; k++) ok = manyDot(*this, *S.a, S.one, S.vi, S.gl, S.slice ? &S.pl : nullptr, S.axis, r, x, y, z, shell, &S.vset);
+        signed char sg = 1; float ph = 0;
+        if (ok) manyColour(*S.a, S.one, shell, x, y, z, sg, ph);
+        else { x = 0; y = S.axis == 1 ? S.off + 1e4 : 0; z = S.axis == 2 ? S.off + 1e4 : 0; }
+        jp[3 * i] = float(x * kA0); jp[3 * i + 1] = float(y * kA0); jp[3 * i + 2] = float(z * kA0);
+        jph[i] = ph; jsg[i] = sg;
+    }
+}
 void AtomLab::buildManyJump(long upTo) {
     AtomState::JumpBuild& b = s.jb;
     upTo = std::min(s.jn, ((std::min(upTo, s.jn) + kManyJumpChunk - 1) / kManyJumpChunk) * kManyJumpChunk);   // (whole chunks only; the last may be short)
     if (b.done >= upTo) return;
-    const hf::Atom* a = nullptr;
-    if (levelOn()) { if (const GraspLevel* g = levelCloud(p.Z, b.to)) a = &g->atom; }   // 0.47.3
-    else {
-        const std::vector<AlkOrbital> orbs = alkaliOrbitals(p.Z);
-        const AlkOrbital t = orbs[std::size_t(b.to)];
-        a = alkaliAtom(p.Z, t.n, t.l, p.mrel != "Non-relativistic", s.valJ2Next > 0 ? s.valJ2Next : -1);
-    }
-    if (!a) { b.done = upTo; return; }
-    const int one = manySubOf(*a), vi = valenceSub(*this, *a);
-    const GraspLevel* gl = graspOfAtom(a);
-    const std::vector<int> vset = levelValenceSet(*this, *a);
-    const bool slice = sliceDots();
-    const int axis = sliceAxisNow();
-    const double off = slice ? sliceOffNow() : 0;
-    hf::Plane pl;
-    if (slice) pl = hf::planeOf(*a, off);
-    for (const hf::Subshell& sh : a->sub) (void)hf::radialCdf(sh, 1.0);     // (fills every subshell's table: sampleRadius, radialR, totalRadial only read them now)
-    if (p.rscale == "Shells enlarged") (void)enlargedRadius(*a, 1.0);
+    ManyJumpSetup S;
+    if (!manyJumpSetup(S)) { b.done = upTo; return; }
     const long c0 = b.done / kManyJumpChunk, c1 = (upTo + kManyJumpChunk - 1) / kManyJumpChunk;
-    const auto chunk = [&](long c) {
-        orbit::Mulberry32 r(manyJumpChunkSeed(b.rng, c));
-        const long i1 = std::min(upTo, (c + 1) * kManyJumpChunk);
-        for (long i = c * kManyJumpChunk; i < i1; i++) {
-            double x = 0, y = 0, z = 1e4;
-            int shell = -1;
-            bool ok = false;
-            for (int k = 0; k < 4096 && !ok; k++) ok = manyDot(*this, *a, one, vi, gl, slice ? &pl : nullptr, axis, r, x, y, z, shell, &vset);
-            signed char sg = 1; float ph = 0;
-            if (ok) manyColour(*a, one, shell, x, y, z, sg, ph);
-            else { x = 0; y = axis == 1 ? off + 1e4 : 0; z = axis == 2 ? off + 1e4 : 0; }
-            s.jp[std::size_t(3 * i)] = float(x * kA0); s.jp[std::size_t(3 * i + 1)] = float(y * kA0); s.jp[std::size_t(3 * i + 2)] = float(z * kA0);
-            s.jph[std::size_t(i)] = ph; s.jsg[std::size_t(i)] = sg;
-        }
-    };
+    const auto chunk = [&](long c) { manyJumpChunk(S, b.rng, c, upTo, s.jp.data(), s.jph.data(), s.jsg.data()); };
     const int nth = static_cast<int>(std::min<long>(manyJumpThreads(), c1 - c0));
     if (nth <= 1) { for (long c = c0; c < c1; c++) chunk(c); }
     else {
@@ -598,6 +611,71 @@ void AtomLab::buildManyJump(long upTo) {
         for (std::thread& t : pool) t.join();
     }
     b.done = upTo;
+}
+// 0.100.3: the job (atom_sim.h startManyJob): a copy of the lab without its dots, its own arrays, a thread below normal priority that shares the chunks out
+// (blackhole/low_priority.h parallelFor: the frame's thread keeps a core)
+struct AtomLab::ManyJumpJob {
+    std::atomic<bool> stop{false}, done{false};
+    std::vector<float> jp, jph;
+    std::vector<signed char> jsg;
+    std::vector<float> all;                                   // both populations' dots, the old then the new (atom_view's jump picture)
+    std::vector<unsigned char> fixed;                         // each dot's group when shown (jumpFixedGroups)
+    bool wheel = false;
+    std::thread th;
+    ~ManyJumpJob() { stop = true; if (th.joinable()) th.join(); }
+};
+void AtomLab::startManyJob() {
+    dropManyJob();
+    if (s.jn <= 0 || s.jb.done >= s.jn) return;
+    auto S = std::make_shared<ManyJumpSetup>();
+    if (!manyJumpSetup(*S)) { s.jb.done = s.jn; return; }   // (as buildManyJump: no such atom, nothing to build)
+    // the copy: every setting manyDot and manyColour read, none of the dots (swapped out for the copy and back)
+    std::vector<float> pts, sa, jp, jA, jB, ph, jph;
+    std::vector<signed char> sg, jsg;
+    pts.swap(s.pts); sa.swap(s.sa); jp.swap(s.jp); jA.swap(s.jA); jB.swap(s.jB); ph.swap(s.ph); jph.swap(s.jph); sg.swap(s.sg); jsg.swap(s.jsg);
+    auto snap = std::make_shared<AtomLab>(*this);
+    pts.swap(s.pts); sa.swap(s.sa); jp.swap(s.jp); jA.swap(s.jA); jB.swap(s.jB); ph.swap(s.ph); jph.swap(s.jph); sg.swap(s.sg); jsg.swap(s.jsg);
+    auto job = std::make_shared<ManyJumpJob>();
+    const long jn = s.jn;
+    job->jp.assign(std::size_t(3 * jn), 0.f); job->jph.assign(std::size_t(jn), 0.f); job->jsg.assign(std::size_t(jn), 1);
+    ManyJumpJob* J = job.get();
+    const std::uint32_t rng = s.jb.rng;
+    const int threads = manyJumpThreadsOverride > 0 ? manyJumpThreadsOverride : std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 4, 1, 8);   // (half the cores: the frame, the driver and the GPU's queue keep the rest)
+    // the old cloud does not change during a jump (nothing is sampled; finishTransition, init and restart stop or wait for the job first): the job also puts
+    // the two populations together and works out each dot's group, which the frame did once the jump was built
+    const float* oldPts = s.pts.data();
+    const float* oldPh = s.ph.data();
+    const signed char* oldSg = s.sg.data();
+    const bool wheel = usesWheel();
+    job->wheel = wheel;
+    job->th = std::thread([J, snap, S, rng, jn, threads, oldPts, oldPh, oldSg, wheel] {
+        blackhole::lowerThisThread();
+        const long nc = (jn + kManyJumpChunk - 1) / kManyJumpChunk;
+        blackhole::parallelFor(int(nc), [&](int c) { if (!J->stop) snap->manyJumpChunk(*S, rng, c, jn, J->jp.data(), J->jph.data(), J->jsg.data()); }, threads);
+        if (!J->stop) {
+            J->all.resize(std::size_t(6 * jn));
+            std::memcpy(J->all.data(), oldPts, sizeof(float) * std::size_t(3 * jn));
+            std::memcpy(J->all.data() + 3 * jn, J->jp.data(), sizeof(float) * std::size_t(3 * jn));
+            J->fixed.resize(std::size_t(2 * jn));
+            for (int pop = 0; pop < 2; pop++) {                   // (as jumpFixedGroups)
+                const float* ph = pop ? J->jph.data() : oldPh;
+                const signed char* sg = pop ? J->jsg.data() : oldSg;
+                for (long i = 0; i < jn; i++) J->fixed[std::size_t(pop * jn + i)] = (unsigned char)(wheel ? phaseBin(ph[i]) : (sg[i] > 0 ? 0 : 1));
+            }
+        }
+        J->done = true;
+    });
+    manyJob_ = job;
+}
+bool AtomLab::takeManyJob(bool wait) {
+    if (!manyJob_) return false;
+    if (!wait && !manyJob_->done) return true;
+    if (manyJob_->th.joinable()) manyJob_->th.join();
+    s.jp.swap(manyJob_->jp); s.jph.swap(manyJob_->jph); s.jsg.swap(manyJob_->jsg);
+    s.jAll.swap(manyJob_->all); s.jFixed.swap(manyJob_->fixed); s.jFixedWheel = manyJob_->wheel;
+    s.jb.done = s.jn;
+    manyJob_.reset();
+    return true;
 }
 double AtomLab::manyExtM() const {                              // 0.39: 1.7 times the radius that holds 90 % of the most extended orbital shown (the one-electron views use kExt, which is about
     double r90 = 0;                                              // 1.7 times the 90 % radius of 1s: 4.5 against 2.66 a0)
@@ -641,8 +719,8 @@ std::vector<AtomLab::Ring> AtomLab::manyRings() const {         // 0.39.1: the s
 double AtomLab::drawnRadius(double r) const { return shellsEnlarged() ? enlargedRadius(*manyAtom(), r) : r; }
 double AtomLab::enlargedRadius(const hf::Atom& a, double r) {
     const auto r90 = [](const hf::Subshell& sh) { double lo = 0, hi = 200; for (int it = 0; it < 60; it++) { const double mid = 0.5 * (lo + hi); (hf::radialCdf(sh, mid) < 0.9 ? lo : hi) = mid; } return hi; };
-    static const hf::Atom* cached = nullptr;
-    static double R = 1, r0 = 1;
+    thread_local const hf::Atom* cached = nullptr;                // (0.100.3: per thread: a jump's job asks for its target atom while the frame draws the shown one)
+    thread_local double R = 1, r0 = 1;
     if (cached != &a) {
         cached = &a; R = 0; r0 = 1e9;
         for (const hf::Subshell& sh : a.sub) if (sh.occ) { const double v = r90(sh); R = std::max(R, v); if (sh.n == 1) r0 = v; }
@@ -1270,6 +1348,7 @@ void AtomLab::jumpFixedGroups(std::vector<unsigned char>& g) const {
     g.assign(std::size_t(2 * jn), 255);
     if (!s.trans || jn <= 0 || !s.jb.many) return;
     if (!jumpReady()) const_cast<AtomLab*>(this)->completeJump();
+    if (s.jFixed.size() == std::size_t(2 * jn) && s.jFixedWheel == usesWheel()) { g = s.jFixed; return; }   // 0.100.3: the jump's job worked them out
     const bool wheelM = usesWheel();
     for (int pop = 0; pop < 2; pop++) {
         const float* ph = pop ? s.jph.data() : s.ph.data();
@@ -1537,6 +1616,7 @@ void AtomLab::buildJump(long upTo) {
 double AtomLab::jumpDuration(int how) const { return reducedMotion ? 0 : how == kJumpPlace ? 1.2 : kJumpTauS * std::log(kJumpDotsEnd); }   // 0.49.3: a photon's jump is tau ln(48000) = 2.16 s (was 1.2 s; 0.8 s in Orbit)
 void AtomLab::beginTransition(int from, int to, int how) {
     const double dur = jumpDuration(how);
+    dropManyJob();
     if (manyOn()) {                                             // 0.46: a valence jump. Orbit view: the rings change when it lands. Cloud views: the dots cross-fade to the new atom's (buildManyJump)
         if (p.view != "Orbit") {
             const std::vector<AlkOrbital> orbs = valenceOn() ? alkaliOrbitals(p.Z) : std::vector<AlkOrbital>();   // (0.47.3: a level atom has no one outer orbital to follow)
@@ -1546,11 +1626,12 @@ void AtomLab::beginTransition(int from, int to, int how) {
             }
             const long jn = std::min<long>(s.k, std::min<long>(cloudCap(), long(s.sg.size())));
             s.jumpEpoch = nextEpoch();
-            s.jn = jn; s.jp.assign(std::size_t(3 * jn), 0.f); s.jph.assign(std::size_t(jn), 0.f); s.jsg.assign(std::size_t(jn), 1); s.jA.clear(); s.jB.clear();
+            s.jn = jn; s.jp.assign(std::size_t(3 * jn), 0.f); s.jph.assign(std::size_t(jn), 0.f); s.jsg.assign(std::size_t(jn), 1); s.jA.clear(); s.jB.clear(); s.jAll.clear(); s.jFixed.clear();
             s.jb = AtomState::JumpBuild(); s.jb.from = from; s.jb.to = to; s.jb.many = true;
             orbit::Mulberry32 cr(s.crng);
             s.jb.rng = std::uint32_t(cr.next() * 4294967296.0) ^ 0x5A5A5A5Au;
             s.crng = cr.seed;
+            startManyJob();                                     // 0.100.3: built off the frame thread
         } else { s.jb = AtomState::JumpBuild(); s.jb.from = from; s.jb.to = to; s.jb.many = true; s.jn = 0; }
         s.trans = Transition{from, to, 0, dur, how};
         if (dur == 0) finishTransition();
@@ -1590,7 +1671,7 @@ void AtomLab::finishTransition() {
         for (long i = 0; i < s.jn; i++) { s.pts[3 * i] = s.jp[3 * i]; s.pts[3 * i + 1] = s.jp[3 * i + 1]; s.pts[3 * i + 2] = s.jp[3 * i + 2]; s.ph[i] = s.jph[std::size_t(i)]; s.sg[i] = s.jsg[std::size_t(i)]; }
         if (s.jn > 0) { s.k = s.jn; s.sliceFresh = s.jn; }
         s.ptsEpoch = nextEpoch();
-        s.jp.clear(); s.jph.clear(); s.jsg.clear(); s.jn = 0; s.jb = AtomState::JumpBuild(); s.landT = 0; s.boost = 0.6;
+        s.jp.clear(); s.jph.clear(); s.jsg.clear(); s.jAll.clear(); s.jFixed.clear(); s.jn = 0; s.jb = AtomState::JumpBuild(); s.landT = 0; s.boost = 0.6;
         s.trans.reset();
         return;
     }
@@ -1922,7 +2003,13 @@ void AtomLab::step(double dt) {
     if (p.view != "Orbit") {
         if (s.trans) {
             // a cloud jump: the two populations of dots are fixed, nothing is sampled (the dots are being built: a quarter of them each frame, so the start of a jump is not one long frame)
-            if (!jumpReady()) { const long up = std::min(s.jn, s.jb.done + std::max<long>(2000, (s.jn + 3) / 4)); if (s.jb.many) buildManyJump(up); else buildJump(up); }
+            // (0.100.3: a valence jump's dots come from its job, taken here once it is done)
+            if (!jumpReady()) {
+                const long up = std::min(s.jn, std::max(s.jb.done, s.jb.framed) + std::max<long>(2000, (s.jn + 3) / 4));
+                if (!s.jb.many) buildJump(up);
+                else if (manyJob_ && manyJumpInFrames) { s.jb.framed = up; if (up >= s.jn) takeManyJob(true); }   // (the automatic checks: on the old build's frame)
+                else if (!takeManyJob(false)) buildManyJump(up);
+            }
         } else {
             // Slice (0.37): the dots lie ON the cut plane. When the plane moves (a drag, the Cut slider, the axis), new dots are made on the new plane, at most kSliceDotsPerFrame a
             // frame, and replace the oldest: the picture never empties during a drag, and a few frames after it stops every dot lies on the plane again (8 frames at Normal).

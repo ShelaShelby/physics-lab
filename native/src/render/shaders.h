@@ -1376,14 +1376,21 @@ uniform ivec2 uN;                                     // this level's blocks
 uniform int uF;                                       // finest blocks per block of this level
 float psf(float th) {                                 // light.cpp glarePsf (degrees)
     if (!(th >= 0.1 && th <= 100.0)) return 0.0;
-    float a = uEye.x / 62.5, a4 = a * a * a * a;
-    return 10.0 / (th * th * th) + (5.0 / (th * th) + 0.1 * uEye.y / th) * (1.0 + a4) + 2.5e-3 * uEye.y;
+    float a = uEye.x / 62.5, a4 = a * a * a * a, u = 1.0 / th;   // (0.100.3: one reciprocal for the three powers)
+    return ((10.0 * u + 5.0 * (1.0 + a4)) * u + 0.1 * uEye.y * (1.0 + a4)) * u + 2.5e-3 * uEye.y;
 }
 vec3 dirAt(float X, float Y) {                        // light.cpp dirAt
     float dx = (X - uC.x) / uK, dy = (Y - uC.y) / uK, th = min(length(vec2(dx, dy)), PI), s = th > 1e-12 ? sin(th) / th : 1.0;
     return vec3(s * dx, s * dy, -cos(th));
 }
-float angleDeg(vec3 a, vec3 b) { float c = length(a - b) * 0.5; return 2.0 * asin(min(1.0, c)) / kDegG; }
+// 0.100.3: asin of the half chord by its series below 0.2 (to c^7: the next term is under 1e-7 of the sum, below float's own rounding). The glare's
+// pairs near each other (all at the finest level) take it; it costs a third of asin on the owner's RX 9060 XT
+float angleDeg(vec3 a, vec3 b) {
+    float c = length(a - b) * 0.5, s = 0.0;
+    if (c < 0.2) { float c2 = c * c; s = c * (1.0 + c2 * (1.0 / 6.0 + c2 * (3.0 / 40.0 + c2 * (5.0 / 112.0)))); }
+    else s = asin(min(1.0, c));
+    return 2.0 * s / kDegG;
+}
 ivec2 spanOf(int k, int f, int n) { return ivec2(k * f * uB, min((k + 1) * f * uB, n)); }   // light.cpp span
 float solidAngle(int i, int j) {                      // light.cpp glareBlockSolidAngle (the finest level)
     ivec2 sx = spanOf(i, 1, uSize.x), sy = spanOf(j, 1, uSize.y);
@@ -1404,6 +1411,8 @@ uniform sampler2D uCD;                                // the level below's direc
 uniform sampler2D uCM1;                               // the level below's spreads
 uniform sampler2D uCM2;
 uniform ivec2 uNc;                                    // the level below's blocks
+const int kNfL = 9, kNpL = 16;                        // (kGlareSumPart's kNf, kNp, kFmin: light.cpp's near table)
+const float kFminL = 0.05;
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
@@ -1416,7 +1425,11 @@ void main() {
         oD = vec4(c, 0.0);
         float s2 = om / 12.0;                         // a square of solid angle om: om / 12 along each of its two sides
         oM1 = vec4(s2 * (1.0 - c.x * c.x), s2 * (1.0 - c.y * c.y), s2 * (1.0 - c.z * c.z), -s2 * c.x * c.y);
-        oM2 = vec4(-s2 * c.x * c.z, -s2 * c.y * c.z, 0.0, 0.0);
+        // 0.100.3: zw, the block's place in light.cpp's near-weight table (nearWeight's u and v, made here once instead of in each of its 25 pairs)
+        float th = length(vec2(X - uC.x, Y - uC.y)) / uK, phi = atan(Y - uC.y, X - uC.x), f = th > 1e-9 ? sin(th) / th : 1.0;
+        float nu = clamp((f - kFminL) / (1.0 - kFminL) * float(kNfL - 1), 0.0, float(kNfL - 1)), nv = phi / PI * float(kNpL);
+        nv -= float(kNpL) * floor(nv / float(kNpL));
+        oM2 = vec4(-s2 * c.x * c.z, -s2 * c.y * c.z, nu, nv);
         return;
     }
     ivec2 lo = 4 * q, hi = min(4 * q + 4, uNc);
@@ -1454,16 +1467,14 @@ uniform sampler2D uD;
 uniform sampler2D uM1;
 uniform sampler2D uM2;
 uniform sampler2D uPS;                                // the level above's veil at its 3 x 3 points per block
+uniform sampler2D uPE;                                // 0.100.3: the level above's light (.a: a child has light)
 uniform sampler2D uNear;                              // light.cpp's near weights (kNf x kNp x 5 x 5, one row)
 uniform sampler2D uCorr;                              // light.cpp's flat ratios (23 x 23, from -11)
 uniform int uTop;                                     // 1: the top level (every block a source; no level above)
 uniform int uLevel;                                   // 0: the finest
 const int kNear = 2, kCorrR = 11, kNf = 9, kNp = 16;
 const float kFmin = 0.05;
-float nearWeight(float th, float phi, int di, int dj) {   // light.cpp nearWeight
-    float f = th > 1e-9 ? sin(th) / th : 1.0;
-    float u = clamp((f - kFmin) / (1.0 - kFmin) * float(kNf - 1), 0.0, float(kNf - 1)), v = phi / PI * float(kNp);
-    v -= float(kNp) * floor(v / float(kNp));
+float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight (0.100.3: u, v from the finest level's M2.zw, kGlareLevelPart)
     int i0 = min(int(u), kNf - 2), j0 = int(v) % kNp, j1 = (j0 + 1) % kNp;
     float fu = u - float(i0), fv = v - floor(v);
     int o = (dj + kNear) * 5 + (di + kNear);
@@ -1481,10 +1492,10 @@ float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Ps
     float d2r = 1.0 / (kDegG * kDegG);
     float mrr = (m1.x * r.x * r.x + m1.y * r.y * r.y + m1.z * r.z * r.z + 2.0 * (m1.w * r.x * r.y + m2.x * r.x * r.z + m2.y * r.y * r.z)) * d2r;
     float mtt = (m1.x + m1.y + m1.z) * d2r - mrr;
-    float a = uEye.x / 62.5, a4 = 1.0 + a * a * a * a;  // light.cpp psiDerivs
-    float d1 = -30.0 / (th * th * th * th) + (-10.0 / (th * th * th) - 0.1 * uEye.y / (th * th)) * a4;
-    float d2 = 120.0 / (th * th * th * th * th) + (30.0 / (th * th * th * th) + 0.2 * uEye.y / (th * th * th)) * a4;
-    return max(0.0, w + 0.5 * (d2 * mrr + d1 / th * mtt));
+    float a = uEye.x / 62.5, a4 = 1.0 + a * a * a * a, u = 1.0 / th, u2 = u * u;   // light.cpp psiDerivs (0.100.3: by one reciprocal)
+    float d1 = u2 * (-30.0 * u2 + (-10.0 * u - 0.1 * uEye.y) * a4);
+    float d2 = u2 * u * (120.0 * u2 + (30.0 * u + 0.2 * uEye.y) * a4);
+    return max(0.0, w + 0.5 * (d2 * mrr + d1 * u * mtt));
 }
 void main() {
     ivec2 t = ivec2(gl_FragCoord.xy);
@@ -1508,9 +1519,23 @@ void main() {
     }
     ivec2 a0 = ivec2(0), a1 = uN - 1;                 // the sources: all at the top; else the parent's neighbours' children
     if (uTop == 0) { a0 = max(ivec2(0), (q / 4 - kNear) * 4); a1 = min(uN - 1, (q / 4 + kNear) * 4 + 3); }
+    // 0.100.3: below the top, the sources are the children of at most 5 x 5 parents. A parent without light (the level above's E.a, kGlareLevelPart: any
+    // child lit) has 16 dark children, which add nothing: they are skipped as a block. The sum keeps its order (rows, then columns), so the veil is the
+    // same to the last bit. At the widest view the finest block is one pixel and most of the 400 sources are dark sky (pc_0.100.3.md)
+    int pLit[5] = int[5](0, 0, 0, 0, 0);              // bit (pi - p0.x) of row pj - p0.y: that parent has light
+    ivec2 p0 = a0 / 4;
+    if (uTop == 0) {
+        ivec2 p1 = a1 / 4;
+        for (int pj = p0.y; pj <= p1.y; pj++)
+            for (int pi = p0.x; pi <= p1.x; pi++)
+                if (texelFetch(uPE, ivec2(pi, pj), 0).a > 0.5) pLit[pj - p0.y] |= 1 << (pi - p0.x);
+    }
     vec3 acc = vec3(0.0);
-    for (int jj = a0.y; jj <= a1.y; jj++)
+    for (int jj = a0.y; jj <= a1.y; jj++) {
+        int rowLit = uTop == 0 ? pLit[jj / 4 - p0.y] : 1;
+        if (rowLit == 0) { jj = min(a1.y, (jj / 4) * 4 + 3); continue; }
         for (int ii = a0.x; ii <= a1.x; ii++) {
+            if (uTop == 0 && (rowLit & (1 << (ii / 4 - p0.x))) == 0) { ii = min(a1.x, (ii / 4) * 4 + 3); continue; }
             int di = q.x - ii, dj = q.y - jj, cd = max(abs(di), abs(dj));
             if (cd <= kNear && !fine) continue;       // near pairs belong to a finer level (the finest keeps them, the block itself too)
             ivec2 r = ivec2(ii, jj);
@@ -1518,14 +1543,14 @@ void main() {
             if (!(e.a > 0.5)) continue;
             float w = 0.0;
             if (cd <= kNear) {                        // the source's own local map
-                ivec2 rx = spanOf(ii, 1, uSize.x), ry = spanOf(jj, 1, uSize.y);
-                float X = 0.5 * float(rx.x + rx.y), Y = 0.5 * float(ry.x + ry.y);
-                w = nearWeight(length(vec2(X - uC.x, Y - uC.y)) / uK, atan(Y - uC.y, X - uC.x), di, dj);
+                vec2 uv = texelFetch(uM2, r, 0).zw;
+                w = nearWeight(uv.x, uv.y, di, dj);
             } else if (fine) w = psf(angleDeg(d, texelFetch(uD, r, 0).xyz)) * (cd <= kCorrR ? texelFetch(uCorr, ivec2(di + kCorrR, dj + kCorrR), 0).r : 1.0);
             else w = psiSpread(d, texelFetch(uD, r, 0).xyz, texelFetch(uM1, r, 0), texelFetch(uM2, r, 0).xy);
             if (w <= 0.0) continue;
             acc += w * e.rgb;
         }
+    }
     fragColor = vec4(S + acc, 1.0);
 }
 )";

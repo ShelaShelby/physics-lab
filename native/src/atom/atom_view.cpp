@@ -342,11 +342,13 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         const float* PTS = s.pts.data();
         if (jump) {
             const long jn = lab.jumpDots();
-            if (allEpoch != s.jumpEpoch || allPts.size() != std::size_t(6 * jn)) {
+            if (s.jAll.size() == std::size_t(6 * jn)) { PTS = s.jAll.data(); allEpoch = 0; }   // 0.100.3: put together by the jump's job (atom_sim.cpp startManyJob)
+            else if (allEpoch != s.jumpEpoch || allPts.size() != std::size_t(6 * jn)) {
                 allPts.assign(s.pts.begin(), s.pts.begin() + 3 * jn); allPts.insert(allPts.end(), s.jp.begin(), s.jp.begin() + 3 * jn);
                 allEpoch = s.jumpEpoch;
             }
-            PTS = allPts.data(); cnt = 2 * jn;
+            if (s.jAll.size() != std::size_t(6 * jn)) PTS = allPts.data();
+            cnt = 2 * jn;
         }
         const bool glow = p.cstyle == "Glow";
         std::vector<GlowDot> G;

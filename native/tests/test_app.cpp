@@ -1146,7 +1146,7 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.100.2: blackhole.film_tilt removed with the Film look, 28 and 74; 0.96.0: orbit.jupiter_limb in, blackhole.over_poles to All scenes by the 1.5 x refresh rule, 29 and 75; 0.95.0: blackhole.thick_spin in, blackhole.close_spin to All scenes, 29 and 74; 0.94.0: orbit.sun_surface in, blackhole.moving_gas to All scenes by the 1.5 x refresh rule, 29 and 73; 0.93.0: atom.stark_drag in, blackhole.edge_on to All scenes by the 1.5 x refresh rule, 29 and 72; 0.92.0: orbit.porkchop in, orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule, 29 and 71; 0.91.0: atom.slice_dense in, molecule.live_hot to All scenes, 30 and 70; 0.86.0: orbit.true_light_stars in place of blackhole.film_soft; 0.85.0: orbit.true_light, orbit.sun_edge, orbit.oort_region added to the Hard list; 0.84.0: 27 and 66): 29 Hard scenes first, 75 in All", app::kBenchHardScenes == 28 && app::kBenchAllScenes == 74 && int(v.size()) == 74);
+    checkTrue("benchmark lists (on purpose, 0.100.3: nine scenes to All scenes by the owner's job of 1 Dec 2026, 19 and 74; 0.100.2: blackhole.film_tilt removed with the Film look, 28 and 74; 0.96.0: orbit.jupiter_limb in, blackhole.over_poles to All scenes by the 1.5 x refresh rule, 29 and 75; 0.95.0: blackhole.thick_spin in, blackhole.close_spin to All scenes, 29 and 74; 0.94.0: orbit.sun_surface in, blackhole.moving_gas to All scenes by the 1.5 x refresh rule, 29 and 73; 0.93.0: atom.stark_drag in, blackhole.edge_on to All scenes by the 1.5 x refresh rule, 29 and 72; 0.92.0: orbit.porkchop in, orbit.sun_edge and orbit.oort_region to All scenes by the 1.5 x refresh rule, 29 and 71; 0.91.0: atom.slice_dense in, molecule.live_hot to All scenes, 30 and 70; 0.86.0: orbit.true_light_stars in place of blackhole.film_soft; 0.85.0: orbit.true_light, orbit.sun_edge, orbit.oort_region added to the Hard list; 0.84.0: 27 and 66): 19 Hard scenes first, 74 in All", app::kBenchHardScenes == 19 && app::kBenchAllScenes == 74 && int(v.size()) == 74);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
@@ -1154,17 +1154,17 @@ static void testBenchSceneNumbers() {
     static const char* const ids[74] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
         "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
-        "atom.nucleus_zoom", "atom.nucleon", "molecule.vib_density", "atom.slice_dirac_drag", "atom.jump_all", "ui.settings_open", "atom.side_all_glow", "orbit.real_fast",
-        "orbit.heaviest", "atom.all_enlarged",
-        "blackhole.dolly_spin", "blackhole.everything", "orbit.saturn_real_fast", "atom.emit_all", "atom.slice_dense",   // 0.96.0: blackhole.over_poles to All scenes. 0.91.0: atom.slice_dense in molecule.live_hot's place (moved to All scenes by the 1.5 x rule)
+        "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
+        "blackhole.dolly_spin", "blackhole.everything", "orbit.saturn_real_fast", "atom.emit_all",   // 0.96.0: blackhole.over_poles to All scenes
         "atom.stark_drag",                                                       // 0.93.0 (blackhole.edge_on went to All scenes by the 1.5 x rule)
         "ui.settings_over_blackhole", "ui.resize_blackhole",
         "blackhole.thick_spin",                                                  // 0.95.0 (in blackhole.close_spin's place)
-        "orbit.true_light",                                                      // 0.85.0 (orbit.sun_edge and orbit.oort_region went to All scenes in 0.92.0)
         "orbit.true_light_stars",                                                // 0.86.0 (in place of blackhole.film_soft, removed with its drawing: R6)
         "orbit.porkchop",                                                        // 0.92.0
         "orbit.sun_surface",                                                     // 0.94.0 (blackhole.moving_gas went to All scenes by the 1.5 x rule)
-        "orbit.jupiter_limb",                                                    // 0.96.0 (blackhole.over_poles went to All scenes by the 1.5 x rule)
+        // 0.100.3: moved to All scenes by the owner's job of 1 Dec 2026 (ids and set-ups the same)
+        "orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all",
+        "orbit.jupiter_limb",
         "blackhole.over_poles",                                                  // 0.96.0: moved to All scenes (1 % low 639.3 fps in bench_0.85.2)
         "blackhole.close_spin",                                                  // 0.95.0: moved to All scenes (blackhole.thick_spin has its view, at the disc's surface)
         "blackhole.moving_gas",                                                  // 0.94.0: moved to All scenes (1 % low 650.9 fps in bench_0.85.2)
@@ -1197,6 +1197,8 @@ static void testBenchSceneNumbers() {
                            "molecule.density", "molecule.spacefill_vib", "blackhole.disc_streaks", "ui.guide_scroll", "ui.data_plot", "orbit.alphacen", "orbit.flyby",
                            "orbit.earth_clouds", "orbit.comet_tails"})
         checkTrue(std::string("benchmark lists (0.83.0): ") + id + " moved to All scenes", app::benchSceneIndex(id) >= app::kBenchHardScenes && !v[std::size_t(app::benchSceneIndex(id))].hard);
+    for (const char* id : {"orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all", "orbit.jupiter_limb"})
+        checkTrue(std::string("benchmark lists (0.100.3): ") + id + " moved to All scenes", app::benchSceneIndex(id) >= app::kBenchHardScenes && !v[std::size_t(app::benchSceneIndex(id))].hard);
     checkTrue("benchmark lists (0.83.0): atom.bfield_drag is not made (a field change remakes nothing heavy)", app::benchSceneIndex("atom.bfield_drag") == -1);
     // the scenes moved out of the default run (the owner, 16 Nov 2026): the dot of uranium at True scale, the chart, the old easy ones and the processor twins
     for (const char* id : {"atom.uranium_true", "atom.chart_chain", "orbit.rocks8", "atom.nucleus_whole", "atom.phase_wheel", "atom.jump_held", "atom.superposition", "atom.outline_first"})
