@@ -715,8 +715,16 @@ double modelBand(Model m, const std::vector<double>& p, const std::vector<double
     // step of 1e-18 vanished against the model's value, so that parameter's variance dropped out of the band.
     std::vector<double> g(np);
     if (!modelGradient(m, p.data(), x, g.data())) return kNaN;
+    // 0.101.3: a parameter held fixed has a zero covariance row and column. Its derivative can be NaN or infinite where the model is not differentiable in it (a power
+    // law's log(x) at x <= 0) and NaN * 0 would poison the whole sum, so such a term is left out: the band is the free parameters' exact propagated uncertainty.
+    for (std::size_t i = 0; i < np; i++) {
+        bool held = true;
+        for (std::size_t j = 0; j < np && held; j++) held = cov[i * np + j] == 0 && cov[j * np + i] == 0;
+        if (held) g[i] = 0;
+    }
     double v = 0;
     for (std::size_t i = 0; i < np; i++) for (std::size_t j = 0; j < np; j++) v += g[i] * cov[i * np + j] * g[j];
+    if (std::isnan(v)) return kNaN;   // 0.101.3: an undefined derivative of a FREE parameter (log of x <= 0) is not a zero band: std::max(0.0, NaN) used to give 0
     return std::sqrt(std::max(0.0, v));
 }
 

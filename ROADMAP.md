@@ -11,6 +11,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Use standard terms: GPU, CPU, shader, build machine.
 
 ## Atom Lab
+- **source needed**: valence-only multipoles D_k of the GRASP2018 levels (tools/grasp). "Outer electron alone" in the Slice uses the whole atom's D_k / D_0, so near the core its shape is too round. Needs a new GRASP run that stores them.
 - Slice samplers on the GPU: the many-electron sampler (hf::samplePlane with the level clouds' aligned shape and the outer electron alone). The Dirac and one-electron samplers are there.
 - atom.nucleon on the GPU: its quark dots use a double-precision sine hash. A GPU version needs an integer hash on both sides (the dots then change).
 - The nucleus views at full zoom fill about 16 pictures of pixels a frame (one glow quad per nucleon). One pass over the picture for all glows would fill one.

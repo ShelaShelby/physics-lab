@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atom_core.h"
+#include "threej.h"
 
 namespace atom {
 
@@ -67,6 +68,33 @@ void drawDipoleDirection(const std::complex<double> u[3], const std::function<do
         const std::complex<double> nd = n[0] * u[0] + n[1] * u[1] + n[2] * u[2];
         if (rnd() < 1 - std::norm(nd)) return;
     }
+}
+
+bool diracDipoleWeights(int l, int j2, int lp, int jp2, bool round, double w[3]) {
+    const bool jOk = j2 >= 1 && (j2 == 2 * l + 1 || j2 == 2 * l - 1), jpOk = jp2 >= 1 && (jp2 == 2 * lp + 1 || jp2 == 2 * lp - 1);
+    if (std::abs(l - lp) != 1 || !jOk || !jpOk || std::abs(j2 - jp2) > 2) return false;   // Delta l = +-1, j = l +- 1/2, j' = l' +- 1/2, |Delta j| <= 1
+    double v[3] = {0, 0, 0}, tot = 0;
+    for (int q = -1; q <= 1; q++) {
+        const int mp2 = j2 + 2 * q;                                   // 2m' = 2m + 2q, m = +j
+        if (std::abs(mp2) > jp2) continue;
+        const double t = threeJ(jp2, 2, j2, -mp2, 2 * q, j2);
+        v[q + 1] = (j2 + 1) * t * t;
+        tot += v[q + 1];
+    }
+    if (!(tot > 0)) return false;
+    for (int q = 0; q < 3; q++) w[q] = round ? 1.0 / 3 : v[q] / tot;
+    return true;
+}
+double diracDipolePattern(const double w[3], const double n[3]) {
+    const double c2 = n[2] * n[2];
+    return w[1] * 3 / (8 * kPiP) * (1 - c2) + (w[0] + w[2]) * 3 / (16 * kPiP) * (1 + c2);
+}
+void drawDiracDirection(const double w[3], const std::function<double()>& rnd, double n[3]) {
+    using cd = std::complex<double>;
+    const double s = 1 / std::sqrt(2.0), tot = w[0] + w[1] + w[2];
+    const double pick = rnd() * tot;
+    const cd up[3] = {s, cd(0, s), 0}, um[3] = {s, cd(0, -s), 0}, uz[3] = {0, 0, 1};   // d = (x + i y) / sqrt 2 (q = +1), (x - i y) / sqrt 2 (q = -1), z (q = 0)
+    drawDipoleDirection(pick < w[0] ? um : pick < w[0] + w[1] ? uz : up, rnd, n);
 }
 
 }  // namespace atom

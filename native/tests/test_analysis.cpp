@@ -909,6 +909,56 @@ static void testFit0995() {
     }
 }
 
+// ---- 0.101.3: three bugs found by review, tests written before the fixes (each fails on 0.101.2) ----
+static void test01013() {
+    namespace vib = molecule::vib;
+    // (1) Rotational levels: a symmetry-forbidden level (weight 0: odd J of CO2, even N of O2) has share 0 and must not end the list. Reference: the shares of all
+    // levels add up to 1 (a Boltzmann distribution), so a list that stops only when the allowed levels are negligible holds all but a tail below ~1e-6 per level.
+    for (const char* id : {"CO2", "O2"}) {
+        LabContext c; c.lab = 2; c.molecule = id; c.T = 298.15;
+        Table t;
+        check(std::string("0.101.3 rotlevels builds ") + id, makeTable("rotlevels", c, t) && t.cols.size() == 5);
+        if (t.cols.size() != 5) continue;
+        const std::vector<double>& J = t.cols[0].v; const std::vector<double>& sh = t.cols[4].v;
+        double sum = 0; bool contiguous = true;
+        for (std::size_t i = 0; i < J.size(); i++) { sum += sh[i]; contiguous = contiguous && J[i] == double(i); }
+        check(std::string("0.101.3 rotlevels ") + id + ": the shares listed add up to 1 (" + std::to_string(sum) + ")", std::fabs(sum - 1) < 2e-3);   // (the table stops at 60 rows: CO2's tail beyond J = 60 at 298 K is 8e-4; the old list stopped at J = 11: 0.45)
+        check(std::string("0.101.3 rotlevels ") + id + ": levels are consecutive from 0", contiguous);
+        check(std::string("0.101.3 rotlevels ") + id + ": the list reaches past the first forbidden level above 10", J.size() > 13);
+    }
+    // (2) The calculated IR intensity of a degenerate set's row is the whole band's: degeneracy x one component's (the measured IR beside it is the whole band's)
+    for (const char* id : {"CH4", "CO2", "NH3", "C6H6"}) {
+        LabContext c; c.lab = 2; c.molecule = id;
+        Table t;
+        check(std::string("0.101.3 modes builds ") + id, makeTable("modes", c, t) && t.cols.size() == 8);
+        if (t.cols.size() != 8) continue;
+        const std::vector<vib::Mode>& ms = vib::modes(id);
+        std::size_t row = 0; bool all = true, anyDeg = false;
+        for (int i = 0; i < int(ms.size()); i++) {
+            if (vib::degenerateFirst(id, i) != i) continue;
+            const double d = vib::degeneracy(id, i), want = d * ms[std::size_t(i)].irKmMol;
+            all = all && row < t.cols[6].v.size() && t.cols[2].v[row] == d && std::fabs(t.cols[6].v[row] - want) <= 1e-12 * std::fabs(want) + 1e-300;
+            if (d > 1 && ms[std::size_t(i)].irKmMol > 0) anyDeg = true;
+            row++;
+        }
+        check(std::string("0.101.3 modes ") + id + ": calculated IR = degeneracy x one component", all && row == t.cols[6].v.size());
+        check(std::string("0.101.3 modes ") + id + ": has an IR-active degenerate set to test", anyDeg);
+    }
+    // (3) The confidence band of a power law with the exponent held at an integer (zero covariance row and column): sigma_A |x|^n exactly, also at x = 0 and x < 0,
+    // where log(x) is NaN or -inf and NaN * 0 used to collapse the band to 0
+    {
+        const double sA = 0.37;
+        const std::vector<double> cov = {sA * sA, 0, 0, 0};
+        struct Case { double A, n, x; } cases[] = {{2.5, 0, 0}, {2.5, 3, -2}, {-1.5, 2, -3}, {2.5, 1, 4}, {2.5, 2, 0.5}, {2.5, 0, -1.25}};
+        for (const Case& k : cases) {
+            const double b = modelBand(Model::Power, {k.A, k.n}, cov, k.x), want = sA * std::pow(std::fabs(k.x), k.n);
+            check("0.101.3 power band, A free and n = " + std::to_string(int(k.n)) + " held, x = " + std::to_string(k.x) + ": sigma_A |x|^n", std::isfinite(b) && std::fabs(b - want) <= 1e-12 * want);
+        }
+        // a free exponent at x <= 0 is still undefined (log of a non-positive number): not a number, never a made-up 0
+        check("0.101.3 power band with a free exponent at x = -1 is NaN", std::isnan(modelBand(Model::Power, {2.0, 2.0}, {0.01, 0.001, 0.001, 0.02}, -1)));
+    }
+}
+
 int main() {
     testStrd();
     testLines();
@@ -921,6 +971,7 @@ int main() {
     testRecording();
     testTables();
     testZeemanTables();
+    test01013();
     std::printf("analysis: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

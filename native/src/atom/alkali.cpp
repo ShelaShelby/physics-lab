@@ -183,6 +183,22 @@ const std::vector<GraspLevel>& graspLevels(int Z) {
         if (rd.ok) out.push_back(std::move(g));
     }
     if (!rd.ok) out.clear();
+    // 0.101.3: the one bound M of the Slice's rejection, over the radii that hold the atom's electrons: D_0(r) at least 1e-6 of its largest value (beyond that the stored floats
+    // are rounding and the ratio D_k / D_0 is noise; no dot is drawn there). Done after the last push, the subshells' lazy tables are keyed by address.
+    for (GraspLevel& g : out) {
+        g.maxBound = 1;
+        if (g.ks.empty()) continue;
+        double dmax = 0;
+        const int ng2 = int(g.Dk.front().size());
+        for (int i = 0; i < ng2; i++) dmax = std::max(dmax, hf::totalRadial(g.atom, g.r0 * std::exp(g.h * i)));
+        for (int i = 0; i < ng2; i++) {
+            const double r = g.r0 * std::exp(g.h * i);
+            if (!(hf::totalRadial(g.atom, r) >= 1e-6 * dmax)) continue;
+            double b = 1;
+            graspShape(g, r, 0, b);
+            g.maxBound = std::max(g.maxBound, b);
+        }
+    }
     return out;
 }
 }  // namespace

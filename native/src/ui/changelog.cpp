@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.3", "Atom, Molecule and Data panel: physics and safety fixes",
+     "Atom Lab: the aligned GRASP2018 Slice no longer draws the outer shell too faint against the round core, and a jump of a many-electron atom keeps the picture "
+     "fitted to its own cloud (it read past the end of a list before). One electron in Fixed scale no longer clips a large level during a jump. A Dirac cloud's photon "
+     "now leaves with the pattern of its own state (summed over the final m), round or lined up. \"Outer electron alone\" still takes its shape from the whole atom's "
+     "multipoles, so near the core it is drawn rounder than it is. Molecule Lab and Data panel: the rotational tables keep the allowed levels past a forbidden one "
+     "(CO2, O2), very cold molecules no longer sum 100000 levels, and a degenerate vibration's calculated infrared intensity is the whole band, as the measured one is. "
+     "The power-law confidence band is right at x of 0 or below when the exponent is held."},
     {"0.101.2", "Black Hole Lab: Equations paper fountain-pen ink polish",
      "Equations paper now uses a handwritten fountain-pen ink font (Kalam, with matching slanted Greek and math symbols) for a crisp physicist-notebook "
      "look. Disc equations are now un-mirrored so they read cleanly left-to-right and right-side-up on the front of the disc while still orbiting with "

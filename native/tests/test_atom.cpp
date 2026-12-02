@@ -4554,6 +4554,7 @@ static void testManyDots() {
 #include "test_atom078.inc"   // 0.78.0: the photon's dipole pattern
 #include "test_atom0541.inc"  // 0.54.1: the nucleus Density look projected exactly; the outer electron's dots at their true share
 #include "test_atom0910.inc"  // 0.91.0: the Slice's outer electron alone; every level a cloud; the Slice samplers on the GPU; hydrogen's recoil
+#include "test_atom01013.inc" // 0.101.3: the aligned GRASP Slice, the camera in a many-electron jump, the Dirac cloud's photon pattern
 #include "test_stark.inc"     // 0.93.0: hydrogen's Stark effect
 #include "test_atom0994.inc"  // 0.99.4: the Slice outline to 6s on the GPU, Cloud 3D Glow without depth bias, the nucleus line, small fixes
 #include "test_breit_rabi.inc"   // 0.93.0: the ground state's hyperfine levels in a magnetic field
@@ -4708,6 +4709,7 @@ int main() {
     testOrthogonal0910();
     testLevelClouds0910();
     testRecoil0910();
+    test01013();
     testStark();
     testBreitRabi();
     testAtom0994();

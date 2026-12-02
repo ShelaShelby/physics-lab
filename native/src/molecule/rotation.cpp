@@ -171,7 +171,9 @@ static Partition partitionRel(const Rotor& r, double T, int parity = -1) {
         const double t = weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - f0) / T);
         p.Q += t;
         p.top = J;
-        if (J > j0 + 1 && t > 0 && t < 1e-12 * p.Q) return p;
+        // 0.101.3: an allowed level whose weight underflowed to 0.0 (very cold) ends the sum too. Until 0.101.2 the test was t > 0, which took that 0.0 for a forbidden
+        // level and ran on to risingTop (100000 for a rigid rotor). A forbidden level (weight 0) never ends it: allowed levels follow it.
+        if (J > j0 + 1 && weight(r, J) > 0 && t < 1e-12 * p.Q) return p;
         if (J == top) { p.lastRel = t / p.Q; p.cut = p.lastRel >= 1e-6; }
     }
     return p;
@@ -183,20 +185,35 @@ Partition partition(const Rotor& r, double T) {
     return p;
 }
 
-double share(const Rotor& r, int J, double T) {
+namespace {
+// The partition sums share() needs at one T, made once (0.101.3: mostPopulated and lines asked for the sum again at every J): the whole sum, or each spin form's own when kept.
+struct ShareSums { Partition all, even, odd; };
+ShareSums shareSums(const Rotor& r, double T) {
+    ShareSums s;
+    if (T <= 0) return s;
+    if (kept(r)) { s.even = partitionRel(r, T, 0); s.odd = partitionRel(r, T, 1); }
+    else s.all = partitionRel(r, T);
+    return s;
+}
+double shareFrom(const Rotor& r, int J, double T, const ShareSums& sums) {
     if (J < 0 || weight(r, J) == 0) return 0;
     if (kept(r)) {   // 0.97.0: the form keeps its high-temperature share, spread over its own levels
         const int par = J % 2;
         if (T <= 0) return J == par ? formShare(r, par) : 0;
-        const Partition p = partitionRel(r, T, par);
+        const Partition& p = par ? sums.odd : sums.even;
         if (J > p.top) return 0;
         return formShare(r, par) * weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - term(r, 0, par)) / T) / p.Q;
     }
     const int j0 = lowestJ(r);
     if (T <= 0) return J == j0 ? 1 : 0;
-    const Partition p = partitionRel(r, T);
-    if (J > p.top) return 0;
-    return weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - term(r, 0, j0)) / T) / p.Q;
+    if (J > sums.all.top) return 0;
+    return weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - term(r, 0, j0)) / T) / sums.all.Q;
+}
+}  // namespace
+
+double share(const Rotor& r, int J, double T) {
+    if (J < 0 || weight(r, J) == 0) return 0;
+    return shareFrom(r, J, T, shareSums(r, T));
 }
 
 int mostPopulated(const Rotor& r, double T) {
@@ -204,7 +221,8 @@ int mostPopulated(const Rotor& r, double T) {
     if (T <= 0) return kept(r) ? (formShare(r, 1) > formShare(r, 0) ? 1 : 0) : j0;
     const int top = partition(r, T).top;
     int best = j0; double bs = -1;
-    for (int J = j0; J <= top; J++) { const double s = share(r, J, T); if (s > bs) { bs = s; best = J; } }
+    const ShareSums sums = shareSums(r, T);
+    for (int J = j0; J <= top; J++) { const double s = shareFrom(r, J, T, sums); if (s > bs) { bs = s; best = J; } }
     return best;
 }
 
@@ -232,12 +250,13 @@ std::vector<Line> lines(const std::string& id, int iso, Spectrum s, double T, do
         if (!hasSpectrum(r, s)) return {};
         const double ab = (id == "HCl" && iso == kNatural) ? r.abundance : 1;
         const int top = std::max(1, partition(r, T > 0 ? T : 1).top);
+        const ShareSums sums = shareSums(r, T > 0 ? T : 0);   // 0.101.3: once, not at every J
         // 0.99.5: a line's upper level at most risingTop of its v. Beyond it the one-term centrifugal formula falls, and when hot the sum reaches
         // risingTop, so until 0.99.4 the last J gave lines with nu <= 0 (and a positive absorbance, nu (1 - e^(-c2 nu/T)) > 0 for nu < 0).
         const int top0 = risingTop(r, 0), top1 = risingTop(r, 1);
         const auto keep = [&out](const Line& l) { if (l.nu > 0) out.push_back(l); };
         for (int J = lowestJ(r); J <= top; J++) {
-            const double n = share(r, J, T > 0 ? T : 0) * ab;
+            const double n = shareFrom(r, J, T > 0 ? T : 0, sums) * ab;
             if (s == Spectrum::PureRotation) {
                 if (J + 1 > top0) continue;
                 Line l; l.branch = 'J'; l.J = J; l.m = J + 1; l.jLo = J; l.jHi = J + 1; l.iso = r.iso;

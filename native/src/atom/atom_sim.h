@@ -88,7 +88,9 @@ struct Vec3d { double x = 0, y = 0, z = 0; };
 struct Photon { std::string kind; int from, to; double E, lam; std::string name, col; double ang, t, dur, jdur; bool landed;
                 // 0.78.0: the one-electron cloud views: the direction drawn from the jump's dipole pattern (atom/photon_pattern.h), in the lab's 3D frame (z the quantisation
                 // axis), and the dipole's unit vector u for the pattern's outline. has3d false (the Orbit view, the many-electron atoms: no m known): ang, in the picture's plane.
-                bool has3d = false; double dir[3] = {0, 0, 1}; std::complex<double> u[3] = {0, 0, 0}; };
+                bool has3d = false; double dir[3] = {0, 0, 1}; std::complex<double> u[3] = {0, 0, 0};
+                // 0.101.3: a Dirac cloud's jump: the pattern is a mixture over the final m' (photon_pattern.h diracDipoleWeights): its odds for q = -1, 0, +1 (the outline uses them, not u)
+                bool mixed = false; double qw[3] = {0, 0, 0}; };
 // 0.49.3: how = what drives the jump: kJumpPlace ("Put the outer electron in", no light: a plain cross-fade to help the eye), kJumpEmit, kJumpAbsorb (one photon: the exact shares, AtomLab::jumpShareTo)
 enum { kJumpPlace = 0, kJumpEmit = 1, kJumpAbsorb = 2 };
 struct Transition { int from, to; double t, dur; int how = kJumpPlace; };
@@ -456,6 +458,7 @@ public:
     // 0.91.0 (for the tests): n dots on the Slice's plane drawn as the Slice draws them (the plane at the cut, seed); radii: their distances from the nucleus (Bohr radii);
     // returns how many were NOT the outer electron's (-1: not the whole atom with jumps in the Slice)
     long sliceOuterSample(int n, unsigned seed, std::vector<double>& radii) const;
+    long sliceDotsFor(int n, unsigned seed, bool alone, std::vector<std::array<double, 3>>& pts) const;   // 0.101.3 (tests): n Slice dots as the lab draws them, in bohr (alone: the outer electron's only); the count of failed draws
     bool outerDotsChoice() const;
     std::string sliceShareText(const hf::Atom& a) const; // 0.91.0: the readout's words for the Slice's choice                         // 0.54.1: the "Outer electron's dots" choice applies: the whole atom with jumps (valence or level atoms) in Cloud or Cloud 3D
     double outerDotFraction(int n, unsigned seed) const;  // 0.54.1 (for the tests): of n whole-atom dots drawn as the cloud draws them, the share that are the outer electrons'
@@ -485,6 +488,7 @@ private:
     int sliceAxisNow() const { return p.cutAxis == "Horizontal" ? 2 : 1; }
     public:
     double sliceOffNowForTests() const { return sliceOffNow(); }   // 0.91.0
+    int sliceAxisForTests() const { return sliceAxisNow(); }       // 0.101.3
     private:
     double sliceOffNow() const;                           // Bohr radii (cutOffsetM() in metres): Cut position x half the view radius (0.39.1: the many-electron atom's with Electrons All)
     Superposition sup_;                                   // set when the cloud is (re)started and when a share changes

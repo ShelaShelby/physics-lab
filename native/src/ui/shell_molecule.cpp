@@ -472,8 +472,11 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
             std::snprintf(b, sizeof b, "%.4g km/mol calculated%s", v.irKmMol * vb::degeneracy(mo.id, L.vibMode), vb::degeneracy(mo.id, L.vibMode) > 1 ? " (the whole band)" : "");
             pCaption(p, b, true);
         } else {
-        if (vb::irActive(v) && v.irKmMol < 0.1) std::snprintf(b, sizeof b, "%.4f km/mol (calculated; very weak)", v.irKmMol);
-        else if (vb::irActive(v)) std::snprintf(b, sizeof b, "%.1f km/mol (calculated)", v.irKmMol); else std::snprintf(b, sizeof b, "none: the dipole does not change");
+        const int dg = vb::degeneracy(mo.id, L.vibMode);   // 0.101.3: a degenerate set's whole band (each component carries one component's intensity), as the measured branch above
+        const double band = v.irKmMol * dg;
+        const char* whole = dg > 1 ? ", the whole band" : "";
+        if (vb::irActive(v) && band < 0.1) std::snprintf(b, sizeof b, "%.4f km/mol (calculated; very weak%s)", band, whole);
+        else if (vb::irActive(v)) std::snprintf(b, sizeof b, "%.1f km/mol (calculated%s)", band, whole); else std::snprintf(b, sizeof b, "none: the dipole does not change");
         pStat(p, "Infrared absorption", b);
         }
         if (!L.anharmOn()) { std::snprintf(b, sizeof b, "%.3f Å (zero-point turning point)", vb::largestMoveA(mo, v)); pStat(p, "Biggest atom swing", b); }

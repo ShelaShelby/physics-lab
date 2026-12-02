@@ -54,6 +54,7 @@ struct GraspLevel {
     double r0 = 0, h = 0;                                    // the grid of the multipoles: r = r0 exp(i h)
     std::vector<int> ks;                                     // 2, 4, ... (none for J = 1/2)
     std::vector<std::vector<float>> Dk;                      // D_k(r), electrons per bohr
+    double maxBound = 1;                                     // 0.101.3: max over the radii the atom occupies of the bound of graspShape: ONE bound for the Slice's joint (r, cos theta) rejection (see graspShape)
     double qualityPercent() const;                           // (computed - NIST) / NIST x 100 (NaN for the ground level)
 };
 bool graspHas(int Z);                                        // the atom has GRASP clouds (Li, Na, K, Rb, Cs, Fr; 0.47.3: the level atoms of levels.h too)
@@ -63,6 +64,9 @@ const GraspLevel* graspTestLevel(int Z);
 const GraspLevel* graspOfAtom(const hf::Atom* a);           // the level whose natural orbitals a is (nullptr: not a GRASP cloud)                     // the one-configuration test level (nullptr: none)
 int graspDefaultJ2(int Z, int n, int l);                     // the J a placed electron takes: the highest J of the term that has a cloud (s: 1)
 double graspDk(const GraspLevel& g, std::size_t i, double r);   // D_{ks[i]}(r)
+// 0.101.3: a sampler that draws r first and then keeps or drops the whole dot (the Slice: the plane fixes cos theta given r) must keep a dot with odds w / M, M the SAME at every r
+// (g.maxBound). Dividing by the r-dependent bound instead keeps the dots where the bound is small (the round core) more often than where it is large (the aligned outer shell):
+// the outer shell came out too faint. (graspDirection draws cos theta at a FIXED r and keeps its own per-r bound: exact.)
 // The aligned state's direction weight at radius r: w = 1 + sum_k a_k(r) P_k(cos theta), a_k = D_k / D_0 (>= 0 for a physical density); bound >= max over theta of w.
 double graspShape(const GraspLevel& g, double r, double cz, double& bound);
 // A direction from the aligned state at radius r (cos theta uniform, kept with odds w / bound; azimuth uniform). The z axis is the alignment axis.

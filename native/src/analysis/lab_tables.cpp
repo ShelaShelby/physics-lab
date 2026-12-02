@@ -440,7 +440,7 @@ Table modesOf(const std::string& id) {
     t.sources = {kCccbdb};
     Column k = num("mode", "", "CCCBDB numbering"), sym = txt("symmetry", "CCCBDB"), deg = num("degeneracy", "", ""), fund = num("measured ν", "cm^-1", "CCCBDB, fundamental"),
            harm = num("measured ω", "cm^-1", "CCCBDB, harmonic (where listed)"), calc = num("calculated ω", "cm^-1", "B3LYP harmonic, this app"),
-           irc = num("calculated IR", "km/mol", "B3LYP, this app"), irm = num("measured IR", "km/mol", "CCCBDB, with its uncertainty");
+           irc = num("calculated IR", "km/mol", "B3LYP, this app; a degenerate set: the whole band"), irm = num("measured IR", "km/mol", "CCCBDB, with its uncertainty");
     addSigma(irm);
     if (id == "CH3OH") t.about += " The torsion's calculated 118 cm⁻¹ is an artefact of the measured shape (177i there, 305 cm⁻¹ at the calculation's own minimum): leave it out of a fit.";
     const std::vector<vib::Mode>& ms = vib::modes(id);
@@ -452,7 +452,7 @@ Table modesOf(const std::string& id) {
         deg.v.push_back(vib::degeneracy(id, i));
         fund.v.push_back(me ? me->fund : kNaN); harm.v.push_back(me ? me->harm : kNaN);
         calc.v.push_back(ms[std::size_t(i)].nuCalc > 0 ? ms[std::size_t(i)].nuCalc : kNaN);
-        irc.v.push_back(ms[std::size_t(i)].irKmMol);
+        irc.v.push_back(ms[std::size_t(i)].irKmMol * vib::degeneracy(id, i));   // 0.101.3: the whole band, as the measured IR beside it (CCCBDB lists a degenerate set's total); one component's value times the set's size
         irm.v.push_back(me ? me->ir : kNaN); irm.sigma.push_back(me && me->irUnc > 0 ? me->irUnc : kNaN);
     }
     t.cols = {k, sym, deg, fund, harm, calc, irc, irm};
@@ -592,7 +592,7 @@ Table rotLevels(const LabContext& c) {
     const int top = std::max(10, std::min(rot::partition(r, c.T).top, 60));
     for (int j = 0; j <= top; j++) {
         const double s = rot::share(r, j, c.T);
-        if (j > 10 && s < 1e-6) break;
+        if (j > 10 && rot::weight(r, j) > 0 && s < 1e-6) break;   // 0.101.3: a forbidden level (weight 0, share 0: odd J of CO2, even N of O2) does not end the list; allowed ones follow
         J.v.push_back(j); F.v.push_back(rot::term(r, 0, j)); g.v.push_back(rot::weight(r, j)); deg.v.push_back(2 * j + 1); sh.v.push_back(s);
     }
     t.cols = {J, F, g, deg, sh};

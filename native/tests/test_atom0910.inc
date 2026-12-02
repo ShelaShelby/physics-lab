@@ -30,8 +30,9 @@ static void testSliceAlone0910() {
         const bool ok = Z == 11 ? L.placeValence(3, 2) : L.placeLevel(1);
         for (int i = 0; i < 400; i++) L.step(1.0 / 240);
         // 0.97.3: the hashes of 0.97.3's build. These GRASP2018 clouds' radii changed on purpose (until 0.97.2 the stored P and Q were used as if they were P/r and Q/r, an extra r^2 in
-        // every density: test_atom0472.inc testGrasp0973). 0.90.0's hashes were 11471494278846976663 (Na 3d) and 3861988307822462633 (Mg level 1).
-        const std::uint64_t want = Z == 11 ? 14949517572887258205ull : 11775713774511636090ull;
+        // every density: test_atom0472.inc testGrasp0973). 0.101.3: Na's hash changed on purpose (14949517572887258205 before): the aligned Slice keeps a dot with odds w / M, one M for
+        // every radius, not w / B(r) (alkali.h graspMaxBound); Mg level 1 is J = 0 (round) and its hash is the same. 0.90.0's hashes were 11471494278846976663 (Na 3d) and 3861988307822462633 (Mg level 1).
+        const std::uint64_t want = Z == 11 ? 16447779745672500683ull : 11775713774511636090ull;
         const std::uint64_t got = dotsHash0910(L);
         std::printf("  0.91.0 Slice %s, True share: dots hash %llu (0.97.3: %llu)\n", Z == 11 ? "Na 3d" : "Mg level 1", (unsigned long long)got, (unsigned long long)want);
         checkTrue(std::string("0.91.0 Slice ") + (Z == 11 ? "Na 3d" : "Mg level 1") + ": the choice applies, True share is the default, and its dots are 0.97.3's exactly",

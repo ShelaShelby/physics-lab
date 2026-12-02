@@ -769,7 +769,9 @@ static bool manyDot(const AtomLab& L, const hf::Atom& a, int one, int vi, const 
     if (plane && alone && one < 0 && (vi >= 0 || (vset && !vset->empty()))) {
         // 0.91.0, the Slice's "Outer electron alone": every dot is the outer electron's (an alkali's one outer subshell, or a level atom's outer subshells picked by their mass
         // on the plane, so the kept dots have their summed density there). Its radius on the plane exactly as samplePlane draws it; its shape as the whole-atom Slice keeps it
-        // (the aligned state's w / bound at its radius; an alkali's frozen-core orbital its m = 0 shape P_l^2). The core's dots are left out.
+        // (the aligned state's w / M, M the one bound of every radius (0.101.3; before, B(r) at its own radius, which put a bright ring where B(r) is small); an alkali's frozen-core
+        // orbital its m = 0 shape P_l^2). The core's dots are left out. Limit: only the whole atom's D_k are stored, so a_k = D_k / D_0 of the WHOLE atom: inside the core the outer
+        // electron's own shape is shown rounder than it is (its valence-only multipoles were not computed; none are made up here).
         int pick = vi;
         if (pick < 0) {
             double tot = 0;
@@ -788,7 +790,7 @@ static bool manyDot(const AtomLab& L, const hf::Atom& a, int one, int vi, const 
             if (gl->ks.empty() || L.s.round) return true;
             double bound = 1;
             const double w = graspShape(*gl, rad, z / rad, bound);
-            return r.next() * bound <= w;
+            return r.next() * std::max(gl->maxBound, bound) <= w;   // 0.101.3: one bound for every radius (alkali.h), not this radius's: the dot's r was drawn before this test
         }
         const int l = a.sub[std::size_t(shell)].l;
         return l == 0 || r.next() < AtomLab::valenceShape(l, z / rad);
@@ -803,7 +805,7 @@ static bool manyDot(const AtomLab& L, const hf::Atom& a, int one, int vi, const 
             if (gl->ks.empty() || L.s.round) return true;       // (0.47.3, D6: the round free-atom view keeps D_0 only)
             double bound = 1;
             const double w = graspShape(*gl, rad, z / rad, bound);
-            return r.next() * bound <= w;
+            return r.next() * std::max(gl->maxBound, bound) <= w;   // 0.101.3: the same one bound (until 0.101.2 w / B(r): the aligned outer shell, where B is large, was drawn too faint against the round core)
         }
         if (one < 0) {
             // 0.47: the outer electron with its m = 0 shape: its density on the plane is (round density) x (2l+1) P_l(cos theta)^2, whose top is 2l+1 times the round one. A dot of the
@@ -1568,7 +1570,21 @@ void AtomLab::startJump(const std::string& kind, int to) {   // emit: the jump a
     }
     const std::string col = lamColorCss(info.lam);
     Photon ph{kind, from, to, info.E, info.lam, info.name, col, random() * kPi * 2, 0, 1.6, jumpDuration(kJumpEmit), false};
-    if (p.view != "Orbit" && dipoleUnit(kind == "emit" ? stateId() : to, kind == "emit" ? to : stateId(), ph.u)) {   // 0.78.0: the dipole pattern (the Orbit view knows no m)
+    double qw[3] = {0, 0, 0};
+    if (diracCloudOn() && p.view != "Orbit") {                    // 0.101.3: a Dirac cloud has no cubic-harmonic state (stateId() is the unused non-relativistic orbital): the pattern is the Dirac state's own, summed over the final m'
+        const Orbital& c = orbitals()[std::size_t(from)];
+        const Orbital& o = orbitals()[std::size_t(to)];
+        // (the cloud is the initial state both ways, the jump's target has the j' startJump picked; an absorbed photon's pattern is the same as an emitted one's)
+        const bool ok = diracDipoleWeights(c.l, diracJ2(), o.l, pendingJ2_, s.round, qw);
+        if (ok) {
+            std::uint64_t seed = 0;
+            std::memcpy(&seed, &ph.ang, sizeof seed);
+            std::mt19937_64 gen(seed);
+            drawDiracDirection(qw, [&gen] { return double(gen() >> 11) * (1.0 / 9007199254740992.0); }, ph.dir);
+            ph.has3d = true; ph.mixed = true;
+            for (int q = 0; q < 3; q++) ph.qw[q] = qw[q];
+        }
+    } else if (p.view != "Orbit" && dipoleUnit(kind == "emit" ? stateId() : to, kind == "emit" ? to : stateId(), ph.u)) {   // 0.78.0: the dipole pattern (the Orbit view knows no m)
         // (an absorbed photon comes in from a direction drawn the same way: the pattern is the same both ways). Its own generator, seeded from the angle already
         // drawn, so the lab's random sequence (recorded by the tests) is the one it was before 0.78.0.
         std::uint64_t seed = 0;
@@ -1934,8 +1950,11 @@ void AtomLab::tick(double dt) {                               // runs every fram
     if (manyOn() && p.view == "Orbit") { const std::vector<Ring> g = manyRings(); sz = (g.empty() ? 1.0 : drawnRadius(g.back().r)) * kA0; }   // 0.39.1: the outermost shell ring (it fitted the one-electron circle)
     else if (p.view == "Orbit") { const int lv = s.trans ? std::max(s.trans->from, s.trans->to) : p.n;   // during a jump the picture fits the bigger of the two circles
         const double nn = p.ostyle == "Bohr 1913" ? std::max(3, lv) : lv; sz = nn * nn / p.Z * aUnit(); }
+    // 0.101.3: with many electrons a jump's from and to are level indices (jumpLevels, or alkaliOrbitals), not orbitals() indices: reading orbitals()[] with them ran past its
+    // end and fitted the hydrogenic kExt[n] / Z. The many-electron cloud keeps its own size through the jump (manyExtM, as sizeM).
+    else if (manyOn()) sz = manyExtM();
     else sz = s.trans ? kExt[std::max(orbitals()[s.trans->from].n, orbitals()[s.trans->to].n)] / p.Z * aUnit() : cloudExtM();   // (0.39: the many-electron cloud has its own size)
-    sz = fitSize(p, sz);
+    sz = manyOn() ? fitSize(p, sz) : fitSizeOne(p, sz);   // 0.101.3: one electron in Fixed scale never clips a larger level (as sizeM: fitSizeOne), during a jump too
     s.szCur = !s.szCur || rmv ? sz : *s.szCur + (sz - *s.szCur) * (1 - std::exp(-4 * dt));
     const Vec3d tg = s.focus >= 0 && s.focus < int(s.nuc.size()) ? Vec3d{s.nuc[s.focus].x, s.nuc[s.focus].y, s.nuc[s.focus].z} : Vec3d{};
     const double k = rmv ? 1 : 1 - std::exp(-5 * dt), m = fitSpan();
@@ -2585,6 +2604,23 @@ long AtomLab::sliceOuterSample(int n, unsigned seed, std::vector<double>& radii)
         if (!(shell >= 0 && (shell == vi || std::find(vset.begin(), vset.end(), shell) != vset.end()))) notOuter++;
     }
     return notOuter;
+}
+long AtomLab::sliceDotsFor(int n, unsigned seed, bool alone, std::vector<std::array<double, 3>>& pts) const {
+    pts.clear();
+    const hf::Atom* a = manyOn() ? manyAtom() : nullptr;
+    if (!a || !sliceDots() || n <= 0) return -1;
+    const int vi = valenceSub(*this, *a);
+    const GraspLevel* gl = graspOfAtom(a);
+    const std::vector<int> vset = levelValenceSet(*this, *a);
+    const hf::Plane pl = hf::planeOf(*a, sliceOffNow());
+    orbit::Mulberry32 r(seed);
+    long failed = 0;
+    for (int i = 0; i < n; i++) {
+        double x = 0, y = 0, z = 0; int shell = -1; bool ok = false;
+        for (int k = 0; k < 4096 && !ok; k++) ok = manyDot(*this, *a, -1, vi, gl, &pl, sliceAxisNow(), r, x, y, z, shell, &vset, alone);
+        if (ok) pts.push_back({x, y, z}); else failed++;
+    }
+    return failed;
 }
 bool AtomLab::outerDotsChoice() const { return manyOn() && manySub() < 0 && (valenceOn() || levelOn()) && (p.view == "Cloud" || p.view == "Cloud 3D"); }
 double AtomLab::outerDotFraction(int n, unsigned seed) const {

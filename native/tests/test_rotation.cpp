@@ -820,9 +820,39 @@ static void testHotLines0995() {
             }
 }
 
+// 0.101.3: very cold (T = 1 mK and 0.1 mK: hcF/kT of the first excited level is over 745 for every molecule here, so exp underflows). exp(-hcF/kT) underflows to 0.0 on an allowed level, and the sum used to take that for "not allowed" and run on to risingTop (100000 for a rigid
+// rotor). References: at T where every level above the lowest weighs under 1e-300, Q = g (2 J0 + 1) of the lowest allowed level alone, its share is exactly 1, the others 0;
+// the sum ends within a few levels; the one pure-rotation line is J0 -> J0 + 1 at 2B(J0 + 1) (rigid).
+static void testCold01013() {
+    for (const char* id : {"H2", "CO2", "HCN", "N2", "O2"}) {
+        for (const double T : {1e-3, 1e-4}) {
+            rot::Rotor r = rot::rotor(id);
+            r.mix = rot::SpinMix::Balance;
+            const std::string w = std::string(id) + " at " + f(T) + " K";
+            const rot::Partition q = rot::partition(r, T);
+            check(q.top <= 4, w + ": the partition sum ends within a few levels (top " + std::to_string(q.top) + ")");
+            if (q.top > 4) continue;   // (the old sum: 100000 levels each, and 100000 sums per most-populated search)
+            const int j0 = rot::lowestJ(r);
+            check(std::fabs(rot::share(r, j0, T) - 1) < 1e-12 && rot::share(r, j0 + 2, T) == 0 && rot::share(r, j0 + 4, T) == 0, w + ": the lowest allowed level holds everything");
+            check(rot::mostPopulated(r, T) == j0, w + ": the most populated level is the lowest allowed one");
+        }
+    }
+    const rot::Rotor hcn = rot::rotor("HCN");
+    if (rot::partition(hcn, 1e-3).top <= 4) {
+        const auto L = rot::lines("HCN", 0, rot::Spectrum::PureRotation, 1e-3, 1e-3);
+        check(L.size() == 1 && L[0].J == 0 && std::fabs(L[0].nu - 2 * hcn.B[0]) < 1e-12 && std::fabs(L[0].strength - 1) < 1e-12, "HCN at 0.001 K: one line, J 0 -> 1 at 2B, strength 1");
+    } else check(false, "HCN at 0.001 K: lines skipped (partition sum did not end)");
+    // the Kept spin mix (H2: ortho and para each keep their warm share): the odd form's lowest level J = 1 holds the whole odd form, the even form's J = 0 the even form
+    rot::Rotor h2 = rot::rotor("H2");
+    h2.mix = rot::SpinMix::Kept;
+    check(rot::partition(h2, 1e-3).top <= 4 && std::fabs(rot::share(h2, 0, 1e-3) - rot::formShare(h2, 0)) < 1e-12 && std::fabs(rot::share(h2, 1, 1e-3) - rot::formShare(h2, 1)) < 1e-12,
+          "H2 kept at 0.001 K: each form sits in its lowest level with its warm share");
+}
+
 int main() {
     testAbsorbance();
     testHotLines0995();
+    testCold01013();
     testConstants();
     testWeights();
     testLevels();

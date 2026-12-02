@@ -1233,7 +1233,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             const Color lc = withA(pc, 0.6);
             const auto at = [&](double th, double phv, double& sx, double& sy) {
                 const double n[3] = {std::sin(th) * std::cos(phv), std::sin(th) * std::sin(phv), std::cos(th)};
-                const double r = dipolePattern(ph.u, n) * (8 * kPi / 3) * RL;   // (the pattern over its top 3 / (8 pi): 1 at most)
+                const double r = (ph.mixed ? diracDipolePattern(ph.qw, n) : dipolePattern(ph.u, n)) * (8 * kPi / 3) * RL;   // (the pattern over its top 3 / (8 pi): 1 at most)
                 double X = 0, Y = 0, D = 0;
                 proj(n[0] * r, n[1] * r, n[2] * r, X, Y, D);
                 sx = cx + X; sy = cy - Y;
