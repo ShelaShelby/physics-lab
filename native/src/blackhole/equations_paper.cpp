@@ -112,15 +112,16 @@ double paperHorizonFade(double ox, double oy, double scx, double scy, double sr)
 void paperDiscUV(const PaperFrame& f, double r, double phi, double t, double& u, double& v) {
     const double lr = std::log(r);
     const int i = std::clamp(static_cast<int>(std::floor(lr / kPaperRingLn)), 0, kPaperRings - 1);
-    u = (phi - f.R[i] + keplerOmega(paperRingRadius(i), f.A[1]) * std::max(t, 0.0)) / (2 * kPi);
-    v = lr / kPaperLnSpan;
+    u = (f.R[i] - phi - keplerOmega(paperRingRadius(i), f.A[1]) * std::max(t, 0.0)) / (2 * kPi);   // 0.101.2: u against phi & v = 1 - ln r / 6 (un-mirrored)
+    v = 1.0 - lr / kPaperLnSpan;
 }
 
 void paperFinal(const double paper[3], double xpx, double hInk, double a, double dInk, double discY, double out[3]) {
     const double sc = 1 - std::clamp(xpx - 1.0, 0.0, 1.0), wc = std::clamp(-xpx - 2.0, 0.0, 1.0);   // the shadow with a one-pixel ink rim; the white ink kept 2 px inside
-    const double white[3] = {0.80, 0.78, 0.74}, ink[3] = {0.006, 0.0055, 0.005};
+    const double white[3] = {0.80, 0.78, 0.74}, ink[3] = {0.004, 0.0038, 0.0035};
     const double sy = encS(std::clamp(discY, 0.0, 1.0));
-    const double k = std::clamp(dInk * (0.6 + 1.6 * sy), 0.0, 1.0) * (0.25 + 0.75 * sy);   // bold black where the disc is bright, faint grey where it is dim
+    const double s1 = 1.0 - sy, s2 = s1 * s1, strength = 1.0 - 0.72 * s2 * s2;   // 0.101.2: solid deep black ink on bright/mid disc, fading smoothly only on dim outer gas
+    const double k = std::clamp(dInk * (0.85 + 0.55 * sy), 0.0, 1.0) * strength;
     const double aa = std::clamp(a, 0.0, 1.0);
     for (int c = 0; c < 3; c++) {
         const double behind = paper[c] * (1 - sc) + white[c] * hInk * wc * sc;

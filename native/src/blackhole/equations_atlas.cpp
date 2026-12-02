@@ -1,7 +1,7 @@
-// 0.101.1: the Equations paper skin's atlas (blackhole/equations_paper.h THE ATLAS), Option B (DECISIONS.md 1 Dec 2026). Built into the app and the
-// eqpaper_tests only: the glyphs are the bundled fonts (assets/fonts, OFL; built into the .exe by cmake/embed_fonts.cmake), drawn by Dear ImGui's
-// imstb_truetype, so the atlas needs no file at run time. Latin letters (variables) in Atkinson Hyperlegible Italic; Greek, digits, operators and the names
-// of functions in Inter Regular. Vector strokes only for fraction bars, radical signs, integral signs and the fine orbital lines.
+// 0.101.2: Option A fountain-pen ink font (Kalam Regular, OFL; DECISIONS.md 1 Dec 2026) with Inter Regular fallback styled with matching slant and ink weight
+// ONLY for math/Greek symbols not present in Kalam, plus strict physical placement of disc vs horizon equations. Built into the app and eqpaper_tests only:
+// the glyphs are the bundled fonts (assets/fonts, OFL; built into the .exe by cmake/embed_fonts.cmake), drawn by Dear ImGui's imstb_truetype, so the atlas
+// needs no file at run time. Vector strokes only for fraction bars, radical signs, integral signs and the fine orbital lines.
 //
 // The equations are the ones the lab uses, each with its source (the same as the code that uses it):
 //   Kerr metric in the form of O. James, E. von Tunzelmann, P. Franklin, K. S. Thorne, CQG 32, 065001 (2015) ("J15") (A.1), (A.2) (kerr.h)
@@ -63,7 +63,7 @@ struct Face {
     float unitsToEm = 0;   // 1 / units per em
 };
 struct Fonts {
-    Face italic, upright, upright2;
+    Face hand, math, fallback;
     std::vector<std::uint32_t> missing;
     std::mutex mx;
 };
@@ -83,19 +83,29 @@ Fonts& fonts() {
                     return;
                 }
         };
-        load(F.italic, "AtkinsonHyperlegible-Italic-latin");
-        load(F.upright, "Inter-Regular");
-        load(F.upright2, "AtkinsonHyperlegible-Regular-latin");
+        load(F.hand, "Kalam-Regular");
+        load(F.math, "Inter-Regular");
+        load(F.fallback, "AtkinsonHyperlegible-Regular-latin");
     });
     return F;
 }
-// the face for a code point: Latin letters of an italic run from the italic face; everything else upright (Inter, then Atkinson Regular)
-const Face* faceFor(std::uint32_t cp, bool italic) {
+// 0.101.2: Kalam Regular for every glyph it provides (handwritten Latin, digits, brackets, basic operators); Inter Regular fallback ONLY for math/Greek
+// symbols not present in Kalam, styled with matching slant and ink weight in Canvas::glyph.
+const Face* faceFor(std::uint32_t cp, bool /*italic*/, bool* isMathFallback = nullptr) {
     Fonts& F = fonts();
-    const bool latin = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
-    if (italic && latin && F.italic.ok && stbtt_FindGlyphIndex(&F.italic.info, static_cast<int>(cp))) return &F.italic;
-    if (F.upright.ok && stbtt_FindGlyphIndex(&F.upright.info, static_cast<int>(cp))) return &F.upright;
-    if (F.upright2.ok && stbtt_FindGlyphIndex(&F.upright2.info, static_cast<int>(cp))) return &F.upright2;
+    if (F.hand.ok && stbtt_FindGlyphIndex(&F.hand.info, static_cast<int>(cp))) {
+        if (isMathFallback) *isMathFallback = false;
+        return &F.hand;
+    }
+    if (F.math.ok && stbtt_FindGlyphIndex(&F.math.info, static_cast<int>(cp))) {
+        if (isMathFallback) *isMathFallback = true;
+        return &F.math;
+    }
+    if (F.fallback.ok && stbtt_FindGlyphIndex(&F.fallback.info, static_cast<int>(cp))) {
+        if (isMathFallback) *isMathFallback = true;
+        return &F.fallback;
+    }
+    if (isMathFallback) *isMathFallback = false;
     {
         std::lock_guard<std::mutex> lk(F.mx);
         if (std::find(F.missing.begin(), F.missing.end(), cp) == F.missing.end()) F.missing.push_back(cp);
@@ -103,12 +113,13 @@ const Face* faceFor(std::uint32_t cp, bool italic) {
     return nullptr;
 }
 float advanceEm(std::uint32_t cp, bool italic) {
-    if (cp == 0x2213) cp = 0x00B1;                     // (minus-plus: not in the bundled fonts; drawn from minus and plus, the width of plus-minus)
-    const Face* f = faceFor(cp, italic);
+    if (cp == 0x2213) cp = 0x00B1;                     // (minus-plus: drawn from minus and plus, the width of plus-minus)
+    bool mathFb = false;
+    const Face* f = faceFor(cp, italic, &mathFb);
     if (!f) return 0.5f;
     int adv = 0, lsb = 0;
     stbtt_GetCodepointHMetrics(&f->info, static_cast<int>(cp), &adv, &lsb);
-    return static_cast<float>(adv) * f->unitsToEm;
+    return static_cast<float>(adv) * f->unitsToEm * (mathFb ? 0.96f : 1.0f);
 }
 
 std::uint32_t nextUtf8(const std::string& s, std::size_t& i) {
@@ -163,9 +174,11 @@ struct Canvas {
     }
     // one font glyph, its baseline's left end at (bx, by) px, em px high, x stretched by sx; ys: extra vertical scale (tall delimiters)
     void glyph(std::uint32_t cp, bool italic, float bx, float by, float em, float sx, float ys = 1.0f) {
-        const Face* f = faceFor(cp, italic);
+        bool mathFb = false;
+        const Face* f = faceFor(cp, italic, &mathFb);
         if (!f || cp == ' ') return;
-        const float scy = em * f->unitsToEm * ys, scx = em * f->unitsToEm * sx;
+        const float fbScale = mathFb ? 0.96f : 1.0f;
+        const float scy = em * fbScale * f->unitsToEm * ys, scx = em * fbScale * f->unitsToEm * sx;
         const float fxp = bx - std::floor(bx), fyp = by - std::floor(by);
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         stbtt_GetCodepointBitmapBoxSubpixel(&f->info, static_cast<int>(cp), scx, scy, fxp, fyp, &x0, &y0, &x1, &y1);
@@ -174,11 +187,34 @@ struct Canvas {
         std::vector<unsigned char> bm(static_cast<std::size_t>(gw) * gh);
         stbtt_MakeCodepointBitmapSubpixel(&f->info, bm.data(), gw, gh, gw, scx, scy, fxp, fyp, static_cast<int>(cp));
         const int ox = static_cast<int>(std::floor(bx)) + x0, oy = static_cast<int>(std::floor(by)) + y0;
-        for (int j = 0; j < gh; j++)
-            for (int i = 0; i < gw; i++) {
-                const unsigned char b = bm[static_cast<std::size_t>(j) * gw + i];
-                if (b) put(ox + i, oy + j, b / 255.0f);
+        if (mathFb) {
+            // 0.101.2: match Kalam's subtle slant (~8 deg) and fountain-pen ink weight on fallback math/Greek symbols
+            constexpr float kShear = 0.14f;
+            std::vector<float> row(static_cast<std::size_t>(gw) + 2, 0.0f);
+            for (int j = 0; j < gh; j++) {
+                const float shift = -kShear * static_cast<float>(y0 + j) * sx;
+                const int si = static_cast<int>(std::floor(shift));
+                const float sf = shift - static_cast<float>(si);
+                std::fill(row.begin(), row.end(), 0.0f);
+                for (int i = 0; i < gw; i++) {
+                    const unsigned char b = bm[static_cast<std::size_t>(j) * gw + i];
+                    if (!b) continue;
+                    const float c = b / 255.0f;
+                    row[static_cast<std::size_t>(i)] += c * (1.0f - sf);
+                    row[static_cast<std::size_t>(i) + 1] += c * sf;
+                }
+                for (int i = 0; i < gw + 1; i++) {
+                    const float v = std::min(row[static_cast<std::size_t>(i)], 1.0f);
+                    if (v > 0.0f) put(ox + si + i, oy + j, std::pow(v, 0.82f));
+                }
             }
+        } else {
+            for (int j = 0; j < gh; j++)
+                for (int i = 0; i < gw; i++) {
+                    const unsigned char b = bm[static_cast<std::size_t>(j) * gw + i];
+                    if (b) put(ox + i, oy + j, b / 255.0f);
+                }
+        }
         glyphs++;
     }
 };
@@ -349,39 +385,54 @@ B dragging() { return Row({T("ω"), U(" = "), Frac(Row({U("2"), T("Mar")}), Sup(
 B photonOrbit() { return Row({Sub(T("r"), U("ph")), U(" = 2"), T("M"), Brk(Row({U("1 + cos"), Par(Row({Frac(U("2"), U("3")), U(" arccos"), Par(Row({U("∓"), Frac(T("a"), T("M"))}))}))}))}); }
 B staticLimit() { return Row({Sub(T("r"), U("0")), Par(T("θ")), U(" = "), T("M"), U(" + "), Sqrt(Row({sq("M"), U(" − "), sq("a"), Sup(U("cos"), U("2")), T("θ")}))}); }
 
-// the disc's rings (black ink)
-std::vector<B> discEquations() {
-    std::vector<B> e;
-    e.push_back(Row({U("Ω = "), Frac(Sup(T("M"), U("1/2")), Row({Sup(T("r"), U("3/2")), U(" + "), T("a"), Sup(T("M"), U("1/2"))}))}));
-    e.push_back(kerrMetric());
-    e.push_back(Row({Sup(T("ρ"), U("2")), U(" = "), sq("r"), U(" + "), sq("a"), Sup(U("cos"), U("2")), T("θ"), Sp(0.8f), U("Δ = "), sq("r"), U(" − 2"), T("Mr"), U(" + "), sq("a")}));
-    e.push_back(Row({Sub(T("r"), U("ms")), U(" = "), T("M"), Brk(Row({U("3 + "), Sub(T("Z"), U("2")), U(" ∓ "), Sqrt(Row({Par(Row({U("3 − "), Sub(T("Z"), U("1"))})), Par(Row({U("3 + "), Sub(T("Z"), U("1")), U(" + 2"), Sub(T("Z"), U("2"))}))}))}))}));
-    e.push_back(Row({T("g"), U(" = "), Frac(Row({Sup(T("e"), T("ν")), Sqrt(Row({U("1 − "), sq("V")}))}), Row({U("1 − Ω"), T("λ")})), Sp(0.8f), T("V"), U(" = "), Par(Row({U("Ω − "), T("ω")})), Sup(T("e"), Row({T("ψ"), U(" − "), T("ν")}))}));
-    e.push_back(Row({Sub(T("I"), U("obs")), U(" = "), Sup(T("g"), U("4")), Sub(T("I"), U("em")), Sp(0.8f), T("F"), U(" = "), Frac(Row({Dot(T("M")), T("f")}), Row({U("4π"), T("r")})), Sp(0.8f), T("σ"), Sup(T("T"), U("4")), U(" = "), T("F")}));
-    e.push_back(photonOrbit());
-    e.push_back(Row({Sub(T("Z"), U("1")), U(" = 1 + "), Sup(Par(Row({U("1 − "), Frac(sq("a"), sq("M"))})), U("1/3")), Brk(Row({Sup(Par(Row({U("1 + "), Frac(T("a"), T("M"))})), U("1/3")), U(" + "), Sup(Par(Row({U("1 − "), Frac(T("a"), T("M"))})), U("1/3"))}))}));
-    e.push_back(Row({T("R"), Par(T("r")), U(" = "), Sup(Par(Row({sq("r"), U(" + "), sq("a"), U(" − "), T("aλ")})), U("2")), U(" − Δ"), Brk(Row({T("η"), U(" + "), Sup(Par(Row({T("λ"), U(" − "), T("a")})), U("2"))}))}));
-    e.push_back(Row({U("sin "), Sub(T("α"), U("sh")), U(" = "), Frac(Row({U("3"), Sqrt(U("3")), T("M")}), Sub(T("r"), T("O"))), Sqrt(Row({U("1 − "), Frac(Row({U("2"), T("M")}), Sub(T("r"), T("O")))})), Sp(0.8f), Sub(T("b"), T("c")), U(" = 3"), Sqrt(U("3")), T(" M")}));
-    e.push_back(horizonEq());
-    e.push_back(Row({U("Θ"), Par(T("θ")), U(" = "), T("η"), U(" + "), sq("a"), Sup(U("cos"), U("2")), T("θ"), U(" − "), Sup(T("λ"), U("2")), Sup(U("cot"), U("2")), T("θ"), Sp(0.8f), T("τ"), U(" = "), Int(), Frac(T("dr"), Row({U("±"), Sqrt(Row({T("R"), Par(T("r"))}))}))}));
-    e.push_back(Row({Sub(T("r"), U("mb")), U(" = 2"), T("M"), U(" ∓ "), T("a"), U(" + 2"), Sqrt(T("M")), Sqrt(Row({T("M"), U(" ∓ "), T("a")}))}));
-    e.push_back(staticLimit());
-    e.push_back(Row({Sub(T("f"), U("col")), U(" = "), Sup(Par(Frac(U("72 keV"), Row({Sub(T("k"), U("B")), Sub(T("T"), U("eff"))}))), U("1/9")), Sp(0.8f), Sub(T("L"), U("d")), U(" = "), Frac(Row({T("L"), Par(Row({U("1 + "), Frac(T("L"), SubSup(T("L"), U("w"), U("2")))}))}), Row({U("1 + "), T("L")}))}));
-    e.push_back(omegaH());
-    for (auto& b : e) b->measure();
+B syngeShadow() {
+    return Row({U("sin "), Sub(T("α"), U("sh")), U(" = "), Frac(Row({U("3"), Sqrt(U("3")), T("M")}), Sub(T("r"), T("O"))),
+                Sqrt(Row({U("1 − "), Frac(Row({U("2"), T("M")}), Sub(T("r"), T("O")))})), Sp(0.8f), Sub(T("b"), T("c")), U(" = 3"), Sqrt(U("3")), T(" M")});
+}
+
+struct EqItem { const char* tag; B box; };
+
+// 0.101.2: strict physical placement — gas disc rings hold ONLY orbital, accretion-disc, and light-path equations
+std::vector<EqItem> discEqItems() {
+    std::vector<EqItem> e;
+    e.push_back({"omega_orbit", Row({U("Ω = "), Frac(Sup(T("M"), U("1/2")), Row({Sup(T("r"), U("3/2")), U(" + "), T("a"), Sup(T("M"), U("1/2"))}))})});
+    e.push_back({"isco_rms", Row({Sub(T("r"), U("ms")), U(" = "), T("M"), Brk(Row({U("3 + "), Sub(T("Z"), U("2")), U(" ∓ "), Sqrt(Row({Par(Row({U("3 − "), Sub(T("Z"), U("1"))})), Par(Row({U("3 + "), Sub(T("Z"), U("1")), U(" + 2"), Sub(T("Z"), U("2"))}))}))}))})});
+    e.push_back({"doppler_g_V", Row({T("g"), U(" = "), Frac(Row({Sup(T("e"), T("ν")), Sqrt(Row({U("1 − "), sq("V")}))}), Row({U("1 − Ω"), T("λ")})), Sp(0.8f), T("V"), U(" = "), Par(Row({U("Ω − "), T("ω")})), Sup(T("e"), Row({T("ψ"), U(" − "), T("ν")}))})});
+    e.push_back({"flux_Iobs_Teff", Row({Sub(T("I"), U("obs")), U(" = "), Sup(T("g"), U("4")), Sub(T("I"), U("em")), Sp(0.8f), T("F"), U(" = "), Frac(Row({Dot(T("M")), T("f")}), Row({U("4π"), T("r")})), Sp(0.8f), T("σ"), SubSup(T("T"), U("eff"), U("4")), U(" = "), T("F")})});
+    e.push_back({"isco_Z1_Z2", Row({Sub(T("Z"), U("1")), U(" = 1 + "), Sup(Par(Row({U("1 − "), Frac(sq("a"), sq("M"))})), U("1/3")), Brk(Row({Sup(Par(Row({U("1 + "), Frac(T("a"), T("M"))})), U("1/3")), U(" + "), Sup(Par(Row({U("1 − "), Frac(T("a"), T("M"))})), U("1/3"))})), Sp(0.8f), Sub(T("Z"), U("2")), U(" = "), Sqrt(Row({U("3"), Frac(sq("a"), sq("M")), U(" + "), SubSup(T("Z"), U("1"), U("2"))}))})});
+    e.push_back({"radial_R_Delta", Row({T("R"), Par(T("r")), U(" = "), Sup(Par(Row({sq("r"), U(" + "), sq("a"), U(" − "), T("aλ")})), U("2")), U(" − Δ"), Brk(Row({T("η"), U(" + "), Sup(Par(Row({T("λ"), U(" − "), T("a")})), U("2"))})), Sp(0.8f), U("Δ = "), sq("r"), U(" − 2"), T("Mr"), U(" + "), sq("a")})});
+    e.push_back({"polar_Theta_Mino", Row({U("Θ"), Par(T("θ")), U(" = "), T("η"), U(" + "), sq("a"), Sup(U("cos"), U("2")), T("θ"), U(" − "), Sup(T("λ"), U("2")), Sup(U("cot"), U("2")), T("θ"), Sp(0.8f), T("τ"), U(" = "), Int(), Frac(T("dr"), Row({U("±"), Sqrt(Row({T("R"), Par(T("r"))}))}))})});
+    e.push_back({"marginally_bound_rmb", Row({Sub(T("r"), U("mb")), U(" = 2"), T("M"), U(" ∓ "), T("a"), U(" + 2"), Sqrt(T("M")), Sqrt(Row({T("M"), U(" ∓ "), T("a")}))})});
+    e.push_back({"fcol_reinhard_Ld", Row({Sub(T("f"), U("col")), U(" = "), Sup(Par(Frac(U("72 keV"), Row({Sub(T("k"), U("B")), Sub(T("T"), U("eff"))}))), U("1/9")), Sp(0.8f), Sub(T("L"), U("d")), U(" = "), Frac(Row({T("L"), Par(Row({U("1 + "), Frac(T("L"), SubSup(T("L"), U("w"), U("2")))}))}), Row({U("1 + "), T("L")}))})});
     return e;
 }
-// the horizon's lines (white ink)
+// 0.101.2: strict physical placement — black shadow sphere holds ONLY horizon, spacetime, and shadow equations
+std::vector<EqItem> horizonEqItems() {
+    return {
+        {"horizon_rpm", horizonEq()},
+        {"horizon_omegaH", omegaH()},
+        {"kerr_metric", kerrMetric()},
+        {"frame_dragging", dragging()},
+        {"static_limit", staticLimit()},
+        {"photon_orbit", photonOrbit()},
+        {"synge_shadow", syngeShadow()},
+    };
+}
+std::vector<B> discEquations() {
+    std::vector<B> e;
+    for (auto& it : discEqItems()) { it.box->measure(); e.push_back(std::move(it.box)); }
+    return e;
+}
 std::vector<B> horizonEquations() {
-    std::vector<B> e = {horizonEq(), omegaH(), kerrMetric(), dragging(), photonOrbit(), staticLimit()};
-    for (auto& b : e) b->measure();
+    std::vector<B> e;
+    for (auto& it : horizonEqItems()) { it.box->measure(); e.push_back(std::move(it.box)); }
     return e;
 }
 
 // lays equations round one band (the whole width, seamless): from equation `first` on, as many as fit with at least gapEm between them, the rest of the
 // width shared out evenly. em: px per em vertically; sx: horizontal px per vertical px; yc: the band's centre row
 int fillBand(Canvas& cv, const std::vector<B>& eqs, int first, float yc, float em, float sx, float maxH, float hw, float x0, int& next) {
-    const float circEm = static_cast<float>(cv.w) / (em * sx), gap = 2.2f;
+    const float circEm = static_cast<float>(cv.w) / (em * sx), gap = 1.7f;
     std::vector<int> pick;
     float used = 0;
     const int n = static_cast<int>(eqs.size());
@@ -432,10 +483,10 @@ EqPaperImage generateEquationsPaper(int w, int h, EqAtlasInfo* info) {
         Canvas cv(w, h);
         const std::vector<B> eqs = discEquations();
         const float pxLn = static_cast<float>(h / kPaperLnSpan), sx = pxRad / pxLn, band = static_cast<float>(h) / kPaperRings;
-        const float em = band * 0.33f, hw = std::max(0.7f, band * 0.011f);
+        const float em = band * 0.37f, hw = std::max(0.75f, band * 0.012f);
         int next = 0;
         for (int i = 0; i < kPaperRings; i++) {
-            const float y0 = i * band, yc = y0 + 0.5f * band;
+            const float y0 = (kPaperRings - 1 - i) * band, yc = y0 + 0.5f * band;   // 0.101.2: v = 1 - ln r / 6 maps ring i to band (kPaperRings - 1 - i)
             // the orbital lines: a pair of hairlines on each ring's edges and a dotted line inside each
             for (float off : {0.035f, 0.075f}) {
                 cv.seg(0, y0 + off * band, static_cast<float>(w), y0 + off * band, off < 0.05f ? hw * 0.85f : hw * 0.55f, 1.0f);
@@ -462,7 +513,7 @@ EqPaperImage generateEquationsPaper(int w, int h, EqAtlasInfo* info) {
     {
         Canvas cv(w, h);
         const std::vector<B> eqs = horizonEquations();
-        const float pxRadV = static_cast<float>(h / kPi), em = 0.085f * pxRadV, hw = std::max(0.7f, em * 0.035f);
+        const float pxRadV = static_cast<float>(h / kPi), em = 0.092f * pxRadV, hw = std::max(0.75f, em * 0.036f);
         int next = 0;
         int li = 0;
         for (double dth : {-44.0, -22.0, 0.0, 22.0, 44.0}) {
@@ -509,5 +560,16 @@ const EqPaperImage& equationsPaper() {
 }
 
 bool equationsPaperReady() { return g_ready.load(std::memory_order_acquire); }
+
+std::vector<const char*> discEquationTags() {
+    std::vector<const char*> out;
+    for (const auto& it : discEqItems()) out.push_back(it.tag);
+    return out;
+}
+std::vector<const char*> horizonEquationTags() {
+    std::vector<const char*> out;
+    for (const auto& it : horizonEqItems()) out.push_back(it.tag);
+    return out;
+}
 
 }  // namespace blackhole

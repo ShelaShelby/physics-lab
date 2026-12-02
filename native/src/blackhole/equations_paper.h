@@ -87,5 +87,8 @@ EqPaperImage generateEquationsPaper(int w = kPaperW, int h = kPaperH, EqAtlasInf
 // lazily made once (thread-safe), kPaperW x kPaperH
 const EqPaperImage& equationsPaper();
 bool equationsPaperReady();
+// 0.101.2: strict physical placement tags for unit tests (disc vs horizon equation sets)
+std::vector<const char*> discEquationTags();
+std::vector<const char*> horizonEquationTags();
 
 }  // namespace blackhole

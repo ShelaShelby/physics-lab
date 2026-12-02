@@ -10,6 +10,7 @@ licence texts are next to them):
 
 0.15 stage 5j / 5m: Inter (Regular and SemiBold, `Inter-Regular.otf`, `Inter-SemiBold.otf`, licence `OFL-Inter.txt`) is the font of the New UI's look M1 (Dark theme, Font = Auto).
 It comes from the Ubuntu package `fonts-inter` 4.0+ds-1 (© 2016–2023 The Inter Project Authors, github.com/rsms/inter, SIL OFL 1.1), unchanged.
+0.101.2: Kalam Regular (`Kalam-Regular.ttf`, licence `OFL-Kalam.txt`, © 2014 Indian Type Foundry, github.com/google/fonts `ofl/kalam`, SIL OFL 1.1) is the fountain-pen ink handwriting font of the Black Hole Lab's Equations paper skin (Option A, `blackhole/equations_atlas.cpp`).
 (Michroma, the Y2K title font, and IBM Plex Sans, the look M3 font, were removed in 0.15 stage 5m; Michroma is kept in `git history (archive removed in 0.22)fonts/`, Plex is in git history.)
 
 The first two come from the npm packages `@fontsource/atkinson-hyperlegible` and `@fontsource/nunito`

@@ -2218,7 +2218,7 @@ void eqPaperCompare(render::Renderer2D& R) {
                         if (p5[1] >= 0) { phi = p5[0]; tl = p5[1]; rr = p2[1]; }
                     }
                     paperDiscUV(pf, rr, phi, tl, du[at], dv[at]);
-                    dp[at] = phi / (2 * kPi);                     // (the footprint: phi's step only, as the card's dFdx(phi): u jumps between rings)
+                    dp[at] = -phi / (2 * kPi);                    // (0.101.2: footprint matches -gph in papDisc: u jumps between rings)
                 }
             }
         if (!gD.empty()) { std::sort(gD.begin(), gD.end()); std::sort(gDr.begin(), gDr.end()); const auto pc = [](const std::vector<double>& x, double f) { return x[static_cast<std::size_t>(f * (x.size() - 1))]; };
@@ -2280,8 +2280,13 @@ void eqPaperCompare(render::Renderer2D& R) {
                 int dd = 0, lum = 0;
                 for (int ch = 0; ch < 3; ch++) { dd = std::max(dd, std::abs(static_cast<int>(f.px[at * 4 + ch]) - static_cast<int>(f2.px[at * 4 + ch]))); lum = std::max(lum, static_cast<int>(f.px[at * 4 + ch])); }
                 if (ord[at] >= 0) { discN++; if (dd > 40) discMoved++; if (lum < 100) inkN++; }
-                else if (kind[at] == 0 && xpx[at] < -6) { shN++; if (dd > 40) shMoved++; }
-                else if (kind[at] == 1 && xpx[at] > 6) { backN++; if (dd > 3) backMoved++; if (lum < 200) backInk++; }
+                else {
+                    bool nearDisc = false;
+                    for (int dj = -1; dj <= 1 && !nearDisc; dj++)
+                        for (int di = -1; di <= 1 && !nearDisc; di++) nearDisc = ord[static_cast<std::size_t>(j + dj) * W + i + di] >= 0;
+                    if (!nearDisc && kind[at] == 0 && xpx[at] < -6) { shN++; if (dd > 40) shMoved++; }
+                    else if (!nearDisc && kind[at] == 1 && xpx[at] > 6) { backN++; if (dd > 3) backMoved++; if (lum < 200) backInk++; }
+                }
             }
         std::printf("PLBHEQMOVE name=%s disc=%ld discmoved=%ld discink=%ld shadow=%ld shadowmoved=%ld back=%ld backmoved=%ld backink=%ld\n", c.name, discN, discMoved, inkN, shN, shMoved, backN, backMoved, backInk);
     }

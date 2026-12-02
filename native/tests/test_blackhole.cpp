@@ -5115,16 +5115,20 @@ static void testEquationsPaper0101() {
     }
     check(ph && std::fabs(f1.A[0] - std::fmod(horizonOmega(0.9) * 37.5, 2 * kPi)) < 2e-6, "eqpaper: ring and horizon phases are Omega T mod 2 pi");
     check(paperRingOf(1.0) == 0 && paperRingOf(std::exp(0.41)) == 1 && paperRingOf(1e9) == kPaperRings - 1 && std::fabs(paperRingRadius(0) - std::exp(0.2)) < 1e-14, "eqpaper: rings every 0.4 in ln r");
-    // 4. the disc's ink moves with the gas: dT later the same azimuth reads the atlas Omega_i dT / 2 pi earlier in u; a travel time t adds Omega_i t / 2 pi
-    double ua, va, ub, vb, uc, vc;
+    // 4. 0.101.2: un-mirrored disc UV: u against phi and v = 1 - ln r / 6 so front-of-disc equations read left-to-right (decreasing phi -> increasing u)
+    // and right-side-up (increasing r -> decreasing v, tops toward outer front edge), while orbiting prograde (dT adds +Omega_i dT / 2 pi; t subtracts Omega_i t / 2 pi)
+    double ua, va, ub, vb, uc, vc, uLeft, vIn, uRight, vOut;
     paperDiscUV(f0, 6.5, 1.0, -1, ua, va);
     paperDiscUV(f1, 6.5, 1.0, -1, ub, vb);
     paperDiscUV(f1, 6.5, 1.0, 10, uc, vc);
+    paperDiscUV(f0, 6.5, 1.2, -1, uLeft, vIn);
+    paperDiscUV(f0, 10.0, 0.8, -1, uRight, vOut);
     const int ring = paperRingOf(6.5);
     const double wr = keplerOmega(paperRingRadius(ring), 0.9);
     const auto dwrap = [](double d) { return d - std::floor(d + 0.5); };
-    check(va == vb && std::fabs(va - std::log(6.5) / kPaperLnSpan) < 1e-15 && std::fabs(dwrap(ub - ua + wr * 37.5 / (2 * kPi))) < 1e-6 && std::fabs((uc - ub) - wr * 10 / (2 * kPi)) < 1e-8,   // (the frame holds the spin in float, as the GPU gets it)
-          "eqpaper: the disc's ink orbits at Omega_i and is read at the light's emission time");
+    check(va == vb && std::fabs(va - (1.0 - std::log(6.5) / kPaperLnSpan)) < 1e-15 && std::fabs(dwrap(ub - ua - wr * 37.5 / (2 * kPi))) < 1e-6 && std::fabs((uc - ub) + wr * 10 / (2 * kPi)) < 1e-8 &&
+          uRight > uLeft && vOut < vIn,   // (the frame holds the spin in float, as the GPU gets it)
+          "eqpaper: the disc's ink reads left-to-right & right-side-up on the front, orbits prograde at Omega_i, and is read at emission time");
     // 4b. the disc's ink fades into the paper where the writing is too small to read (the atlas's mip level 3 to 5: 8 to 32 texels a pixel), not a grey smear
     const double tx = 1.0 / kPaperW;
     check(paperInkFade(4 * tx, 0, 0, 4 * tx) == 1 && paperInkFade(8 * tx, 0, 0, tx) == 1 && std::fabs(paperInkFade(16 * tx, 0, 0, tx) - 0.5) < 1e-12 &&
@@ -5153,9 +5157,10 @@ static void testEquationsPaper0101() {
     check(lv(o) < 8, "eqpaper: a black ink rim on the shadow's edge with no white ink in it");
     paperFinal(pm, -20, 1, 1, 0, 0.2, o); paperFinal(pm, 200, 0, 1, 0, 0.2, o2);
     check(std::fabs(o[0] - o2[0]) < 1e-15 && lv(o) > 200, "eqpaper: the disc is opaque (the same over the shadow and the paper)");
-    double bright[3], dim[3];
-    paperFinal(pm, 200, 0, 1, 1, 1, bright); paperFinal(pm, 200, 0, 1, 1, 0.002, dim);
-    check(lv(bright) < 24 && lv(dim) > 180 && lv(dim) < 240, "eqpaper: bold black ink where the disc is bright (" + std::to_string(lv(bright)) + "), fine grey where it is dim (" + std::to_string(lv(dim)) + ")");
+    double bright[3], mid[3], dim[3];
+    paperFinal(pm, 200, 0, 1, 1, 1, bright); paperFinal(pm, 200, 0, 1, 1, 0.45, mid); paperFinal(pm, 200, 0, 1, 1, 0.002, dim);
+    check(lv(bright) < 20 && lv(mid) < 35 && lv(dim) > 180 && lv(dim) < 240,
+          "eqpaper: solid deep black ink on bright (" + std::to_string(lv(bright)) + ") and mid-bright (" + std::to_string(lv(mid)) + ") disc, faint grey where dim (" + std::to_string(lv(dim)) + ")");
 
     // 3. Settings save/load round-trip and glare/trueSky disabled in Equations paper mode
     Settings s = settingsDefaults();

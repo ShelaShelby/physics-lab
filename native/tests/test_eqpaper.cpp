@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <string>
 
 #include "blackhole/equations_paper.h"
@@ -88,6 +89,19 @@ int main() {
         for (int x = 0; x < W; x += 3) { const double g = at(x, y, 2); sum += g; sum2 += g * g; }
     const double n = static_cast<double>((H + 2) / 3) * ((W + 2) / 3), mean = sum / n, sd = std::sqrt(std::max(sum2 / n - mean * mean, 0.0));
     check(std::fabs(mean - 128) < 10 && sd > 5 && sd < 60, "4. grain mean " + std::to_string(mean) + ", spread " + std::to_string(sd));
+
+    // 5. 0.101.2: strict physical placement (disc vs horizon equation sets are disjoint and match their region)
+    std::set<std::string> discSet, horSet;
+    for (const char* t : discEquationTags()) discSet.insert(t);
+    for (const char* t : horizonEquationTags()) horSet.insert(t);
+    bool disjoint = true;
+    for (const std::string& t : discSet) if (horSet.count(t)) disjoint = false;
+    check(disjoint && discSet.count("omega_orbit") && discSet.count("isco_rms") && discSet.count("flux_Iobs_Teff") && discSet.count("radial_R_Delta") &&
+          !discSet.count("horizon_rpm") && !discSet.count("horizon_omegaH") && !discSet.count("static_limit") && !discSet.count("photon_orbit") && !discSet.count("synge_shadow") && !discSet.count("kerr_metric"),
+          "5. disc equations contain only orbital/disc/ray formulas (no horizon/shadow/metric)");
+    check(horSet.count("horizon_rpm") && horSet.count("horizon_omegaH") && horSet.count("kerr_metric") && horSet.count("frame_dragging") &&
+          horSet.count("static_limit") && horSet.count("photon_orbit") && horSet.count("synge_shadow"),
+          "5. horizon equations contain horizon, spacetime, and shadow formulas");
 
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? 1 : 0;

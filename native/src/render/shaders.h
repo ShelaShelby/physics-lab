@@ -684,9 +684,10 @@ float papDisc(sampler2D tx, float r, float ph, float t, vec2 gph, vec2 glr) {   
     float lr = log(r);
     int i = clamp(int(floor(lr / 0.4)), 0, 14);
     float ri = exp((float(i) + 0.5) * 0.4);
-    vec2 uv = vec2((ph - uPapR[i >> 2][i & 3] + max(t, 0.0) / (ri * sqrt(ri) + uPapA.y)) * 0.15915494, lr / 6.0);
+    // 0.101.2: u against phi and v = 1 - ln r / 6 so front-of-disc equations read left-to-right & right-side-up (un-mirrored everywhere) while orbiting prograde
+    vec2 uv = vec2((uPapR[i >> 2][i & 3] - ph - max(t, 0.0) / (ri * sqrt(ri) + uPapA.y)) * 0.15915494, 1.0 - lr / 6.0);
     glr = clamp(glr, vec2(-0.5), vec2(0.5));
-    vec2 gx = vec2(gph.x * 0.15915494, glr.x / 6.0), gy = vec2(gph.y * 0.15915494, glr.y / 6.0);
+    vec2 gx = vec2(-gph.x * 0.15915494, -glr.x / 6.0), gy = vec2(-gph.y * 0.15915494, -glr.y / 6.0);
     float rho = max(length(gx * vec2(4096.0, 2048.0)), length(gy * vec2(4096.0, 2048.0)));   // (equations_paper.cpp paperInkFade: too small to read fades out)
     float fade = rho > 0.0 ? clamp(0.5 * (5.0 - log2(rho)), 0.0, 1.0) : 1.0;
     return textureGrad(tx, uv, gx, gy).r * fade;
@@ -696,8 +697,10 @@ vec3 papFinal(vec3 paper, float xpx, float hInk, float a, float dInk, vec3 acc) 
     vec3 behind = mix(paper, vec3(0.80, 0.78, 0.74) * (hInk * wc), sc);
     float y = clamp(dot(acc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
     float sy = y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1.0 / 2.4) - 0.055;
-    float k = clamp(dInk * (0.6 + 1.6 * sy), 0.0, 1.0) * (0.25 + 0.75 * sy);
-    return mix(behind, mix(paper * (1.0 - 0.08 * sy), vec3(0.006, 0.0055, 0.005), k), clamp(a, 0.0, 1.0));
+    float s1 = 1.0 - sy, s2 = s1 * s1;
+    float strength = 1.0 - 0.72 * s2 * s2;               // 0.101.2: solid deep black fountain-pen ink on bright/mid disc, fading smoothly only on dim outer gas
+    float k = clamp(dInk * (0.85 + 0.55 * sy), 0.0, 1.0) * strength;
+    return mix(behind, mix(paper * (1.0 - 0.08 * sy), vec3(0.004, 0.0038, 0.0035), k), clamp(a, 0.0, 1.0));
 }
 )";
 
@@ -1079,7 +1082,7 @@ void main() {
         if (uDebug == 3 ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.z, uDR.w);           // (a pixel that only partly covers the disc: its colour at the nearest radius on it)
         float g = sqrt(1.0 - 3.0 / rc) / (1.0 - pow(rc, -1.5) * b * LzB), gf = 1.0;
-        if (uGas == 1 && tk[k] >= 0.0) {
+        if (uGas == 1 && (uSky != 2 || uDebug == 3) && tk[k] >= 0.0) {   // 0.101.2: Equations paper keeps gf = 1 so letters are never washed out by streak noise
             bool fz = uDebug == 3 || uGasFoot == 0;       // (the tests' probe and picture: no footprint, as gas.cpp's factor)
             vec2 gl = gasLight(rc, pk[k], uGasTau - tk[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k]);
             if (uDebug == 3) { fragColor = vec4(pk[k], tk[k], gl.x, gl.y); return; }
@@ -3246,7 +3249,7 @@ void main() {
         float cov = (k < 2 && R.sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0));
         if (probe ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.x, uDR.y), g = shiftKerr(rc, R.b), gf = 1.0, fc = uFido.x - R.b * uFido.y;   // 0.84.0: fc, the held camera's own shift for this ray
-        if (uGas == 1 && R.tt[k] >= 0.0 && (uMode == 0 || uMode == 5)) {
+        if (uGas == 1 && (uSky != 2 || uMode == 5) && R.tt[k] >= 0.0 && (uMode == 0 || uMode == 5)) {   // 0.101.2: Equations paper keeps gf = 1 (uMode 5 probe unchanged)
             bool fz = uMode == 5 || uGasFoot == 0;        // (the probe: no footprint, as gas.cpp's factor)
             vec2 gl = gasLight(rc, R.ph[k] + uGasCam, uGasTau - R.tt[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k]);
             if (uMode == 5) { fragColor = vec4(R.ph[k] + uGasCam, R.tt[k], gl.x, gl.y); return; }

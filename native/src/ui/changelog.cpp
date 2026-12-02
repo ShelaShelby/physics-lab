@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.2", "Black Hole Lab: Equations paper fountain-pen ink polish",
+     "Equations paper now uses a handwritten fountain-pen ink font (Kalam, with matching slanted Greek and math symbols) for a crisp physicist-notebook "
+     "look. Disc equations are now un-mirrored so they read cleanly left-to-right and right-side-up on the front of the disc while still orbiting with "
+     "the gas, and ink stays solid deep black across bright letters instead of breaking into grey patches from moving-gas streaks. Equations are now "
+     "strictly placed where they belong: orbital, accretion-disc and light-path formulas on the gas disc, and horizon, spacetime and shadow formulas on "
+     "the black shadow sphere."},
     {"0.101.1", "Black Hole Lab: Equations paper redesigned as clean paper with an engraved disc",
      "Equations paper is now clean warm paper with nothing written in the sky. With the gas disc on, the disc is an opaque engraving: rings of the lab's "
      "real equations in proper type, with fine orbital lines, each ring turning at the gas's own orbital speed and stopping when the gas motion is paused. "
