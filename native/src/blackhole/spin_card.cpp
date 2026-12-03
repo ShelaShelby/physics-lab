@@ -31,13 +31,15 @@ SpinHit hitOf(const double* n) {
 std::vector<double> cardParams(double a, double rC, double thC, double rtol) {
     const KerrMetric m = kerrMetric(a, rC, thC);
     // the trapped orbits' radii and b at their ends (spin.cpp fromHorizonPos and trappedRadiusOfB)
-    const double r1 = 2 * (1 + std::cos(2.0 / 3.0 * std::acos(-a))), r2 = 2 * (1 + std::cos(2.0 / 3.0 * std::acos(a)));
-    const auto trappedB = [a](double r) { return -(r * r * (r - 3) + a * a * (r + 1)) / (a * (r - 1)); };
+    const double r1 = trappedRadius1(a), r2 = trappedRadius2(a);
+    // 0.101.4: at a == 0, r1 = r2 = 3 and trappedB is 0/0 = NaN; the a -> 0+ limit is symmetric +-sqrt(27)
+    const double b1 = a == 0 ? -std::sqrt(27.0) : trappedB(a, r2);
+    const double b2 = a == 0 ? std::sqrt(27.0) : trappedB(a, r1);
     const double pio2 = kPi / 2, p1 = std::ldexp(std::floor(std::ldexp(pio2, 30)), -30), p2 = pio2 - p1;
     const double ln2 = std::log(2.0), l1 = std::ldexp(std::floor(std::ldexp(ln2, 32)), -32), l2 = ln2 - l1;
     return {a, rC, thC, rtol, rtol * 0.1, std::max(1e5, 1e4 * rC), horizon(a) + 1e-3,                       // 0..6 (KerrBL: rFar 1e5, TraceOptions atol = rtol / 10)
             m.alpha, m.omega, m.varpi, std::sqrt(m.rho2), std::sqrt(m.Delta), std::cos(thC), std::sin(thC),   // 7..13
-            std::min(r1, r2), std::max(r1, r2), trappedB(r2), trappedB(r1),                                    // 14..17
+            std::min(r1, r2), std::max(r1, r2), b1, b2,                                                        // 14..17
             SpinTable::sOf(kSpinXlo), kSpinXc,                                                                  // 18, 19
             p1, p2, std::cos(pio2),                                                // 20..22: pi/2 in three parts (the last: pi/2 less its double, = cos of that double)
             l1, l2, kPi, 2 / kPi, 1 / ln2, std::sqrt(0.5),                          // 23..28

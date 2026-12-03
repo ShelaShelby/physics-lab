@@ -2273,7 +2273,9 @@ double radialR(double b, double q, double r) { double a = SPA, D = r * r - 2.0LF
 bool fromHorizon(double psi, double chi) {
     double y[5] = Z5, b = 0.0LF, q = 0.0LF, a = SPA;
     launch(psi, chi, y, b, q);
-    if (B1 < b && b < B2) {
+    if (a == 0.0LF) {
+        if (b * b + q < 27.0LF) return y[3] > 0.0LF;
+    } else if (B1 < b && b < B2) {
         double lo = TLO, hi = THI, flo = lo * lo * (lo - 3.0LF) + a * a * (lo + 1.0LF) + a * b * (lo - 1.0LF);
         for (int it = 0; it < 200 && hi - lo > 1e-15LF * hi; it++) {
             double mid = 0.5LF * (lo + hi), fm = mid * mid * (mid - 3.0LF) + a * a * (mid + 1.0LF) + a * b * (mid - 1.0LF);
@@ -2566,7 +2568,7 @@ SkyRay traceRay(vec3 look) {
     o.kind = 1; o.dir = normalize(vec3(A, root, pr + 1e-3)); return o;
 #endif
     // ---- the polar motion (Polar::init)
-    bool eq0 = false, vort = false, noG = false;
+    bool eq0 = false, vort = false, sep = false, noG = false;
     float h = 1.0, up = 0.0, um = 0.0, sq = 1.0, pk = 1.0, pn = 0.0, pnc = 1.0, gscale = 1.0, ps0 = 0.0, pc0 = 1.0;
     if (eta > 0.0) {
         float ma2 = A < 0.0 ? (root - A) * 0.5 : 2.0 * a * a * eta / (A + root);
@@ -2580,11 +2582,13 @@ SkyRay traceRay(vec3 look) {
         vort = true;                                  //   theta stays, as at eta = 0 (0.99.0: 0 / 0 made the ray lost, a black pixel)
         h = cth >= 0.0 ? 1.0 : -1.0;
         float u2 = -2.0 * a * a * eta / (A + root);
-        um = u2 / (a * a); up = -eta / u2; sq = sqrt(u2); pk = up / um; pn = (up - um) / (1.0 - um); pnc = (1.0 - up) / (1.0 - um);
+        um = u2 / (a * a); up = -eta / u2; sq = sqrt(u2); pk = up / um; pn = (up - um) / (1.0 - um); pnc = lam * lam / (a * a * (1.0 - um) * (1.0 - um));
         float s2 = clamp((cth * cth - um) / (up - um), 0.0, 1.0);
         ps0 = -h * nu * sqrt(s2); pc0 = sqrt(1.0 - s2);
         noG = !(pnc > 0.0);
         gscale = 1.0 / ((1.0 - um) * sq);
+    } else if (eta == 0.0 && cth != 0.0 && A > 0.0) { // 0.101.4: off-equatorial eta = 0 separatrix (GLa Sec. III.C, sech motion; no elliptic integrals)
+        sep = true; h = cth >= 0.0 ? 1.0 : -1.0; sq = sqrt(A); noG = !(abs(lam) > 1e-18); eq0 = true;
     } else eq0 = true;
     float ph0 = asin(clamp(ps0, -1.0, 1.0));
     // ---- the radial roots (rootsOf) and the case (Radial::init)
@@ -2964,8 +2968,17 @@ SkyRay traceRay(vec3 look) {
     o.kind = 1; o.dir = normalize(vec3(F0 + PiFull + Kr, Pc.x + Pc.y + Pe.x + Pe.y + Gend, ps + rx[0] + rx[1] + rx[2] + rx[3] + 1.0)); return o;
 #endif
     // the crossings' u (and the first one not made, continued as spinRayClosed does), the end
-    float dmu = 0.0, mu = cth, G = 0.0;
-    if (eq0) { G = tau / (sth * sth); }
+    float dmu = 0.0, mu = cth, G = 0.0, x0 = 0.0, x1 = 0.0;
+    if (sep) {
+        float aa = abs(a), alam = abs(lam);
+        x0 = asinh(-h * sth * pth / (aa * cth * cth));
+        x1 = x0 + sq * tau;
+        float e1 = exp(-abs(x1)), s1 = 2.0 * e1 / (1.0 + e1 * e1);
+        float t0 = tanh(clamp(x0, -20.0, 20.0)), t1 = tanh(clamp(x1, -20.0, 20.0));
+        mu = h * (sq / aa) * s1;
+        dmu = -mu * sq * t1;
+        G = noG ? 0.0 : tau + (atan(sq * t1, alam) - atan(sq * t0, alam)) / alam;
+    } else if (eq0) { G = tau / (sth * sth); }
     else {
         float s = sin(ps), c = cos(ps), dn = sqrt(max(1.0 - (1.0 - pk) * s * s, 0.0));
         if (!vort) { mu = -nu * sqrt(up) * s; dmu = -nu * sqrt(up) * c * sq * dn; }
@@ -2982,7 +2995,8 @@ SkyRay traceRay(vec3 look) {
         float Ip = ipC[1] + sg * ipC[0], Im = imC[1] + sg * imC[0];   // (the camera's and the end's, sets 3 and 4)
         float Iphi = 2.0 * a / (rp - rm) * ((rp - a * lam * 0.5) * Ip - (rm - a * lam * 0.5) * Im);
         float npol = 0.0;
-        if (noG && !eq0) { float off = vort ? 0.0 : PI * 0.5; npol = floor((ps - off) / PI) - floor((ph0 - off) / PI); }
+        if (sep && noG) npol = (x0 < 0.0 && x1 > 0.0) ? 1.0 : 0.0;
+        else if (noG && !eq0) { float off = PI * 0.5; npol = floor((ps - off) / PI) - floor((ph0 - off) / PI); }
         float phi = -Iphi - lam * G + PI * npol;
         float sn = sqrt(1.0 - mu * mu);
         o.dir = vec3(sn * cos(phi), sn * sin(phi), mu);

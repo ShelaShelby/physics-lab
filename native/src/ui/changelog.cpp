@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.4", "Black Hole Lab: spinning light-path and spin-zero math fixes",
+     "Black Hole Lab: vortical light paths that pass over the spin axis of a spinning hole now turn their azimuth by 180 degrees at the pole rather than at the "
+     "equatorial turning point (fixed on both the processor and the graphics card, together with a rounding loss near the axis). Off-equatorial light paths on the "
+     "zero-Carter-constant separatrix now follow their true hyperbolic polar motion instead of freezing at the camera's latitude. At spin zero, the compute shader's "
+     "trapped-orbit bounds now use the finite Schwarzschild critical impact parameter instead of dividing zero by zero."},
     {"0.101.3", "Atom, Molecule and Data panel: physics and safety fixes",
      "Atom Lab: the aligned GRASP2018 Slice no longer draws the outer shell too faint against the round core, and a jump of a many-electron atom keeps the picture "
      "fitted to its own cloud (it read past the end of a list before). One electron in Fixed scale no longer clips a large level during a jump. A Dirac cloud's photon "

@@ -38,8 +38,8 @@ double dAny(double psi, double kc2) {
 
 // ---- the polar motion (GLa Sec. III; kerr_closed.h) ----
 struct Polar {
-    bool flat = false, vort = false, noG = false;   // noG: lambda = 0 (through the pole): G_phi is multiplied by lambda = 0 and Pi(1; ...) is not finite
-    double nu = 1, h = 1, up = 0, um = 0, sq = 0, kc2 = 1, n = 0, nc = 1, F0 = 0, ph0 = 0, K = 0, G0 = 0, gscale = 1, cth = 0;
+    bool flat = false, vort = false, sep = false, noG = false;   // noG: lambda = 0 (through the pole): G_phi is multiplied by lambda = 0 and Pi(1; ...) is not finite
+    double nu = 1, h = 1, up = 0, um = 0, sq = 0, kc2 = 1, n = 0, nc = 1, F0 = 0, ph0 = 0, K = 0, G0 = 0, gscale = 1, cth = 0, aa = 0, alam = 0, x0 = 0;
     bool init(double a, double lam, double eta, double th, double pth, double nuTh) {
         nu = nuTh;
         cth = std::cos(th);
@@ -78,7 +78,7 @@ struct Polar {
             sq = std::sqrt(u2);
             kc2 = up / um;                                                                // 1 - (1 - u+/u-)
             n = (up - um) / (1 - um);
-            nc = (1 - up) / (1 - um);
+            nc = lam * lam / (a * a * (1 - um) * (1 - um));                               // 1 - u+ = lambda^2 / (a^2 (1 - u-)), cancellation-free at lambda = 0
             const double s2 = std::clamp((cth * cth - um) / (up - um), 0.0, 1.0);
             const double s1 = std::sqrt(s2), c1 = std::sqrt(1 - s2);
             ph0 = -h * nu * std::asin(s1);
@@ -88,12 +88,34 @@ struct Polar {
             gscale = 1 / ((1 - um) * sq);
             return std::isfinite(F0) && std::isfinite(G0);
         }
-        flat = true;                                                                      // eta = 0: theta stays where it is (the plane, or a principal ray)
+        // 0.101.4: eta = 0 with cos(theta_c) != 0 and A = a^2 - lambda^2 > 0 (GLa Sec. III.C separatrix):
+        // (dmu/dtau)^2 = a^2 mu^2 (u0 - mu^2), u0 = A / a^2; exact solution mu(tau) = h sqrt(u0) sech(x0 + sq tau), sq = sqrt(A),
+        // with sinh(x0) = -h sin(theta_c) p_theta / (|a| cos^2(theta_c)). Approaches mu = 0 asymptotically (no equatorial crossing in finite Mino time).
+        if (cth != 0 && A > 0) {
+            sep = true;
+            h = cth >= 0 ? 1 : -1;
+            sq = std::sqrt(A);
+            aa = std::fabs(a);
+            alam = std::fabs(lam);
+            x0 = std::asinh(-h * std::sin(th) * pth / (aa * cth * cth));
+            noG = !(alam > 0);
+            return std::isfinite(x0);
+        }
+        flat = true;                                                                      // eta = 0 in the equatorial plane (cos theta_c = 0) or a = 0 radial ray
         return true;
     }
     // cos theta, d cos theta / ds and G_phi at Mino time tau
     void at(double tau, double sinTh0, double& mu, double& dmu, double& G) const {
         if (flat) { mu = cth; dmu = 0; G = tau / (sinTh0 * sinTh0); return; }
+        if (sep) {
+            const double x1 = x0 + sq * tau;
+            const double e1 = std::exp(-std::fabs(x1)), s1 = 2 * e1 / (1 + e1 * e1);
+            const double t0 = std::tanh(x0), t1 = std::tanh(x1);
+            mu = h * (sq / aa) * s1;
+            dmu = -mu * sq * t1;
+            G = noG ? 0 : tau + (std::atan2(sq * t1, alam) - std::atan2(sq * t0, alam)) / alam;
+            return;
+        }
         const double ps = jacobiAm(sq * tau + F0, kc2), s = std::sin(ps), c = std::cos(ps), dn = std::sqrt(1 - (1 - kc2) * s * s);
         if (!vort) {
             mu = -nu * std::sqrt(up) * s;
@@ -110,19 +132,22 @@ struct Polar {
     // the division by m = u+/u-). Type B: cos^2 theta = u- + (u+ - u-) sn^2(X) ((69)), G_t = u- tau + ((u+ - u-) / sq) (D(Upsilon_tau) - D(Upsilon_0)) ((68)).
     double Gt(double tau) const {
         if (flat) return cth * cth * tau;
+        if (sep) return (sq / (aa * aa)) * (std::tanh(x0 + sq * tau) - std::tanh(x0));
         const double ps = jacobiAm(sq * tau + F0, kc2), dd = dAny(ps, kc2) - dAny(ph0, kc2);
         return vort ? um * tau + (up - um) / sq * dd : up / sq * dd;
     }
     // lambda = 0 (noG): the ray passes through the axis, where the turning angle is the pole (u+ = 1); each passage turns phi by pi (the limit of lambda G_phi
-    // from either side: G_phi's jump over a passage is pi / |lambda| to leading order). The passages: Psi crossing pi/2 + j pi between its start and tau.
+    // from either side: G_phi's jump over a passage is pi / |lambda| to leading order). For both ordinary and vortical rays, |mu| = 1 occurs at sin^2(ps) = 1,
+    // i.e. ps = pi/2 + j pi (0.101.4: vortical used offset 0, the equatorial turning point, instead of pi/2). On the separatrix, |mu| = sech(x) = 1 at x = 0.
     int poles(double tau) const {
         if (!noG || flat) return 0;
-        const double ps = jacobiAm(sq * tau + F0, kc2), off = vort ? 0 : kPi / 2;
-        return static_cast<int>(std::floor((ps - off) / kPi) - std::floor((ph0 - off) / kPi));
+        if (sep) return (x0 < 0 && x0 + sq * tau > 0) ? 1 : 0;
+        const double ps = jacobiAm(sq * tau + F0, kc2);
+        return static_cast<int>(std::floor((ps - kPi / 2) / kPi) - std::floor((ph0 - kPi / 2) / kPi));
     }
     // the Mino times of the first crossings of the equator before tauMax (type A only)
     int crossings(double tauMax, int maxN, double* taus) const {
-        if (flat || vort) return 0;
+        if (flat || vort || sep) return 0;
         int found = 0;
         for (int j = F0 < 0 ? 0 : 1, it = 0; found < maxN && it < 64; j++, it++) {
             const double t = (2 * j * K - F0) / sq;
@@ -501,7 +526,7 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
     // 0.57.2: phi and t only when asked (timed): 0.56.4 took them at every crossing of every ray, five times the cost of the rest (REPORT 0.57.2)
     CamInts ci{};
     if (timed && nc > 0) ci = camInts(rad, Fc, nuR);
-    const bool typeA = !pol.flat && !pol.vort;
+    const bool typeA = !pol.flat && !pol.vort && !pol.sep;
     out.cn = typeA ? std::sqrt(pol.up) : 0;
     struct Rc { const Radial* rad; double Fc, nu; } rcx{&rad, Fc, nuR};
     const auto rAt = [](double t, const void* c) { const Rc& q = *static_cast<const Rc*>(c); return q.rad->rOf(t, q.Fc, q.nu); };

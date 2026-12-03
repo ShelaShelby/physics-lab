@@ -339,6 +339,25 @@ static void vkBlackHole(render::VkCards& cards, bool f64) {
                 std::printf("Vulkan light paths against the processor: %s; math %.1e, edges %d (%.1e), rays %d: dir %.1e b %.1e u %.1e, ends differ %d (%s)\n", c.ok ? "passed" : "FAILED",
                             c.math, c.edges, c.edge, c.rays, c.dir, c.b, c.u, c.endsDiffer, c.why.empty() ? "-" : c.why.c_str());
                 check("Vulkan light paths: the start-up check against the processor passes (spin_card.h's limits)", c.ok);
+                // 0.101.4 Bug #15: cardParams(a = 0) must have all finite entries with B1 = -sqrt(27), B2 = +sqrt(27), and cardEdges at a = 0 must match Schwarzschild
+                {
+                    bool allFin = true;
+                    double bErr = 0;
+                    const double bCrit = std::sqrt(27.0);
+                    for (const double rC : {6.0, 10.0, 20.0})
+                        for (const double thC : {0.5, 1.2, 3.14159265358979323846 / 2}) {
+                            const std::vector<double> par = blackhole::cardParams(0.0, rC, thC);
+                            for (double v : par) if (!std::isfinite(v)) allFin = false;
+                            if (par.size() >= 18) bErr = std::max({bErr, std::fabs(par[16] + bCrit), std::fabs(par[17] - bCrit)});
+                        }
+                    check("0.101.4 Bug #15: cardParams(0, rC, thC) finite and B1, B2 = +-sqrt(27)", allFin && bErr < 1e-12);
+                    std::vector<double> ed;
+                    blackhole::cardEdges(*K, 0.0, 10.0, 1.2, {0.3, 1.7, 3.1}, ed);
+                    const double refEdge = std::asin(bCrit * std::sqrt(1.0 - 2.0 / 10.0) / 10.0);
+                    double eErr = 0;
+                    for (double v : ed) eErr = std::max(eErr, std::isfinite(v) ? std::fabs(v - refEdge) : 1.0);
+                    check("0.101.4 Bug #15: Vulkan cardEdges at spin 0 matches Schwarzschild shadow edge", ed.size() == 3 && eErr < 1e-12);
+                }
             }
             delete K;
         }

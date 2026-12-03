@@ -5185,6 +5185,152 @@ static void testEquationsPaper0101() {
           "0.101.0: BlackHoleView::Key includes moving-gas fields (fixes spin-0 toggle bug)");
 }
 
+// 0.101.4: Kerr geodesic and spin-0 math bugs:
+//   Bug #13: vortical (eta < 0) meridian (lambda = 0) rays: Polar::poles used offset 0 (equatorial turning point) instead of pi/2 (pole, sin^2 Upsilon = 1),
+//            causing a spurious pi azimuth flip on equatorial bounce and missing the real pi flip when crossing the spin axis.
+//   Bug #14: off-equatorial eta = 0 separatrix (cos theta_c != 0, a > 0): Polar::init set flat = true (freezing theta at theta_c) instead of hyperbolic sech motion.
+//   Bug #15: spin a = 0 in trappedB / fromHorizon / cardParams: 0 / 0 = NaN at r1 = r2 = 3.
+static void testKerrFixes01014() {
+    const auto angDiff = [](const Vec3& u, const Vec3& v) { return std::atan2(length(cross(u, v)), dot(u, v)); };
+    // RK4 reference on mino.h equations for (u, du/ds, mu, dmu/ds, phi, t) from an explicit state (rc, th, camPhi, b, q, pr, pth)
+    const auto rk4Mino = [](double a, double rc, double th, double camPhi, double b, double q, double pr, double pth, double tau, double* y, int n) {
+        const double u0 = 1 / rc, D = rc * rc - 2 * rc + a * a;
+        y[0] = u0; y[1] = u0 * u0 * D * pr; y[2] = std::cos(th); y[3] = std::sin(th) * pth; y[4] = camPhi; y[5] = 0;
+        const auto f = [&](const double* s, double* d) {
+            minoRhs(a, b, q, s, d);
+            const double r = 1 / s[0], m2 = s[2] * s[2], Dl = r * r - 2 * r + a * a, P = r * r + a * a - a * b;
+            d[5] = (r * r + a * a) * P / Dl + a * (b - a * (1 - m2));
+        };
+        const double hs = tau / n;
+        for (int i = 0; i < n; i++) {
+            double k1[6], k2[6], k3[6], k4[6], t[6];
+            f(y, k1);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k1[j];
+            f(t, k2);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k2[j];
+            f(t, k3);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + hs * k3[j];
+            f(t, k4);
+            for (int j = 0; j < 6; j++) y[j] += hs / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]);
+        }
+    };
+
+    // Bug #13: meridian vortical rays (lambda = 0, eta < 0) from an off-equatorial camera at spin a > 0
+    {
+        TraceOptions opt;
+        opt.rtol = 1e-11;
+        opt.atol = 1e-12;
+        opt.maxCross = 0;
+        int bounceN = 0, poleN = 0;
+        double worstBounce = 0, worstPole = 0;
+        for (const double a : {0.9, 0.99}) {
+            const KerrBL ch(a);
+            // Case A: bounces at the equatorial turning point (pth < 0, northern hemisphere, chi = 0 => lambda = 0) without crossing the pole.
+            // Outward ray (psi near pi) with small |pth| so eta = pth^2 - a^2 cos^2(th) < 0; starts close to equatorial turning point so ps crosses 0 without reaching pi/2.
+            const Camera camB{1.8, 0.35, 0.0};
+            for (const double dpsi : {0.02, 0.04, 0.06}) {
+                const Vec3 look = lookAt(kPi - dpsi, 0.0);
+                const ClosedEnd c = traceClosed(a, camB, look, 0);
+                if (c.kind == RayEnd::Sky && c.vortical && std::fabs(c.b) < 1e-14) {
+                    const RayEnd m = trace(ch, camB, look, opt);
+                    if (m.kind == RayEnd::Sky) {
+                        bounceN++;
+                        worstBounce = std::max(worstBounce, angDiff(c.dir, m.dir));
+                    }
+                }
+            }
+            // Case B: crosses the spin axis (pth > 0, northern hemisphere, chi = pi => lambda = 0); compare against KerrBL trace at chi = pi +- 1e-4
+            const Camera camP{2.0, 0.12, 0.0};
+            for (const double dpsi : {0.03, 0.05, 0.07}) {
+                const double psi = kPi - dpsi;
+                const Vec3 look{-std::cos(psi), -std::sin(psi), 0.0};
+                const ClosedEnd c = traceClosed(a, camP, look, 0);
+                if (c.kind == RayEnd::Sky && c.vortical && std::fabs(c.b) < 1e-14) {
+                    const RayEnd mp = trace(ch, camP, lookAt(psi, kPi + 1e-4), opt);
+                    const RayEnd mm = trace(ch, camP, lookAt(psi, kPi - 1e-4), opt);
+                    if (mp.kind == RayEnd::Sky && mm.kind == RayEnd::Sky) {
+                        const Vec3 sum = mp.dir + mm.dir;
+                        const Vec3 mid = sum * (1.0 / length(sum));
+                        poleN++;
+                        worstPole = std::max(worstPole, angDiff(c.dir, mid));
+                    }
+                }
+            }
+        }
+        check(bounceN >= 2 && worstBounce < 1e-5, "0.101.4 Bug #13: meridian vortical rays bouncing at equatorial turning point match KerrBL (" +
+              std::to_string(bounceN) + " rays, worst " + f(worstBounce) + " rad)");
+        check(poleN >= 2 && worstPole < 2e-3, "0.101.4 Bug #13: meridian vortical rays crossing spin axis match KerrBL limit (" +
+              std::to_string(poleN) + " rays, worst " + f(worstPole) + " rad)");
+    }
+
+    // Bug #14: off-equatorial eta = 0 separatrix rays (cos theta_c != 0, a > 0)
+    {
+        int sepN = 0, sepBad = 0;
+        double worstSep = 0;
+        for (const double a : {0.9, 0.99}) {
+            const double rc = 2.5, th = 0.4, cth = std::cos(th), sth = std::sin(th);
+            const double D = rc * rc - 2 * rc + a * a;
+            // Test four separatrix regimes with exact eta = 0 (all taus < tau_inf ~ 0.42; kind 3 crosses the north pole around tau ~ 0.18):
+            //   0: lam != 0, moving toward equator (pth < 0)
+            //   1: lam != 0, moving toward apex and bouncing (pth > 0)
+            //   2: lam != 0, starting right at apex (pth = 0, lam = a sin th)
+            //   3: lam = 0, moving toward north pole and crossing it (pth > 0)
+            for (int kind = 0; kind < 4; kind++) {
+                const double lam = kind == 3 ? 0.0 : (kind == 2 ? a * sth : 0.4 * a * sth);
+                const double pth2 = std::max(cth * cth * (a * a - lam * lam / (sth * sth)), 0.0);
+                const double pth = kind == 2 ? 0.0 : (kind == 0 ? -std::sqrt(pth2) : std::sqrt(pth2));
+                const double Rval = radialR(a, lam, 0.0, rc);
+                const double pr = -std::sqrt(Rval) / D;   // outward into the past (nuR = +1)
+                const double nuR = pr > 0 ? -1.0 : 1.0, nuTh = pth > 0 ? -1.0 : 1.0;
+                for (const double tau : {0.05, 0.15, 0.30}) {
+                    ClosedState st;
+                    const bool ok = closedStateOf(a, rc, th, 0.0, lam, 0.0, pth, nuR, nuTh, tau, st) && std::isfinite(st.r + st.mu + st.phi + st.t);
+                    double y[6];
+                    if (kind == 3) {
+                        // For lam = 0 crossing the pole, compare Cartesian direction against lam = +1e-5 neighbor integrated by RK4
+                        const double lamN = 1e-5;
+                        const double pthN = std::sqrt(std::max(cth * cth * (a * a - lamN * lamN / (sth * sth)), 0.0));
+                        const double prN = -std::sqrt(radialR(a, lamN, 0.0, rc)) / D;
+                        rk4Mino(a, rc, th, 0.0, lamN, 0.0, prN, pthN, tau, y, 40000);
+                        const Vec3 dC{std::sqrt(std::max(1 - st.mu * st.mu, 0.0)) * std::cos(st.phi), std::sqrt(std::max(1 - st.mu * st.mu, 0.0)) * std::sin(st.phi), st.mu};
+                        const Vec3 dR{std::sqrt(std::max(1 - y[2] * y[2], 0.0)) * std::cos(y[4]), std::sqrt(std::max(1 - y[2] * y[2], 0.0)) * std::sin(y[4]), y[2]};
+                        const double err = ok ? std::max({std::fabs(st.r * y[0] - 1), angDiff(dC, dR), std::fabs(st.t - y[5]) / std::max(1.0, y[5])}) : 1e9;
+                        sepN++;
+                        worstSep = std::max(worstSep, err);
+                        if (!(err < 1e-3)) sepBad++;
+                    } else {
+                        rk4Mino(a, rc, th, 0.0, lam, 0.0, pr, pth, tau, y, 20000);
+                        const double err = ok ? std::max({std::fabs(st.r * y[0] - 1), std::fabs(st.mu - y[2]),
+                                                          std::fabs(std::remainder(st.phi - y[4], 2 * kPi)), std::fabs(st.t - y[5]) / std::max(1.0, y[5])}) : 1e9;
+                        sepN++;
+                        worstSep = std::max(worstSep, err);
+                        if (!(err < 1e-6)) sepBad++;
+                    }
+                }
+            }
+        }
+        check(sepN == 24 && sepBad == 0, "0.101.4 Bug #14: off-equatorial eta = 0 separatrix matches mino.h RK4 (" +
+              std::to_string(sepN) + " states, " + std::to_string(sepBad) + " bad, worst " + f(worstSep) + ")");
+        // Equatorial plane eta = 0 (cos theta_c = 0, p_theta = 0) must still stay in the equatorial plane
+        ClosedState eq;
+        const double rc = 10.0, lam = 4.0, D = rc * rc - 2 * rc + 0.81, pr = -std::sqrt(radialR(0.9, lam, 0.0, rc)) / D;
+        const bool okEq = closedStateOf(0.9, rc, kPi / 2, 0.0, lam, 0.0, 0.0, pr > 0 ? -1.0 : 1.0, 1.0, 0.1, eq);
+        check(okEq && std::fabs(eq.mu) < 1e-14, "0.101.4 Bug #14: equatorial eta = 0 ray stays in equatorial plane (mu = " + f(eq.mu) + ")");
+    }
+
+    // Bug #15: spin a = 0 safety in trappedB and fromHorizon / shadowEdge
+    {
+        const double tb = trappedB(0.0, 3.0);
+        check(std::isfinite(tb), "0.101.4 Bug #15: trappedB(0, 3) is finite (" + f(tb) + ")");
+        const double rc = 10.0;
+        const Camera cam{rc, 1.2, 0.0};
+        const double refEdge = std::asin(std::sqrt(27.0) * std::sqrt(1.0 - 2.0 / rc) / rc);
+        const double gotEdge = shadowEdge(0.0, cam, 0.5);
+        check(std::isfinite(gotEdge) && std::fabs(gotEdge - refEdge) < 1e-12,
+              "0.101.4 Bug #15: shadowEdge(0, 10 M) matches Schwarzschild asin(sqrt(27) sqrt(1 - 2/r) / r) (got " + f(gotEdge) + ", ref " + f(refEdge) + ")");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5194,6 +5340,7 @@ int main() {
         if (!std::strcmp(only, "lookfilm")) { testLooks(); testLookFilmLoad(); }   // 0.100.2
         if (!std::strcmp(only, "fix0982")) testKerrFixes0982();
         if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
+        if (!std::strcmp(only, "fix01014")) testKerrFixes01014();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
@@ -5270,6 +5417,7 @@ int main() {
     testClosedTime();
     testKerrFixes0982();
     testKerrFixes0991();
+    testKerrFixes01014();
     testTimedOnRequest();
     testAllLight();
     testTone();

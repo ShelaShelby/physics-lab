@@ -16,7 +16,7 @@ constexpr double kPi = 3.14159265358979323846;
 // trapped orbits, J15 (A.5), (A.6)
 double trappedRadius1(double a) { return 2 * (1 + std::cos(2.0 / 3.0 * std::acos(-a))); }
 double trappedRadius2(double a) { return 2 * (1 + std::cos(2.0 / 3.0 * std::acos(a))); }
-double trappedB(double a, double r) { return -(r * r * (r - 3) + a * a * (r + 1)) / (a * (r - 1)); }
+double trappedB(double a, double r) { return a == 0 || r == 1 ? 0.0 : -(r * r * (r - 3) + a * a * (r + 1)) / (a * (r - 1)); }
 double trappedQ(double a, double r) { const double d = r - 3; return -r * r * r * (r * d * d - 4 * a * a) / (a * a * (r - 1) * (r - 1)); }
 double trappedRadiusOfB(double a, double b) {
     // b_o falls from b2 at r1 to b1 at r2; F(r) = r^2 (r - 3) + a^2 (r + 1) + a b (r - 1) is zero where b_o(r) = b (from (A.5)) and rises with r there
@@ -50,9 +50,13 @@ int depressedCubic(double p, double c, double t[3]) {
     return 3;
 }
 bool fromHorizonPos(double a, double rc, double b, double q, double pr) {
-    const double r1 = trappedRadius1(a), r2 = trappedRadius2(a);
-    const double b1 = trappedB(a, r2), b2 = trappedB(a, r1);
-    if (b1 < b && b < b2 && q < trappedQ(a, trappedRadiusOfB(a, b))) return pr > 0;   // (v)(a), (b): no turning point
+    if (a == 0) {
+        if (b * b + q < 27.0) return pr > 0;                               // 0.101.4: Schwarzschild critical impact parameter sqrt(27)
+    } else {
+        const double r1 = trappedRadius1(a), r2 = trappedRadius2(a);
+        const double b1 = trappedB(a, r2), b2 = trappedB(a, r1);
+        if (b1 < b && b < b2 && q < trappedQ(a, trappedRadiusOfB(a, b))) return pr > 0;   // (v)(a), (b): no turning point
+    }
     // (c): R'(r) = 4 r^3 + 2 (a^2 - b^2 - q) r + 2 ((b - a)^2 + q) = 0  <=>  r^3 + p r + c = 0
     const double K = (b - a) * (b - a) + q, p = (a * a - b * b - q) / 2, c = K / 2;
     double t[3];
