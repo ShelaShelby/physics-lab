@@ -169,10 +169,8 @@ int main(int argc, char** argv) {
     double L[3] = {f[4], -f[5], f[6]};
     const double ll = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
     for (double& c : L) c /= ll;
-    // 0.96.0: Jupiter's and Saturn's laws, from the same L the shader gets (Renderer2D::planet: giantLight of the PLPLANET light, given as floats to the shader)
-    const double lLen = std::sqrt(f[4] * f[4] + f[5] * f[5] + f[6] * f[6]);
-    const double pn = std::sqrt(persp[0] * persp[0] + persp[1] * persp[1] + 1);   // 0.99.3: the phase at the middle's line of sight (Renderer2D::planet)
-    const double cph = lLen > 0 ? (-persp[0] * f[4] + persp[1] * f[5] + f[6]) / (lLen * pn) : 1.0;
+    // 0.96.0 / 0.99.3 / 0.101.5: Jupiter's and Saturn's laws at the planet's line of sight (Renderer2D::planet)
+    const double cph = render::giantCosPhase(f[4], f[5], f[6], persp[0], persp[1]);
     const render::GiantLight giant = (map == render::Map::Jupiter || map == render::Map::Saturn) ? render::giantLight(map == render::Map::Jupiter ? 1 : 2, cph) : render::GiantLight{};
     render::GiantLight giantF = giant;
     for (double& p : giantF.p) p = static_cast<float>(p);

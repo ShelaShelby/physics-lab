@@ -304,7 +304,17 @@ static void testEllipse() {
     check("ellipse: under 70 km between neighbouring minutes 800 to 3100 (the Moon moves about 61 km a minute)", jump < 70);
 }
 
+static void testElpExtremeEpoch01015() {
+    // 0.101.5 Bug #12: at very large |T| (e.g. T = +-5000 centuries), 1 - pw^2 - qw^2 < 0 in ELP's precession transform; sqrt must clamp to 0 so it never returns NaN.
+    for (double T : {-5000.0, -200.0, 200.0, 5000.0}) {
+        const Vec3 p = moonGeocentricElp(2451545.0 + 36525.0 * T);
+        check("0.101.5 Bug #12: moonGeocentricElp is finite at T = " + std::to_string(T) + " centuries",
+              std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
+    }
+}
+
 int main() {
+    testElpExtremeEpoch01015();
     testData();
     testPortMatchesPython();
     testPositionError();

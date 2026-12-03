@@ -1946,7 +1946,113 @@ static void testRingsSunBelts0992() {
           sunExposureReadout().find("Sun's surface") != std::string::npos, "belts 0.99.2: the exposure caption names the markers and the Sun's exposure");
 }
 
+// 0.101.5: tests written before the fixes for Bugs #8 (moon fits), #9 (Phobos precession signs), #11 (giant off-axis 3D pinhole phase), #23 (Earth air non-negative transmission).
+static void testFix01015() {
+    // Bug #8: precessing-ellipse fits for Phobos, Io, Europa, Enceladus against the 90 independent Horizons dates (moon_sats_table.inc) and physical precession signs/eccentricities
+    {
+        static const double kRef[][5] =
+#include "reference/moon_sats_table.inc"
+        ;
+        const struct { int idx; const char* name; double maxKm; double minE; int wdotSign; int odotSign; } cases[4] = {
+            {0, "Phobos", 50.0, 0.013, +1, -1},
+            {2, "Io", 500.0, 0.003, -1, -1},
+            {3, "Europa", 2500.0, 0.008, -1, -1},
+            {6, "Enceladus", 2500.0, 0.004, +1, 0},
+        };
+        const double D = 3.14159265358979323846 / 180, obl = 84381.448 / 3600 * D;
+        for (const auto& c : cases) {
+            double worst = 0;
+            for (const auto& r : kRef) {
+                if (static_cast<int>(r[0]) != c.idx) continue;
+                Vec3 p, v;
+                if (satState(c.name, r[1], p, v)) worst = std::max(worst, length(p - Vec3{r[2], r[3], r[4]}));
+            }
+            check(worst < c.maxKm, std::string("0.101.5 Bug #8 ") + c.name + ": worst error vs Horizons " + std::to_string(worst) + " km < " + std::to_string(c.maxKm) + " km");
+            Vec3 P0, Q0, P1, Q1; double a0 = 0, e0 = 0, a1 = 0, e1 = 0;
+            satEllipse(c.name, 2451545.0, P0, Q0, a0, e0);
+            satEllipse(c.name, 2451545.0 + 30.0, P1, Q1, a1, e1);
+            check(e0 >= c.minE, std::string("0.101.5 Bug #8 ") + c.name + ": fitted eccentricity " + std::to_string(e0) + " >= " + std::to_string(c.minE));
+            double ra = 0, dec = 0;
+            satMeanPole(c.name, ra, dec);
+            const Vec3 Peq{std::cos(dec * D) * std::cos(ra * D), std::cos(dec * D) * std::sin(ra * D), std::sin(dec * D)};
+            const Vec3 Pole{Peq.x, std::cos(obl) * Peq.y + std::sin(obl) * Peq.z, -std::sin(obl) * Peq.y + std::cos(obl) * Peq.z};
+            const double wSign = dot(cross(P0, P1), Pole);   // > 0: prograde periapsis advance over 30 days
+            check(c.wdotSign * wSign > 0, std::string("0.101.5 Bug #8 ") + c.name + ": periapsis precession sign matches physics");
+            if (c.odotSign != 0) {
+                const Vec3 h0 = cross(P0, Q0), h1 = cross(P1, Q1);
+                const Vec3 n0 = cross(Pole, h0), n1 = cross(Pole, h1);
+                const double oSign = dot(cross(n0, n1), Pole);   // < 0: retrograde nodal regression over 30 days
+                check(c.odotSign * oSign > 0, std::string("0.101.5 Bug #8 ") + c.name + ": node precession sign matches physics");
+            }
+        }
+    }
+    // Bug #9: Phobos mean elements outside 1800-2100 have prograde apsis advance (+1) and retrograde nodal regression (-1) per secular J2 dynamics
+    {
+        const SatTableRow* r = satTableRow("Phobos");
+        check(r && r->apsisSign == 1 && r->nodeSign == -1, "0.101.5 Bug #9 Phobos: secular J2 signs (apsisSign = +1, nodeSign = -1)");
+        const double D = 3.14159265358979323846 / 180, obl = 84381.448 / 3600 * D;
+        double ra = 0, dec = 0; satMeanPole("Phobos", ra, dec);
+        const Vec3 Peq{std::cos(dec * D) * std::cos(ra * D), std::cos(dec * D) * std::sin(ra * D), std::sin(dec * D)};
+        const Vec3 Pole{Peq.x, std::cos(obl) * Peq.y + std::sin(obl) * Peq.z, -std::sin(obl) * Peq.y + std::cos(obl) * Peq.z};
+        Vec3 P0, Q0, P1, Q1; double a0 = 0, e0 = 0, a1 = 0, e1 = 0;
+        satEllipse("Phobos", kSatLastJD + 10.0, P0, Q0, a0, e0);
+        satEllipse("Phobos", kSatLastJD + 40.0, P1, Q1, a1, e1);
+        const double wSign = dot(cross(P0, P1), Pole);
+        const Vec3 n0 = cross(Pole, cross(P0, Q0)), n1 = cross(Pole, cross(P1, Q1));
+        const double oSign = dot(cross(n0, n1), Pole);
+        check(wSign > 0 && oSign < 0, "0.101.5 Bug #9 Phobos outside 1800-2100: prograde periapsis advance and retrograde nodal regression");
+        // sidereal mean-longitude rate: kind 'S' (2 pi / 0.3187 = 19.7150 rad/d) is within 0.07 % of Horizons (19.7021), better than 'A' with +1/-1 (19.7232)
+        const double twoPi = 2 * 3.14159265358979323846, yr = 365.25;
+        const double wd = r->apsisSign * twoPi / (satTableNumber(r->Pw) * yr), Od = r->nodeSign * twoPi / (satTableNumber(r->Pn) * yr);
+        const double Ldot = twoPi / satTableNumber(r->P) + (r->kind == 'A' ? wd + Od : 0.0);
+        const double relRate = std::fabs(Ldot - satFitMeanMotion("Phobos")) / satFitMeanMotion("Phobos");
+        check(relRate < 1e-3, "0.101.5 Bug #9 Phobos: mean-longitude rate within 0.1 % of Horizons (" + std::to_string(100 * relRate) + " %)");
+    }
+    // Bug #23 (air): airTransmit(c, m) >= 0 at large air mass (grazing near limb/terminator) and bright ground never yields less light than black sea
+    {
+        const double k = render::kEarthAirK, mMax = 2 * render::airMass(0, k);
+        for (int c = 0; c < 3; c++)
+            for (double m : {20.0, 40.0, 60.0, mMax, 200.0})
+                check(render::airTransmit(c, m) >= 0.0, "0.101.5 Bug #23 airTransmit >= 0 (ch " + std::to_string(c) + ", m " + std::to_string(m) + ": " + std::to_string(render::airTransmit(c, m)) + ")");
+        for (int c = 0; c < 3; c++)
+            for (double mu0 : {0.02, 0.05, 0.1})
+                for (double mu : {0.02, 0.05, 0.1}) {
+                    const double dark = render::earthAirLight(c, 0.0, mu0, mu, 0.0);
+                    const double bright = render::earthAirLight(c, 1.0, mu0, mu, 0.0);
+                    check(bright >= dark && dark >= 0.0, "0.101.5 Bug #23 earthAirLight bright >= dark >= 0 (ch " + std::to_string(c) + ", mu0 " + std::to_string(mu0) + ", mu " + std::to_string(mu) + ")");
+                }
+        double tab[3 * render::kAirTableN];
+        for (int i = 0; i < render::kAirTableN; i++) for (int c = 0; c < 3; c++) tab[3 * i + c] = render::airTransmit(c, render::airTableM(i));
+        for (double m = 2.0; m <= mMax; m *= 1.05)
+            for (int c = 0; c < 3; c++)
+                check(render::airTableLookup(tab, c, m) >= 0.0, "0.101.5 Bug #23 airTableLookup >= 0");
+    }
+    // Bug #11: Jupiter & Saturn off-center 3D pinhole phase angle uses true line of sight dot(L, vh), not fixed optical axis L.z
+    {
+        // Planet off-axis in 3D pinhole camera: pa = X/Z = 0.5, pb = Y/Z = -0.3 -> vh = (-0.5, 0.3, 1) / sqrt(1.34)
+        // Sun direction in Renderer2D::planet convention (lx right, ly down, lz towards viewer): L_screen = (lx, -ly, lz)
+        // Here lz = -0.3 (axis phase ~107 deg) while off-axis dot(L, vh) ~ -0.71 (true phase ~135 deg), where both Jupiter P and Saturn A change steeply
+        const double pa = 0.5, pb = -0.3;
+        const double lx = 0.9, ly = 0.2, lz = -std::sqrt(1.0 - 0.81 - 0.04);
+        const double vh[3] = {-pa, -pb, 1.0};
+        const double vn = std::sqrt(vh[0] * vh[0] + vh[1] * vh[1] + vh[2] * vh[2]);
+        const double L[3] = {lx, -ly, lz};
+        const double exactCos = (L[0] * vh[0] + L[1] * vh[1] + L[2] * vh[2]) / vn;
+        const double gotCos = render::giantCosPhase(lx, ly, lz, pa, pb);
+        near(gotCos, exactCos, 1.0, 1e-12, "0.101.5 Bug #11 giantCosPhase matches exact geometric dot(L, vh) off-axis");
+        const double exactAlpha = std::acos(exactCos) * 180 / render::kGiantPi;
+        const double axisAlpha = std::acos(lz) * 180 / render::kGiantPi;
+        check(std::fabs(exactAlpha - axisAlpha) > 20.0, "0.101.5 Bug #11 off-axis phase differs from L.z by > 20 deg (" + std::to_string(std::fabs(exactAlpha - axisAlpha)) + ")");
+        const render::GiantLight jExact = render::giantLight(1, gotCos), jAxis = render::giantLight(1, lz);
+        const render::GiantLight sExact = render::giantLight(2, gotCos), sAxis = render::giantLight(2, lz);
+        check(std::fabs(jExact.p[0] - jAxis.p[0]) > 0.05 && std::fabs(sExact.p[0] - sAxis.p[0]) > 0.1,
+              "0.101.5 Bug #11 off-axis Jupiter P and Saturn A differ clearly from fixed-axis L.z");
+        near(render::giantCosPhase(lx, ly, lz, 0.0, 0.0), lz, 1.0, 1e-12, "0.101.5 Bug #11 orthographic 2D (pa=pb=0) keeps L.z");
+    }
+}
+
 int main() {
+    testFix01015();
     testPerspective0993();
     testRingsSunBelts0992();
     testGiantPhotometry();

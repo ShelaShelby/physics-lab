@@ -91,13 +91,16 @@ void CometGrains::update(const CometData& c, double jdTDB) {
             R.r0 = st.pos * (1 / units::kAU);
             R.v0 = st.vel * (units::kDay / units::kAU);
             R.on = length(R.r0) <= kSwitchOnAU;
+            const double R0 = length(R.r0), v2 = dot(R.v0, R.v0);
             for (int i = 0; i < kBetas; i++) {
                 const std::size_t g = std::size_t(row) * kBetas + std::size_t(i);
                 float* e = &el_[g * kStride];
+                const double gmu = (1 - betaOf(i)) * mu;
                 e[0] = static_cast<float>(R.r0.x); e[1] = static_cast<float>(R.r0.y); e[2] = static_cast<float>(R.r0.z);
                 e[3] = static_cast<float>(R.v0.x); e[4] = static_cast<float>(R.v0.y); e[5] = static_cast<float>(R.v0.z);
-                e[6] = R.on ? static_cast<float>((1 - betaOf(i)) * mu) : -1.f;
-                e[7] = 0.f;
+                e[6] = R.on ? static_cast<float>(gmu) : -1.f;
+                // 0.101.5: alpha = 2/R0 - v0^2/mu computed in double on CPU so kGrainsCS avoids float32 cancellation near alpha = 0
+                e[7] = (R.on && gmu > 0) ? static_cast<float>(2.0 / R0 - v2 / gmu) : 0.f;
                 t0_[g] = double(k) * step;
             }
             const int a = row * kBetas, b = a + kBetas;       // (rows next to each other join one range)

@@ -259,10 +259,12 @@ def balls(binary, work, tool, cases):
             check(abs(float(f[26]) - 1) < 1e-5, f"{tag}: the followed body's sunlight factor is 1 (the exposure is set for it): {f[26]}")
         if tag.startswith("eclipse_"):
             check(int(f[21]) > 0, f"{tag}: the Moon is among the bodies that can eclipse the Sun there ({f[21]})")
-        if sel in ("Jupiter", "Saturn"):   # (0.96.0: the phase angle the giant's law was drawn at, acos(L.z))
+        if sel in ("Jupiter", "Saturn"):   # (0.96.0 / 0.101.5: the phase angle the giant's law was drawn at, acos(dot(L, vh)))
             import math
             l = [float(f[4]), float(f[5]), float(f[6])]
-            print(f"planets {tag}: phase angle {math.degrees(math.acos(l[2] / math.sqrt(sum(x * x for x in l)))):.1f} deg")
+            pa, pb = float(f[28]), float(f[29])
+            cph = (-pa * l[0] + pb * l[1] + l[2]) / (math.sqrt(sum(x * x for x in l)) * math.sqrt(pa * pa + pb * pb + 1.0))
+            print(f"planets {tag}: phase angle {math.degrees(math.acos(max(-1.0, min(1.0, cph)))):.1f} deg")
         if clip:
             os.environ["PL_PICTURE_CLIP"] = clip
         compare_cpu(tool, work, r, tag, f)

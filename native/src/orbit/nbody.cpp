@@ -235,6 +235,11 @@ void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, boo
 static const double kAccurateGM[kNBodyMax] = {kRealGM[0], kRealGM[1], kRealGM[2], kRealGM[3], kRealGM[4], kRealGM[5], kRealGM[6], kRealGM[7], kRealGM[8], kRealGMPluto, 0, 0, 0, 0};
 static_assert(kNBodyMax == kNBodies + 1 + 4, "the GM list above has four test particles");
 
+// 0.101.5: use the same bounded Moon model outside 1800-2100 (moonGeocentricEllipse) as SolarSystem::updateMoon so the gravitating Moon matches the drawn Moon and never diverges.
+static Vec3 moonSplitPos(double jdTDB) {
+    return (jdTDB >= kMoonElpFirstJD && jdTDB <= kMoonElpLastJD) ? moonGeocentricElp(jdTDB, kMoonSplitTerms) : moonGeocentricEllipse(jdTDB);
+}
+
 // 0.36 stage 4: the accelerations of a state at JD (TDB), exactly as the accurate step works them out (for the interpolation of NBodyClock::stateAt)
 static void stateAccel(const NBodyState& s, bool gr, double jdTDB, Vec3* a) {
     Vec3 x[kNBodyMax], v[kNBodyMax];
@@ -243,17 +248,17 @@ static void stateAccel(const NBodyState& s, bool gr, double jdTDB, Vec3* a) {
     for (int i = 0; i < kNBodyTest && s.dwarfs; i++) { x[kNBodies + 1 + i] = s.dx[i]; v[kNBodies + 1 + i] = s.dv[i]; }
     const int n = !s.pluto ? kNBodies : s.dwarfs ? kNBodyMax : kNBodies + 1;
     for (int i = 0; i < kNBodyMax; i++) a[i] = Vec3{};
-    accurateAccel(n, s.pluto ? kAccurateGM : kRealGM, x, v, a, gr, 3, moonGeocentricElp(jdTDB, kMoonSplitTerms));
+    accurateAccel(n, s.pluto ? kAccurateGM : kRealGM, x, v, a, gr, 3, moonSplitPos(jdTDB));
 }
 
 void nbodyStepAccurate(NBodyState& s, double h, bool gr, double jdTDB) {
-    // the Moon at the start, the middle and the end of the step, from the largest terms of ELP2000-82B; the last few are kept (a step's end is the next one's start)
+    // the Moon at the start, the middle and the end of the step, from the largest terms of ELP2000-82B (1800-2100) or its fitted ellipse outside; the last few are kept (a step's end is the next one's start)
     struct Cached { double jd; Vec3 m; };
     static thread_local Cached cache[6] = {{-1e300, {}}, {-1e300, {}}, {-1e300, {}}, {-1e300, {}}, {-1e300, {}}, {-1e300, {}}};
     static thread_local int next = 0;
     auto moon = [&](double jd) {
         for (const Cached& c : cache) if (c.jd == jd) return c.m;
-        const Vec3 m = moonGeocentricElp(jd, kMoonSplitTerms);
+        const Vec3 m = moonSplitPos(jd);
         cache[next] = {jd, m}; next = (next + 1) % 6;
         return m;
     };

@@ -489,7 +489,7 @@ float airMass(float mu) { mu = clamp(mu, 0.0, 1.0); float k = uAirK.x; return sq
 vec3 airT(float m) {
     float u = clamp((log(max(m, 2.0)) - uAirK.y) / (uAirK.z - uAirK.y) * 47.0, 0.0, 47.0);
     int i = min(int(u), 46);
-    return mix(uAirT[i], uAirT[i + 1], u - float(i));
+    return max(mix(uAirT[i], uAirT[i + 1], u - float(i)), vec3(0.0));
 }
 void main() {
     if (uMode == 2) {
@@ -1941,7 +1941,7 @@ void main() {
 // kRocksCS's screenOf. A grain's place is then good to about 1e-6 of its distance from the Sun (tests/vk_compare.cpp measures it against the CPU's double).
 static const char* const kGrainsCS = R"(#version 430 core
 layout(local_size_x = 64) in;
-layout(std430, binding = 0) readonly buffer Elements { float el[]; };          // 8 floats a grain: r0 (AU), v0 (AU/day), mu (AU^3/day^2; below 0: no grain), 0
+layout(std430, binding = 0) readonly buffer Elements { float el[]; };          // 8 floats a grain: r0 (AU), v0 (AU/day), mu (AU^3/day^2; below 0: no grain), alpha (1/AU, CPU double)
 layout(std430, binding = 1) readonly buffer Release { double t0[]; };          // the release time, days since J2000 (TDB)
 layout(std430, binding = 2) writeonly buffer Positions { float pos[]; };       // x, y on the picture, points, two floats a grain
 uniform int uCount;
@@ -1974,16 +1974,17 @@ void stumpff(float z, out float C, out float S) {
 }
 
 // twin: orbit::tail::propagate (comet_tail.cpp), the place only (dt >= 0: a grain's age). At most 40 Newton steps kept inside the bracket [0, B] (0.98.2, as
-// propagate; a hyperbola cut at sqrt(-z) = 40, where cosh and sinh stay finite in float), stopped when a step moves chi by less than 1e-6 of it.
+// propagate; a hyperbola cut at sqrt(-z) = 40, where cosh and sinh stay finite in float; 0.101.5: alpha precomputed in double in el[b+7] and hi capped at 1e6
+// for near-parabolic orbits so bisection cannot overflow x^3 in float32), stopped when a step moves chi by less than 1e-6 of it.
 vec3 grainPoint(uint i, float dt) {
     uint b = i * 8u;
     vec3 r0 = vec3(el[b], el[b + 1u], el[b + 2u]), v0 = vec3(el[b + 3u], el[b + 4u], el[b + 5u]);
     float mu = el[b + 6u];
     if (!(mu > 0.0)) return r0 + v0 * dt;
-    float R0 = length(r0), vr0 = dot(r0, v0) / R0, al = 2.0 / R0 - dot(v0, v0) / mu, sm = sqrt(mu);
+    float R0 = length(r0), vr0 = dot(r0, v0) / R0, al = el[b + 7u], sm = sqrt(mu);
     float x = sm * dt / R0, C = 0.5, S = 1.0 / 6.0, lo = 0.0;
-    float hi = al > 0.0 ? sm * dt * al + 2.5 / sqrt(al) : 40.0 / sqrt(max(-al, 1.0e-30));
-    if (al < 0.0) {                                            // (the hyperbola's start, as propagate)
+    float hi = al > 0.0 ? min(sm * dt * al + 2.5 / sqrt(al), sm * dt * al + 1.0e6) : min(40.0 / sqrt(max(-al, 1.0e-30)), 1.0e6);
+    if (al < -1.0e-12) {                                       // (the hyperbola's start, as propagate; guarded against tiny |al|)
         float q = -2.0 * mu * al * dt / (dot(r0, v0) + sqrt(-mu / al) * (1.0 - R0 * al));
         if (q > 1.0 && q < 2.0e17) x = sqrt(-1.0 / al) * log(q);   // (log only of a number above 1: below e^40)
     }

@@ -69,4 +69,56 @@ static void gpuGrains(render::Renderer2D& R) {
         worstAll = std::max(worstAll, worst); all += n; missingAll += missing;
     }
     std::printf("grains: GPU against CPU over %ld grain places: worst %.3g points at 300 points to the dust tail's reach (%.2g of the tail), limit %.2f\n", all, worstAll, worstAll / 300, kGrainPx);
+    // 0.101.5 Bug #10: exact parabolic (alpha = 0), near-parabolic (alpha = +-1e-24, +-1e-6), and cancellation-sensitive inbound/outbound grains
+    {
+        const double mu = orbit::tail::gmSunAuDay();
+        struct ParCase { const char* tag; orbit::Vec3 r0; orbit::Vec3 v0; double mu; double dt; };
+        const double vEsc1 = std::sqrt(2 * mu), vEsc035 = std::sqrt(2 * mu / 0.35), vEsc03 = std::sqrt(2 * mu / 0.3);
+        const ParCase pcases[] = {
+            {"exact parabola outbound", {1.0, 0.0, 0.0}, {0.5 * vEsc1, std::sqrt(0.75) * vEsc1, 0.0}, mu, 35.0},
+            {"exact parabola inbound", {1.0, 0.0, 0.0}, {-std::sqrt(0.5) * vEsc1, std::sqrt(0.5) * vEsc1, 0.0}, mu, 40.0},
+            {"parabola tight-perihelion inbound", {0.3, 0.0, 0.0}, {-0.99 * vEsc03, std::sqrt(1.0 - 0.99 * 0.99) * vEsc03, 0.0}, mu, 25.0},
+            {"near-parabolic alpha=-1e-24 tight-perihelion", {0.3, 0.0, 0.0}, {-0.99 * vEsc03, std::sqrt((1.0 - 0.99 * 0.99) * vEsc03 * vEsc03 + 1e-24 * mu), 0.0}, mu, 25.0},
+            {"near-parabolic alpha=-1e-24 inbound", {1.0, 0.0, 0.0}, {-std::sqrt(0.5) * vEsc1, std::sqrt(0.5 * vEsc1 * vEsc1 + 1e-24 * mu), 0.0}, mu, 40.0},
+            {"near-parabolic alpha=+1e-24 inbound", {1.0, 0.0, 0.0}, {-std::sqrt(0.5) * vEsc1, std::sqrt(0.5 * vEsc1 * vEsc1 - 1e-24 * mu), 0.0}, mu, 40.0},
+            {"cancellation perihelion alpha=+1e-5", {0.35, 0.0, 0.0}, {0.0, std::sqrt(vEsc035 * vEsc035 - 1e-5 * mu), 0.0}, mu, 35.0},
+            {"cancellation perihelion alpha=-1e-5", {0.35, 0.0, 0.0}, {0.0, std::sqrt(vEsc035 * vEsc035 + 1e-5 * mu), 0.0}, mu, 35.0},
+        };
+        const int np = static_cast<int>(sizeof(pcases) / sizeof(pcases[0]));
+        std::vector<float> el(std::size_t(np) * render::kGrainStride, 0.f);
+        std::vector<double> t0(std::size_t(np), 0.0);
+        for (int i = 0; i < np; i++) {
+            const ParCase& p = pcases[i];
+            float* e = &el[std::size_t(i) * render::kGrainStride];
+            e[0] = static_cast<float>(p.r0.x); e[1] = static_cast<float>(p.r0.y); e[2] = static_cast<float>(p.r0.z);
+            e[3] = static_cast<float>(p.v0.x); e[4] = static_cast<float>(p.v0.y); e[5] = static_cast<float>(p.v0.z);
+            e[6] = static_cast<float>(p.mu);
+            e[7] = static_cast<float>(2.0 / orbit::length(p.r0) - orbit::dot(p.v0, p.v0) / p.mu);
+            t0[std::size_t(i)] = 100.0 - p.dt;
+        }
+        bool fresh = false;
+        const int slot = rc->grainSlot(9991015ULL, np, fresh);
+        check("0.101.5 Bug #10 grains: parabolic test slot allocated", slot >= 0 && rc->grainWrite(slot, 0, np, el.data(), t0.data()));
+        if (slot >= 0) {
+            render::RockFrame rf{};
+            rf.t = 100.0; rf.ca = 1; rf.cb = 1; rf.px = 300.0 / units::kAU; rf.sx = 500; rf.sy = 400;
+            std::vector<float> gpu;
+            const bool ran = rc->grainDispatch(slot, rf) && rc->readPositions(slot, gpu) && int(gpu.size()) == 2 * np;
+            check("0.101.5 Bug #10 grains: parabolic test dispatched and read back", ran);
+            if (ran) {
+                for (int i = 0; i < np; i++) {
+                    const ParCase& p = pcases[i];
+                    orbit::Vec3 cr, cv;
+                    orbit::tail::propagate(p.r0, p.v0, p.mu, p.dt, cr, cv);
+                    const double cx = rf.sx + cr.x * units::kAU * rf.px, cy = rf.sy - cr.y * units::kAU * rf.px;
+                    const float gx = gpu[std::size_t(2 * i)], gy = gpu[std::size_t(2 * i + 1)];
+                    const bool fin = std::isfinite(gx) && std::isfinite(gy);
+                    const double err = fin ? std::hypot(double(gx) - cx, double(gy) - cy) : 1e9;
+                    std::printf("  0.101.5 parabolic grain [%s]: gpu (%.4f, %.4f) cpu (%.4f, %.4f) err %.4g px\n", p.tag, gx, gy, cx, cy, err);
+                    check(std::string("0.101.5 Bug #10 grains [") + p.tag + "]: finite and within 0.01 px of CPU double (err " + std::to_string(err) + ")", fin && err <= kGrainPx);
+                }
+            }
+            rc->keepOnlyGrains({});
+        }
+    }
 }

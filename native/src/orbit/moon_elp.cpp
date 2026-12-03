@@ -152,7 +152,7 @@ Vec3 moonGeocentricElp(double jdTDB, int terms) {
     const double x3 = r * std::sin(latRad);
     double pw = (kElp_p1 + kElp_p2 * t[1] + kElp_p3 * t[2] + kElp_p4 * t[3] + kElp_p5 * t[4]) * t[1];
     double qw = (kElp_q1 + kElp_q2 * t[1] + kElp_q3 * t[2] + kElp_q4 * t[3] + kElp_q5 * t[4]) * t[1];
-    const double ra = 2.0 * std::sqrt(1.0 - pw * pw - qw * qw);
+    const double ra = 2.0 * std::sqrt(std::max(0.0, 1.0 - pw * pw - qw * qw));
     const double pwqw = 2.0 * pw * qw, pw2 = 1.0 - 2.0 * pw * pw, qw2 = 1.0 - 2.0 * qw * qw;
     pw *= ra;
     qw *= ra;

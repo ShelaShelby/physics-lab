@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.101.5", "Orbit Lab: moons, comets, giant-planet phase and Earth air fixes",
+     "Orbit Lab: refitted the precessing-ellipse orbits of Phobos, Io, Europa and Enceladus to JPL Horizons by unfreezing precession rates earlier in the fit, "
+     "cutting worst errors sharply (Europa from 17,714 km to 1,625 km, Io from 4,514 to 234 km, Phobos from 507 to 27 km, Enceladus from 4,444 to 2,153 km). "
+     "Phobos's mean elements outside 1800-2100 now use the physical prograde apsis advance and retrograde node precession. The graphics-card comet dust-grain "
+     "solver now receives double-precision orbital energy from the processor and caps its parabolic bracket so near-parabolic grains stay finite and match the "
+     "processor cleanly. In Real mode outside 1800-2100, the Moon's gravitational split now uses the same bounded ellipse as the drawn Moon, and the ELP series "
+     "guards its precession square root at extreme dates. Earth's Rayleigh air transmission is clamped at zero so grazing light near the limb and terminator "
+     "never adds negative blue light."},
     {"0.101.4", "Black Hole Lab: spinning light-path and spin-zero math fixes",
      "Black Hole Lab: vortical light paths that pass over the spin axis of a spinning hole now turn their azimuth by 180 degrees at the pole rather than at the "
      "equatorial turning point (fixed on both the processor and the graphics card, together with a rounding loss near the axis). Off-equatorial light paths on the "

@@ -131,11 +131,9 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
     sg.lunar = lunar;
     if (has) { const MapAlbedo* ma = mapAlbedo(map); sg.albedoK = ma ? static_cast<float>(ma->factor) : 1.0f; }   // 0.77.0: the map's measured brightness
     if (light) for (int i = 0; i < 4; i++) sg.persp[i] = light->persp[i];
-    if (has && (map == Map::Jupiter || map == Map::Saturn)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h), from the phase angle acos(L.z)
-        // 0.99.3: in 3D the phase angle is at the middle's own line of sight to the camera, (-a, -b, 1) in the screen frame (right, up, towards you; L's y is down)
-        const double ll = std::sqrt(lx * lx + ly * ly + lz * lz);
-        const double pa = sg.persp[0], pb = sg.persp[1], pn = std::sqrt(pa * pa + pb * pb + 1);
-        const GiantLight g = giantLight(map == Map::Jupiter ? 1 : 2, ll > 0 ? (-pa * lx + pb * ly + lz) / (ll * pn) : 1.0);
+    if (has && (map == Map::Jupiter || map == Map::Saturn)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h)
+        // 0.99.3 / 0.101.5: in 3D the phase angle is at the planet's line of sight to the camera, (-a, -b, 1) in screen frame (L's y is down)
+        const GiantLight g = giantLight(map == Map::Jupiter ? 1 : 2, giantCosPhase(lx, ly, lz, sg.persp[0], sg.persp[1]));
         sg.giant = g.kind;
         for (int c = 0; c < 3; c++) sg.giantP[c] = static_cast<float>(g.p[c]);
     }

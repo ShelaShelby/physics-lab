@@ -123,7 +123,7 @@ constexpr double kEarthAirK = 6371.0 / 8.5;
 inline double airTransmit(int c, double m) {
     double t = 0;
     for (int k = 0; k < air::kAirN; k++) t += air::weights()[c][k] * std::exp(-air::kAirTau[k] * m);
-    return t;
+    return std::max(0.0, t);   // 0.101.5: CIE linear-sRGB blue weights are negative at long wavelengths, which can push t < 0 at large air mass
 }
 // One channel of a point on Earth's day side, in the units of shadeEncoded's light (pi I / F: a white Lambert surface lit straight on is 1):
 // rho the surface's linear colour (the map), mu0 = cos(Sun's zenith angle), mu = cos(the viewer's zenith angle), cosScat the cosine of the scattering

@@ -10,6 +10,7 @@
 
 #include "au_legacy.h"
 #include "orbit/ephem_table.h"
+#include "orbit/moon_elp.h"
 #include "orbit/nbody.h"
 #include "orbit/solar_system.h"
 #include "orbit/units.h"
@@ -800,7 +801,36 @@ static void testPlutoDiagnostics0992() {
     }
 }
 
+// 0.101.5 Bug #12: outside 1800-2100, nbodyStepAccurate (and stateAccel) must use the same bounded Moon model (moonGeocentricEllipse) as SolarSystem::updateMoon,
+// never diverging or producing NaN at extreme epochs.
+static void testMoonOutside01015() {
+    const double hStep = 4 * kNBodyStep;
+    // 1. Extreme epoch (T = 5000 centuries): ELP2000-82B overflows 1 - pw^2 - qw^2 < 0 -> NaN on 0.101.4
+    {
+        NBodyState s = nbodyStartState();
+        const double jdFar = 2451545.0 + 36525.0 * 5000.0;
+        nbodyStepAccurate(s, hStep, true, jdFar);
+        bool finite = true;
+        for (int i = 0; i < kNBodies; i++)
+            finite = finite && std::isfinite(s.x[i].x + s.x[i].y + s.x[i].z + s.v[i].x + s.v[i].y + s.v[i].z);
+        check("0.101.5 Bug #12: nbodyStepAccurate at T = 5000 centuries stays finite", finite);
+    }
+    // 2. Date outside 1800-2100 (year 2600): nbodyStepAccurate matches nbodyStepAccurateN fed with moonGeocentricEllipse
+    {
+        const double jdOut = kMoonElpLastJD + 36525.0 * 5.0;
+        NBodyState s1 = nbodyStartState(), s2 = s1;
+        nbodyStepAccurate(s1, hStep, true, jdOut);
+        const double days = hStep / 86400.0;
+        const Vec3 m3[3] = {moonGeocentricEllipse(jdOut), moonGeocentricEllipse(jdOut + 0.5 * days), moonGeocentricEllipse(jdOut + days)};
+        nbodyStepAccurateN(kNBodies, kRealGM, s2.x, s2.v, hStep, true, 3, m3);
+        double maxDiff = 0;
+        for (int i = 0; i < kNBodies; i++) maxDiff = std::max(maxDiff, length(s1.x[i] - s2.x[i]));
+        check("0.101.5 Bug #12: nbodyStepAccurate outside 1800-2100 matches moonGeocentricEllipse (diff " + std::to_string(maxDiff) + " m)", maxDiff < 1e-9);
+    }
+}
+
 int main() {
+    testMoonOutside01015();
     testPlutoDiagnostics0992();
     testTwoBody();
     testEightPlanets();

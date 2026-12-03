@@ -1237,7 +1237,7 @@ IRockCompute* makeVkRockCompute(VkCards& c, std::string& why) {
         G.begin(gsmall);
         r->grainsOn = true;
         const double mu = 1.32712440041279419e20 * 86400.0 * 86400.0 / (1.495978707e11 * 1.495978707e11 * 1.495978707e11);   // units::kGMSun in AU^3/day^2
-        const float gel[2 * kGrainStride] = {1.f, 0.f, 0.f, 0.f, static_cast<float>(std::sqrt(mu)), 0.f, static_cast<float>(mu), 0.f,
+        const float gel[2 * kGrainStride] = {1.f, 0.f, 0.f, 0.f, static_cast<float>(std::sqrt(mu)), 0.f, static_cast<float>(mu), 1.f,
                                              1.f, 0.f, 0.f, 0.f, 0.f, 0.f, -1.f, 0.f};
         const double gt0[2] = {0.0, 0.0};
         RockFrame gf = f;

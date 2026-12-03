@@ -123,11 +123,13 @@ def fit(t, xyz, win, P):
     R = fit.R
     first = win == 0
     p = first_guess(t[first], xyz[first], R, P)
-    free_rates = np.array([1, 1, 1, 0, 1, 1, 0, 1, 1, 0], bool)
+    no_rates = np.array([1, 1, 1, 0, 1, 1, 0, 1, 1, 0], bool)
+    prec_only = np.array([1, 1, 1, 1, 1, 1, 1, 1, 1, 0], bool)
     for m in range(win.max() + 1):
         idx = win <= m
         span = t[idx].max() - t[idx].min()
-        mask = np.ones(10, bool) if span > 5 * 365.25 else free_rates
+        # 0.101.5: unfreeze wdot and Odot once the span exceeds 30 days (before fast moons like Phobos, Io, Europa, Enceladus complete multiple precession turns and alias into a near-zero local minimum); keep ndot frozen until 5 years.
+        mask = np.ones(10, bool) if span > 5 * 365.25 else (prec_only if span > 30.0 else no_rates)
         def res(q):
             pp = p.copy(); pp[mask] = q
             return (model(pp, t[idx], R) - xyz[idx]).ravel()

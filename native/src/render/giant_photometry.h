@@ -86,11 +86,17 @@ inline double barkstromAg0(double A, double B) { return 2 * A / (std::pow(2.0, B
 inline double saturnScale() { return (2.0 / 3.0) / barkstromAg0(kSaturnA[0], kSaturnB[0]); }
 
 // What a ball's shader step needs (Renderer2D::planet, kPlanetFS uGiant / uGiantP): kind 0 none (Lambert, McEwen ...), 1 Jupiter: p = (P_r, P_g, P_b),
-// 2 Saturn: p = (A, B, scale). L.z (the unit direction to the Sun, z towards the viewer) gives the phase angle, alpha = acos(L.z).
+// 2 Saturn: p = (A, B, scale). cosPhase = dot(L, vh) (L the unit direction to the Sun, vh the unit line of sight from the planet to the camera:
+// (-a, -b, 1) / sqrt(a^2 + b^2 + 1) in 3D pinhole mode, (0, 0, 1) in orthographic 2D) gives the phase angle alpha = acos(cosPhase).
+inline double giantCosPhase(double lx, double ly, double lz, double pa, double pb) {
+    const double ll = std::sqrt(lx * lx + ly * ly + lz * lz);
+    const double pn = std::sqrt(pa * pa + pb * pb + 1.0);
+    return ll > 0 ? (-pa * lx + pb * ly + lz) / (ll * pn) : 1.0;
+}
 struct GiantLight { int kind = 0; double p[3] = {1, 1, 1}; };
-inline GiantLight giantLight(int kind, double Lz) {
+inline GiantLight giantLight(int kind, double cosPhase) {
     GiantLight g;
-    const double alpha = std::acos(std::clamp(Lz, -1.0, 1.0)) * 180 / kGiantPi;
+    const double alpha = std::acos(std::clamp(cosPhase, -1.0, 1.0)) * 180 / kGiantPi;
     if (kind == 1) { g.kind = 1; for (int c = 0; c < 3; c++) g.p[c] = jupiterP(c, alpha); }
     else if (kind == 2) { g.kind = 2; saturnAB(alpha, g.p[0], g.p[1]); g.p[2] = saturnScale(); }
     return g;
