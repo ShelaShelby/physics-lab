@@ -1093,10 +1093,15 @@ int main(int argc, char** argv) {
         if (pcSettleFrom < 0) { pcSettleFrom = 0; if (const char* q = SDL_getenv("PL_PORKCHOP_SETTLE")) std::sscanf(q, "%d:%d", &pcSettleFrom, &pcSettleN); }
         const int pcSt = ui::porkchopRunner().state();
         pcSettled = pcSettleN > 0 && frame >= pcSettleFrom && (pcSt == 1 || pcSt == -1) && !app::gpuGuardBusy() ? pcSettled + 1 : 0;
+        // 0.102.1 (automatic checks): PL_VK_SETTLE="from:n": end n frames after Vulkan's guarded first frame finishes (vkFirst >= 2),
+        // from frame `from` (check_shell.py vulkan: on a loaded runner with validation on, background lens pipeline compilation held the turn past 40 frames).
+        static int vkSettleFrom = -1, vkSettleN = 0, vkSettled = 0;
+        if (vkSettleFrom < 0) { vkSettleFrom = 0; if (const char* q = SDL_getenv("PL_VK_SETTLE")) std::sscanf(q, "%d:%d", &vkSettleFrom, &vkSettleN); }
+        vkSettled = vkSettleN > 0 && frame >= vkSettleFrom && vkFirst >= 2 ? vkSettled + 1 : 0;
         // 0.85.3: the frame counter counts always. It counted only with PL_EXIT_AFTER_FRAMES, so outside tests frame stayed 0 and the Orbit Lab
         // never used its kept picture, which needs frame > 0 (native/docs/hardware/pc_0.85.2.md C3). It stops at its largest value.
         if (frame < std::numeric_limits<int>::max()) ++frame;
-        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN)) {
+        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
             running = false;
             if (screenshot) {                           // 0.59.0: read back from the swapchain's image (RGBA, top row first)
                 std::vector<uint8_t> px;

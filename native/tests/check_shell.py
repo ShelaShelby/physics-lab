@@ -41,7 +41,7 @@ def _settings_files(home):
 def part_vulkan(binary, work):
     vk_env = {"PL_VK_VALIDATION": "1"}
     for name, opened in (("settings", "settings"), ("page", "about")):         # (Settings at its top: the Graphics row itself says which is in use)
-        v = run_app(binary, work, "vk_" + name, dict(vk_env, PL_OPEN=opened, PL_NO_PICTURE="1"), frames=40)
+        v = run_app(binary, work, "vk_" + name, dict(vk_env, PL_OPEN=opened, PL_NO_PICTURE="1", PL_VK_SETTLE="20:2"), frames=1200)
         check("Vulkan: " in v.out and v.code == 0, f"{name}: the app started on Vulkan and ended normally (exit {v.code}; {[l for l in v.out.splitlines() if l.startswith('Vulkan')][:1]})")
         check("PLVKVALIDATION missing" not in v.err, f"{name}: the validation layers are installed and on")
         errs = [l for l in v.err.splitlines() if l.startswith("PLVKVALIDATION error")]
