@@ -3652,13 +3652,13 @@ static void testBlackHole0990() {
         for (int k = 0; k < 3; k++) half = half && std::fabs(h[static_cast<std::size_t>(k)] - 0.5 * w[static_cast<std::size_t>(k)]) < 1e-15 && std::fabs(b[static_cast<std::size_t>(k)] - 0.25 * w[static_cast<std::size_t>(k)]) < 1e-15;
         check(half && std::fabs(w[0] - std::pow((0.6 + 0.055) / 1.055, 2.4)) < 1e-15 && std::fabs(w[2] - 0.02 / 12.92) < 1e-15,
               "half a pixel covered shows half the sky's linear light, a quarter brightness a quarter (IEC 61966-2-1 decoding first)");
-        int found = 0, old = 0;
+        int found = 0, doubleDec = 0;
         for (const char* sh : {render::kLensMainPart, render::kKerrMainPart, render::kKerrSkyMainPart}) {
             const std::string s = sh;
-            found += s.find("decS(c) * uBright * cover") != std::string::npos;
-            old += s.find(": c * uBright * cover") != std::string::npos;
+            found += s.find("c * uBright * cover") != std::string::npos;
+            doubleDec += s.find("decS(c)") != std::string::npos;
         }
-        check(found == 3 && old == 0, "kLensFS, kKerrFS and kKerrSkyFS decode the sky before the brightness and the coverage (" + std::to_string(found) + " of 3)");
+        check(found == 3 && doubleDec == 0, "kLensFS, kKerrFS and kKerrSkyFS use hardware sRGB-decoded sky c * uBright * cover without double-decoding (" + std::to_string(found) + " of 3)");
     }
     // 5. the spinning shadow's height
     {   Settings e = settingsDefaults();

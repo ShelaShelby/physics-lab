@@ -414,11 +414,11 @@ def part_ringslant(binary, work):
         return max(f, 1e-3) if t <= 0 else f
     def stretch(vv):                                            # a vector from the middle (radii, screen frame) in the planet's own frame, the pole axis divided by sz: the ball is a unit ball there
         return [K[0] * vv[0] + K[1] * vv[1] + K[2] * vv[2], K[3] * vv[0] + K[4] * vv[1] + K[5] * vv[2], (K[6] * vv[0] + K[7] * vv[1] + K[8] * vv[2]) / sz]
-    def hidden(q):                                              # the planet's ball is between the camera and the ring point (the ball hides the half of the rings behind it)
+    def hidden(q, margin=1.0):                                  # the planet's ball is between the camera and the ring point (the ball hides the half of the rings behind it)
         a, b = stretch((-ux / zr, -uy / zr, 1 / zr)), stretch(q)
         dd = [b[i] - a[i] for i in range(3)]
         u = min(max(-sum(a[i] * dd[i] for i in range(3)) / sum(c * c for c in dd), 0.0), 1.0)
-        return sum((a[i] + u * dd[i]) ** 2 for i in range(3)) < 1.0
+        return sum((a[i] + u * dd[i]) ** 2 for i in range(3)) < margin * margin
     # the drawn groups as the app cuts them (width: at least 10 km, a pixel, a 700th of the profile; each starting where the one before ends)
     wkm = max(10.0, EQ / rad, (km[-1] - km[0]) / 700)
     groups, i = [], 0
@@ -467,7 +467,7 @@ def part_ringslant(binary, work):
             w = 1 - zr * q[2]
             if not (w >= wn): continue
             X, Y = ppx + (x - ppx + rad * q[0]) / w, ppy + (y - ppy - rad * q[1]) / w
-            if not (14 <= X < bmp.w - 690 and 64 <= Y < bmp.h - 14) or shadow(q) < 0 or hidden(q): continue   # (the left of the picture: the Saturn card and the Controls panel stand over the right)
+            if not (14 <= X < bmp.w - 690 and 64 <= Y < bmp.h - 14) or shadow(q) < 0 or hidden(q, 1.0 + 18.0 / max(rad, 1.0)): continue   # (the left of the picture: clear of cards and Saturn's oblate selection outline)
             rp = ray_point(X, Y)
             if rp and all(pixel(int(X) + dx + 0.5, int(Y) + dy + 0.5)[1] > 0.95 for dx in range(-4, 5, 2) for dy in range(-4, 5, 2)): cand.append((rp[1], X, Y))
     check(len(cand) >= 2, f"ringslant: opaque lit B ring points are on the picture ({len(cand)})")

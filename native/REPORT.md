@@ -19,6 +19,5 @@
 - Venus reflectance/phase law (Bug #21), Earth ocean sunglint (Bug #23), and bundled `earth_clouds.jpg` polar row variance (41-127 at row 0): documented on `ROADMAP.md` (source needed for #21 and #23; no formula invented).
 
 ## References changed on purpose
-- `test_gpu_colours.inc`: updated GLSL phase-wheel constant set (`39/30` replacing `52/58`) for in-gamut constant-`L*` Bug #22 fix.
-- `test_molecule.cpp` `testSurfaceLight()`: updated expected `surfaceColours()` output from sRGB-encoded to linear-light Lambert values for Bug #20.
-- `vk_compare.cpp` `starDots()`: updated CPU star reference to linear-light additive blending with `starGamut()` and IEC 61966-2-1 sRGB OETF for Bug #16.
+- `test_gpu_colours.inc` (`39/30` replacing `52/58` for Bug #22); `test_molecule.cpp` `testSurfaceLight()` (linear-light `surfaceColours` output for Bug #20); `vk_compare.cpp` `starDots()` (linear-light additive + `starGamut` + sRGB OETF for Bug #16).
+- `test_blackhole.cpp` sky-decode check (now checks hardware sRGB `c * uBright * cover` without double-decoding `decS(c)` for Bug #18); `check_orbit_ui.py` `ringslant` (keeps B-ring 9x9 sample 18 px clear of Saturn's new oblate selection outline).
