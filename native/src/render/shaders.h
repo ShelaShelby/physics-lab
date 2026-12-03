@@ -33,6 +33,15 @@ out vec4 fragColor;
 // 0.50: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 srgbDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 srgbEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+// 0.102.0 (Bug #16): desaturate out-of-gamut linear star emission toward D65 white at fixed CIE luminance Y
+vec3 starGamut(vec3 e) {
+    float mx = max(e.r, max(e.g, e.b));
+    if (mx <= 1.0) return e;
+    float y = dot(e, vec3(0.2126, 0.7152, 0.0722));
+    if (y >= 1.0) return vec3(1.0);
+    float t = (1.0 - y) / (mx - y);
+    return vec3(y) + t * (e - vec3(y));
+}
 void main() {
     int mode = int(vParam.x + 0.5);
     if (mode == 0) { fragColor = vColor; return; }
@@ -44,7 +53,7 @@ void main() {
     float d = length(vUV);                                   // 0 in the middle, 1 at the edge
     float aa = max(fwidth(d), 1e-4);
     float edge = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);   // smooth edge, about one pixel wide
-    if (mode == 1) { fragColor = vec4(vColor.rgb, vColor.a * edge); return; }
+    if (mode == 1) { fragColor = uLinOut == 1 ? vec4(starGamut(vColor.rgb * (vColor.a * edge)), 0.0) : vec4(vColor.rgb, vColor.a * edge); return; }
     if (mode == 2) {                                         // lit ball: Lambert shading, light from the real direction of the Sun (right, down, towards you; 0.46.7)
         vec3 n = vec3(vUV.x, -vUV.y, sqrt(max(0.0, 1.0 - d * d)));
         vec3 Lr = vec3(vParam.y, -vParam.z, vParam.w);       // 0.85.0: its length is the sunlight factor (R1: true dimming times the exposure; 1 = even lighting)
@@ -67,7 +76,7 @@ void main() {
     if (mode == 6) {                                         // 0.56.0: a round dot through the spinning hole's open-sky share (Renderer2D::maskedDisc)
         float m = 1.0;
         if (uMaskOn == 1) { ivec2 q = clamp(ivec2(gl_FragCoord.xy) - uMaskOrigin, ivec2(0), textureSize(uMask, 0) - 1); m = texelFetch(uMask, q, 0).r; }
-        fragColor = vec4(vColor.rgb, vColor.a * edge * m);
+        fragColor = uLinOut == 1 ? vec4(starGamut(vColor.rgb * (vColor.a * edge * m)), 0.0) : vec4(vColor.rgb, vColor.a * edge * m);
         return;
     }
     fragColor = vColor;   // (mode 4, the Sun's glow, removed in 0.49.4: the corona is far too faint to show next to the disc)
@@ -117,7 +126,7 @@ flat out vec4 vC2;
 // The phase of bin g is atom::phaseOfBin(g) = 2 pi g / kPhaseBins, with kPhaseBins = 24.
 float finv(float t) { return t > 6.0 / 29.0 ? t * t * t : 3.0 * (6.0 / 29.0) * (6.0 / 29.0) * (t - 4.0 / 29.0); }
 vec3 phaseRgb(float arg, bool lightPage) {
-    float L = lightPage ? 52.0 : 72.0, C = lightPage ? 58.0 : 52.0;
+    float L = lightPage ? 52.0 : 72.0, C = lightPage ? 30.0 : 39.0;
     float a = C * cos(arg), b = C * sin(arg);
     float fy = (L + 16.0) / 116.0, fx = fy + a / 500.0, fz = fy - b / 200.0;
     float X = 0.95047 * finv(fx), Y = finv(fy), Z = 1.08883 * finv(fz);          // D65 white point
@@ -158,11 +167,12 @@ flat in vec4 vC2;
 uniform float uFuzz[17];
 uniform vec4 uSph[64];                      // 0.40, kind 9: every sphere of the draw (Renderer2D::spheres): x, y (points), z (points, towards the viewer), r (points)
 uniform int uSphN;
-uniform int uLinOut;                        // 0.99.3, kind 9: 1 = drawn through the picture's sRGB view: the colour in linear light, the edge blended in linear light
+uniform int uLinOut;                        // 0.99.3, kind 9: 1 = drawn through sRGB view; 0.102.0 (Bug #19): inside HDR cloud layer, decode sRGB dot colours to linear light
 out vec4 fragColor;
 // 0.98.0: IEC 61966-2-1 (sRGB) transfer functions for kind 9; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 sphDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 sphEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+vec3 blobRgb(vec3 c) { return uLinOut == 1 ? sphDecode(c) : c; }
 void main() {
     int kind = int(vPosKind.w + 0.5);
     if (kind == 9) {                                         // 0.40: a sphere with a true depth at every pixel (the Molecule Lab's Space-filling). The pixel is dropped where
@@ -198,7 +208,7 @@ void main() {
         fragColor = vec4(mix(c, vC0.rgb, o * vC0.a), edge);
         return;
     }
-    if (kind == 2) { fragColor = vC0; return; }
+    if (kind == 2) { fragColor = vec4(blobRgb(vC0.rgb), vC0.a); return; }
     if (kind == 10) {                                        // 0.66.0: a glow stack, one quad for several glows round one centre (a nucleon's), added up as their own blobs
         float d = length(vLocal), fw = fwidth(d), a = 0.0;   // uSph[i] = (radius / r, relative strength, 1: kind 1's profile (strength vFocal.x) or 0: kind 4's
         for (int i = 0; i < uSphN; i++) {                    // Gaussian (strength vC0.a), -)
@@ -211,7 +221,7 @@ void main() {
                 a += vFocal.x * S.y * mix(uFuzz[j], uFuzz[j + 1], x - float(j)) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, di));
             } else a += vC0.a * S.y * (exp(-4.0 * di * di) - 0.0183156) * 1.018657 * step(di, 1.0);
         }
-        fragColor = vec4(vC0.rgb, a);
+        fragColor = vec4(blobRgb(vC0.rgb), a);
         return;
     }
     if (kind == 7) {                                         // a ring (0.16 stage 5): a hard-edged band, half width vFocal.z round the circle of radius vFocal.x (units of r), as Renderer2D::ring's line pieces
@@ -227,17 +237,17 @@ void main() {
     float d = length(vLocal);
     float aa = max(fwidth(d), 1e-4);
     float edge = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
-    if (kind == 3) { fragColor = vec4(vC0.rgb, vC0.a * edge); return; }
+    if (kind == 3) { fragColor = vec4(blobRgb(vC0.rgb), vC0.a * edge); return; }
     if (kind == 4) {                                         // soft round dot: a Gaussian falloff that reaches exactly 0 at the edge (the electron cloud's glow)
         float g = (exp(-4.0 * d * d) - 0.0183156) * 1.018657;    // exp(-4) = 0.0183156
-        fragColor = vec4(vC0.rgb, vC0.a * g * step(d, 1.0));
+        fragColor = vec4(blobRgb(vC0.rgb), vC0.a * g * step(d, 1.0));
         return;
     }
     if (kind == 1) {                                         // fuzzy nucleon: the tabulated column-density profile
         float x = clamp(d, 0.0, 1.0) * 16.0;
         int i = int(min(floor(x), 15.0));
         float a = mix(uFuzz[i], uFuzz[i + 1], x - float(i));
-        fragColor = vec4(vC0.rgb, vC0.a * a * edge);
+        fragColor = vec4(blobRgb(vC0.rgb), vC0.a * a * edge);
         return;
     }
     // two-circle radial gradient (as the canvas createRadialGradient): find the largest t with
@@ -283,7 +293,7 @@ flat out vec4 vC1;
 flat out vec4 vC2;
 float finv(float t) { return t > 6.0 / 29.0 ? t * t * t : 3.0 * (6.0 / 29.0) * (6.0 / 29.0) * (t - 4.0 / 29.0); }
 vec3 phaseRgb(float arg, bool lightPage) {
-    float L = lightPage ? 52.0 : 72.0, C = lightPage ? 58.0 : 52.0;
+    float L = lightPage ? 52.0 : 72.0, C = lightPage ? 30.0 : 39.0;
     float a = C * cos(arg), b = C * sin(arg);
     float fy = (L + 16.0) / 116.0, fx = fy + a / 500.0, fz = fy - b / 200.0;
     float X = 0.95047 * finv(fx), Y = finv(fy), Z = 1.08883 * finv(fz);          // D65 white point
@@ -391,6 +401,9 @@ uniform float uLon0;
 uniform sampler2D uTex;
 uniform int uRingN;          // 0.26: ring bands that shadow the ball: (inner, outer radius in planet radii, optical depth); 0.51.2: up to 32 (Saturn: Cassini's profile)
 uniform vec3 uRingB[32];
+uniform int uRingProfOn;     // 0.102.0: 1 = use Saturn's 1024-sample Cassini UVIS profile uRingProf[256]
+uniform vec4 uRingRange;     // (rLo, invStep, count, 0) in planet radii
+uniform vec4 uRingProf[256]; // 1024 optical depths packed 4 per vec4 (4 KB)
 uniform int uOccN;           // 0.51.2: round bodies that can eclipse the Sun here: (centre in the screen frame, right, up, towards you; radius), in units of this body's radius
 uniform vec4 uOcc[4];
 uniform float uSunAng;       // 0.51.2: the Sun's angular radius at this body, radians
@@ -499,17 +512,17 @@ void main() {
         vec3 v = vec3(sin(th) * d.x, -sin(th) * d.y, -cos(th));   // view frame: right, up, depth (the viewer looks towards -depth)
         vec3 g = uK * v;
         float l = atan(g.y, g.x), b = asin(clamp(g.z, -1.0, 1.0));
-        vec3 c = textureLod(uTex, vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI), uLod).rgb;
+        vec3 c = textureLod(uTex, vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI), uLod).rgb;   // 0.102.0 (Bug #18): Map::Sky is sRGB, returns linear light
         float fade = 1.0 - smoothstep(1.55, 1.75, th);
-        fragColor = vec4(c, vColor.a * fade);
+        fragColor = outColour(c, vColor.a * fade);
         return;
     }
     if (uMode == 3) {                                // 0.75.0: the sky photo through the Orbit Lab's 3D pinhole camera: vUV = (x - ppx, y - ppy) / focal
         vec3 v = normalize(vec3(vUV.x, -vUV.y, -1.0));   // view frame: right, up, depth (the viewer looks towards -depth)
         vec3 g = uK * v;
         float l = atan(g.y, g.x), b = asin(clamp(g.z, -1.0, 1.0));
-        vec3 c = textureLod(uTex, vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI), uLod).rgb;
-        fragColor = vec4(c, vColor.a);
+        vec3 c = textureLod(uTex, vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI), uLod).rgb;   // 0.102.0 (Bug #18): Map::Sky is sRGB, returns linear light
+        fragColor = outColour(c, vColor.a);
         return;
     }
     // 0.27: the body is an ellipsoid with radii 1, uShape.x, uShape.y along its meridian, east and pole axes (a ball: 1, 1).
@@ -531,12 +544,14 @@ void main() {
     // 0.50.3 (outside review): the mip level from this pixel's own footprint on the map, not one level for the whole disc (that was right only at the middle of the equator:
     // too sharp towards the poles, where a map row is 1/cos(lat) longer than its circle, and towards the limb). The derivatives are taken here, before any discard
     // (they need the 2x2 block), and the longitude's jump of a whole turn at the map's seam is taken out. uLod stays the floor (no sharper than before).
+    // 0.102.0: cap lodHere at latLod + 1.0 so the diverging dFdx(lon) right at the pole does not pull in mip 10 (hemisphere bleed).
     vec2 uv = vec2((lon - uLon0) / (2.0 * PI) + 0.5, 0.5 - lat / PI);
     float pw = max(length(dFdx(b)), length(dFdy(b)));             // 0.85.0: the pixel's size on the unit ball (radians), for the spots' outlines
     vec2 ux = dFdx(uv), uy = dFdy(uv);
     ux.x -= floor(ux.x + 0.5); uy.x -= floor(uy.x + 0.5);
     vec2 tsz = vec2(textureSize(uTex, 0));
-    float lodHere = max(uLod, log2(max(max(length(ux * tsz), length(uy * tsz)), 1e-6)));
+    float latLod = max(uLod, log2(max(pw / PI * tsz.y, 1e-6)));
+    float lodHere = min(max(uLod, log2(max(max(length(ux * tsz), length(uy * tsz)), 1e-6))), latLod + 1.0);
     float edge = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
     if (edge <= 0.0) discard;
     vec3 n = normalize(transpose(uK) * (b * S));                  // its surface normal on the screen: right, up, towards you
@@ -608,7 +623,15 @@ void main() {
             float t = -b.z / Lp.z;
             if (t > 0.0) {
                 float rho = length(b.xy + t * Lp.xy), tau = 0.0;
-                for (int i = 0; i < 32; i++) if (i < uRingN && rho >= uRingB[i].x && rho <= uRingB[i].y) tau += uRingB[i].z;
+                if (uRingProfOn == 1) {
+                    float u = (rho - uRingRange.x) * uRingRange.y;
+                    if (u >= 0.0 && u < uRingRange.z) {
+                        int idx = min(int(u), 1023);
+                        tau = uRingProf[idx >> 2][idx & 3];
+                    }
+                } else {
+                    for (int i = 0; i < 32; i++) if (i < uRingN && rho >= uRingB[i].x && rho < uRingB[i].y) tau += uRingB[i].z;
+                }
                 lit *= exp(-tau / abs(Lp.z));       // the slanted path through the ring: tau / mu0
             }
         }
@@ -984,7 +1007,7 @@ void main() {
         if (uDebug == 1) { fragColor = vec4(v, 1e6); return; }
         if (uSky == 2) { fragColor = vec4(encS(papPaper(uTex)), 1.0); return; }   // 0.101.1: Bending off: the paper alone
         if (th > PI || uSky == 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-        skyOut = vec4(decS(textureLod(uTex, mapUV(v), uLod).rgb) * uBright, 1.0);   // (0.99.0: decoded before the brightness)
+        skyOut = vec4(textureLod(uTex, mapUV(v), uLod).rgb * uBright, 1.0);   // 0.102.0 (Bug #18): Map::Sky is sRGB, hardware returns linear light
         fragColor = vec4(encS(skyOut.rgb), 1.0);
         return;
     }
@@ -998,7 +1021,7 @@ void main() {
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
-    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
+    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : c * uBright * cover;   // 0.102.0 (Bug #18): Map::Sky is sRGB, hardware returns linear light
     float hInk = 0.0;                                    // 0.101.1: the Equations paper's horizon ink (uniform control flow: derivatives)
     if (uSky == 2) hInk = papHorizon(uTex, o);
     if (uDisc == 0) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); return; }
@@ -1288,7 +1311,7 @@ void main() {
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     float cover = clamp(xpx + 0.5, 0.0, 1.0);
-    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light (the map is sRGB-encoded), then the brightness and coverage
+    vec3 back = (th > PI || uSky == 0) ? vec3(0.0) : c * uBright * cover;   // 0.102.0 (Bug #18): Map::Sky is sRGB, hardware returns linear light
     float hInk = 0.0;                                    // 0.101.1: the Equations paper's horizon ink (uniform control flow: derivatives)
     if (uSky == 2) hInk = papHorizon(uTex, o);
     if (uDisc == 0 && uDebug != 2) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); return; }
@@ -3157,7 +3180,6 @@ vec2 mapUV(vec3 v) {
     return vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI);
 }
 vec3 encS(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
-vec3 decS(vec3 e) { return mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), e)); }
 float shiftKerr(float r, float b) {
     float a = uCam.x, D = r * r - 2.0 * r + a * a, S2 = (r * r + a * a) * (r * r + a * a) - a * a * D;
     float al = sqrt(r * r * D / S2), om = 2.0 * a * r / S2, vp = sqrt(S2) / r;
@@ -3255,7 +3277,7 @@ void main() {
     ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
     vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
     cover = skyEnd && th <= PI ? clamp(xpx + 0.5, 0.0, 1.0) : 0.0;
-    back = uSky == 0 ? vec3(0.0) : decS(c) * uBright * cover;   // 0.99.0: linear light, then the brightness and coverage
+    back = uSky == 0 ? vec3(0.0) : c * uBright * cover;   // 0.102.0 (Bug #18): Map::Sky is sRGB, hardware returns linear light
     if (uDisc == 0 && !probe) { fragColor = vec4(encS(uSky == 2 ? papFinal(papPaper(uTex), xpx, hInk, 0.0, 0.0, vec3(0.0)) : back), 1.0); skyOut = vec4(back, 1.0); maskOut = vec4(cover); return; }
     float inv = uDT.y;                                   // 0.70.0: a card's exposure with no light keeps the processor's (or the last good), never 1
     if (uWhiteMode == 1) cardExposure(texelFetch(uWhite, ivec2(0, 0), 0), inv, lw);
@@ -4493,14 +4515,13 @@ uniform vec4 uS;
 uniform vec4 uPlain;
 shared uvec2 sk[512];
 bool after(uvec2 a, uvec2 b) { return a.x > b.x || (a.x == b.x && a.y > b.y); }
-// 0.98.0: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
+// 0.98.0 / 0.102.0 (Bug #20): IEC 61966-2-1 sRGB decode; luminance-symmetric linear ESP colormap (C++ twin molecule/surface_draw.h surfacePotLinear)
 vec3 surfDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-vec3 surfEncode(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
 vec3 potColour(float t) {
-    if (isnan(t) || isinf(t)) return vec3(0.5, 0.5, 0.5);   // 0.98.1: not computed there (molecule/surface_draw.h kSurfacePotNone)
+    if (isnan(t) || isinf(t)) return vec3(0.214041, 0.214041, 0.214041);   // 0.102.0: linear of mid-grey 0.5 (kSurfacePotNoneLin)
     float c = clamp(t, -1.0, 1.0);
-    vec3 e = c < 0.0 ? vec3(0.86, 0.16, 0.13) : vec3(0.15, 0.36, 0.90);
-    vec3 w = vec3(0.97, 0.97, 0.97);
+    vec3 e = c < 0.0 ? vec3(0.680212, 0.020000, 0.015000) : vec3(0.020000, 0.134989, 0.820000);
+    vec3 w = vec3(0.900000, 0.900000, 0.900000);
     return w + (e - w) * abs(c);
 }
 void localSort(int kFrom, int kTo, int jTop) {
@@ -4549,9 +4570,9 @@ void main() {
         float sz = uR2.x * p.x + uR2.y * p.y + uR2.z * p.z;
         float vz = uR2.x * n.x + uR2.y * n.y + uR2.z * n.z;
         float d = min(abs(vz), 1.0);
-        vec3 base = uS.z > 0.5 ? potColour(p.w / uS.y) : uPlain.rgb;
+        vec3 base = uS.z > 0.5 ? potColour(p.w / uS.y) : surfDecode(uPlain.rgb);
         vert[2u * g] = vec4(sx, sy, sz, 0.0);
-        vert[2u * g + 1u] = vec4(surfEncode(surfDecode(base) * d), 1.0);   // 0.98.0: Lambert in linear light (molecule/surface_draw.h surfaceColours)
+        vert[2u * g + 1u] = vec4(base * d, 1.0);   // 0.102.0 (Bug #20): linear Lambert light directly (molecule/surface_draw.h surfaceColours)
         return;
     }
     if (uStep == 1) {

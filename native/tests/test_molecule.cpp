@@ -597,17 +597,16 @@ static void testSurfaceLight() {
         const double d = std::fabs(ns[v][2]);
         const double got[3] = {o.vc[v].r, o.vc[v].g, o.vc[v].b};
         for (int c = 0; c < 3; c++) {
-            const double base = c == 0 ? plain.r : c == 1 ? plain.g : plain.b;
-            check(std::fabs(render::srgbDecode(got[c]) - dec[c] * d) <= 2e-6, "surface light: decoded value = the colour's light x |cos| (vertex " + std::to_string(v) + ", channel " + std::to_string(c) + ": " + f(got[c]) + ")");
-            check(got[c] <= base + 1e-6, "surface light: never brighter than its own colour (vertex " + std::to_string(v) + ")");
+            check(std::fabs(got[c] - dec[c] * d) <= 2e-6, "surface light: linear value = the colour's light x |cos| (vertex " + std::to_string(v) + ", channel " + std::to_string(c) + ": " + f(got[c]) + ")");
+            check(got[c] <= dec[c] + 1e-6, "surface light: never brighter than its own linear colour (vertex " + std::to_string(v) + ")");
         }
     }
     check(o.vc.size() == 5 && o.vc[2].r == 0 && o.vc[2].g == 0 && o.vc[2].b == 0, "surface light: a face seen edge-on is black (no flat floor)");
-    // the potential's colours are lit the same way
+    // the potential's colours are lit the same way (linear light)
     M.value.assign(5, -0.5f);
     surfaceColours(M, R, true, 1.0, plain, o);
-    const render::Color pc = surfacePotColour(-0.5);
-    check(o.vc.size() == 5 && std::fabs(o.vc[0].r - pc.r) < 1e-6 && std::fabs(render::srgbDecode(o.vc[3].g) - 0.8 * render::srgbDecode(pc.g)) < 2e-6,
+    const render::Color pc = surfacePotLinear(-0.5);
+    check(o.vc.size() == 5 && std::fabs(o.vc[0].r - pc.r) < 1e-6 && std::fabs(o.vc[3].g - 0.8 * pc.g) < 2e-6,
           "surface light: the potential's colour, lit by Lambert's law in linear light");
 }
 
@@ -672,9 +671,33 @@ static void testMomentsShift0995() {
     }
 }
 
+// 0.102.0 (Bug #20), WRITTEN BEFORE the code: ESP colormap has equal CIE luminance Y for negative (-t) and positive (+t),
+// and surfaceColours outputs linear-light Lambert values directly (no per-vertex sRGB encoding) so Gouraud interpolation and
+// alpha compositing happen in linear light. Fails on 0.101.5.
+static void testSurfaceLinearAndEsp102() {
+    const auto luma = [](const render::Color& c) {
+        return 0.2126 * render::srgbDecode(c.r) + 0.7152 * render::srgbDecode(c.g) + 0.0722 * render::srgbDecode(c.b);
+    };
+    for (double t : {0.25, 0.5, 0.75, 1.0}) {
+        const render::Color neg = surfacePotColour(-t), pos = surfacePotColour(t);
+        const double yn = luma(neg), yp = luma(pos);
+        check(std::fabs(yn - yp) < 1e-3, "ESP 0.102: equal CIE luminance at t = +-" + f(t) + " (neg " + f(yn) + " vs pos " + f(yp) + ")");
+    }
+    dens::Mesh M;
+    const double ns[2][3] = {{0, 0, 1}, {0, 0.8660254, 0.5}};
+    for (const auto& n : ns) { for (int k = 0; k < 3; k++) { M.p.push_back(0.f); M.n.push_back(static_cast<float>(n[k])); } M.value.push_back(0.f); }
+    const double R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const render::Color plain{0.5f, 0.7f, 0.2f, 1};
+    SurfaceCpu o;
+    surfaceColours(M, R, false, 1.0, plain, o);
+    check(o.vc.size() == 2 && std::fabs(o.vc[0].r - render::srgbDecode(plain.r)) < 1e-5 && std::fabs(o.vc[1].r - 0.5 * o.vc[0].r) < 1e-5,
+          "surface 0.102: surfaceColours outputs linear light (face-on = srgbDecode, half-lit = 0.5x)");
+}
+
 int main() {
     testRotationPause0983();
     testSurfaceLight();
+    testSurfaceLinearAndEsp102();
     testCloudNoDepthBias0981();
     testDefaultViews0521();
     testCccbdbPages();

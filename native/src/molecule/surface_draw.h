@@ -15,17 +15,25 @@
 
 namespace molecule {
 
-// the potential's colours: red = negative, white = zero, blue = positive (t = V / range, -1..1). The ends are drawing choices.
-// 0.98.1: a value that is not a finite number (the potential not computed there, NaN in the file) is drawn mid grey, kSurfacePotNone. Before, NaN went
-// through std::clamp unchanged and made the vertex colour NaN. The GPU twin is potColour in kSurfaceCS (render/shaders.h).
+// 0.102.0 (Bug #20): luminance-symmetric perceptual diverging ESP colormap in linear light.
+// Negative (red) and positive (blue) endpoints have equal CIE luminance Y = 0.160 (L* = 47.0), interpolating linearly
+// from white (Y = 0.900) so Y(-t) == Y(+t) for every t in [0, 1]. NaN/Inf gives mid-grey kSurfacePotNone.
+// The GPU twin is potColour in kSurfaceCS (render/shaders.h).
 constexpr float kSurfacePotNone = 0.5f;
-inline render::Color surfacePotColour(double t) {
-    if (!std::isfinite(t)) return {kSurfacePotNone, kSurfacePotNone, kSurfacePotNone, 1};
+constexpr float kSurfacePotNoneLin = 0.214041f;   // srgbDecode(0.5)
+inline render::Color surfacePotLinear(double t) {
+    if (!std::isfinite(t)) return {kSurfacePotNoneLin, kSurfacePotNoneLin, kSurfacePotNoneLin, 1};
     t = std::clamp(t, -1.0, 1.0);
-    const render::Color red{0.86f, 0.16f, 0.13f, 1}, blue{0.15f, 0.36f, 0.90f, 1}, white{0.97f, 0.97f, 0.97f, 1};
+    // Exact Y = 0.2126*R + 0.7152*G + 0.0722*B = 0.160000 for both red and blue endpoints, strictly in [0, 1] linear sRGB
+    const render::Color red{0.680212f, 0.020000f, 0.015000f, 1}, blue{0.020000f, 0.134989f, 0.820000f, 1}, white{0.900000f, 0.900000f, 0.900000f, 1};
     const render::Color& e = t < 0 ? red : blue;
     const float a = static_cast<float>(std::fabs(t));
     return {white.r + (e.r - white.r) * a, white.g + (e.g - white.g) * a, white.b + (e.b - white.b) * a, 1};
+}
+inline render::Color surfacePotColour(double t) {
+    if (!std::isfinite(t)) return {kSurfacePotNone, kSurfacePotNone, kSurfacePotNone, 1};
+    const render::Color lin = surfacePotLinear(t);
+    return {static_cast<float>(render::srgbEncode(lin.r)), static_cast<float>(render::srgbEncode(lin.g)), static_cast<float>(render::srgbEncode(lin.b)), 1};
 }
 
 struct SurfaceCpu {
@@ -33,7 +41,7 @@ struct SurfaceCpu {
     std::vector<int> order;                              // the triangles far to near
     std::vector<std::uint32_t> key, key2;
     std::vector<int> tmp;
-    std::vector<render::Color> vc;                       // the vertices' colours
+    std::vector<render::Color> vc;                       // the vertices' colours (0.102.0: linear light)
 };
 
 // R: the camera's turn (rows); (px, py) its pan; (cx, cy) the picture's centre; s points per angstrom (the mesh is in angstrom)
@@ -51,20 +59,19 @@ inline void surfacePlace(const dens::Mesh& M, const double R[9], double px, doub
     depthOrder(o.tz, o.order, o.key, o.key2, o.tmp);     // 0.66.0: a radix sort, equal depths by triangle number (molecule/depth_order.h)
 }
 
-// colours: Lambert's law in linear light, lit from the viewer, two-sided. 0.46.6 (outside review: CO2's two oxygens and water's two hydrogens came out in
-// different colours): the light comes from the viewer, so two parts that are mirror images by symmetry are always lit the same. 0.98.0 (28 Nov review): the
-// vertex's colour (potential or plain, sRGB) decoded, times d = |cos| of the angle between its normal and the line of sight, encoded (render/shading.h
-// shadeEncoded): a face seen straight on has its own colour, one seen edge-on is black, none is brighter than its colour. Until 0.97 the colour was times
-// 0.62 + 0.38 d plus a white highlight 0.15 d^24, in sRGB values (no source). The GPU twin is kSurfaceCS (render/shaders.h).
+// colours: Lambert's law in linear light, lit from the viewer, two-sided. 0.102.0 (Bug #20): outputs linear-light RGB directly
+// (no per-vertex sRGB encoding) so Gouraud interpolation and translucent compositing happen in linear light on both CPU and GPU.
+// The GPU twin is kSurfaceCS (render/shaders.h).
 inline void surfaceColours(const dens::Mesh& M, const double R[9], bool pot, double potRange, render::Color plain, SurfaceCpu& o) {
     const std::size_t nv = M.p.size() / 3;
     o.vc.resize(nv);
+    const render::Color plainLin{static_cast<float>(render::srgbDecode(plain.r)), static_cast<float>(render::srgbDecode(plain.g)), static_cast<float>(render::srgbDecode(plain.b)), 1};
     for (std::size_t v = 0; v < nv; v++) {
         const double nx = M.n[3 * v], ny = M.n[3 * v + 1], nz = M.n[3 * v + 2];
         const double vz = R[6] * nx + R[7] * ny + R[8] * nz;   // the normal's part along the line of sight (view space z: towards the viewer)
         const double d = std::min(std::fabs(vz), 1.0);          // (two-sided: the inner side is lit too)
-        const render::Color base = pot ? surfacePotColour(M.value[v] / potRange) : plain;
-        o.vc[v] = {static_cast<float>(render::shadeEncoded(base.r, d)), static_cast<float>(render::shadeEncoded(base.g, d)), static_cast<float>(render::shadeEncoded(base.b, d)), 1};
+        const render::Color base = pot ? surfacePotLinear(M.value[v] / potRange) : plainLin;
+        o.vc[v] = {static_cast<float>(base.r * d), static_cast<float>(base.g * d), static_cast<float>(base.b * d), 1};
     }
 }
 

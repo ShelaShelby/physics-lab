@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.101.5 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.102.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -280,7 +280,7 @@ if(PL_BUILD_TESTS)
   target_compile_options(blackhole_picture PRIVATE ${PL_WARNINGS})
   # 0.77.0: the CPU picture of a planet with its map, for check_orbit_ui.py planets (the GPU against it)
   add_executable(planet_picture tests/planet_picture.cpp)
-  target_link_libraries(planet_picture PRIVATE maps_core)
+  target_link_libraries(planet_picture PRIVATE maps_core orbit_core)
   target_compile_options(planet_picture PRIVATE ${PL_WARNINGS})
   # 0.56.3: moving gas worked out on the processor (PLAN_MOVINGGAS.md; a tool run by hand, its self-checks a quick test)
   add_executable(movinggas tools/movinggas/movinggas.cpp)

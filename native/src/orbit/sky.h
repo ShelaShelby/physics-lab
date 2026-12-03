@@ -31,6 +31,7 @@ struct Sky {
     std::vector<std::pair<int, std::string>> names; // names of bright stars
     Vec3 galCentre, galPole;                        // directions of the galactic centre and the north galactic pole
     std::array<std::array<int, 3>, kSkyColourBuckets> colours;   // RGB 0–255 of each colour bucket
+    std::array<std::array<float, 3>, kSkyColourBuckets> linearColours;   // 0.102.0 (Bug #16): linear RGB normalized to unit CIE luminance Y = 1
 };
 const Sky& skyData();
 
@@ -64,6 +65,7 @@ void milkyWayBand(const Sky& S, double W, double H, double ca, double sa, double
 
 Vec3 lonLat(double lonDeg, double latDeg);          // unit vector from ecliptic longitude and latitude
 std::array<int, 3> bvRGB(double bv);                // 0.50: a star's colour from its B−V: a black body at the Ballesteros (2012) temperature, CIE 1931, sRGB (sky.cpp)
+std::array<float, 3> bvLinearRGB(double bv);        // 0.102.0 (Bug #16): linear sRGB normalized to unit CIE luminance Y = 1 (star_colours.inc)
 double bucketBV(int k);                             // 0.84.0: the B−V a colour bucket stands for (-0.3 to 2.0 in 12 steps; Sky::colours)
 double bvTemperatureK(double bv);                   // Ballesteros 2012, EPL 97, 34008, eq. (14), K
 // 0.50 (review item 5): how bright a star is drawn: ONE rule for every star. Its light is F ∝ 10^(-0.4 m) (Pogson's ratio: 5 magnitudes = a factor 100;

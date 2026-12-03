@@ -219,7 +219,7 @@ double spinEmissionCos(const Settings& s, double th, double chi, double g, doubl
 // a catalogue star seen by the camera at factor f: its dot's colour (sRGB 0-255, largest channel 255 as the catalogue's colours) is that of a black body at
 // f x its colour temperature T (the catalogue colour times the black body's ratio at f T over T, channel by channel, in linear light); its V light by the
 // black body's eye's light at f T over T (vRatio; dmag = -2.5 log10 vRatio); its whole light by f^4 (boloRatio). f = 1: the catalogue's dot, unchanged.
-struct StarSeen { std::array<int, 3> rgb{0, 0, 0}; double vRatio = 1, boloRatio = 1, dmag = 0; };
+struct StarSeen { std::array<int, 3> rgb{0, 0, 0}; std::array<double, 3> linearRgb{1, 1, 1}; double vRatio = 1, boloRatio = 1, dmag = 0; };
 StarSeen starSeen(const std::array<int, 3>& rgb, double T, double f);
 // 0.98.3 (28 Nov review): a star image is drawn when its magnitude after the camera's shift is within the catalogue's faint end: mag + dmag <= kImageMagLimit.
 // The lens search (starImagesFast, SpinSky::images) is cut before the shift at kImageMagLimit - dmag, so an image brightened by the blueshift (dmag < 0)

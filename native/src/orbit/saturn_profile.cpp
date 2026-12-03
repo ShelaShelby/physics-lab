@@ -105,4 +105,21 @@ int saturnShadowBands(double mu0, double eqKm, int n, float* out) {
     return n;
 }
 
+void saturnShadowProfile(double eqKm, int n, float* out, float& rLo, float& invStep) {
+    const double lo = kRings[0].innerKm, hi = kRings[3].outerKm, step = (hi - lo) / n;
+    rLo = static_cast<float>(lo / eqKm);
+    invStep = static_cast<float>(eqKm / step);
+    for (int k = 0; k < n; k++) {
+        const double a = lo + k * step, b = a + step;
+        double st = 0, wsum = 0;
+        for (int i = 0; i < kSatProfileN; i++) {
+            const double r = kSatProfileKm[i];
+            if (r < a || r >= b) continue;
+            const double w = edgeHi(i) - edgeLo(i);
+            st += w * kSatProfileTau[i]; wsum += w;
+        }
+        out[k] = static_cast<float>(wsum > 0 ? st / wsum : 0.0);
+    }
+}
+
 }  // namespace orbit::rings

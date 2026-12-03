@@ -12,6 +12,8 @@
 #include <string>
 
 #include "app/gpu_guard.h"
+#include "orbit/saturn_profile.h"
+#include "orbit/saturn_rings.h"
 #include "shading.h"
 #include "sun_limb.h"
 #include "sun_surface.h"
@@ -269,7 +271,7 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
         MapImage img;
         if (!decodeMap(static_cast<Map>(m), img)) { std::fprintf(stderr, "map %s missing\n", mapInfo(static_cast<Map>(m)).file); continue; }
         albedoPrescale(static_cast<Map>(m), img);   // 0.99.3: the measured albedo's factor and clip before the GPU makes the mip levels (render/planet_maps.h)
-        if (!vk_->upload(m, img.w, img.h, img.rgba, m != static_cast<int>(Map::Sky) && !mapInfo(static_cast<Map>(m)).linear, why)) return false;   // 0.88.0: a linear map (Pluto) is a UNORM texture: the card reads byte / 255, as mapDecode
+        if (!vk_->upload(m, img.w, img.h, img.rgba, !mapInfo(static_cast<Map>(m)).linear, why)) return false;   // 0.102.0 (Bug #18): Map::Sky is sRGB too; only linear maps (Pluto) are UNORM
         vkMap_[m] = true;
         texW_[m] = img.w;
     }
@@ -279,6 +281,13 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
     vk_->setF(VkDraw2D::kPlanet, "uAirT", t, 3, kAirTableN);
     const float k3[3] = {static_cast<float>(kEarthAirK), static_cast<float>(airTableLnLo()), static_cast<float>(airTableLnHi())};
     vk_->setF(VkDraw2D::kPlanet, "uAirK", k3, 3);
+    // 0.102.0: Saturn's 1024-sample Cassini UVIS ring optical-depth profile (256 vec4s = 4 KB, uploaded once) for crisp ring shadows on the globe
+    float rProf[1024];
+    float rLo = 0, invStep = 0;
+    orbit::rings::saturnShadowProfile(orbit::rings::kSaturnEqRadiusKm, 1024, rProf, rLo, invStep);
+    vk_->setF(VkDraw2D::kPlanet, "uRingProf", rProf, 4, 256);
+    const float rRng[4] = {rLo, invStep, 1024.0f, 0.0f};
+    vk_->setF(VkDraw2D::kPlanet, "uRingRange", rRng, 4);
     return true;
 }
 
@@ -312,12 +321,13 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
     const VkDeviceSize bb = V.put(blobs_.data(), blobs_.size() * sizeof(Blob));
     const float size[2] = {static_cast<float>(width_), static_cast<float>(height_)};
     const float space[3] = {space_.r, space_.g, space_.b};
-    // 0.99.3: the balls (kPlanetFS modes 0, 1, 4), the molecules' spheres and the rings are drawn through the picture's sRGB view, so their smooth edges blend
-    // in linear light. A run of them shares one linear pass (autoLin), ended by the next other draw.
+    // 0.99.3 / 0.102.0: planets & sRGB sky maps (kPlanetFS), molecules' spheres (kBlob kind 9), translucent isosurfaces (kSurf) and rings draw through
+    // the picture's sRGB view in linear light. A run of them shares one linear pass (autoLin), ended by the next other draw.
     bool autoLin = false;
+    bool inCloudHdr = false;   // 0.102.0 (Bug #19): inside float HDR cloud layer (dots accumulate in linear light)
     for (std::size_t si = 0; si < segments_.size(); si++) {
         const Segment& sg = segments_[si];
-        const bool linKind = (sg.kind == Kind::Planet && sg.mode != 2 && sg.mode != 3) || sg.kind == Kind::Rings || (sg.kind == Kind::Blobs && sg.spheres) || sg.kind == Kind::LinearBegin;
+        const bool linKind = sg.kind == Kind::Planet || sg.kind == Kind::Rings || (sg.kind == Kind::Blobs && sg.spheres) || sg.kind == Kind::Surface || sg.kind == Kind::LinearBegin;
         if (autoLin && !linKind) { V.endLinear(); autoLin = false; }
         const auto linearOn = [&]() { if (!V.linear()) { V.beginLinear(); autoLin = V.linear(); } return V.linear(); };
         switch (sg.kind) {
@@ -340,7 +350,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (!(vkLight_[si] >= 0) || !vkGlow_) break;
             const CloudGpuDraw& d = clouds_[std::size_t(sg.slot)];
             const float cam0[4] = {d.cx, d.cy, d.pxm, d.ext}, cam1[4] = {d.ca, d.sa, d.cb, d.sb}, view[2] = {d.w, d.h}, light = static_cast<float>(vkLight_[si]);
-            const int wheel = sg.pal.wheel ? 1 : 0, lightPage = sg.pal.light ? 1 : 0, zero = 0;
+            const int wheel = sg.pal.wheel ? 1 : 0, lightPage = sg.pal.light ? 1 : 0, zero = 0, linOut = inCloudHdr ? 1 : 0;
             const float plus[4] = {sg.pal.sign[0].r, sg.pal.sign[0].g, sg.pal.sign[0].b, sg.pal.sign[0].a}, minus[4] = {sg.pal.sign[1].r, sg.pal.sign[1].g, sg.pal.sign[1].b, sg.pal.sign[1].a};
             V.setF(VkDraw2D::kCloud, "uSize", size, 2);
             V.setF(VkDraw2D::kCloud, "uCam0", cam0, 4); V.setF(VkDraw2D::kCloud, "uCam1", cam1, 4); V.setF(VkDraw2D::kCloud, "uView", view, 2);
@@ -348,6 +358,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setI(VkDraw2D::kCloud, "uPalWheel", &wheel, 1); V.setI(VkDraw2D::kCloud, "uPalLight", &lightPage, 1);
             V.setF(VkDraw2D::kCloud, "uPalPlus", plus, 4); V.setF(VkDraw2D::kCloud, "uPalMinus", minus, 4);
             V.setF(VkDraw2D::kCloud, "uFuzz", fuzzTableVk(), 1, 17); V.setI(VkDraw2D::kCloud, "uSphN", &zero, 1);
+            V.setI(VkDraw2D::kCloud, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kCloud, sg.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkGlowPlaces(vkGlow_), vkGlowGroups(vkGlow_), sg.count);
             break;
         }
@@ -355,15 +366,17 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (!(vkLight_[si] >= 0) || !molCard_) break;
             const MolCloudDraw& d = molClouds_[std::size_t(sg.slot)];
             const float light = static_cast<float>(vkLight_[si]);
-            const int zero = 0;
+            const int zero = 0, linOut = inCloudHdr ? 1 : 0;
             V.setF(VkDraw2D::kMolDot, "uSize", size, 2);
             V.setF(VkDraw2D::kMolDot, "uLight", &light, 1);
             V.setF(VkDraw2D::kMolDot, "uColour", d.colour, 4);
             V.setF(VkDraw2D::kMolDot, "uFuzz", fuzzTableVk(), 1, 17); V.setI(VkDraw2D::kMolDot, "uSphN", &zero, 1);
+            V.setI(VkDraw2D::kMolDot, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kMolDot, d.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkMolCloudDots(molCard_), VK_NULL_HANDLE, sg.count);
             break;
         }
         case Kind::LayerBegin:
+            inCloudHdr = sg.hdr;
             if (sg.hdr) V.beginLayer(true, fbW, fbH);                          // 0.40: the cloud's float picture, the screen's size
             else V.beginLayer(false, std::max(1, static_cast<int>(std::ceil(fbW * layerScale_))), std::max(1, static_cast<int>(std::ceil(fbH * layerScale_))));
             break;
@@ -371,7 +384,14 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         case Kind::LinearEnd: V.endLinear(); break;
         case Kind::LayerEnd:
             V.endLayer();
-            V.composite(sg.hdr, sg.hdr && sg.additive ? VkDraw2D::kOneOne : VkDraw2D::kPremul);   // summed light added / premultiplied over
+            inCloudHdr = false;
+            if (sg.hdr) {                                                      // 0.102.0 (Bug #19): composite linear float layer through sRGB view (hardware sRGB OETF)
+                V.beginLinear();
+                V.composite(true, sg.additive ? VkDraw2D::kOneOne : VkDraw2D::kPremul);
+                V.endLinear();
+            } else {
+                V.composite(false, VkDraw2D::kPremul);
+            }
             break;
         case Kind::Blobs: {
             const int one = 1, zero = 0;
@@ -390,8 +410,12 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
                 V.setI(VkDraw2D::kBlob, "uSphN", &n, 1);
                 const int linOut = linearOn() ? 1 : 0;                           // 0.99.3: the spheres' edges in linear light
                 V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
-            } else if (sg.glowN > 0) { V.setF(VkDraw2D::kBlob, "uSph", sg.glow, 4, sg.glowN); V.setI(VkDraw2D::kBlob, "uSphN", &sg.glowN, 1); }   // 0.66.0: kind 10's table
-            else V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
+            } else {
+                if (sg.glowN > 0) { V.setF(VkDraw2D::kBlob, "uSph", sg.glow, 4, sg.glowN); V.setI(VkDraw2D::kBlob, "uSphN", &sg.glowN, 1); }   // 0.66.0: kind 10's table
+                else V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
+                const int linOut = inCloudHdr ? 1 : 0;
+                V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
+            }
             V.draw(VkDraw2D::kBlob, sg.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, 0, 0, 6, bb, sg.count, sg.first);
             break;
         }
@@ -413,12 +437,13 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         }
         case Kind::NucDens: {                                                  // 0.67.0: the nucleus' Density squares kNucDensCS wrote (kBlob, kind 2)
             if (!classicOk_[si]) break;
-            const int zero = 0;
+            const int zero = 0, linOut = inCloudHdr ? 1 : 0;
             V.setF(VkDraw2D::kBlob, "uSize", size, 2);
             V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, 17);
             V.setI(VkDraw2D::kBlob, "uPalWheel", &zero, 1);
             V.setI(VkDraw2D::kBlob, "uPalLight", &zero, 1);
             V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
+            V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kBlob, VkDraw2D::kNormal, vkNucDensSquares(nucDensCard_), VK_NULL_HANDLE, sg.count);
             break;
         }
@@ -443,10 +468,11 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (!classicOk_[si] || !vkSurfaceBuffers(surfaceCard_, bufs)) break;
             const SurfaceView& sv = surfaceDraws_[std::size_t(sg.slot)].view;
             const float alpha[2] = {sv.aFront, sv.aBack};
-            const int zero = 0;
+            const int zero = 0, linOut = linearOn() ? 1 : 0;                   // 0.102.0 (Bug #20): blend translucent isosurface in linear light
             V.setF(VkDraw2D::kSurf, "uSize", size, 2);
             V.setF(VkDraw2D::kSurf, "uAlpha", alpha, 2);
             V.setI(VkDraw2D::kSurf, "uMaskOn", &zero, 1);
+            V.setI(VkDraw2D::kSurf, "uLinOut", &linOut, 1);
             V.setF(VkDraw2D::kSurf, "uSpace", space, 3);
             const VkBuffer ind = vkSurfaceIndirect(surfaceCard_);            // 0.90.0: the surface made on the card: its count from the card
             V.drawStorage(VkDraw2D::kSurf, bufs, ind, ind ? 0u : static_cast<std::uint32_t>(3 * sg.count));
@@ -455,7 +481,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         case Kind::CloudClassic: {                                             // 0.64.0: the squares kClassicCS wrote, in the processor's order (kBlob)
             if (!classicOk_[si]) break;
             const ClassicDraw& d = classicDraws_[std::size_t(sg.slot)];
-            const int one = 1, zero = 0;
+            const int one = 1, zero = 0, linOut = inCloudHdr ? 1 : 0;
             V.setF(VkDraw2D::kBlob, "uSize", size, 2);
             V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, 17);
             V.setI(VkDraw2D::kBlob, "uPalWheel", d.wheel ? &one : &zero, 1);
@@ -463,6 +489,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setF(VkDraw2D::kBlob, "uPalPlus", d.plus, 4);
             V.setF(VkDraw2D::kBlob, "uPalMinus", d.minus, 4);
             V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
+            V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kBlob, d.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkClassicSquares(classicCard_), VK_NULL_HANDLE, sg.count);   // (0.65.0: the side view's Glow on a dark page adds up)
             break;
         }
@@ -485,7 +512,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setMat3T(VkDraw2D::kPlanet, "uK", sg.K);
             V.setI(VkDraw2D::kPlanet, "uMode", &mode, 1);
             V.setI(VkDraw2D::kPlanet, "uLunar", &lunar, 1);
-            const int linOut = (sg.mode != 2 && sg.mode != 3) && linearOn() ? 1 : 0;   // 0.99.3: a ball in linear light (not in a layer)
+            const int linOut = linearOn() ? 1 : 0;                               // 0.99.3 / 0.102.0 (Bug #18): planets AND sRGB sky maps (modes 2-3) in linear light
             V.setI(VkDraw2D::kPlanet, "uLinOut", &linOut, 1);
             V.setF(VkDraw2D::kPlanet, "uPersp", sg.persp, 4);                    // 0.99.3: the 3D pinhole (orthographic: 0, 0, 0, 1)
             const int clouds = sg.mode == 1 && sg.map == static_cast<int>(Map::Earth) ? 1 : 0;   // 0.77.0: Earth's map carries its clouds in alpha
@@ -497,7 +524,9 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             const float lon0 = static_cast<float>(mapInfo(static_cast<Map>(sg.map)).lonCentreDeg * 3.14159265358979 / 180);
             V.setF(VkDraw2D::kPlanet, "uLon0", &lon0, 1);
             const int ringN = (sg.mode == 2 || sg.mode == 3) ? 0 : sg.nring;
+            const int ringProfOn = (sg.mode != 2 && sg.mode != 3 && sg.map == static_cast<int>(Map::Saturn) && sg.nring > 0) ? 1 : 0;
             V.setI(VkDraw2D::kPlanet, "uRingN", &ringN, 1);
+            V.setI(VkDraw2D::kPlanet, "uRingProfOn", &ringProfOn, 1);
             if (sg.nring > 0 && (sg.mode != 2 && sg.mode != 3)) V.setF(VkDraw2D::kPlanet, "uRingB", sg.ring, 3, sg.nring);
             const float shape[2] = {(sg.mode == 2 || sg.mode == 3) || sg.shape[0] <= 0 ? 1.0f : sg.shape[0], (sg.mode == 2 || sg.mode == 3) || sg.shape[1] <= 0 ? 1.0f : sg.shape[1]};
             V.setF(VkDraw2D::kPlanet, "uShape", shape, 2);

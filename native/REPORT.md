@@ -1,21 +1,24 @@
-# Report: native 0.101.5
+# Report: native 0.102.0
 
 ## What changed
-- Orbit Lab (`make_moon_sats.py`, `moon_sats_data.inc`, `moon_sats_worst.inc`, Bug #8): unfroze `wdot` and `Odot` once the fit window exceeds 30 days (keeping `ndot` frozen until 5 years) and refitted Phobos, Io, Europa and Enceladus to JPL Horizons, cutting worst errors against `moon_sats_table.inc` sharply (Phobos 507 to 27 km, Io 4,514 to 234 km, Europa 17,714 to 1,625 km, Enceladus 4,444 to 2,153 km) and removing the stale Europa Laplace-terms note from `ROADMAP.md`.
-- Orbit Lab (`moon_jpl_elements.inc`, Bug #9): fixed Phobos's outside-1800-2100 precession signs to prograde apsis advance (`+1`) and retrograde nodal regression (`-1`) with sidereal period kind `'S'`, consistent with secular J2 dynamics and keeping mean-longitude rate within 0.07 % of Horizons.
-- Orbit Lab (`comet_tail.cpp`, `shaders.h` `kGrainsCS`, `vk_card.cpp`, Bug #10): precomputed `alpha = 2/R0 - v0^2/mu` in double on CPU in `el[7]` to eliminate float32 cancellation and capped the parabolic/near-parabolic `hi` bracket at `1e6` (guarding hyperbolic start at `alpha < -1e-12`) so bisection cannot overflow `x^3` to Inf/NaN.
-- Orbit Lab (`giant_photometry.h`, `renderer2d.cpp`, `planet_picture.cpp`, `check_orbit_ui.py`, Bug #11): factored `giantCosPhase()` into `giant_photometry.h` (fixing the stale `L.z` comment/param; `0.99.3` had already applied the off-axis `(-a, -b, 1)` line of sight in `renderer2d.cpp` and `planet_picture.cpp`) and added off-axis 3D pinhole unit tests.
-- Orbit Lab (`nbody.cpp`, `moon_elp.cpp`, Bug #12; `shading.h`, `shaders.h` `kPlanetFS`, Bug #23): switched `stateAccel` and `nbodyStepAccurate` outside 1800-2100 to `moonGeocentricEllipse`, clamped `1 - pw^2 - qw^2 >= 0` in `moonGeocentricElp`, and clamped `airTransmit` and GPU `airT` to `>= 0` so grazing blue Rayleigh air never injects negative surface light.
+- Stars (Bug #16 — `star_colour.py`, `star_colours.inc`, `sky.cpp`, `blackhole/lab.cpp`, `orbit_view.cpp`, `blackhole_view.cpp`, `shaders.h` `kFragmentShader`): normalized linear star colours to unit CIE luminance `Y = 1` (gamut-desaturating negative channels toward D65 white at fixed `Y`), added `starGamut()` highlight roll-off, and drew stars in linear light with additive blending and hardware sRGB OETF in both Orbit and Black Hole Labs.
+- Linear 4x MSAA resolve & sRGB Gaia sky (Bugs #17, #18 — `vk_draw2d.cpp`, `renderer2d_vk.cpp`, `shaders.h`): resolved `ms.srgbView -> pic.srgbView` via `kPassMsL` in `endPicture()`, uploaded `Map::Sky` (`gaia_sky.jpg`) as `VK_FORMAT_R8G8B8A8_SRGB`, removed redundant post-filter `decS()` in Black Hole sky shaders, and switched `kPlanetFS` modes 2-3 to linear-light output.
+- Volumetric clouds in linear light & Molecule float HDR layer (Bug #19 — `vk_draw2d.cpp`, `renderer2d_vk.cpp`, `shaders.h`, `molecule_view.cpp`): accumulated cloud dots in linear light in the float HDR layer and composited through the sRGB view (`kPassMsL`/`kPass8L`), and wrapped Molecule Lab's `drawRealistic()` cloud in `beginCloudLayer()` / `endCloudLayer()`.
+- Molecule translucent isosurface & ESP ramp (Bug #20 — `surface_draw.h`, `shaders.h` `kSurfaceCS`, `vk_draw2d.cpp`, `renderer2d_vk.cpp`, `molecule_view.cpp`): output linear-light Lambert vertex colours (blended in linear light on CPU and GPU) and replaced the asymmetric red-white-blue ESP ramp with a luminance-symmetric perceptual diverging ramp (`Y(-t) == Y(+t) == 0.160` at endpoints).
+- Atom phase wheel (Bug #22 — `phase_wheel.h`, `shaders.h` `kBlobVS`/`kCloudVS`): lowered CIELAB chroma `C*` from `52/58` to `39/30` (dark `L*=72`, light `L*=52`) so all 24 hue bins stay strictly inside `[0, 1]` linear sRGB with zero channel clipping and constant `L*`.
+- Orbit visual polish (`orbit_view.cpp`, `saturn_profile.cpp`, `renderer2d_vk.cpp`, `shaders.h` `kPlanetFS`, `planet_picture.cpp`): added flattened `hiEllipse` selection outline for oblate planets, replaced the 32-band `uRingB` Saturn ring shadow with a 1024-sample Cassini UVIS profile (`uRingProf[256]`) plus `<` boundary fix, and capped `lodHere` at `latLod + 1.0` to prevent polar mip bleed.
 
 ## Tests run
-- New 0.101.5 failing-first tests on 0.101.4: `orbit_tests` `testFix01015` failed on Bugs #8, #9, #23; `moon_tests` and `nbody_tests` failed on Bug #12 (NaN at T = +-5000 centuries and 1.95 m mismatch outside 1800-2100).
-- After fixes: `orbit_tests` (3540 checks, 0 failed), `moon_tests` (37 checks, 0 failed), `nbody_tests` (72 checks, 0 failed), `moon_real_tests` (65 checks, 0 failed), `check_shaders.py` (47 shaders, 0 errors, 0 warnings).
-- `vk_compare_tests` (lavapipe + validation): 804 checks, 0 failed (including 8 parabolic/near-parabolic/cancellation grain cases; `alpha = -1e-5` error dropped 62x from 5.3e-4 to 8.5e-6 px).
-- `check_orbit_ui.py planets`: 30 checks, 0 failed (Jupiter 0.06 %, Earth 0.26 %, 3D pinhole Jupiter 0.25 % over 8 levels, all < 1 %).
-- `check.sh job`: 17 of 18 `quick` tests passed (`atom_physics` 482 s + other 16 `quick` tests 307 s; `blackhole_physics` timed out at 10 min on 2 cores alongside `atom_physics` and was untouched); `ui_smoke` passed (63.2 s).
+- Failing-first on 0.101.5: `molecule_tests` (`testSurfaceLinearAndEsp102`, 5 failed); `vk_compare_tests` (`testVisual102`, 4 failed: MSAA=128 vs 188, star=255 vs 63, cloud=13 vs 63, sky ratio=0.225 vs 0.50); `atom_tests` (`testPhaseWheelInGamut102`, clipped bins).
+- After fixes: `check_shaders.py` (47 shaders, 0 errors, 0 warnings); `orbit_tests` (3541 checks, 0 failed); `molecule_tests` (680 checks, 0 failed); `vk_compare_tests` (lavapipe + validation: 808 checks, 0 failed, 0 validation errors).
+- UI/picture checks: `check_orbit_ui.py planets` (30 checks, 0 failed; Mars 0.65 %, Earth 0.26 % over 8 levels); `check_orbit_ui.py review085` (35 checks, 0 failed; `true_Saturn` 0.52 %); `check_molecule.py cardsurface` (9 checks, 0 failed; 0.000 % diff) and `cardpic` (2 checks, 0 failed); `check_blackhole.py light` (7 checks, 0 failed); `check_022.py honest` (7 checks, 0 failed).
+- `check.sh job`: 17 of 18 `quick` tests passed (`atom_physics` 494.7 s + all other 16 `quick` tests; `blackhole_physics` timed out at 10 min on 2 cores); `ui_smoke` passed (70.6 s).
 
 ## Not done
-- `pc_tests.ps1` hardware check on the owner's PC: recommended to re-check Radeon `vk_compare_tests` comet grains (Hale-Bopp and Encke) after moving `alpha` to CPU double.
+- `pc_tests.ps1` on the owner's PC is recommended after this push, especially to verify Radeon `vk_compare_tests` (stars, clouds, 4x MSAA, surface) and visual inspection across all 4 labs.
+- Venus reflectance/phase law (Bug #21), Earth ocean sunglint (Bug #23), and bundled `earth_clouds.jpg` polar row variance (41-127 at row 0): documented on `ROADMAP.md` (source needed for #21 and #23; no formula invented).
 
 ## References changed on purpose
-- `moon_sats_worst.inc`: updated measured worst km against independent `moon_sats_table.inc` after Bug #8 refits (Phobos 27, Io 234, Europa 1625, Enceladus 2153).
+- `test_gpu_colours.inc`: updated GLSL phase-wheel constant set (`39/30` replacing `52/58`) for in-gamut constant-`L*` Bug #22 fix.
+- `test_molecule.cpp` `testSurfaceLight()`: updated expected `surfaceColours()` output from sRGB-encoded to linear-light Lambert values for Bug #20.
+- `vk_compare.cpp` `starDots()`: updated CPU star reference to linear-light additive blending with `starGamut()` and IEC 61966-2-1 sRGB OETF for Bug #16.

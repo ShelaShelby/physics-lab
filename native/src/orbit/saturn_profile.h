@@ -36,5 +36,7 @@ void saturnAlbedoRegions(int bounds[4], double albedo[5]);
 // The rings' shadow on the ball: n equal bins from the C ring's inner edge to the A ring's outer edge, each with the optical depth that gives the
 // bin's mean transmission along the Sun's slanted path: tau_eff = -mu0 ln(mean exp(-tau / mu0)). Out: inner, outer (planet radii), tau_eff, 3 floats a bin.
 int saturnShadowBands(double mu0, double eqKm, int n, float* out);
+// 0.102.0: high-resolution Cassini UVIS optical depth profile for Saturn's ring shadow on the globe (n uniform bins from C inner edge to A outer edge).
+void saturnShadowProfile(double eqKm, int n, float* out, float& rLo, float& invStep);
 
 }  // namespace orbit::rings

@@ -16,7 +16,8 @@ struct PhaseRgb { float r, g, b; };
 constexpr int kPhaseBins = 24;                     // the wheel is cut into this many colours when dots are drawn in batches
 
 inline PhaseRgb phaseRgb(double arg, bool lightPage) {
-    const double L = lightPage ? 52 : 72, C = lightPage ? 58 : 52;
+    // 0.102.0 (Bug #22): C* = 39 (L* = 72) and C* = 30 (L* = 52) stay strictly inside sRGB [0, 1] for all 24 hue bins (zero clipping, constant L*).
+    const double L = lightPage ? 52 : 72, C = lightPage ? 30 : 39;
     const double a = C * std::cos(arg), b = C * std::sin(arg);
     const double fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
     const auto finv = [](double t) { return t > 6.0 / 29 ? t * t * t : 3 * (6.0 / 29) * (6.0 / 29) * (t - 4.0 / 29); };

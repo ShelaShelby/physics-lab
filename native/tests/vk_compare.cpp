@@ -902,13 +902,18 @@ static void starDots(render::Renderer2D& R, const std::string& dir) {
             if (st.mag > 30 || !orbit::skyScreenLens(st.dir, W, H, ca, sa, cb, sb, L, X, Y) || X < 4 || X > W - 4 || Y < 4 || Y > H - 4) continue;
             const orbit::SkyDot d = orbit::skyStarDot(st.mag, 1, white, orbit::pinholePointSr(F, ppx, ppy, X, Y));
             if (!d.drawn) continue;
-            const auto& c = S.colours[st.bucket];
-            dots.push_back({X, Y, d.radius, d.alpha, {float(c[0] / 255.0), float(c[1] / 255.0), float(c[2] / 255.0)}});
+            const auto& c = S.linearColours[st.bucket];
+            dots.push_back({X, Y, d.radius, d.alpha, {c[0], c[1], c[2]}});
         }
-        const Picture gpu = draw1(R, W, H, Color{0, 0, 0, 1}, [&] { for (const Dot& d : dots) R.disc(d.x, d.y, d.r, Color{d.c[0], d.c[1], d.c[2], float(d.a)}); });
+        const Picture gpu = draw1(R, W, H, Color{0, 0, 0, 1}, [&] {
+            R.beginLinearLight();
+            for (const Dot& d : dots) R.disc(d.x, d.y, d.r, Color{d.c[0], d.c[1], d.c[2], float(d.a)});
+            R.endLinearLight();
+        });
         Picture cpu{W, H, std::vector<unsigned char>(std::size_t(W) * H * 4, 0)};
         std::vector<double> acc(std::size_t(W) * H * 3, 0.0);
         std::vector<char> touched(std::size_t(W) * H, 0);
+        const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
         for (const Dot& d : dots) {
             const double half = d.r + 1.5;
             for (int j = std::max(0, int(d.y - half)); j <= std::min(H - 1, int(d.y + half)); j++)
@@ -920,13 +925,20 @@ static void starDots(render::Renderer2D& R, const std::string& dir) {
                     if (a <= 0) continue;
                     const std::size_t q = std::size_t(j) * W + std::size_t(i);
                     touched[q] = 1;
-                    for (int k = 0; k < 3; k++) acc[q * 3 + std::size_t(k)] = d.c[k] * a + acc[q * 3 + std::size_t(k)] * (1 - a);
+                    double e[3] = {d.c[0] * a, d.c[1] * a, d.c[2] * a};
+                    const double mx = std::max({e[0], e[1], e[2]});
+                    if (mx > 1.0) {
+                        const double y = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
+                        if (y >= 1.0) e[0] = e[1] = e[2] = 1.0;
+                        else { const double s = (1.0 - y) / (mx - y); for (int k = 0; k < 3; k++) e[k] = y + s * (e[k] - y); }
+                    }
+                    for (int k = 0; k < 3; k++) acc[q * 3 + std::size_t(k)] = std::min(1.0, acc[q * 3 + std::size_t(k)] + e[k]);
                 }
         }
         long over = 0, n = 0;
         int worst = 0;
         for (std::size_t q = 0; q < touched.size(); q++) {
-            for (std::size_t k = 0; k < 3; k++) cpu.px[q * 4 + k] = static_cast<unsigned char>(std::lround(255 * std::clamp(acc[q * 3 + k], 0.0, 1.0)));
+            for (std::size_t k = 0; k < 3; k++) cpu.px[q * 4 + k] = static_cast<unsigned char>(std::lround(255 * enc(acc[q * 3 + k])));
             cpu.px[q * 4 + 3] = 255;
             if (!touched[q]) continue;
             n++;
@@ -990,6 +1002,83 @@ static void gpuPorkchop(render::Renderer2D& R) {
     }
 }
 
+// 0.102.0 (Bugs #16, #17, #18, #19), WRITTEN BEFORE the code: linear-light star photometry, 4x MSAA linear resolve,
+// sRGB Gaia sky map blending, and volumetric cloud linear accumulation + sRGB OETF. Fails on 0.101.5.
+static void testVisual102(render::Renderer2D& R) {
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
+    const auto dec = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    // Bug #17: 4x MSAA resolve of a 50%-covered white edge on black yields linear 0.5 (sRGB ~188), not UNORM 0.5 (128)
+    {
+        render::VkDraw2D d4;
+        std::string why;
+        if (d4.init(g_vk.c, VK_FORMAT_R8G8B8A8_UNORM, 4, why) && d4.samples() == 4) {
+            render::Renderer2D R4;
+            R4.useVulkan(&d4);
+            render::VkDraw2D* saved = g_d2;
+            g_d2 = &d4;
+            const Picture p = draw1(R4, 32, 32, Color{0, 0, 0, 1}, [&] { R4.rect(0, 0, 16.5, 32, Color{1, 1, 1, 1}); });
+            g_d2 = saved;
+            R4.useVulkan(nullptr);
+            vkDeviceWaitIdle(g_vk.dev);
+            d4.destroy();
+            const int v = p.px[(16 * 32 + 16) * 4];
+            const int want = static_cast<int>(std::lround(255.0 * enc(0.5)));
+            std::printf("MSAA 4x linear resolve 0.102: 50%% white edge pixel = %d (want %d, UNORM bug = 128)\n", v, want);
+            check("Bug #17 (MSAA 4x linear resolve): 50% white edge yields sRGB ~188 (linear 0.5)", std::abs(v - want) <= 8);
+        }
+    }
+    // Bug #16: faint star drawn in linear light (L = 0.05) yields sRGB ~64, not raw UNORM ~13
+    {
+        const Picture p = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] {
+            R.beginLinearLight();
+            R.disc(16.5, 16.5, 4.0, Color{1.0f, 1.0f, 1.0f, 0.05f});
+            R.endLinearLight();
+        });
+        const int v = p.px[(16 * 32 + 16) * 4];
+        const int want = static_cast<int>(std::lround(255.0 * enc(0.05)));
+        std::printf("Star linear light 0.102: L=0.05 pixel = %d (want %d)\n", v, want);
+        check("Bug #16 (linear star): L = 0.05 dot yields sRGB ~64", std::abs(v - want) <= 4);
+    }
+    // Bug #19: volumetric cloud float layer accumulates in linear light and applies sRGB OETF on composite
+    {
+        Blob b1{};
+        b1.x = 16.5f; b1.y = 16.5f; b1.r = 6.0f; b1.kind = 4; b1.c0 = Color{1, 1, 1, 0.05f};
+        const Picture p1 = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] {
+            R.beginCloudLayer();
+            R.blobs(&b1, 1, true);
+            R.endCloudLayer(true);
+        });
+        Blob b2[2] = {b1, b1};
+        const Picture p2 = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] {
+            R.beginCloudLayer();
+            R.blobs(b2, 2, true);
+            R.endCloudLayer(true);
+        });
+        const int v1 = p1.px[(16 * 32 + 16) * 4], v2 = p2.px[(16 * 32 + 16) * 4];
+        const int want1 = static_cast<int>(std::lround(255.0 * enc(0.05)));
+        const int want2 = static_cast<int>(std::lround(255.0 * enc(0.10)));
+        const double ratio = dec(v1 / 255.0) > 0 ? dec(v2 / 255.0) / dec(v1 / 255.0) : 0.0;
+        std::printf("Cloud linear 0.102: 1 dot=%d (want %d), 2 dots=%d (want %d), linear ratio=%.3f\n", v1, want1, v2, want2, ratio);
+        check("Bug #19 (cloud linear): 0.05 dot yields sRGB ~64, 2 dots ~89, linear luminance ratio ~2.0",
+              std::abs(v1 - want1) <= 4 && std::abs(v2 - want2) <= 4 && std::fabs(ratio - 2.0) < 0.15);
+    }
+    // Bug #18: Gaia sky map uploaded as sRGB and blended in linear light (alpha 0.5 -> linear 0.5 * c_lin, not 0.5 * c_srgb)
+    {
+        const float M[9] = {0, 0, -1, 1, 0, 0, 0, 1, 0};   // centre pixel looks at galactic (l=0, b=0), brightest Milky Way
+        const Picture pFull = draw1(R, 64, 64, Color{0, 0, 0, 1}, [&] { R.skyMap(64, 64, 30.0, M, 1.0); });
+        const Picture pHalf = draw1(R, 64, 64, Color{0, 0, 0, 1}, [&] { R.skyMap(64, 64, 30.0, M, 0.5); });
+        double sumFull = 0, sumHalf = 0;
+        for (int y = 24; y < 40; y++)
+            for (int x = 24; x < 40; x++) {
+                const std::size_t q = (std::size_t(y) * 64 + std::size_t(x)) * 4;
+                for (int c = 0; c < 3; c++) { sumFull += dec(pFull.px[q + c] / 255.0); sumHalf += dec(pHalf.px[q + c] / 255.0); }
+            }
+        const double ratio = sumFull > 0 ? sumHalf / sumFull : 0.0;
+        std::printf("Sky map sRGB 0.102: linear luminance ratio (alpha=0.5 / alpha=1.0) = %.4f (want 0.50, UNORM bug ~0.22)\n", ratio);
+        check("Bug #18 (sRGB sky map): alpha=0.5 linear luminance is 0.50 of alpha=1.0 (within 0.03)", std::fabs(ratio - 0.5) < 0.03);
+    }
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);                          // 0.85.2: unbuffered (the owner's Radeon crashed it with the last lines still in the buffer)
     const std::string dir = argc > 1 ? argv[1] : "";
@@ -1028,6 +1117,7 @@ int main(int argc, char** argv) {
     if (want("chartPictures")) { part("chartPictures"); chartPictures(R, dir); }
     if (want("chartShaderRules")) { part("chartShaderRules"); chartShaderRules(R); }
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
+    if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);

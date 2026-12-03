@@ -272,7 +272,7 @@ private:
     double tableDist_ = -1;
     std::uint64_t tableVer_ = 0;
     struct Dot { float x, y, r; render::Color c; };
-    bool addDot(const Settings& s, const HoleView& v, double X, double Y, double mag, const std::array<int, 3>& c);   // 0.55.4: one star image by the rule in force
+    bool addDot(const Settings& s, const HoleView& v, double X, double Y, double mag, const std::array<double, 3>& linC);   // 0.102.0 (Bug #16): linear unit-Y RGB
     void trueNumbers(const Settings& s, const HoleView& v);
     std::vector<Dot> dots_;
     std::vector<StarImage> scratch_;

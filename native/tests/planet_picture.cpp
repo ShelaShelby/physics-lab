@@ -17,6 +17,8 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "orbit/saturn_profile.h"
+#include "orbit/saturn_rings.h"
 #include "render/ellipsoid.h"
 #include "render/planet_maps.h"
 #include "render/giant_photometry.h"
@@ -218,7 +220,10 @@ int main(int argc, char** argv) {
             double dux = ux - u, duy = uy - u;
             dux -= std::floor(dux + 0.5); duy -= std::floor(duy + 0.5);
             const double lx = std::hypot(dux * im.w, (vx - v) * im.h), lyy = std::hypot(duy * im.w, (vy - v) * im.h);
-            const double lod = std::clamp(std::max(uLod, std::log2(std::max(std::max(lx, lyy), 1e-6))), 0.0, double(lv.size() - 1));
+            const double pw = std::max(std::hypot(hx.b[0] - hit.b[0], hx.b[1] - hit.b[1], hx.b[2] - hit.b[2]),
+                                       std::hypot(hy.b[0] - hit.b[0], hy.b[1] - hit.b[1], hy.b[2] - hit.b[2]));
+            const double latLod = std::max(uLod, std::log2(std::max(pw / 3.14159265358979323846 * im.h, 1e-6)));
+            const double lod = std::clamp(std::min(std::max(uLod, std::log2(std::max(std::max(lx, lyy), 1e-6))), latLod + 1.0), 0.0, double(lv.size() - 1));
             const int l0 = static_cast<int>(std::floor(lod)), l1 = std::min(l0 + 1, int(lv.size()) - 1);
             double c0[4], c1[4], c[4];
             bilinear(lv[std::size_t(l0)], u - std::floor(u), v, c0);
@@ -240,7 +245,16 @@ int main(int argc, char** argv) {
                     if (t > 0) {
                         const double rho = std::hypot(hit.b[0] + t * Lp[0], hit.b[1] + t * Lp[1]);
                         double tau = 0;
-                        for (int q = 0; q < nring; q++) if (rho >= ring[3 * q] && rho <= ring[3 * q + 1]) tau += ring[3 * q + 2];
+                        if (map == render::Map::Saturn) {
+                            static float sProf[1024];
+                            static float sLo = 0, sInv = 0;
+                            static bool sInit = false;
+                            if (!sInit) { orbit::rings::saturnShadowProfile(orbit::rings::kSaturnEqRadiusKm, 1024, sProf, sLo, sInv); sInit = true; }
+                            const double u = (rho - sLo) * sInv;
+                            if (u >= 0.0 && u < 1024.0) tau = sProf[std::min(1023, static_cast<int>(u))];
+                        } else {
+                            for (int q = 0; q < nring; q++) if (rho >= ring[3 * q] && rho < ring[3 * q + 1]) tau += ring[3 * q + 2];
+                        }
                         lit *= std::exp(-tau / std::fabs(Lp[2]));
                     }
                 }

@@ -402,14 +402,23 @@ void discLightSeen(const Settings& s, double r, double g, double b, double mu, D
 StarSeen starSeen(const std::array<int, 3>& rgb, double T, double f) {
     StarSeen o;
     o.rgb = rgb;
-    if (f == 1 || !(T > 0) || !(f > 0)) return o;
-    const std::array<double, 3> a = blackBodyLinearFast(T), b = blackBodyLinearFast(f * T);
-    double l[3], m = 0;
+    double l[3];
     for (int k = 0; k < 3; k++) {
-        const double e = rgb[std::size_t(k)] / 255.0, lin = e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4);   // IEC 61966-2-1
-        l[k] = a[std::size_t(k)] > 0 ? lin * b[std::size_t(k)] / a[std::size_t(k)] : 0;
+        const double e = rgb[std::size_t(k)] / 255.0;
+        l[k] = e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4);   // IEC 61966-2-1
+    }
+    const auto setUnitY = [&](const double v[3]) {
+        const double y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        if (y > 0) for (int k = 0; k < 3; k++) o.linearRgb[std::size_t(k)] = v[k] / y;
+    };
+    if (f == 1 || !(T > 0) || !(f > 0)) { setUnitY(l); return o; }
+    const std::array<double, 3> a = blackBodyLinearFast(T), b = blackBodyLinearFast(f * T);
+    double m = 0;
+    for (int k = 0; k < 3; k++) {
+        l[k] = a[std::size_t(k)] > 0 ? l[k] * b[std::size_t(k)] / a[std::size_t(k)] : 0;
         m = std::max(m, l[k]);
     }
+    setUnitY(l);
     for (int k = 0; k < 3; k++) {
         const double x = m > 0 ? std::clamp(l[k] / m, 0.0, 1.0) : 0;
         o.rgb[std::size_t(k)] = int(std::lround(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055)));

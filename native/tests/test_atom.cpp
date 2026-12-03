@@ -407,10 +407,10 @@ static void testComplexDots() {
 // the colour map: against scikit-image 0.26.0 (skimage.color.lab2rgb, D65, clipped to [0, 1]) for the same L*, C and hue; and it must be cyclic
 static void testPhaseWheel() {
     struct Ref { bool light; int k; float rgb[3]; } ref[] = {
-        {false, 0, {1.0f, 0.5345799f, 0.6996457f}}, {false, 1, {1.0f, 0.5809391f, 0.4366234f}}, {false, 2, {0.8014520f, 0.6817521f, 0.3069459f}}, {false, 3, {0.5022609f, 0.7556829f, 0.4189309f}},
-        {false, 4, {0.0f, 0.7859955f, 0.6860444f}}, {false, 5, {0.0f, 0.7740075f, 0.9507833f}}, {false, 6, {0.3489737f, 0.7115779f, 1.0f}}, {false, 7, {0.8262902f, 0.6063740f, 0.9570877f}},
-        {true, 0, {0.8252200f, 0.2892619f, 0.4946457f}}, {true, 1, {0.7853675f, 0.3583448f, 0.2163298f}}, {true, 2, {0.5808809f, 0.4771553f, 0.0f}}, {true, 3, {0.2601518f, 0.5491062f, 0.1877637f}},
-        {true, 4, {0.0f, 0.5759984f, 0.4803519f}}, {true, 5, {0.0f, 0.5678036f, 0.7585976f}}, {true, 6, {0.0f, 0.5093147f, 0.8776893f}}, {true, 7, {0.6184071f, 0.3892127f, 0.7642639f}}};
+        {false, 0, {0.9525767f, 0.5833146f, 0.6974783f}}, {false, 1, {0.9352165f, 0.6126229f, 0.5007462f}}, {false, 2, {0.7836050f, 0.6835986f, 0.4101734f}}, {false, 3, {0.5575912f, 0.7413682f, 0.4897010f}},
+        {false, 4, {0.2783805f, 0.7663322f, 0.6872865f}}, {false, 5, {0.0994750f, 0.7553704f, 0.8852991f}}, {false, 6, {0.4876737f, 0.7056537f, 0.9695489f}}, {false, 7, {0.7963017f, 0.6304332f, 0.8904953f}},
+        {true, 0, {0.6742044f, 0.4078917f, 0.4901434f}}, {true, 1, {0.6617344f, 0.4289820f, 0.3482609f}}, {true, 2, {0.5523606f, 0.4801278f, 0.2829833f}}, {true, 3, {0.3893272f, 0.5218156f, 0.3403134f}},
+        {true, 4, {0.1889295f, 0.5398431f, 0.4827932f}}, {true, 5, {0.0656199f, 0.5319172f, 0.6255975f}}, {true, 6, {0.3392147f, 0.4960318f, 0.6863570f}}, {true, 7, {0.5614545f, 0.4418162f, 0.6293500f}}};
     double worst = 0;
     for (const Ref& r : ref) {
         const PhaseRgb c = phaseRgb(2 * kPi * r.k / 8, r.light);
@@ -4573,6 +4573,27 @@ static void testSuperheavyFamilies() {
               familyNote(118).find("semiconductor") != std::string::npos && familyNote(112).find("noble gas") != std::string::npos);
 }
 
+// 0.102.0 (Bug #22), WRITTEN BEFORE the code: all 24 phase wheel bins (dark and light pages) must stay strictly inside [0, 1] linear sRGB
+// with zero channel clipping and genuinely constant CIELAB L* (72 dark, 52 light). Fails on 0.101.5 where C = 52/58 clips channels to 0 or 1.
+static void testPhaseWheelInGamut102() {
+    const auto dec = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    for (bool light : {false, true}) {
+        const double targetL = light ? 52.0 : 72.0;
+        int clipped = 0;
+        double worstL = 0;
+        for (int b = 0; b < kPhaseBins; b++) {
+            const PhaseRgb c = phaseRgb(phaseOfBin(b), light);
+            if (c.r <= 0.0f || c.r >= 1.0f || c.g <= 0.0f || c.g >= 1.0f || c.b <= 0.0f || c.b >= 1.0f) clipped++;
+            const double Y = 0.2126 * dec(c.r) + 0.7152 * dec(c.g) + 0.0722 * dec(c.b);
+            const double L = 116.0 * std::cbrt(Y) - 16.0;
+            worstL = std::max(worstL, std::fabs(L - targetL));
+        }
+        std::printf("phase wheel 0.102 (%s): %d clipped bins, worst |L* - %.0f| = %.4f\n", light ? "light" : "dark", clipped, targetL, worstL);
+        checkTrue(std::string("phase wheel 0.102 (") + (light ? "light" : "dark") + "): zero clipped channels across all 24 bins", clipped == 0);
+        checkTrue(std::string("phase wheel 0.102 (") + (light ? "light" : "dark") + "): constant L* within 0.1 across all 24 bins", worstL < 0.1);
+    }
+}
+
 int main() {
     testPhotonPattern078();
     testSuperheavyFamilies();
@@ -4713,6 +4734,7 @@ int main() {
     testStark();
     testBreitRabi();
     testAtom0994();
+    testPhaseWheelInGamut102();
     std::printf("%d atom checks, %d failed (%d on an exact rounding tie, off by one in the last digit).\n", g_checks, g_failed, g_ties);
     return g_failed ? 1 : 0;
 }

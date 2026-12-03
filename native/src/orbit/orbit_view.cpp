@@ -187,6 +187,7 @@ void drawSky(render::Renderer2D& R, TextPainter& T, double W, double H, double c
     // own measured magnitude and B-V (and the constellation lines join them).
     static std::vector<float> pos;
     pos.assign(S.stars.size() * 2, -1e9f);
+    R.beginLinearLight();   // 0.102.0 (Bug #16): linear-light additive star photometry with unit-Y linear colours
     for (std::size_t i = 0; i < S.stars.size(); i++) {
         double X, Y;
         if (S.stars[i].mag > 30) continue;                // 0.73.0: a star left out of this sky (Alpha Centauri's own A and B, seen from there)
@@ -199,9 +200,10 @@ void drawSky(render::Renderer2D& R, TextPainter& T, double W, double H, double c
         const double ptSr = trueWhite > 0 ? (SL.pinhole ? pinholePointSr(SL.F, SL.ppx, SL.ppy, X, Y) : mapPointSr(K, cx, cy, X, Y)) : 0.0;
         const SkyDot d = skyStarDot(S.stars[i].mag, lv, trueWhite, ptSr);
         if (!d.drawn) continue;
-        const auto& c = S.colours[S.stars[i].bucket];
-        R.disc(X, Y, d.radius, rgba(c[0], c[1], c[2], static_cast<float>(d.alpha)));
+        const auto& c = S.linearColours[S.stars[i].bucket];
+        R.disc(X, Y, d.radius, Color{c[0], c[1], c[2], static_cast<float>(d.alpha)});
     }
+    R.endLinearLight();
     if (cons != ConsMode::Off) {                          // constellation lines (Stellarium's modern sky culture)
         const double cl2 = std::max(lv, 0.6);
         const Color lc{115 / 255.f, 155 / 255.f, 235 / 255.f, static_cast<float>(0.42 * cl2)};
@@ -624,6 +626,22 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         ringPoints(x, y, r, pts);
         for (int pass = 0; pass < 2; pass++) {
             LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL : Color{0, 0, 0, 0.55f}};   // (0.23 stage 2: thinner, 2 points, was 3)
+            for (auto& p : pts) pen.to(p.first, p.second);
+        }
+    };
+    // 0.102.0: selection outline matching an oblate planet's projected silhouette (Saturn, Jupiter, etc.)
+    const auto hiEllipse = [&](double x, double y, double rEq, double rPol, double px, double py) {
+        const double plen = std::hypot(px, py);
+        const double ux = plen > 1e-6 ? px / plen : 0.0, uy = plen > 1e-6 ? py / plen : -1.0;   // projected pole direction on screen
+        const double ex = -uy, ey = ux;                                                         // projected equatorial direction
+        const int n = static_cast<int>(std::min(720.0, std::max(48.0, std::ceil(rEq / 4))));
+        pts.clear();
+        for (int i = 0; i <= n; i++) {
+            const double a = 2 * kPi * i / n, ca2 = std::cos(a), sa2 = std::sin(a);
+            pts.push_back({x + rEq * ca2 * ex + rPol * sa2 * ux, y + rEq * ca2 * ey + rPol * sa2 * uy});
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL : Color{0, 0, 0, 0.55f}};
             for (auto& p : pts) pen.to(p.first, p.second);
         }
     };
@@ -1234,9 +1252,12 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (logPx) std::printf("PLBODYPX %s %.2f %.2f %.3f %.4f %.4f %.4f %.6g %.6g %.6g\n", b.name.c_str(), q.first, q.second, rad, sun.x, sun.y, sun.z, q.X, q.Y, q.Z);   // (0.75.0: + its camera-space place, m)
         // (0.75.0: with the rings' reach, 2.4 radii; a camera close by, within 3 radii in 3D: always, its rings may pass beside it)
         const double reach = std::max(rad, 2.4 * (d3 && TRUE_SCALE ? cam.F * b.radius / q.Z : rad));
+        bool oblateSel = false;
+        double selPole[3] = {0, 0, 1};
         if ((d3 && TRUE_SCALE && q.Z < 3 * b.radius) || (q.first + reach > -12 && q.first - reach < W + 12 && q.second + reach > -12 && q.second - reach < H + 12)) {
             SpinCtx sc;
             const bool spins = rad > 3 && spinCtx(b.name, sc);     // big enough to see it turn
+            if (spins) { oblateSel = true; selPole[0] = sc.K[6]; selPole[1] = sc.K[7]; selPole[2] = sc.K[8]; }
             const RingSet ringsHere = ringSet(b.name);        // empty for a body without rings
             // 0.98.2: the rings' plane from the planet's real pole at every size they are drawn (from 1 px); until 0.98.1 a fixed pole and elevation 0.34 below
             // 4 px (the ball's spin frame was only made above 3 px), so at Saturn's equinox the zoomed-out rings were tilted and lit
@@ -1287,7 +1308,16 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             const Color dot = rgba(pc[0], pc[1], pc[2]);
             R.fadeDisc(q.first, q.second, 7, dot.withAlpha(0.35f)); R.disc(q.first, q.second, 2.6, dot);
         }   // 0.23 stage 2: smaller than a pixel at true scale: a dot in its colour with a soft glow (was a hollow ring)
-        if (on) hiRing(q.first, q.second, rd + (tiny ? 5 : 6));
+        if (on) {
+            const double sz = polarRatio(b.name.c_str());
+            if (!tiny && oblateSel && sz < 0.999) {
+                const double pz = selPole[2];
+                const double rPol = rd * std::sqrt(std::max(0.0, 1.0 - (1.0 - sz * sz) * (1.0 - pz * pz)));
+                hiEllipse(q.first, q.second, rd + 6, rPol + 6, selPole[0], -selPole[1]);
+            } else {
+                hiRing(q.first, q.second, rd + (tiny ? 5 : 6));
+            }
+        }
         labels.push_back({b.name, q.first, q.second - rd - 5, on, false, false}); labels.back().prio = b.type == BodyKind::Planet ? 1 : 2;
         hits_.push_back({{Selection::Body, b.id}, q.first, q.second, std::max(rd, tiny ? 9.0 : 0.0)});
     }

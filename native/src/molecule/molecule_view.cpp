@@ -287,20 +287,24 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
             }
             surfaceColours(M, R, L.set.realPot, rc.potRange, plain, surf_);
         }
+        r.beginLinearLight();   // 0.102.0 (Bug #20): linear-light Gouraud interpolation and translucent blending (premultiplied to match GPU kNormal)
         for (const int t : surf_.order) {
             const int a = M.tri[3 * static_cast<std::size_t>(t)], b = M.tri[3 * static_cast<std::size_t>(t) + 1], c = M.tri[3 * static_cast<std::size_t>(t) + 2];
             const float al = surfaceAlpha(surf_, a, b, c, front ? aFront : 0.0f, front ? 0.0f : aBack);
             if (!(al > 0)) continue;                          // (the other side's pass)
-            render::Color ca = surf_.vc[std::size_t(a)], cb = surf_.vc[std::size_t(b)], cc = surf_.vc[std::size_t(c)];
-            ca.a = cb.a = cc.a = al;
-            r.triangle(surf_.sx[std::size_t(a)], surf_.sy[std::size_t(a)], ca, surf_.sx[std::size_t(b)], surf_.sy[std::size_t(b)], cb, surf_.sx[std::size_t(c)], surf_.sy[std::size_t(c)], cc);
+            const auto pm = [al](const render::Color& v) { return render::Color{v.r * al, v.g * al, v.b * al, al}; };
+            r.triangle(surf_.sx[std::size_t(a)], surf_.sy[std::size_t(a)], pm(surf_.vc[std::size_t(a)]),
+                       surf_.sx[std::size_t(b)], surf_.sy[std::size_t(b)], pm(surf_.vc[std::size_t(b)]),
+                       surf_.sx[std::size_t(c)], surf_.sy[std::size_t(c)], pm(surf_.vc[std::size_t(c)]));
         }
+        r.endLinearLight();
         stats_.triangles = static_cast<int>(nt);
     };
     // 3a. the surface's back faces, behind the cloud and the nuclei
     surfacePass(false);
     // 1. the cloud: the Atom Lab's Cloud 3D Glow dots (atom/cloud_dots.h glowBlobs): far dots smaller and fainter, near ones larger and brighter; light adds up on a dark page
     if (L.set.realShow != 2) {
+        r.beginCloudLayer();   // 0.102.0 (Bug #19): accumulate faint outer Gaussian wings in the float HDR layer in linear light, just like Atom Lab
         const std::vector<float>& dots = *rc.activeDots;
         const std::size_t nd = dots.size() / 3;
         CloudCam cam;                                      // (0.57.1: the per-dot formulas in molecule/mol_cloud.h cloudDot, unchanged, shared with the card's check)
@@ -345,6 +349,7 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
                 blobs_.clear();
             }
         }
+        r.endCloudLayer(!light);
     }
     // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. 0.98.3: drawn between the surface's back and front faces
     blobs_.clear();

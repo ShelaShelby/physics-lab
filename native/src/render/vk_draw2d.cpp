@@ -457,6 +457,10 @@ bool VkDraw2D::init(const VkDevCtx& c, VkFormat windowFormat, int samples, std::
         for (const Pass ps : {kPassMsL, kPass8L})
             for (const int p : {int(kPlanet), int(kBlob)})
                 if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[p].pipe[ps][kNormal] = makePipeline(p, kNormal, ps, mod[pair[p][0]], mod[pair[p][1]]))) ok = false;
+        // 0.102.0 (Bug #19): the float HDR cloud layer composited in linear light through the picture's sRGB view (sRGB OETF on output)
+        for (const Pass ps : {kPassMsL, kPass8L})
+            for (const Blend b : {kOneOne, kPremul})
+                if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[kComposite].pipe[ps][b] = makePipeline(kComposite, b, ps, mod[pair[kComposite][0]], mod[pair[kComposite][1]]))) ok = false;
         if (!ok) why = "a pipeline could not be made";
     }
     for (VkShaderModule m : mod) if (m) vkDestroyShaderModule(c_.device, m, nullptr);
@@ -640,7 +644,7 @@ void VkDraw2D::beginPass(Pass p, Img& color, Img* resolve, int w, int h, bool cl
     for (int i = 0; i < 4; i++) at.clearValue.color.float32[i] = c ? c[i] : 0.0f;
     if (resolve) {
         at.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;                         // (the render pass's resolve attachment: the average of the samples)
-        at.resolveImageView = resolve->view;
+        at.resolveImageView = linearPass(p) && resolve->srgbView ? resolve->srgbView : resolve->view;   // 0.102.0 (Bug #17): linear-light MSAA resolve
         at.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     }
     VkRenderingInfo ri{};
@@ -927,6 +931,9 @@ bool VkDraw2D::addProgram(Prog p, std::string& why) {
     if (p == kRings)                                                         // 0.98.0: the rings only in linear light (beginLinear), premultiplied: E + (1 - alpha) I_bg
         for (const Pass ps : {kPassMsL, kPass8L})
             if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[p].pipe[ps][kPremul] = makePipeline(p, kPremul, ps, mod[0], mod[1]))) { ok = false; why = "vkCreateGraphicsPipelines failed"; }
+    if (p == kSurf)                                                          // 0.102.0 (Bug #20): translucent isosurface blended in linear light
+        for (const Pass ps : {kPassMsL, kPass8L})
+            if (ok && !(ps == kPassMsL && samples_ == 1) && !(prog_[p].pipe[ps][kNormal] = makePipeline(p, kNormal, ps, mod[0], mod[1]))) { ok = false; why = "vkCreateGraphicsPipelines failed"; }
     for (VkShaderModule m : mod) if (m) vkDestroyShaderModule(c_.device, m, nullptr);
     if (!ok) for (auto& row : prog_[p].pipe) for (VkPipeline& pl : row) if (pl) { vkDestroyPipeline(c_.device, pl, nullptr); pl = VK_NULL_HANDLE; }
     spirvBytes_ += ok ? vc.bytes : 0;
@@ -1045,8 +1052,8 @@ void VkDraw2D::endPicture(bool gray) {
     inLinear_ = false;
     usedGray_ = false;
     if (failed_) return;
-    if (!oneSample_) {                                                       // 0.98.0: the multisampled picture resolved once, here (a pass with no draws: the resolve is at its end)
-        beginPass(kPassMs, cur_->ms, &cur_->pic, cur_->w, cur_->h, false, nullptr);
+    if (!oneSample_) {                                                       // 0.102.0 (Bug #17): resolve 4x MSAA in linear light via sRGB views (kPassMsL)
+        beginPass(kPassMsL, cur_->ms, &cur_->pic, cur_->w, cur_->h, false, nullptr);
         endPass();
     }
     if (gray) {                                                              // the picture drawn into its own image, then copied over in grey (kGrayFS)

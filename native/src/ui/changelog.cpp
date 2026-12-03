@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.102.0", "Linear-light rendering, colour maps and Orbit/Molecule visual fixes",
+     "Whole app: 4x anti-aliased silhouettes now resolve in linear light instead of averaging sRGB bytes, so curved edges no longer darken at half coverage. "
+     "Orbit and Black Hole Labs: stars are now calibrated to true CIE luminance across spectral types and drawn in linear light, so faint stars and hot/cool "
+     "star colours keep their real brightness and hue; the Gaia Milky Way sky map now uploads as sRGB so mipmaps and filtering work in linear light. "
+     "Orbit Lab: Saturn's shadow from its rings now uses the full Cassini UVIS optical-depth profile on the globe, oblate planets show a matching flattened "
+     "selection ring, and Earth's and Mars's poles no longer bleed lower-resolution mip levels across the pole. "
+     "Atom and Molecule Labs: volumetric electron clouds now accumulate in linear light (with Molecule Lab using the same floating-point cloud layer as Atom Lab "
+     "so faint outer shells stay visible), Atom Lab's phase wheel keeps constant lightness across all 24 hues without clipping, and Molecule Lab's translucent "
+     "density surface now blends in linear light with a luminance-balanced electrostatic potential ramp."},
     {"0.101.5", "Orbit Lab: moons, comets, giant-planet phase and Earth air fixes",
      "Orbit Lab: refitted the precessing-ellipse orbits of Phobos, Io, Europa and Enceladus to JPL Horizons by unfreezing precession rates earlier in the fit, "
      "cutting worst errors sharply (Europa from 17,714 km to 1,625 km, Io from 4,514 to 234 km, Phobos from 507 to 27 km, Enceladus from 4,444 to 2,153 km). "

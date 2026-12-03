@@ -28,22 +28,30 @@ def xyz(T):
     return X, Y, Z
 M = ((3.2406, -1.5372, -0.4986), (-0.9689, 1.8758, 0.0415), (0.0557, -0.2040, 1.0570))   # IEC 61966-2-1, XYZ (D65) -> linear sRGB
 def enc(l): return 12.92 * l if l <= 0.0031308 else 1.055 * l ** (1 / 2.4) - 0.055
-def srgb(T):
+def star_rgb(T):
     X, Y, Z = xyz(T)
-    lin = [max(0.0, r[0] * X + r[1] * Y + r[2] * Z) for r in M]
+    lin = [r[0] * X + r[1] * Y + r[2] * Z for r in M]
+    y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    mn = min(lin)
+    if mn < 0.0 and y > 0.0:   # 0.102.0: desaturate toward D65 white at fixed luminance instead of hard-clipping off the chromaticity line
+        t = y / (y - mn)
+        lin = [y + t * (v - y) for v in lin]
+        y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    unit = [v / y for v in lin]   # 0.102.0 (Bug #16): unit CIE luminance Y = 1
     m = max(lin)
-    return [int(round(enc(v / m) * 255)) for v in lin]
+    bytes_srgb = [int(round(enc(v / m) * 255)) for v in lin]
+    return bytes_srgb, unit
 def ballesteros(bv): return 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62))
 if __name__ == '__main__':
     lo, hi, step = -0.40, 2.00, 0.01
     n = int(round((hi - lo) / step)) + 1
-    print('// Made by tools/star_colour.py (0.50): a black body at the Ballesteros (2012) temperature of each B-V, under the CIE 1931 2-degree observer, to sRGB (largest channel 1).')
-    print('// {B-V, T in K, R, G, B}; B-V from %.2f to %.2f in steps of %.2f.' % (lo, hi, step))
+    print('// Made by tools/star_colour.py (0.50, updated 0.102.0): a black body at the Ballesteros (2012) temperature of each B-V, under the CIE 1931 2-degree observer.')
+    print('// {B-V, T in K, sRGB R, G, B (max channel 1), linear lr, lg, lb (unit CIE luminance Y = 1)}; B-V from %.2f to %.2f in steps of %.2f.' % (lo, hi, step))
     print('static constexpr double kStarBvLo = %.2f, kStarBvStep = %.2f;' % (lo, step))
     print('static constexpr int kStarBvCount = %d;' % n)
-    print('struct StarColourRow { double bv, T; unsigned char r, g, b; };')
+    print('struct StarColourRow { double bv, T; unsigned char r, g, b; float lr, lg, lb; };')
     print('static const StarColourRow kStarColours[kStarBvCount] = {')
     for i in range(n):
-        bv = lo + i * step; T = ballesteros(bv); c = srgb(T)
-        print('    {%.2f, %.1f, %d, %d, %d},' % (bv, T, c[0], c[1], c[2]))
+        bv = lo + i * step; T = ballesteros(bv); c, u = star_rgb(T)
+        print('    {%.2f, %.1f, %d, %d, %d, %.6ff, %.6ff, %.6ff},' % (bv, T, c[0], c[1], c[2], u[0], u[1], u[2]))
     print('};')

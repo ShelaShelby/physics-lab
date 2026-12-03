@@ -209,7 +209,7 @@ static void gcCheckShaderConstants() {
     const std::size_t a = vs.find("float finv("), b = vs.find("return c;");
     checkTrue("shader: the blob vertex shader has the phase colour port", a != std::string::npos && b != std::string::npos && a < b);
     const std::set<double> glsl = gcNumbers(vs.substr(a, b - a));
-    const std::set<double> want = {52, 72, 58, 16, 116, 500, 200, 6, 29, 4, 0.95047, 1.08883, 3.2406, 1.5372, 0.4986, 0.9689, 1.8758, 0.0415, 0.0557, 0.2040, 1.0570, 0.0031308, 12.92, 1.055, 2.4, 0.055};
+    const std::set<double> want = {30, 39, 52, 72, 16, 116, 500, 200, 6, 29, 4, 0.95047, 1.08883, 3.2406, 1.5372, 0.4986, 0.9689, 1.8758, 0.0415, 0.0557, 0.2040, 1.0570, 0.0031308, 12.92, 1.055, 2.4, 0.055};
     checkTrue("shader: the GLSL port uses exactly the constants of phaseRgb (typed here from CIE 1976 L*a*b*, D65, IEC 61966-2-1)", glsl == want);
     const std::size_t m = vs.find("float(g) / 24.0");
     checkTrue("shader: the bin's phase is 2 pi g / 24, and kPhaseBins is 24", m != std::string::npos && kPhaseBins == 24 && vs.find("2.0 * 3.14159265358979323846 * float(g) / 24.0") != std::string::npos);

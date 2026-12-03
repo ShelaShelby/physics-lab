@@ -67,6 +67,10 @@ std::array<int, 3> bvRGB(double bv) {
     const int i = std::clamp(static_cast<int>(std::lround((bv - kStarBvLo) / kStarBvStep)), 0, kStarBvCount - 1);
     return {kStarColours[i].r, kStarColours[i].g, kStarColours[i].b};
 }
+std::array<float, 3> bvLinearRGB(double bv) {
+    const int i = std::clamp(static_cast<int>(std::lround((bv - kStarBvLo) / kStarBvStep)), 0, kStarBvCount - 1);
+    return {kStarColours[i].lr, kStarColours[i].lg, kStarColours[i].lb};
+}
 
 // 0.50: the measured B-V of the far-away stars, from HYG v4.1 (the sky's own catalogue; column "ci", Hipparcos), rows saved in data/stars/hyg_v41_far_stars_rows.csv.
 // Alpha Centauri: A's value (the brighter star). Was: a rough B-V from the spectral letter, no source (spBV, removed).
@@ -176,7 +180,7 @@ const Sky& skyData() {
         const int bucket = std::clamp(static_cast<int>(std::lround((bv + 0.3) / 2.3 * (kSkyColourBuckets - 1))), 0, kSkyColourBuckets - 1);
         S.stars.push_back({lonLat(lon, lat), static_cast<float>(mag), bucket});
     }
-    for (int k = 0; k < kSkyColourBuckets; k++) S.colours[k] = bvRGB(bucketBV(k));
+    for (int k = 0; k < kSkyColourBuckets; k++) { S.colours[k] = bvRGB(bucketBV(k)); S.linearColours[k] = bvLinearRGB(bucketBV(k)); }
     for (const char* L : kSkyLines) {
         std::vector<std::pair<int, int>> pairs;
         for (std::size_t k = 0; k + 6 <= std::strlen(L); k += 6) pairs.push_back({base36(L + k, 3), base36(L + k + 3, 3)});

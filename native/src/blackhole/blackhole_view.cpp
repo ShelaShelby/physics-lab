@@ -62,11 +62,9 @@ void glareVeilFn(int W, int H, double cx, double cy, double K, const std::vector
     glareVeil(glareGrid(W, H, cx, cy, K), src, veil, &g);
     out[0] = g.ms; out[1] = g.spread; out[2] = g.laid;
 }
-// 0.55.4: the sRGB encoding of a linear opacity (IEC 61966-2-1), so a dot laid over black at this opacity shows the star's true light
 // 0.55.6: a star image found on a worker thread, laid down afterwards in the catalogue's order (its place, magnitude, the star, its order, behind the disc)
 struct Cand { double X, Y, mag; int star, order; bool hidden; double f = 1; };   // (0.84.0: f, the held camera's own shift for this image's ray)
 constexpr int kStarChunk = 64;                       // stars per job
-double encodeSrgb(double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1 / 2.4) - 0.055; }
 }  // namespace
 
 float catalogueBrightestMag() { return brightestMag(); }
@@ -81,19 +79,18 @@ static StarSeen starSeenBucket(int bucket, double f) {
     const int k = std::clamp(bucket, 0, orbit::kSkyColourBuckets - 1);
     return starSeen(S.colours[std::size_t(k)], orbit::bvTemperatureK(orbit::bucketBV(k)), f);
 }
-bool BlackHoleView::addDot(const Settings& s, const HoleView& v, double X, double Y, double mag, const std::array<int, 3>& c) {
+bool BlackHoleView::addDot(const Settings& s, const HoleView& v, double X, double Y, double mag, const std::array<double, 3>& linC) {
     orbit::StarDraw d;
-    double a;
     if (trueSkyOn(s)) {
         d = orbit::starDrawLight(starTrueLight(mag, st_.look.white, pointSolidAngle(v.K, v.cx, v.cy, X, Y)));
         if (!(d.alpha >= kScreenStep)) { st_.trueHidden++; return false; }
-        a = encodeSrgb(d.alpha);
         st_.trueShown++;
     } else {
         d = orbit::starDraw(mag);
-        a = d.alpha;
     }
-    dots_.push_back({static_cast<float>(X), static_cast<float>(Y), static_cast<float>(d.radius), render::rgba(c[0], c[1], c[2], static_cast<float>(a))});
+    // 0.102.0 (Bug #16): linear unit-Y RGB + linear luminance alpha, drawn in beginLinearLight() (exact sRGB OETF on output)
+    dots_.push_back({static_cast<float>(X), static_cast<float>(Y), static_cast<float>(d.radius),
+                     render::Color{static_cast<float>(linC[0]), static_cast<float>(linC[1]), static_cast<float>(linC[2]), static_cast<float>(d.alpha)}});
     return true;
 }
 
@@ -775,7 +772,7 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
                 double mag = q.mag;
                 if (mag < cap) { mag = cap; capped++; }
                 const StarSeen sn = seen[std::size_t(std::clamp(all[static_cast<std::size_t>(q.star)].bucket, 0, orbit::kSkyColourBuckets - 1))];   // 0.84.0
-                if (!addDot(s, v, q.X, q.Y, mag + sn.dmag, sn.rgb)) continue;
+                if (!addDot(s, v, q.X, q.Y, mag + sn.dmag, sn.linearRgb)) continue;
                 images++;
                 if (q.order > 0) extra++;
                 any = true;
@@ -906,7 +903,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
                 double m2 = q.mag;
                 if (m2 < cap) { m2 = cap; capped++; }
                 const StarSeen sn = starSeenBucket(all[static_cast<std::size_t>(q.star)].bucket, q.f);   // 0.84.0
-                if (!addDot(s, v, q.X, q.Y, m2 + sn.dmag, sn.rgb)) continue;
+                if (!addDot(s, v, q.X, q.Y, m2 + sn.dmag, sn.linearRgb)) continue;
                 images++;
                 any = true;
             }
@@ -936,7 +933,11 @@ void BlackHoleView::emit(render::Renderer2D& R, const Settings& s, double W, dou
     if (async && (st_.behind || !shownExact_) && (!glareCardOn() || !shownCameraOnly_)) glareReady_ = glareNow;
     const HoleView v = holeView(s, W, H, cx, cy);
     R.lensSky(lensFor(s, v));
-    for (const Dot& d : dots_) R.disc(d.x, d.y, d.r, d.c);
+    if (!dots_.empty()) {
+        R.beginLinearLight();
+        for (const Dot& d : dots_) R.disc(d.x, d.y, d.r, d.c);
+        R.endLinearLight();
+    }
 }
 
 void BlackHoleView::draw(render::Renderer2D& R, const Settings& s, double W, double H, double cx, double cy) {
@@ -1364,7 +1365,11 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         glareRest(want);
         if (!glareCardOn() && skyMoving_) glareReady_ = glareNow;           // 0.99.8: GPU glare stays on while moving
         R.lensSky(lensFor(s, holeView(s, W, H, cx, cy)));
-        if (hasShown_ && lit_ && !s.eqPaper) for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
+        if (hasShown_ && lit_ && !s.eqPaper && !dots_.empty()) {
+            R.beginLinearLight();
+            for (const Dot& d : dots_) R.maskedDisc(d.x, d.y, d.r, d.c);
+            R.endLinearLight();
+        }
         return;
     }
     if (hasShown_) {

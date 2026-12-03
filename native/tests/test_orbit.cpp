@@ -2595,6 +2595,20 @@ int main() {
         check(beltsOk, "belt cards (asteroid, Trojans, Kuiper, Oort): the last line says the counts and masses are rough");
     }
 
+    // 18) 0.102.0 (Bug #16): star_colours.inc unit CIE luminance Y == 1 across all B-V buckets (-0.40 to 2.00)
+    {
+        double worstY = 0;
+        bool allPos = true;
+        for (int i = 0; i <= 240; i++) {
+            const double bv = -0.40 + 0.01 * i;
+            const auto lin = bvLinearRGB(bv);
+            if (lin[0] < 0 || lin[1] < 0 || lin[2] < 0) allPos = false;
+            const double Y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+            worstY = std::max(worstY, std::fabs(Y - 1.0));
+        }
+        check(allPos && worstY < 1e-4, "Bug #16 (star_colours.inc): unit CIE luminance Y == 1 across all B-V buckets (worst |Y-1| = " + std::to_string(worstY) + ")");
+    }
+
     std::printf("%d checks, %d failed.\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
