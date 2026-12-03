@@ -3749,18 +3749,15 @@ static const char* const kRingsMainFSPart = R"(
 uniform int uAA;            // 1: the picture with 4 samples: the function at the 4 sample places, averaged in linear light (the triangles' multisampling)
 uniform float uPx;          // points per pixel
 void main() {
-    vec4 c = ringAt(vUV);
     if (uAA != 0) {
-        vec4 s0 = c * 0.0;
         vec4 s1 = ringAt(vUV + vec2(-0.125, -0.375) * uPx), s2 = ringAt(vUV + vec2(0.375, -0.125) * uPx);
         vec4 s3 = ringAt(vUV + vec2(-0.375, 0.125) * uPx), s4 = ringAt(vUV + vec2(0.125, 0.375) * uPx);
         float a = 0.25 * (s1.a + s2.a + s3.a + s4.a);
         if (a <= 0.0) discard;
-        s0.rgb = 0.25 * (s1.rgb + s2.rgb + s3.rgb + s4.rgb);   // 0.98.0: the mean light and the mean blocked share (orbit/ring_light.h ringAverage4): the mean of the 4 samples' pictures in linear light
-        s0.a = a;
-        fragColor = s0;
+        fragColor = vec4(0.25 * (s1.rgb + s2.rgb + s3.rgb + s4.rgb), a);   // 0.98.0: the mean light and the mean blocked share (orbit/ring_light.h ringAverage4); 0.102.1: 4 evals instead of 5
         return;
     }
+    vec4 c = ringAt(vUV);
     if (c.a <= 0.0) discard;
     fragColor = c;
 }

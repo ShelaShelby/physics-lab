@@ -77,12 +77,14 @@ void evalPart(const Part& pt, int l, double r, double& pr, double& qr) {
     if (!pt.tabP.empty()) {                                // 0.47.2: tabulated (the same interpolation as tools/grasp/multipoles.py app_eval, whose check is in data/jumps/grasp/<X>/levels.tsv)
         // 0.97.3: the table holds P(r) and Q(r) themselves (multipoles.py integrates P^2 + Q^2 dr to 1), so they are divided by r here like the Gaussian parts below.
         // Until 0.97.2 they were returned undivided: every GRASP density carried an extra r^2. Below the grid's first point P = P(r0) (r / r0)^(l+1), so P/r -> P(r0) / r0 at r = 0 for l = 0.
+        // 0.102.1: small component Q(r) scales near r -> 0 as r^(l'+1) with lower-component angular momentum l' (l-1 for kappa = +l, l+1 for kappa = -(l+1)).
+        const int lq = (l > 0 && pt.j2 == 2 * l - 1) ? l - 1 : l + 1;
         if (!(r > 0)) {
             pr = l == 0 ? double(pt.tabP.front()) / pt.tabR0 : 0.0;
-            qr = l == 0 ? double(pt.tabQ.front()) / pt.tabR0 : 0.0;
+            qr = lq == 0 ? double(pt.tabQ.front()) / pt.tabR0 : 0.0;
             return;
         }
-        pr = tabValueIn(pt.tabP, pt.tabR0, pt.tabH, l, r) / r; qr = tabValueIn(pt.tabQ, pt.tabR0, pt.tabH, l, r) / r;
+        pr = tabValueIn(pt.tabP, pt.tabR0, pt.tabH, l, r) / r; qr = tabValueIn(pt.tabQ, pt.tabR0, pt.tabH, lq, r) / r;
         return;
     }
     const int kappa = pt.j2 == 2 * l + 1 ? -(l + 1) : l;

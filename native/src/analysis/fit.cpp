@@ -177,13 +177,18 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
     r.weighted = wy || wx;
     r.xErrors = wx;
     if (wx && !wy && !sigmaY.empty()) { r.error = "Some rows have no y uncertainty while x has one: give every row a y uncertainty, or none."; return r; }
+    if (wx && !wy && !allPositive(sigmaX, m)) { r.error = "Some rows have no x or y uncertainty: give every row an x uncertainty, or give y uncertainties too."; return r; }
     if (!wy && !wx && !sigmaY.empty()) r.notes.push_back(kPartialSigmaNote);   // 0.99.5: said, not silent
-    double xlo = 1e300, xhi = -1e300;
+    double xlo = 1e300, xhi = -1e300, yscale = 0;
     for (double v : x) { xlo = std::min(xlo, v); xhi = std::max(xhi, v); }
+    for (double v : y) yscale = std::max(yscale, std::fabs(v));
+    if (yscale == 0) yscale = 1.0;
     const double xspan = std::max(xhi - xlo, 1e-300);
     // each row's (effective) sigma at the parameters q
+    bool zeroSlope = false;
     const auto weights = [&](const std::vector<double>& q, std::vector<double>& w) {
         w.assign(m, 1.0);
+        zeroSlope = false;
         if (!r.weighted) return true;
         for (std::size_t i = 0; i < m; i++) {
             double v = wy ? sigmaY[i] * sigmaY[i] : 0;
@@ -191,9 +196,13 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
                 double h = 1e-6 * (std::fabs(x[i]) + 1e-3 * xspan);
                 if (x[i] > 0 && x[i] - h <= 0) h = 1e-4 * x[i];   // 0.98.1: a small positive x is not stepped to x <= 0 (a power law is not defined there)
                 const double d = (f(q.data(), x[i] + h) - f(q.data(), x[i] - h)) / (2 * h);
+                if (wx && !wy && !(std::fabs(d) * sigmaX[i] > 1e-12 * yscale)) { zeroSlope = true; return false; }
                 v += d * d * sigmaX[i] * sigmaX[i];
             }
-            if (!(v > 0) || !std::isfinite(v)) return false;
+            if (!(v > 0) || !std::isfinite(v)) {
+                if (wx && !wy && v == 0) zeroSlope = true;
+                return false;
+            }
             w[i] = std::sqrt(v);
         }
         return true;
@@ -261,7 +270,11 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
     };
 
     std::vector<double> res;
-    if (!resid(p, res)) { r.error = "The model cannot be worked out at the starting values (a division by zero or an overflow)."; return r; }
+    if (!resid(p, res)) {
+        r.error = zeroSlope ? "Effective uncertainty is zero where the curve has zero slope and no y uncertainty is given: provide y uncertainties."
+                            : "The model cannot be worked out at the starting values (a division by zero or an overflow).";
+        return r;
+    }
     double S = sumSq(res);
     // 0.98.1: More's (1978) test of the answer: the largest cosine between the residual vector and a column of J is at most kGtol (the gradient of chi^2,
     // scaled, is zero there), or the residuals are at the rounding of the model's values (an exact fit). Before 0.98.1 a fit was reported done whenever no
@@ -592,7 +605,28 @@ FitResult fitModel(Model m, const std::vector<double>& x, const std::vector<doub
             full = free.ok ? free.p : std::vector<double>(std::size_t(np), 0.0);
         } else {
             std::string why;
-            if (!startValues(m, x, y, full, why)) { FitResult e; e.n = static_cast<int>(x.size()); e.error = why; return e; }
+            if (!startValues(m, x, y, full, why)) {
+                if (x.size() < freeIdx.size()) { FitResult e; e.n = static_cast<int>(x.size()); e.error = why; return e; }
+                // 0.102.1: enough points for the free parameters; build fallback starting values for the free slots (held slots are overwritten below).
+                full.assign(std::size_t(np), 1.0);
+                double xlo = x[0], xhi = x[0], ylo = y[0], yhi = y[0], xsum = 0, ysum = 0;
+                for (std::size_t i = 0; i < x.size(); i++) {
+                    xlo = std::min(xlo, x[i]); xhi = std::max(xhi, x[i]);
+                    ylo = std::min(ylo, y[i]); yhi = std::max(yhi, y[i]);
+                    xsum += x[i]; ysum += y[i];
+                }
+                const double xm = xsum / double(x.size()), ym = ysum / double(x.size());
+                const double xspan = std::max(xhi - xlo, std::max(std::fabs(xm), 1.0));
+                switch (m) {
+                case Model::Power: full = {ym != 0 ? ym : 1.0, 1.0}; break;
+                case Model::ExpDecay: full = {ym != 0 ? ym : 1.0, xspan}; break;
+                case Model::ExpDecayOffset: full = {yhi - ylo != 0 ? yhi - ylo : (ym != 0 ? ym : 1.0), xspan, ylo}; break;
+                case Model::Rise: full = {yhi != 0 ? yhi : 1.0, xspan}; break;
+                case Model::Gaussian: full = {yhi != 0 ? yhi : 1.0, xm, 0.25 * xspan}; break;
+                case Model::GaussianOffset: case Model::Lorentzian: full = {yhi - ylo != 0 ? yhi - ylo : 1.0, xm, 0.25 * xspan, ylo}; break;
+                default: break;
+                }
+            }
         }
         for (int j = 0; j < np; j++) if (std::find(freeIdx.begin(), freeIdx.end(), j) == freeIdx.end()) full[std::size_t(j)] = held[std::size_t(j)];
         std::vector<double> q;

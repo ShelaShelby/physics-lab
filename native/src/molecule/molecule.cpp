@@ -70,7 +70,7 @@ void place(Molecule& m) {
     tensor(m, t);
     jacobi(t, v);
     int ord[3] = {0, 1, 2};
-    std::sort(ord, ord + 3, [&](int i, int j) { return t[i][i] < t[j][j] - 1e-12 || (std::fabs(t[i][i] - t[j][j]) <= 1e-12 && i < j); });
+    std::sort(ord, ord + 3, [&](int i, int j) { return inertiaEigenLess(t[i][i], i, t[j][j], j); });
     double E[3][3];                                       // rows: the new axes
     for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) E[r][k] = v[k][ord[r]];
     const double det = E[0][0] * (E[1][1] * E[2][2] - E[1][2] * E[2][1]) - E[0][1] * (E[1][0] * E[2][2] - E[1][2] * E[2][0]) + E[0][2] * (E[1][0] * E[2][1] - E[1][1] * E[2][0]);

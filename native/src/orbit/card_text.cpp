@@ -13,6 +13,7 @@
 #include "format.h"
 #include "sky.h"
 #include "spin.h"
+#include "time_scale.h"
 #include "units.h"
 #include "real_errors.h"
 
@@ -54,10 +55,10 @@ static void cometCard(const SolarSystem& sys, const Body& b, Card& c) {
     const CometData& cm = *b.comet;
     const double r = length(b.pos) / kAU;                  // AU
     const double v = length(b.vel) / kKm;                  // km/s
-    const double jd = sys.julianDay();
+    const double jd = timescale::tdbFromUT(sys.julianDay());   // 0.102.1: cm.perihelionJD is TDB (JPL SBDB)
     const double k = std::floor((jd - cm.perihelionJD) / cm.periodDays);
     const double last = cm.perihelionJD + k * cm.periodDays, next = last + cm.periodDays, yrs = cm.periodDays / 365.25;
-    const auto jdDate = [](double j) { return fmt::dateUTC(static_cast<int64_t>(std::llround((j - 2440587.5) * 86400000.0))); };
+    const auto jdDate = [](double j) { return fmt::dateUTC(static_cast<int64_t>(std::llround((timescale::utFromTDB(j) - 2440587.5) * 86400000.0))); };
     const double a = cm.qAU / (1 - cm.e), Q = a * (1 + cm.e);   // AU
     c.title = cm.title;
     c.lines = {"Nucleus: about " + fmt::kmPlain(cm.nucleusKm) + " across" + (cm.nucleusRough ? " (rough: JPL gives no size)" : ""),
@@ -70,7 +71,7 @@ static void cometCard(const SolarSystem& sys, const Body& b, Card& c) {
         c.lines.push_back("Next: " + jdDate(next));
     } else {
         c.lines.push_back("Closest approach: " + jdDate(cm.perihelionJD));
-        const int y = fmt::yearUTC(static_cast<int64_t>(std::llround((cm.perihelionJD - 2440587.5) * 86400000.0)));
+        const int y = fmt::yearUTC(static_cast<int64_t>(std::llround((timescale::utFromTDB(cm.perihelionJD) - 2440587.5) * 86400000.0)));
         c.lines.push_back("Comes back around the year " + std::to_string(static_cast<long long>(std::llround((y + yrs) / 10) * 10)));   // 0.39.2: a year has no thousands comma ("4,361"); to the nearest 10, as the fixed orbit's period is not that exact
     }
     // 0.78.0: the tails are calculated (orbit/comet_tail.h); 0.48: was "frozen and dark, no tail" beyond 4 AU, false as a rule

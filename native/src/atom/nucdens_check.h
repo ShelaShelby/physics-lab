@@ -5,7 +5,7 @@
 //
 // THE CHECK (the limit written before any card's result was looked at): three nuclei, each on a grid of 128 x 128 cells through the card's first two steps,
 // read back, against atom_core.cpp projectChargeDensity (double precision): U-238 (deformed: the rays through the table) seen at a slant, Pb-208 (round:
-// the radial tables) and the deuteron in spin state M = 0 (its L = 2 part: kk != 0). A nucleus passes when every cell differs from the processor's by at
+// the radial tables) and the deuteron in spin state M = ±1 (its L = 2 part: kk != 0). A nucleus passes when every cell differs from the processor's by at
 // most 1e-4 of the brightest cell. The limit from single precision: a ray's sum of up to about 100 table values, each read at an index rounded to 2^-24
 // of its size (rp^2 up to the rays' reach squared, about 150 fm^2, against table steps of about 0.2 fm^2: an index off by up to about 4e-5 of a step,
 // so a value off by up to 4e-5 of the largest table value) and summed with a rounding of up to 100 x 2^-24 = 6e-6: a few 1e-5 of the brightest cell;

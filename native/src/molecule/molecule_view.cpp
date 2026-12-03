@@ -351,9 +351,15 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
         }
         r.endCloudLayer(!light);
     }
-    // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. 0.98.3: drawn between the surface's back and front faces
+    // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. 0.98.3: drawn between the surface's back and front faces.
+    // 0.102.1: depth-sort far-to-near (smaller depth first; molecule.h: bigger = nearer) so closer nuclei always draw over farther ones.
+    std::vector<std::size_t> nucOrd(m.atoms.size());
+    for (std::size_t k = 0; k < m.atoms.size(); k++) nucOrd[k] = k;
+    std::sort(nucOrd.begin(), nucOrd.end(), [&](std::size_t a, std::size_t b) {
+        return proj_[a].depth != proj_[b].depth ? proj_[a].depth < proj_[b].depth : a < b;
+    });
     blobs_.clear();
-    for (std::size_t i = 0; i < m.atoms.size(); i++) {
+    for (const std::size_t i : nucOrd) {
         const Proj& p = proj_[i];
         Blob o{};
         o.x = static_cast<float>(p.x); o.y = static_cast<float>(p.y); o.r = 3.4f; o.kind = 3;

@@ -5331,6 +5331,61 @@ static void testKerrFixes01014() {
     }
 }
 
+// 0.102.1, WRITTEN BEFORE the code: kerr_closed.cpp Radial::init clamps rounding-induced rc < r4 at turning points
+// instead of rejecting to Lost (matching kKerrSkyTracePart).
+static void testKerrTurningPoint01021() {
+    int lost = 0, tested = 0;
+    double worstAng = 0;
+    const auto angDiff = [](const Vec3& u, const Vec3& v) { return std::atan2(length(cross(u, v)), dot(u, v)); };
+    TraceOptions opt; opt.rtol = 1e-11; opt.atol = 1e-12; opt.maxCross = 0;
+    for (double a : {0.5, 0.9, 0.99}) {
+        const KerrBL ch(a);
+        for (double rc : {4.5, 6.0, 10.0, 20.0}) {
+            const Camera cam{rc, 1.2, 0.0};
+            for (int k = 0; k < 36; k++) {
+                const double chi = k * 2 * kPi / 36;
+                const Vec3 look = lookAt(kPi / 2, chi);
+                const ClosedEnd c = traceClosed(a, cam, look, 0);
+                tested++;
+                if (c.kind == RayEnd::Lost) { lost++; continue; }
+                if (c.kind == RayEnd::Sky && k % 9 == 0) {
+                    const RayEnd m = trace(ch, cam, look, opt);
+                    if (m.kind == RayEnd::Sky) worstAng = std::max(worstAng, angDiff(c.dir, m.dir));
+                }
+            }
+        }
+    }
+    check(lost == 0 && worstAng < 1e-7, "0.102.1 kerr_closed turning-point guard: 0 of " + std::to_string(tested) +
+          " sideways rays lost (" + std::to_string(lost) + " lost, worst ang diff " + f(worstAng) + ")");
+    // Proper-time clocks: moving the camera closer mid-run must never jump the camera clock backwards or forwards
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        s.gasMoving = true; s.gasClump = true; s.gasRun = true; s.dist = 30.0; s.spin = 0.0;
+        double T = 0;
+        GasClocks c;
+        for (int i = 0; i < 20; i++) gasTickClocks(s, 0.5, T, c);
+        const double camBefore = c.cam, clumpBefore = c.clump, farBefore = c.far;
+        s.dist = 4.0;   // much stronger gravitational time dilation (smaller qa)
+        const double qaNew = cameraClockRate(s.spin, s.dist, camTheta(s.pitch));
+        const double dFar = 0.5 * gasRateOf(s);
+        gasTickClocks(s, 0.5, T, c);
+        check(c.cam > camBefore && std::fabs((c.cam - camBefore) - dFar * qaNew) < 1e-12 * std::max(1.0, c.cam) &&
+              c.clump > clumpBefore && std::fabs((c.far - farBefore) - dFar) < 1e-12 * std::max(1.0, c.far),
+              "0.102.1 proper-time clocks: moving camera closer mid-run advances monotonically without jumping backwards");
+    }
+    // Magnified star brightness in True brightness mode is not capped at Sirius (-1.46)
+    {
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        const double cap = -1.46, mag = -3.8;
+        s.trueSky = true;
+        check(trueSkyOn(s) && starImageMag(s, mag, cap) == mag, "0.102.1 True brightness mode preserves magnified star magnitude without Sirius cap");
+        s.trueSky = false;
+        check(!trueSkyOn(s) && starImageMag(s, mag, cap) == cap, "0.102.1 Shown sky mode keeps Sirius magnitude cap");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5341,6 +5396,7 @@ int main() {
         if (!std::strcmp(only, "fix0982")) testKerrFixes0982();
         if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
         if (!std::strcmp(only, "fix01014")) testKerrFixes01014();
+        if (!std::strcmp(only, "fix01021")) testKerrTurningPoint01021();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
@@ -5418,6 +5474,7 @@ int main() {
     testKerrFixes0982();
     testKerrFixes0991();
     testKerrFixes01014();
+    testKerrTurningPoint01021();
     testTimedOnRequest();
     testAllLight();
     testTone();

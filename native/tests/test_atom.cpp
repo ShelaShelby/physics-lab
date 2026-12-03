@@ -4594,6 +4594,51 @@ static void testPhaseWheelInGamut102() {
     }
 }
 
+// 0.102.1, WRITTEN BEFORE the code: (1) alkali absorption selection includes lambda^3 in B_ik ~ (g_k/g_i) lambda^3 A_ki;
+// (2) hf.cpp tabulated small component Q(r) extrapolates near r -> 0 as r^(l'+1) (l' = 1 for s_1/2, l' = 0 for p_1/2).
+static void testAtom01021() {
+    // 1. Fr (Z=87) 7S -> 7P absorption doublet: D2 (718.1845 nm, A=4.78e7, g=4) vs D1 (817.1664 nm, A=3.22e7, g=2)
+    {
+        const std::vector<AlkLine> ls = alkaliLinesBetween(87, 7, 0, 7, 1);
+        double w2 = 0, w1 = 0;
+        for (const AlkLine& L : ls) {
+            const double nm = L.nm();
+            const double b = double(L.j2Hi + 1) / double(L.j2Lo + 1) * nm * nm * nm * L.aki;
+            if (L.j2Hi == 3) w2 = b; else if (L.j2Hi == 1) w1 = b;
+        }
+        const double wantD2 = w2 / (w1 + w2);
+        const int N = 10000;
+        int gotD2 = 0;
+        for (int i = 0; i < N; i++) {
+            AlkLine out;
+            if (alkaliPickLine(87, 7, 0, 7, 1, (i + 0.5) / N, out, 1) && out.j2Hi == 3) gotD2++;
+        }
+        const double fracD2 = double(gotD2) / N;
+        checkTrue("0.102.1 alkali absorption (Fr 7S->7P): D2 share includes lambda^3 (" + std::to_string(fracD2) + " vs " + std::to_string(wantD2) + ")",
+                  std::fabs(fracD2 - wantD2) < 1e-3);
+    }
+    // 2. hf.cpp Q(r) near-origin extrapolation: Q(r) ~ r^(l'+1) -> Q(r)^2 ~ r^(2 l' + 2)
+    {
+        auto makeQOnly = [](int l, int j2) {
+            hf::Subshell s;
+            s.n = 2; s.l = l; s.occ = 1;
+            hf::Part pt;
+            pt.j2 = j2; pt.occ = 1.0; pt.tabR0 = 1e-3; pt.tabH = 0.05;
+            pt.tabP.assign(40, 0.0f);
+            pt.tabQ.assign(40, 1.0f);
+            s.parts.push_back(pt);
+            return s;
+        };
+        const hf::Subshell s12 = makeQOnly(0, 1);   // s_1/2: kappa = -1 -> l' = 1 -> Q(r) ~ r^2 -> D(r) ~ r^4
+        const hf::Subshell p12 = makeQOnly(1, 1);   // p_1/2: kappa = +1 -> l' = 0 -> Q(r) ~ r^1 -> D(r) ~ r^2
+        const double r0 = 1e-3, rHalf = 0.5e-3;
+        const double ratS = hf::radialDensity(s12, rHalf) / hf::radialDensity(s12, r0);
+        const double ratP = hf::radialDensity(p12, rHalf) / hf::radialDensity(p12, r0);
+        checkTrue("0.102.1 hf Q(r) near origin: s_1/2 scales as r^4 (ratio at r0/2 = " + std::to_string(ratS) + ", want 0.0625)", std::fabs(ratS - 0.0625) < 1e-4);
+        checkTrue("0.102.1 hf Q(r) near origin: p_1/2 scales as r^2 (ratio at r0/2 = " + std::to_string(ratP) + ", want 0.25)", std::fabs(ratP - 0.25) < 1e-4);
+    }
+}
+
 int main() {
     testPhotonPattern078();
     testSuperheavyFamilies();
@@ -4735,6 +4780,7 @@ int main() {
     testBreitRabi();
     testAtom0994();
     testPhaseWheelInGamut102();
+    testAtom01021();
     std::printf("%d atom checks, %d failed (%d on an exact rounding tie, off by one in the last digit).\n", g_checks, g_failed, g_ties);
     return g_failed ? 1 : 0;
 }

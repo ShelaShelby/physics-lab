@@ -473,7 +473,12 @@ static const float* fuzzTable() {
     static float t[17];
     static bool done = false;
     if (!done) {
-        auto K1 = [](double x) { double sum = 0; for (double u = 0; u < 12; u += 0.02) sum += std::exp(-x * std::cosh(u)) * std::cosh(u) * 0.02; return sum; };
+        // 0.102.1: halve the u = 0 endpoint weight for O(h^2) trapezoidal quadrature (even integrand -> exponentially accurate)
+        auto K1 = [](double x) {
+            double sum = 0.5 * std::exp(-x);
+            for (int k = 1; k < 600; k++) { const double u = k * 0.02; sum += std::exp(-x * std::cosh(u)) * std::cosh(u); }
+            return sum * 0.02;
+        };
         for (int i = 0; i < 17; i++) { const double x = i / 16.0 * 1.9 / (1 / std::sqrt(12.0)); t[i] = i == 0 ? 1.f : static_cast<float>(std::min(1.0, x * K1(x))); }
         done = true;
     }

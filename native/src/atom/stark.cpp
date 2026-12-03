@@ -380,8 +380,14 @@ double fieldFreeStrength(int nu, int nl) {
 
 double diracFineSplitAu(int n) {
     if (n < 2) return 0;
-    const auto e = [](int nn, double j) { const double k = j + 0.5, d = nn - k + std::sqrt(k * k - kAlpha * kAlpha); return (1 / std::sqrt(1 + kAlpha * kAlpha / (d * d)) - 1) / (kAlpha * kAlpha); };
-    return e(n, n - 0.5) - e(n, 0.5);
+    // 0.102.1: cancellation-free algebraic form of E(n, n - 1/2) - E(n, 1/2) in atomic units (Z = 1).
+    const double a2 = kAlpha * kAlpha;
+    const double r1 = std::sqrt(1.0 - a2), r2 = std::sqrt(double(n) * n - a2);
+    const double s1 = 1.0 + r1, s2 = double(n) + r2;
+    const double d1 = double(n) - a2 / s1, d2 = double(n) - a2 / s2;
+    const double dd = a2 * (double(n - 1) * (1.0 + double(n + 1) / (r2 + r1))) / (s1 * s2);
+    const double u1 = d1 / std::sqrt(d1 * d1 + a2), u2 = d2 / std::sqrt(d2 * d2 + a2);
+    return (d2 + d1) * dd / ((u2 + u1) * (d2 * d2 + a2) * (d1 * d1 + a2));
 }
 double fineCrossFieldAu(int n) { return n >= 2 ? diracFineSplitAu(n) / (1.5 * n * (n - 1)) : 0; }
 

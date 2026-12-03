@@ -93,7 +93,8 @@ struct AppState {
     blackhole::BlackHoleView blackholeView;
     double bhFreeX = 0, bhFreeY = 0, bhFreeW = -1, bhFreeH = -1;
     blackhole::CameraMotion bhCam;                                    // 0.82.0: the Black Hole Lab's camera motion (a coasting turn, an eased step; not saved)
-    double bhGasT = 0;                                                // 0.72.0: the moving gas's far time (GM/c^3; blackhole/lab.h gasTick)   // the part of the picture the bars and the Controls panel leave free (points): the hole is at its middle
+    double bhGasT = 0;                                                // 0.72.0: the moving gas's far time (GM/c^3; blackhole/lab.h gasTick)
+    blackhole::GasClocks bhClocks;                                    // 0.102.1: accumulated proper-time clocks (far, clump, camera) in seconds
     int bhLearn = 0;                       // the open Black Hole Lab guide: 0 none, 1 What is real in this picture
     std::string bhLearnJump;
     int drawCalls = 0, drawInstances = 0;  // what the renderer drew last frame (the Atom Lab's Performance card)

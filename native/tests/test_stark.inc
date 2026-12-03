@@ -252,15 +252,27 @@ static void testStarkLines() {
 // the largest linear shift (3/2) n (n - 1) F there (the lab's linearAu) is above the splitting of that n. The field where they are equal goes into the limits text.
 static void testStarkFineStructure() {
     namespace st = atom::stark;
-    const double a = nist::alpha;
-    const auto dirac = [a](int n, double j) { const double k = j + 0.5; return (1 / std::sqrt(1 + std::pow(a / (n - k + std::sqrt(k * k - a * a)), 2)) - 1) / (a * a); };
-    for (int n = 2; n <= 5; n++) {
-        const double split = dirac(n, n - 0.5) - dirac(n, 0.5);
-        const double F1 = st::saddleFieldAu(n, st::reducedMassH()) / 1000;
-        st::Par top; top.n = n; top.n1 = n - 1; top.n2 = 0; top.m = 0;
-        const double shift = st::linearAu(top) * F1;
-        std::printf("  Stark n = %d: first step %.4g au, largest linear shift %.4g Eh, Dirac splitting %.4g Eh, equal at %.4g kV/cm\n", n, F1, shift, split, split / (1.5 * n * (n - 1)) * st::fieldUnitVm() / 1e5);
-        checkTrue("Stark n = " + std::to_string(n) + ": the first step's largest linear shift is above the fine-structure splitting", shift > split);
+    // 0.102.1: compute the exact Dirac splitting in extended precision (and independently via the Sommerfeld alpha^2 series)
+    // so the test catches double-precision catastrophic cancellation in diracFineSplitAu at low Z and high n.
+    const long double a = static_cast<long double>(nist::alpha), a2 = a * a;
+    const auto diracSplitExact = [a2](int n) {
+        const auto dOf = [a2, n](int k) { const long double kk = k; return static_cast<long double>(n) - a2 / (kk + std::sqrt(kk * kk - a2)); };
+        const long double d1 = dOf(1), d2 = dOf(n);
+        const long double r1 = std::sqrt(1.0L - a2), r2 = std::sqrt(static_cast<long double>(n) * n - a2);
+        const long double s1 = 1.0L + r1, s2 = static_cast<long double>(n) + r2;
+        const long double dd = a2 * (static_cast<long double>(n - 1) * (1.0L + static_cast<long double>(n + 1) / (r2 + r1))) / (s1 * s2);
+        const long double u1 = d1 / std::sqrt(d1 * d1 + a2), u2 = d2 / std::sqrt(d2 * d2 + a2);
+        return static_cast<double>((d2 + d1) * dd / ((u2 + u1) * (d2 * d2 + a2) * (d1 * d1 + a2)));
+    };
+    for (int n = 2; n <= 10; n++) {
+        const double split = diracSplitExact(n);
+        if (n <= 5) {
+            const double F1 = st::saddleFieldAu(n, st::reducedMassH()) / 1000;
+            st::Par top; top.n = n; top.n1 = n - 1; top.n2 = 0; top.m = 0;
+            const double shift = st::linearAu(top) * F1;
+            std::printf("  Stark n = %d: first step %.4g au, largest linear shift %.4g Eh, Dirac splitting %.4g Eh, equal at %.4g kV/cm\n", n, F1, shift, split, split / (1.5 * n * (n - 1)) * st::fieldUnitVm() / 1e5);
+            checkTrue("Stark n = " + std::to_string(n) + ": the first step's largest linear shift is above the fine-structure splitting", shift > split);
+        }
         checkTrue("Stark n = " + std::to_string(n) + ": the module's Dirac splitting and crossing field (1e-12)", std::fabs(st::diracFineSplitAu(n) / split - 1) < 1e-12 &&
                   std::fabs(st::fineCrossFieldAu(n) * 1.5 * n * (n - 1) / split - 1) < 1e-12);
     }

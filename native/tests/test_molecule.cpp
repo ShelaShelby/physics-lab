@@ -733,6 +733,24 @@ int main() {
         check(all15 && o3.shapeNote.find("1.5 bonds") != std::string::npos && o3.shapeNote.find("Drawn as one double and one single") == std::string::npos, "ozone: drawn with two 1.5 bonds, and the note says so");
     }
     testSettingsFuzz();
+    {   // 0.102.1: inertiaEigenLess must be a strict weak ordering (irreflexive, asymmetric, transitive) on nearly-degenerate eigenvalues
+        // (the old 1e-12 epsilon tie-breaker produced a 3-cycle 0 < 1 < 2 < 0 on {1.6e-12, 0.8e-12, 0.0}).
+        const double vals[3][3] = {{1.6e-12, 0.8e-12, 0.0}, {1.0 + 1.5e-12, 1.0 + 0.7e-12, 1.0}, {2.0, 2.0, 2.0}};
+        bool swo = true;
+        for (const auto& v : vals) {
+            for (int i = 0; i < 3; i++) {
+                if (inertiaEigenLess(v[i], i, v[i], i)) swo = false;
+                for (int j = 0; j < 3; j++) {
+                    const bool ij = inertiaEigenLess(v[i], i, v[j], j), ji = inertiaEigenLess(v[j], j, v[i], i);
+                    if (ij && ji) swo = false;
+                    for (int k = 0; k < 3; k++) {
+                        if (ij && inertiaEigenLess(v[j], j, v[k], k) && !inertiaEigenLess(v[i], i, v[k], k)) swo = false;
+                    }
+                }
+            }
+        }
+        check(swo, "0.102.1 place() eigenvalue comparator is a strict weak ordering on nearly-degenerate triples");
+    }
     std::printf("molecule_logic: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

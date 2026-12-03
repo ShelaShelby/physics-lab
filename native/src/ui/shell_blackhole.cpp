@@ -279,10 +279,12 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
     const blackhole::Settings& s = app.blackhole;
     const blackhole::Settings v = blackhole::shown(s);
     if (!blackhole::gasOn(s)) { auditNote("bhgas on=0"); return Rect{0, 0, 0, 0}; }
-    const double mt = blackhole::massTimeSeconds(v.massSun), T = app.bhGasT, far = T * mt;
+    const double mt = blackhole::massTimeSeconds(v.massSun), T = app.bhGasT;
+    if (T > 0 && app.bhClocks.far == 0) app.bhClocks = blackhole::gasClocksAt(s, T);
+    const double far = app.bhClocks.far, clump = app.bhClocks.clump, camT = app.bhClocks.cam;
     const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, v.spin), qa = blackhole::cameraClockRate(v.spin, v.dist, blackhole::camTheta(v.pitch));
     const bool cam = std::fabs(qa - 1) > 0.01;
-    const std::string lines[3][2] = {{"Far away", clockText(far)}, {v.gasClump ? "On the clump" : "On the gas at " + sig(rc, 2) + " GM/c²", clockText(far * qc)}, {"Your clock", clockText(far * qa)}};
+    const std::string lines[3][2] = {{"Far away", clockText(far)}, {v.gasClump ? "On the clump" : "On the gas at " + sig(rc, 2) + " GM/c²", clockText(clump)}, {"Your clock", clockText(camT)}};
     const int n = cam ? 3 : 2;
     double lw = 0, vw = 0;
     for (int i = 0; i < n; i++) { lw = std::max(lw, static_cast<double>(sh::width(Type::Body, false, lines[i][0]))); vw = std::max(vw, static_cast<double>(sh::width(Type::Body, false, "000 min 00 s"))); }
@@ -300,8 +302,9 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
     if (ImGui::IsMouseHoveringRect(ImVec2(static_cast<float>(r.x), static_cast<float>(r.y)), ImVec2(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h))))
         ui::SetTooltip("Clocks of the moving gas. Far away: the hole's own time. On the clump: a clock riding with the gas at %s GM/c² runs %s × as fast. "
                        "%s", sig(rc, 3).c_str(), sig(qc, 4).c_str(), cam ? "Yours: the hovering camera's clock, slowed by the hole's gravity." : "Yours runs within 1 % of the far one (not shown).");
+    (void)mt;
     char b[300];
-    std::snprintf(b, sizeof b, "bhgas on=1 T=%.9g far=%.9g clump=%.9g cam=%.9g qc=%.9g qa=%.9g rate=%.9g run=%d rc=%.6g camshown=%d", T, far, far * qc, far * qa, qc, qa,
+    std::snprintf(b, sizeof b, "bhgas on=1 T=%.9g far=%.9g clump=%.9g cam=%.9g qc=%.9g qa=%.9g rate=%.9g run=%d rc=%.6g camshown=%d", T, far, clump, camT, qc, qa,
                   blackhole::gasRateOf(s), s.gasRun ? 1 : 0, rc, cam ? 1 : 0);
     auditNote(b);
     return r;

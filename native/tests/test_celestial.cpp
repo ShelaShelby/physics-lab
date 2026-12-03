@@ -689,8 +689,29 @@ static void testNearParabolic0992() {
     }
 }
 
+// 0.102.1, WRITTEN BEFORE the code: parabolic transferArc with large negative Barker W (far pre-perihelion).
+// On 0.102.0, W + hypot(W, 1) cancels to 0 for W ~ -5e14, yielding 1/Y = inf and NaN arc points.
+static void testBarkerNeg01021() {
+    const double mu = units::kGMSun, au = units::kAU;
+    const double q = au, p = 2 * q;
+    const double D0 = -1e5, D1Want = -0.9999e5;
+    // Exact parabolic position and velocity at D0: r = q(1 - D^2) P + 2 q D Q, v = sqrt(mu/p) * (-2 D P + 2 Q) / (1 + D^2)
+    const Vec3 r1{q * (1 - D0 * D0), 2 * q * D0, 0};
+    const double vs = std::sqrt(mu / p) / (1 + D0 * D0);
+    const Vec3 v1{-2 * D0 * vs, 2 * vs, 0};
+    const double B0 = D0 + D0 * D0 * D0 / 3.0, B1 = D1Want + D1Want * D1Want * D1Want / 3.0;
+    const double tof = (B1 - B0) / (2.0 * std::sqrt(mu / (p * p * p)));
+    const Vec3 r2Want{q * (1 - D1Want * D1Want), 2 * q * D1Want, 0};
+    const std::vector<Vec3> arc = lambert::transferArc(r1, v1, mu, tof, 16);
+    const bool finite = arc.size() == 17 && std::isfinite(arc.back().x) && std::isfinite(arc.back().y) && std::isfinite(arc.back().z);
+    const double relErr = finite ? length(arc.back() - r2Want) / length(r2Want) : 1.0;
+    check("0.102.1 parabolic Barker large negative W: finite and matches exact cubic root (rel err " + std::to_string(relErr) + ")",
+          finite && relErr < 1e-9);
+}
+
 int main() {
     testNearParabolic0992();
+    testBarkerNeg01021();
     testLagrangeForce();
     testEquilateral();
     testTatumQuintics();

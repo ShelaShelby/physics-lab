@@ -57,7 +57,7 @@ std::vector<NucDensCase> nucDensCheckCases() {
     };
     add("U-238 (deformed), seen at a slant", 92, 146, 0, 0.7, 0.4);
     add("Pb-208 (round)", 82, 126, 0, 0.3, 1.1);
-    add("the deuteron, M = 0 (its L = 2 part)", 1, 1, 1, 0.5, 0.9);
+    add("the deuteron, M = ±1 (its L = 2 part)", 1, 1, 1, 0.5, 0.9);
     return v;
 }
 

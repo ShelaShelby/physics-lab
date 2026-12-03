@@ -1079,6 +1079,26 @@ static void testVisual102(render::Renderer2D& R) {
     }
 }
 
+// 0.102.1, WRITTEN BEFORE the code: fuzzTable() trapezoidal quadrature (halved u=0 endpoint) matches x K_1(x) to < 1e-5.
+// On 0.102.0, unhalved u=0 left-endpoint Riemann gives error ~0.01 x exp(-x) (~3e-3).
+static void testFuzzTable01021() {
+    auto K1ref = [](double x) {
+        const double h = 0.002;
+        double sum = 0.5 * std::exp(-x);
+        for (int k = 1; k < 6000; k++) { const double u = k * h; sum += std::exp(-x * std::cosh(u)) * std::cosh(u); }
+        return sum * h;
+    };
+    double worst = 0;
+    for (int i = 1; i < 16; i++) {
+        const double x = i / 16.0 * 1.9 * std::sqrt(12.0);
+        const double want = std::min(1.0, x * K1ref(x));
+        const double got = render::Renderer2D::fuzzAt(i / 16.0f);
+        worst = std::max(worst, std::fabs(got - want));
+    }
+    std::printf("fuzzTable 0.102.1: worst |fuzzAt - x K_1(x)| = %.3e (limit 1e-5)\n", worst);
+    check("0.102.1 fuzzTable: O(h^2) trapezoidal matches x K_1(x) within 1e-5", worst < 1e-5);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);                          // 0.85.2: unbuffered (the owner's Radeon crashed it with the last lines still in the buffer)
     const std::string dir = argc > 1 ? argv[1] : "";
@@ -1118,6 +1138,7 @@ int main(int argc, char** argv) {
     if (want("chartShaderRules")) { part("chartShaderRules"); chartShaderRules(R); }
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
     if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
+    if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);

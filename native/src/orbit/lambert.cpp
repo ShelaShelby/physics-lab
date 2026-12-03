@@ -165,7 +165,8 @@ std::vector<Vec3> transferArc(const Vec3& r1, const Vec3& v1, double mu, double 
         const double p = hn * hn / mu, q = 0.5 * p;
         const double D0 = dot(r1, Q) / p;
         const double B1 = D0 + D0 * D0 * D0 / 3.0 + 2.0 * std::sqrt(mu / (p * p * p)) * tof;
-        const double W = 1.5 * B1, Y = std::cbrt(W + std::hypot(W, 1.0)), D1 = Y - 1.0 / Y;
+        // 0.102.1: avoid cancellation in W + hypot(W, 1) for large negative W via reciprocal identity Y = -1 / cbrt(|W| + hypot(W, 1))
+        const double W = 1.5 * B1, S = std::cbrt(std::fabs(W) + std::hypot(W, 1.0)), D1 = W >= 0 ? S - 1.0 / S : 1.0 / S - S;
         for (int k = 0; k <= n; k++) { const double D = D0 + (D1 - D0) * k / n; out.push_back(P * (q * (1 - D * D)) + Q * (2 * q * D)); }
     } else if (energy < 0) {
         const double a = -mu / (2 * energy), b = a * std::sqrt(std::max(0.0, 1 - e * e)), nm = std::sqrt(mu / (a * a * a));

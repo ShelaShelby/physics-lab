@@ -827,7 +827,7 @@ int main(int argc, char** argv) {
             if (gasEnv) app.blackhole.gasMoving = std::string(gasEnv) != "off";
             if (app.benchRunning) blackhole::stopMotion(app.bhCam);              // 0.82.0: the benchmark moves the camera itself
             else blackhole::cameraTick(app.blackhole, app.bhCam, dt, ui::look().reduced);   // a released turn coasts; the wheel's eased step
-            blackhole::gasTick(app.blackhole, dt, app.bhGasT);
+            blackhole::gasTickClocks(app.blackhole, dt, app.bhGasT, app.bhClocks);
             app.blackholeView.gasT = app.bhGasT;
         } else if (app.lab == molecule::kLabIndex) {
             app.molecule.update(frameDt, ui::look().reduced, app.pane != 0);   // (0.23: not app.paused: this lab has no clock, and a pause made in another lab stopped its spin with no way to start it here; 0.56.1: not while the benchmark runs either: its molecule scenes play a vibration)
@@ -1087,10 +1087,16 @@ int main(int argc, char** argv) {
         static int glareRunV = -1, glareRunN = 0, glareRunAt = -1;
         if (glareRunV < 0) { glareRunV = 0; if (const char* q = SDL_getenv("PL_BH_GLARE_RUN")) std::sscanf(q, "%d:%d", &glareRunV, &glareRunN); }
         if (glareRunN > 0 && glareRunAt < 0 && renderer.glareStats().made >= glareRunV) glareRunAt = frame;
+        // 0.102.1 (automatic checks): PL_PORKCHOP_SETTLE="from:n": end n frames after the porkchop card's start-up check finishes (state 1 or -1)
+        // and no guard step is open, from frame `from` (check_5k.py celestial: on a loaded runner Orbit Lab's own startup guards held the turn past 200 frames).
+        static int pcSettleFrom = -1, pcSettleN = 0, pcSettled = 0;
+        if (pcSettleFrom < 0) { pcSettleFrom = 0; if (const char* q = SDL_getenv("PL_PORKCHOP_SETTLE")) std::sscanf(q, "%d:%d", &pcSettleFrom, &pcSettleN); }
+        const int pcSt = ui::porkchopRunner().state();
+        pcSettled = pcSettleN > 0 && frame >= pcSettleFrom && (pcSt == 1 || pcSt == -1) && !app::gpuGuardBusy() ? pcSettled + 1 : 0;
         // 0.85.3: the frame counter counts always. It counted only with PL_EXIT_AFTER_FRAMES, so outside tests frame stayed 0 and the Orbit Lab
         // never used its kept picture, which needs frame > 0 (native/docs/hardware/pc_0.85.2.md C3). It stops at its largest value.
         if (frame < std::numeric_limits<int>::max()) ++frame;
-        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN)) {
+        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN)) {
             running = false;
             if (screenshot) {                           // 0.59.0: read back from the swapchain's image (RGBA, top row first)
                 std::vector<uint8_t> px;

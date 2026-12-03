@@ -142,6 +142,18 @@ bool decodeMap(Map m, MapImage& out) {
             }
             if (!found) for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; i++) out.rgba[4 * i + 3] = 0;   // no clouds rather than a white Earth
         }
+        if (out.w > 0 && out.h >= 2 && m != Map::Sky) {   // 0.102.1: unify equirectangular polar rows (row 0 and last row) so poles (e.g. earth_clouds.jpg) show no radial starburst pinch
+            for (const int row : {0, out.h - 1}) {
+                std::size_t sum[4] = {0, 0, 0, 0};
+                const std::size_t base = static_cast<std::size_t>(row) * static_cast<std::size_t>(out.w) * 4;
+                for (int x = 0; x < out.w; x++)
+                    for (int ch = 0; ch < 4; ch++) sum[ch] += out.rgba[base + static_cast<std::size_t>(x) * 4 + ch];
+                std::uint8_t mean[4];
+                for (int ch = 0; ch < 4; ch++) mean[ch] = static_cast<std::uint8_t>((sum[ch] + static_cast<std::size_t>(out.w) / 2) / static_cast<std::size_t>(out.w));
+                for (int x = 0; x < out.w; x++)
+                    for (int ch = 0; ch < 4; ch++) out.rgba[base + static_cast<std::size_t>(x) * 4 + ch] = mean[ch];
+            }
+        }
         return out.w > 0;
     }
     return false;

@@ -19,6 +19,18 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.102.1", "Physics, rendering and edge-case fixes across all four labs",
+     "Atom Lab: tabulated relativistic orbitals now extrapolate the small component near the nucleus with its own angular momentum, alkali absorption line "
+     "selection includes the wavelength-cubed factor from Einstein's relation, Dirac fine-structure splitting uses a cancellation-free algebraic form to keep "
+     "full precision at high n, and the nucleon profile table uses trapezoidal quadrature. "
+     "Molecule Lab and Data panel: nuclei in the Density view now sort back-to-front so closer nuclei draw over farther ones, principal-axis sorting uses a "
+     "strict weak ordering, x-only uncertainty fits guard zero-sigma and zero-slope rows cleanly, and nonlinear fits with held parameters work whenever the "
+     "data cover the free parameters. "
+     "Orbit Lab: Earth's season readout now uses Earth's own position consistently across the equinox without a wrap-around glitch, comet closest-approach dates "
+     "compare in TDB without a 69-second offset, parabolic transfer arcs avoid cancellation far before perihelion, Saturn's anti-aliased rings skip an unused "
+     "sample per pixel, and equirectangular planet and cloud maps unify their polar rows to remove the North Pole pinch. "
+     "Black Hole Lab: closed-form Kerr light paths clamp rounding at turning points like the graphics card shader, moving-gas proper-time clocks integrate "
+     "incrementally so moving the camera never jumps the clock, and True brightness mode no longer caps gravitationally magnified stars at Sirius."},
     {"0.102.0", "Linear-light rendering, colour maps and Orbit/Molecule visual fixes",
      "Whole app: 4x anti-aliased silhouettes now resolve in linear light instead of averaging sRGB bytes, so curved edges no longer darken at half coverage. "
      "Orbit and Black Hole Labs: stars are now calibrated to true CIE luminance across spectral types and drawn in linear light, so faint stars and hot/cool "

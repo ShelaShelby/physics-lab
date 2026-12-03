@@ -109,6 +109,24 @@ void gasTick(const Settings& s, double dt, double& T) {
     if (!(gasOn(s) || paperClockOn(s)) || !s.gasRun || !(dt > 0)) return;
     T += dt * gasRateOf(s) / massTimeSeconds(shown(s).massSun);
 }
+GasClocks gasClocksAt(const Settings& s, double T) {
+    const Settings v = shown(s);
+    const double far = T * massTimeSeconds(v.massSun);
+    const double qc = gasClockRate(gasClumpRadius(s), v.spin), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    return {far, far * qc, far * qa};
+}
+void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c) {
+    if (!(gasOn(s) || paperClockOn(s)) || !s.gasRun || !(dt > 0)) return;
+    const Settings v = shown(s);
+    if (T > 0 && c.far == 0 && gasOn(s)) c = gasClocksAt(s, T);
+    const double dFar = dt * gasRateOf(s);
+    T += dFar / massTimeSeconds(v.massSun);
+    if (!gasOn(s)) return;
+    const double qc = gasClockRate(gasClumpRadius(s), v.spin), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    c.far += dFar;
+    c.clump += dFar * qc;
+    c.cam += dFar * qa;
+}
 double gasClumpRadius(const Settings& s) {
     const DiscGeom g = discGeom(shown(s));
     return std::clamp(s.gasClumpR, g.rIn, std::max(g.rIn, g.rOut));

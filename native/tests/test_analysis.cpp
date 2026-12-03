@@ -959,6 +959,48 @@ static void test01013() {
     }
 }
 
+// 0.102.1, WRITTEN BEFORE the code: (1) sigmaX-only edge cases (sigmaX[i] == 0 or f'(x_i) == 0);
+// (2) nonlinear startValues with held parameters leaving 1-2 free parameters and only 1-2 data points.
+static void testAnalysis01021() {
+    // 1a. sigmaX-only with one row having sigmaX[i] == 0: clear error mentioning uncertainty
+    {
+        const FitResult r = fitModel(Model::Line, {1, 2, 3, 4}, {2, 4, 6, 8}, {}, {0.1, 0.0, 0.1, 0.1});
+        check("0.102.1 sigmaX-only with zero sigmaX row fails with uncertainty message (" + r.error + ")",
+              !r.ok && r.error.find("uncertainty") != std::string::npos);
+    }
+    // 1b. sigmaX-only where f'(x_i) == 0 (vertex of y = x^2 at x = 0): clear error mentioning slope/uncertainty (not division by zero)
+    {
+        const FitResult r = fitModel(Model::Quadratic, {-2, -1, 0, 1, 2}, {4, 1, 0, 1, 4}, {}, {0.1, 0.1, 0.1, 0.1, 0.1});
+        check("0.102.1 sigmaX-only at zero slope fails with clear slope/uncertainty error (" + r.error + ")",
+              !r.ok && r.error.find("slope") != std::string::npos);
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // 2a. Gaussian with 2 points, c and sigma held (only height h is free)
+    {
+        const double hWant = 3.5, cHold = 2.0, sHold = 1.2;
+        const std::vector<double> x = {1.5, 2.5};
+        const std::vector<double> y = {hWant * std::exp(-0.5 * std::pow((x[0] - cHold) / sHold, 2)),
+                                       hWant * std::exp(-0.5 * std::pow((x[1] - cHold) / sHold, 2))};
+        const FitResult r = fitModel(Model::Gaussian, x, y, {}, {}, {nan, cHold, sHold});
+        check("0.102.1 Gaussian with 2 points and c,sigma held succeeds and recovers h (" + r.error + ")",
+              r.ok && std::fabs(r.p[0] - hWant) < 1e-10);
+    }
+    // 2b. ExpDecay with 1 point and tau held (only A is free)
+    {
+        const double aWant = 4.2, tauHold = 3.0;
+        const FitResult r = fitModel(Model::ExpDecay, {1.5}, {aWant * std::exp(-1.5 / tauHold)}, {}, {}, {nan, tauHold});
+        check("0.102.1 ExpDecay with 1 point and tau held succeeds and recovers A (" + r.error + ")",
+              r.ok && std::fabs(r.p[0] - aWant) < 1e-10);
+    }
+    // 2c. Power with 1 point and non-integer n = 1.5 held (only A is free)
+    {
+        const double aWant = 2.75, nHold = 1.5;
+        const FitResult r = fitModel(Model::Power, {4.0}, {aWant * std::pow(4.0, nHold)}, {}, {}, {nan, nHold});
+        check("0.102.1 Power with 1 point and n=1.5 held succeeds and recovers A (" + r.error + ")",
+              r.ok && std::fabs(r.p[0] - aWant) < 1e-10);
+    }
+}
+
 int main() {
     testStrd();
     testLines();
@@ -972,6 +1014,7 @@ int main() {
     testTables();
     testZeemanTables();
     test01013();
+    testAnalysis01021();
     std::printf("analysis: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

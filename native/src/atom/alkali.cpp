@@ -56,9 +56,21 @@ bool alkaliPickLine(int Z, int nFrom, int lFrom, int nTo, int lTo, double u, Alk
     }
     if (c.empty()) return false;
     const bool anyA = std::any_of(c.begin(), c.end(), [](const AlkLine& L) { return std::isfinite(L.aki); });
+    const bool absorb = c[0].nLo == nFrom && c[0].lLo == lFrom;
     std::vector<double> w;
     double tot = 0;
-    for (const AlkLine& L : c) { const double x = (L.j2Hi + 1) * (anyA ? (std::isfinite(L.aki) ? L.aki : 0.0) : 1.0); w.push_back(x); tot += x; }
+    for (const AlkLine& L : c) {
+        double x = anyA ? (std::isfinite(L.aki) ? L.aki : 0.0) : 1.0;
+        if (absorb) {   // 0.102.1: Einstein B_ik ~ (g_k / g_i) lambda^3 A_ki (with j2From <= 0, statistical weight g_i cancels / g_i -> g_k lambda^3 A_ki)
+            const double nm = L.nm();
+            const double lam3 = std::isfinite(nm) && nm > 0 ? nm * nm * nm : 1.0;
+            const double g = j2From > 0 ? double(L.j2Hi + 1) / double(L.j2Lo + 1) : double(L.j2Hi + 1);
+            x *= g * lam3;
+        } else {
+            x *= (L.j2Hi + 1);
+        }
+        w.push_back(x); tot += x;
+    }
     if (!(tot > 0)) { out = c[0]; return true; }
     double acc = 0;
     for (std::size_t i = 0; i < c.size(); i++) { acc += w[i] / tot; if (u < acc) { out = c[i]; return true; } }

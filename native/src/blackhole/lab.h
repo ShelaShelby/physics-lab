@@ -108,11 +108,17 @@ bool gasOn(const Settings& s);             // the moving gas is drawn: the shown
 // 0.101.1: the Equations paper's clock: its disc ink orbits and its horizon ink turns (shown eqPaper, bending on, the disc or a spin), moving gas or not
 bool paperClockOn(const Settings& s);
 void gasTick(const Settings& s, double dt, double& T);   // T (GM/c^3) on by dt seconds of the screen at gasRateOf while gasOn or paperClockOn, and gasRun
+// 0.102.1: accumulated proper-time clocks (seconds) integrated over dt using the current instantaneous rates so moving the camera or clump never causes a clock jump.
+struct GasClocks { double far = 0, clump = 0, cam = 0; };
+GasClocks gasClocksAt(const Settings& s, double T);
+void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c);
 // 0.55.3, the look (looks.h). shown: the settings the picture and the readout use (0.100.2: s itself, Real is the only look).
 void setLook(Settings& s, Look l);
 Settings shown(const Settings& s);
 // 0.55.4: whether the true exposure and the eye's glare are drawn: Real, the disc on and bending on (the true sky also needs our sky)
 bool trueSkyOn(const Settings& s);
+// 0.102.1: in True brightness mode, do not cap gravitationally magnified stars at the brightest catalogue star (Sirius).
+inline double starImageMag(const Settings& s, double mag, double cap) { return trueSkyOn(s) ? mag : (mag < cap ? cap : mag); }
 bool glareOn(const Settings& s);
 bool allLightOn(const Settings& s);        // 0.58.0: Real, the disc on and allLight
 void setDistance(Settings& s, double dist);

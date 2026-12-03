@@ -2609,6 +2609,66 @@ int main() {
         check(allPos && worstY < 1e-4, "Bug #16 (star_colours.inc): unit CIE luminance Y == 1 across all B-V buckets (worst |Y-1| = " + std::to_string(worstY) + ")");
     }
 
+    // 19) 0.102.1, WRITTEN BEFORE the code: (a) earthSeason across vernal equinox has no 365-day wrap-around jump;
+    // (b) comet card perihelion flips at TDB (not UT, 69 s late); (c) Earth cloud/planet map polar rows are constant.
+    {
+        // (a) Sweep +-10 minutes across the 2026 March equinox in 15-second steps (Simple and Real)
+        double maxSinceJump = 0, maxUntilJump = 0;
+        for (int real = 0; real < 2; real++) {
+            for (int step = -40; step <= 40; step++) {
+                const double jd = kEquinoxJD[0] + step * (15.0 / 86400.0);
+                SolarSystem s; s.setRealPlanets(real == 1); s.loadAt(static_cast<int64_t>(std::llround((jd - 2440587.5) * 86400000.0)));
+                for (const Body& b : s.bodies) if (b.name == "Earth") {
+                    EarthSeason q;
+                    if (earthSeason(b, s, q)) {
+                        // Right around the March equinox, since is either ~89 d (winter) or ~0 d (spring), NEVER ~365 d;
+                        // until is either ~0 d (winter) or ~93 d (spring), NEVER ~365 d.
+                        if (q.since > 120.0) maxSinceJump = std::max(maxSinceJump, q.since);
+                        if (q.until > 120.0) maxUntilJump = std::max(maxUntilJump, q.until);
+                    }
+                }
+            }
+        }
+        check(maxSinceJump == 0 && maxUntilJump == 0, "0.102.1 earthSeason: no 365-day wrap-around jump across vernal equinox (max bad since=" +
+              std::to_string(maxSinceJump) + " d, until=" + std::to_string(maxUntilJump) + " d)");
+
+        // (b) Comet card perihelion time scale: Encke perihelionJD is TDB; 30 s after utFromTDB(tp) (which is ~39 s BEFORE tp in UT)
+        // the comet has already passed perihelion, so "Last closest approach" must be the current apparition, not one period earlier.
+        const CometData* en = nullptr;
+        for (std::size_t k = 0; k < kCometCount; k++) if (std::string(kComets[k].name) == "Encke") en = &kComets[k];
+        if (en) {
+            const double tpUT = timescale::utFromTDB(en->perihelionJD);
+            const double jdAfter = tpUT + 30.0 / 86400.0;   // 30 s after TDB perihelion (still ~39 s before tp if mistakenly compared in UT!)
+            SolarSystem s; s.loadAt(static_cast<int64_t>(std::llround((jdAfter - 2440587.5) * 86400000.0)));
+            for (const Body& b : s.bodies) if (b.name == "Encke") {
+                Card cd; CardOptions o; cardText(s, Selection{Selection::Body, b.id}, o, cd);
+                const std::string wantDate = fmt::dateUTC(static_cast<int64_t>(std::llround((tpUT - 2440587.5) * 86400000.0)));
+                bool okLast = false;
+                for (const std::string& l : cd.lines) if (l == "Last closest approach: " + wantDate) okLast = true;
+                check(okLast, "0.102.1 comet card: perihelion comparison uses TDB (30 s after Encke perihelion shows " + wantDate + ")");
+            }
+        }
+
+        // (c) Polar row continuity on Earth's map (including earth_clouds alpha)
+        render::MapImage em;
+        if (render::decodeMap(render::Map::Earth, em)) {
+            int maxSpanTop = 0, maxSpanBot = 0;
+            for (int ch = 0; ch < 4; ch++) {
+                int lo0 = 255, hi0 = 0, lo1 = 255, hi1 = 0;
+                for (int x = 0; x < em.w; x++) {
+                    const int v0 = em.rgba[4 * std::size_t(x) + ch];
+                    const int v1 = em.rgba[4 * (std::size_t(em.h - 1) * em.w + x) + ch];
+                    lo0 = std::min(lo0, v0); hi0 = std::max(hi0, v0);
+                    lo1 = std::min(lo1, v1); hi1 = std::max(hi1, v1);
+                }
+                maxSpanTop = std::max(maxSpanTop, hi0 - lo0);
+                maxSpanBot = std::max(maxSpanBot, hi1 - lo1);
+            }
+            check(maxSpanTop == 0 && maxSpanBot == 0, "0.102.1 planet_maps: Earth polar rows (RGB + clouds) are constant (spans " +
+                  std::to_string(maxSpanTop) + ", " + std::to_string(maxSpanBot) + ")");
+        }
+    }
+
     std::printf("%d checks, %d failed.\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

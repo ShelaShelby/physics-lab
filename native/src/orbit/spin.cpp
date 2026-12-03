@@ -150,7 +150,6 @@ bool earthSeason(const Body& b, const SolarSystem& sys, EarthSeason& out) {
     if (nn < 0.05) return false;
     const Vec3 nx = nv * (1 / nn), m = cross(L, nx), sun = b.pos * (-1 / length(b.pos));   // nx: where the Sun is seen from Earth at the March equinox
     const auto wrap = [&](double a) { return std::fmod(std::fmod(a, TAU) + TAU, TAU); };
-    const double psi = wrap(std::atan2(dot(sun, m), dot(sun, nx)));          // the Sun's angle from it says the season
     const double v2 = dot(v, v), rv = dot(r, v);
     const Vec3 ev = (r * (v2 - GM / rn) - v * rv) * (1 / GM);                // eccentricity vector: points to the perihelion
     const double th = std::atan2(dot(ev, m), dot(ev, nx)), e = o.e;
@@ -159,7 +158,10 @@ bool earthSeason(const Body& b, const SolarSystem& sys, EarthSeason& out) {
         const double E = 2 * std::atan2(std::sqrt(1 - e) * std::sin(nu / 2), std::sqrt(1 + e) * std::cos(nu / 2));
         return E - e * std::sin(E);
     };
-    const double nu0 = std::atan2(dot(r, m), dot(r, nx)) - th, Mnow = M(nu0), rate = TAU / (o.periodYears * 365.25);   // radians per day
+    // 0.102.1: compute both the season quadrant k and the Keplerian true anomaly nu0 from the same orbit vector r (EMB),
+    // removing the ~2.6-minute 365-day equinox wrap-around glitch without injecting Earth's lunar wobble into Keplerian extrapolation.
+    const double psi = wrap(std::atan2(dot(r * -1.0, m), dot(r * -1.0, nx)));
+    const double nu0 = (psi - kPi) - th, Mnow = M(nu0), rate = TAU / (o.periodYears * 365.25);   // radians per day
     const int k = std::min(3, static_cast<int>(std::floor(psi / (kPi / 2))));
     const auto at = [&](int j) { return M((j * kPi / 2 - kPi) - th); };
     out.k = k;

@@ -225,12 +225,19 @@ struct Radial {
                 kc2 = (r21 - dAB) * (r21 + dAB) / (4 * AA * BB);
             } else {
                 r3 = o.r[2]; r4 = o.r[3];
-                const double r31 = r3 - r1, r42 = r4 - r2, r21 = r2 - r1, r43 = r4 - r3;
-                pref = 2 / std::sqrt(r31 * r42);
-                kc2 = r21 * r43 / (r31 * r42);
+                double r31 = r3 - r1, r42 = r4 - r2, r21 = r2 - r1, r43 = r4 - r3;
                 if (r4 > rp) sub = rc <= r3 ? 1 : 2;
                 else sub = 5;
-                if (sub == 2 && rc < r4) return false;   // the camera between r3 and r4 (R < 0): not a light ray
+                if (sub == 2 && rc < r4) {
+                    // 0.102.1: at a turning point (R(rc) == 0), quartic rounding can place r4 slightly above rc (or r3 slightly below rc):
+                    // clamp to rc as kKerrSkyTracePart does instead of rejecting to mino.h; still reject truly forbidden (r3, r4) gaps.
+                    const double tol = 1e-7 * std::max(1.0, rc);
+                    if (rc - r3 < r4 - rc && rc - r3 <= tol) { sub = 1; r3 = rc; r31 = r3 - r1; r43 = r4 - r3; }
+                    else if (r4 - rc <= tol) { r4 = rc; r42 = r4 - r2; r43 = r4 - r3; }
+                    else return false;   // the camera between r3 and r4 (R < 0): not a light ray
+                }
+                pref = 2 / std::sqrt(r31 * r42);
+                kc2 = r21 * r43 / (r31 * r42);
             }
         }
         K = ellKc(kc2);

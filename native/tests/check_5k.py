@@ -254,9 +254,9 @@ def part_celestial(binary, work):
     rb = run_app(binary, work, "celestial_b", {"PL_NEWUI": "on", "PL_SCRIPT": seq, "PL_ZOOM": "-0.26", "PL_SELECT": "Jupiter"}, frames=70, size="2000x900")   # (wide: the picture's middle, with Jupiter in it, is right of the panel)
     on, off = amber(rb), amber(r)
     check(not rb.scripted_missing() and on > off + 8, f"celestial: the picture shows the Lagrange points of the Sun and Jupiter (amber and green ring pixels outside the panel: {on} with them, {off} without)")
-    # --- the transfer planner
+    # --- the transfer planner (0.102.1: PL_PORKCHOP_SETTLE waits for the card's start-up check to finish after Orbit Lab's own guards)
     seq = "10:click=top.data;16:click=data.tables;20:click=data.table.cm:transfer"
-    rc = run_app(binary, work, "celestial_c", {"PL_NEWUI": "on", "PL_SCRIPT": seq}, frames=200, size="1280x800")
+    rc = run_app(binary, work, "celestial_c", {"PL_NEWUI": "on", "PL_SCRIPT": seq, "PL_PORKCHOP_SETTLE": "30:3"}, frames=1200, size="1280x800")
     tr = [kv(l) for l in lines(rc, "transfer")]
     check(bool(tr) and tr[-1]["dep"] == "Earth" and tr[-1]["arr"] == "Mars", f"celestial: the transfer planner made an Earth to Mars grid ({tr[-1:]})")
     if tr:
@@ -265,7 +265,8 @@ def part_celestial(binary, work):
         hoh = (math.sqrt(mu / r1) * (math.sqrt(2 * r2 / (r1 + r2)) - 1) / 1000) ** 2
         c3 = float(tr[-1]["best_c3"])
         check(0.85 * hoh <= c3 <= 1.4 * hoh, f"celestial: the best C3 of the grid ({c3:.3g} km2/s2) is near the Hohmann transfer's {hoh:.3g}")
-        check(tr[-1]["n"] == "96" and "PLPORKCHOPCARD state=1" in rc.out and tr[-1]["cardstate"] == "1", "celestial: the card's porkchop program passed its start-up check against the processor")
+        pc_lines = [ln for ln in rc.out.splitlines() if ln.startswith("PLPORKCHOPCARD")]
+        check(tr[-1]["n"] == "96" and "PLPORKCHOPCARD state=1" in rc.out and tr[-1]["cardstate"] == "1", f"celestial: the card's porkchop program passed its start-up check against the processor (cardstate={tr[-1].get('cardstate')}, {pc_lines[-2:]})")
     check(not rc.scripted_missing(), f"celestial: every scripted control of the planner was there ({rc.scripted_missing()[:3]})")
 
 def part_about(binary, work):

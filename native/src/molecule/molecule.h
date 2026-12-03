@@ -86,6 +86,8 @@ const Value* angleValue(const Molecule& m, int a, int centre, int c);
 std::string atomLabel(const Molecule& m, int i);
 // 0.22: a formula as it is printed, the counts as subscript digits: "H2O" -> "H₂O" (for the screen only; ids, settings and the Hill order keep plain digits)
 std::string prettyFormula(const std::string& formula);
+// 0.102.1: strict weak ordering for sorting principal moments of inertia in place() (replaces non-transitive 1e-12 epsilon tie-breaker)
+inline bool inertiaEigenLess(double a, int ia, double b, int ib) { return a != b ? a < b : ia < ib; }
 
 // ---- camera: orthographic. view = R (p) + pan; screen x = cx + view.x * s, y = cy - view.y * s; depth = view.z (bigger = nearer) ----
 struct Camera {

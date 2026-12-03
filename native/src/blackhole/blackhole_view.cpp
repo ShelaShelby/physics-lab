@@ -769,8 +769,8 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
             for (const Cand& q : ch) {
                 if (q.star != last) { if (any) stars++; any = false; last = q.star; }
                 if (q.hidden) { hidden++; continue; }
-                double mag = q.mag;
-                if (mag < cap) { mag = cap; capped++; }
+                const double mag = starImageMag(s, q.mag, cap);
+                if (!trueSkyOn(s) && q.mag < cap) capped++;
                 const StarSeen sn = seen[std::size_t(std::clamp(all[static_cast<std::size_t>(q.star)].bucket, 0, orbit::kSkyColourBuckets - 1))];   // 0.84.0
                 if (!addDot(s, v, q.X, q.Y, mag + sn.dmag, sn.linearRgb)) continue;
                 images++;
@@ -900,8 +900,8 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
             for (const Cand& q : ch) {
                 if (q.star != last) { if (any) stars++; any = false; last = q.star; }
                 if (q.hidden) { hidden++; continue; }
-                double m2 = q.mag;
-                if (m2 < cap) { m2 = cap; capped++; }
+                const double m2 = starImageMag(s, q.mag, cap);
+                if (!trueSkyOn(s) && q.mag < cap) capped++;
                 const StarSeen sn = starSeenBucket(all[static_cast<std::size_t>(q.star)].bucket, q.f);   // 0.84.0
                 if (!addDot(s, v, q.X, q.Y, m2 + sn.dmag, sn.linearRgb)) continue;
                 images++;
