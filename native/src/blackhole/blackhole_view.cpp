@@ -917,7 +917,8 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
 
 static void ensureEqPaperOnGpu(render::Renderer2D& R) {
     if (R.hasEqPaper() || !R.vulkan()) return;
-    const EqPaperImage& img = equationsPaper();
+    // 0.102.2: generate into a local buffer so the 33.5 MB RGBA CPU copy is freed immediately after GPU upload
+    const EqPaperImage img = generateEquationsPaper();
     std::string why;
     R.uploadEqPaper(img.w, img.h, img.rgba, why);
 }

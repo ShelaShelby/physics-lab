@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.102.2", "Lower peak memory use in the Atom and Black Hole Labs",
+     "Atom Lab: checking which elements have computed multi-electron jump clouds no longer pre-builds radial sampling tables for every stored GRASP2018 level "
+     "at once (about 450 MB of memory kept for the rest of the session); each level's Slice bound is now worked out lazily only when that level is drawn. "
+     "Black Hole Lab: the Equations paper atlas frees its 33.5 MB CPU image right after uploading it to the graphics card. "
+     "Peak memory during the benchmark drops back to the 0.100.x level without growing across back-to-back runs."},
     {"0.102.1", "Physics, rendering and edge-case fixes across all four labs",
      "Atom Lab: tabulated relativistic orbitals now extrapolate the small component near the nucleus with its own angular momentum, alkali absorption line "
      "selection includes the wavelength-cubed factor from Einstein's relation, Dirac fine-structure splitting uses a cancellation-free algebraic form to keep "

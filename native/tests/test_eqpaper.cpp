@@ -103,6 +103,9 @@ int main() {
           horSet.count("static_limit") && horSet.count("photon_orbit") && horSet.count("synge_shadow"),
           "5. horizon equations contain horizon, spacetime, and shadow formulas");
 
+    // 6. 0.102.2: generateEquationsPaper() returns a local buffer without retaining the 33.5 MB static global cache
+    check(!equationsPaperReady(), "6. generateEquationsPaper() does not populate the static CPU equationsPaper() cache");
+
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? 1 : 0;
 }

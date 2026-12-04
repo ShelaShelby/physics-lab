@@ -54,9 +54,10 @@ struct GraspLevel {
     double r0 = 0, h = 0;                                    // the grid of the multipoles: r = r0 exp(i h)
     std::vector<int> ks;                                     // 2, 4, ... (none for J = 1/2)
     std::vector<std::vector<float>> Dk;                      // D_k(r), electrons per bohr
-    double maxBound = 1;                                     // 0.101.3: max over the radii the atom occupies of the bound of graspShape: ONE bound for the Slice's joint (r, cos theta) rejection (see graspShape)
+    mutable double maxBound = -1;                            // 0.102.2: lazy (computed on first graspMaxBound call so listing/loading levels does not build hf::prep tables for every subshell)
     double qualityPercent() const;                           // (computed - NIST) / NIST x 100 (NaN for the ground level)
 };
+double graspMaxBound(const GraspLevel& g);                   // 0.102.2: lazy max over occupied radii of graspShape's bound (ONE bound for the Slice's joint rejection)
 bool graspHas(int Z);                                        // the atom has GRASP clouds (Li, Na, K, Rb, Cs, Fr; 0.47.3: the level atoms of levels.h too)
 const std::vector<GraspLevel>& graspAll(int Z);              // 0.47.3: every stored cloud of the atom
 const GraspLevel* graspLevel(int Z, int n, int l, int j2);   // nullptr when not computed

@@ -4639,7 +4639,22 @@ static void testAtom01021() {
     }
 }
 
+static void testGraspLazyBound01022() {
+    // 0.102.2: listing/checking GRASP atoms (cloudsNotComputedText -> levelJumps -> graspAll) must NOT eagerly compute maxBound via hf::totalRadial (which cached ~450 MB of hf::prep tables).
+    const std::string txt = cloudsNotComputedText();
+    checkTrue("0.102.2 cloudsNotComputedText mentions Hg and Ra", txt.find("Hg") != std::string::npos && txt.find("Ra") != std::string::npos);
+    const std::vector<GraspLevel>& hg = graspAll(80);
+    const GraspLevel* aligned = nullptr;
+    for (const GraspLevel& g : hg) if (!g.ks.empty()) { aligned = &g; break; }
+    checkTrue("0.102.2 Hg has an aligned GRASP level whose maxBound stays lazy (< 0) after cloudsNotComputedText()", aligned && aligned->maxBound < 0);
+    if (aligned) {
+        const double mb = graspMaxBound(*aligned);
+        checkTrue("0.102.2 graspMaxBound computes and caches a valid bound >= 1 on demand (" + std::to_string(mb) + ")", mb >= 1.0 && aligned->maxBound == mb);
+    }
+}
+
 int main() {
+    testGraspLazyBound01022();
     testPhotonPattern078();
     testSuperheavyFamilies();
     testQcd042();

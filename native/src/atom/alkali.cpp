@@ -195,11 +195,15 @@ const std::vector<GraspLevel>& graspLevels(int Z) {
         if (rd.ok) out.push_back(std::move(g));
     }
     if (!rd.ok) out.clear();
-    // 0.101.3: the one bound M of the Slice's rejection, over the radii that hold the atom's electrons: D_0(r) at least 1e-6 of its largest value (beyond that the stored floats
-    // are rounding and the ratio D_k / D_0 is noise; no dot is drawn there). Done after the last push, the subshells' lazy tables are keyed by address.
-    for (GraspLevel& g : out) {
-        g.maxBound = 1;
-        if (g.ks.empty()) continue;
+    return out;
+}
+}  // namespace
+double GraspLevel::qualityPercent() const { return nistCm > 0 ? 100 * (computedCm - nistCm) / nistCm : NAN; }
+double graspMaxBound(const GraspLevel& g) {
+    if (g.maxBound >= 0) return g.maxBound;
+    // 0.101.3 / 0.102.2: lazy bound M of the Slice's rejection over radii with D_0(r) >= 1e-6 max; computed only for a level actually sampled, never eagerly for all levels.
+    double mb = 1;
+    if (!g.ks.empty()) {
         double dmax = 0;
         const int ng2 = int(g.Dk.front().size());
         for (int i = 0; i < ng2; i++) dmax = std::max(dmax, hf::totalRadial(g.atom, g.r0 * std::exp(g.h * i)));
@@ -208,14 +212,17 @@ const std::vector<GraspLevel>& graspLevels(int Z) {
             if (!(hf::totalRadial(g.atom, r) >= 1e-6 * dmax)) continue;
             double b = 1;
             graspShape(g, r, 0, b);
-            g.maxBound = std::max(g.maxBound, b);
+            mb = std::max(mb, b);
         }
     }
-    return out;
+    g.maxBound = mb;
+    return mb;
 }
-}  // namespace
-double GraspLevel::qualityPercent() const { return nistCm > 0 ? 100 * (computedCm - nistCm) / nistCm : NAN; }
-bool graspHas(int Z) { return !graspLevels(Z).empty(); }
+bool graspHas(int Z) {
+    std::size_t size = 0;
+    const unsigned char* b = embeddedGrasp(Z, size);
+    return b && size >= 32 && (std::memcmp(b, "PLG1", 4) == 0 || std::memcmp(b, "PLG2", 4) == 0);
+}
 const std::vector<GraspLevel>& graspAll(int Z) { return graspLevels(Z); }
 const GraspLevel* graspLevel(int Z, int n, int l, int j2) {
     for (const GraspLevel& g : graspLevels(Z)) if (!g.testOnly && g.n == n && g.l == l && g.j2 == j2) return &g;

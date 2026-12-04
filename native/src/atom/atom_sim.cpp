@@ -790,7 +790,7 @@ static bool manyDot(const AtomLab& L, const hf::Atom& a, int one, int vi, const 
             if (gl->ks.empty() || L.s.round) return true;
             double bound = 1;
             const double w = graspShape(*gl, rad, z / rad, bound);
-            return r.next() * std::max(gl->maxBound, bound) <= w;   // 0.101.3: one bound for every radius (alkali.h), not this radius's: the dot's r was drawn before this test
+            return r.next() * std::max(graspMaxBound(*gl), bound) <= w;   // 0.101.3: one bound for every radius (alkali.h), not this radius's: the dot's r was drawn before this test
         }
         const int l = a.sub[std::size_t(shell)].l;
         return l == 0 || r.next() < AtomLab::valenceShape(l, z / rad);
@@ -805,7 +805,7 @@ static bool manyDot(const AtomLab& L, const hf::Atom& a, int one, int vi, const 
             if (gl->ks.empty() || L.s.round) return true;       // (0.47.3, D6: the round free-atom view keeps D_0 only)
             double bound = 1;
             const double w = graspShape(*gl, rad, z / rad, bound);
-            return r.next() * std::max(gl->maxBound, bound) <= w;   // 0.101.3: the same one bound (until 0.101.2 w / B(r): the aligned outer shell, where B is large, was drawn too faint against the round core)
+            return r.next() * std::max(graspMaxBound(*gl), bound) <= w;   // 0.101.3: the same one bound (until 0.101.2 w / B(r): the aligned outer shell, where B is large, was drawn too faint against the round core)
         }
         if (one < 0) {
             // 0.47: the outer electron with its m = 0 shape: its density on the plane is (round density) x (2l+1) P_l(cos theta)^2, whose top is 2l+1 times the round one. A dot of the
