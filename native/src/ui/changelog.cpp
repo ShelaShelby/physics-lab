@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.103.0", "The spinning black hole keeps up while the view moves on a first start",
+     "Black Hole Lab: on graphics cards whose double precision is slow, the first fill of the spinning hole's light paths no longer runs for about "
+     "two seconds before the app falls back to the processor's table. The fill is timed on its first pieces and dropped as soon as it clearly "
+     "cannot finish within a second, so the frames stop waiting behind it. While the card's check or fill is still under way, the picture now "
+     "follows the view with the processor's table instead of waiting for the card's. The glare's tables for a new view scale "
+     "or window size are made in the background, so resizing the window or opening the widest view no longer stalls a frame for them."},
     {"0.102.2", "Lower peak memory use in the Atom and Black Hole Labs",
      "Atom Lab: checking which elements have computed multi-electron jump clouds no longer pre-builds radial sampling tables for every stored GRASP2018 level "
      "at once (about 450 MB of memory kept for the rest of the session); each level's Slice bound is now worked out lazily only when that level is drawn. "

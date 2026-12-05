@@ -1112,9 +1112,17 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
     if (!glareCard() || !j.tables || !glareSrc_.img || !cb || j.nx <= 0 || j.ny <= 0) return false;
     constexpr int kCW = 23;                                              // light.cpp: 2 kCorrR + 1 flat ratios each way
     if (j.b != glareTabB_ || j.K != glareTabK_ || !glareNear_.img || !glareCorr_.img) {
-        std::vector<float> nearT, corr;
-        double eye[2] = {0, 0};
-        j.tables(j.fbW, j.fbH, j.cx, j.cy, j.K, nearT, corr, eye);
+        GlareTabKey key;
+        key.b = j.b; key.fbW = j.fbW; key.fbH = j.fbH; key.K = j.K; key.cx = j.cx; key.cy = j.cy; key.tables = j.tables;
+        const auto make = [](const GlareTabKey& k, GlareTabs& t) { k.tables(k.fbW, k.fbH, k.cx, k.cy, k.K, t.nearT, t.corr, t.eye); };
+        GlareTabs now;
+        const GlareTabs* got = nullptr;
+        if (glareTabsWait_) { make(key, now); got = &now; }
+        else got = glareTabs_.get(key, make);                           // 0.103.0: null while they are made (the processor's veil meanwhile)
+        if (!got) return false;
+        const std::vector<float>& nearT = got->nearT;
+        const std::vector<float>& corr = got->corr;
+        const double eye[2] = {got->eye[0], got->eye[1]};
         if (nearT.empty() || corr.size() != static_cast<std::size_t>(kCW * kCW) || nearT.size() > c_->limits().maxImageDimension2D) return false;
         upload(cb, glareNear_, static_cast<int>(nearT.size()), 1, kR32, nearT.data(), 1, "the glare's near weights");
         upload(cb, glareCorr_, kCW, kCW, kR32, corr.data(), 1, "the glare's flat ratios");
@@ -1297,6 +1305,7 @@ void VkBlackHole::glarePump() {
 
 void VkBlackHole::stopGlareThread() {
     if (glareThread_.joinable()) glareThread_.join();
+    glareTabs_.join();                                                  // 0.103.0
     glareDone_ = false;
     if (glareStage_ == 2) glareStage_ = 0;
 }
@@ -1616,7 +1625,9 @@ void VkBlackHole::veilTest(int W, int H, double cx, double cy, double K, int b, 
     dropTex(glareSrc_);
     upload(cb, glareSrc_, j.nx, j.ny, kF32, src.data(), 3, "the glare's blocks (the tests)");
     glareTabB_ = 0;                                                     // (the tables made again for this grid)
+    glareTabsWait_ = true;
     const bool made = glareOnCard(cb, j);
+    glareTabsWait_ = false;
     if (made) readBack(cb, gL_[0].S, 0, 0, j.nx, j.ny, debugBuf_);
     c_->flush(true);
     debugBuf_.busy = false;
@@ -1666,6 +1677,7 @@ public:
         if (th_.joinable()) th_.join();
         if (c_.ctx().device) vkDeviceWaitIdle(c_.ctx().device);
         for (VkCards::Buf& b : buf_) c_.dropBuffer(b);
+        if (tq_) vkDestroyQueryPool(c_.ctx().device, tq_, nullptr);
         c_.dropKernel(k_);
         c_.collect();
     }
@@ -1721,7 +1733,23 @@ public:
         fence();
     }
     bool passBRows(const std::vector<double>& par, const std::vector<double>& rowChi, int nS) override { if (!rowsOnly(par, rowChi, nS)) return false; fence(); return true; }
-    void passBPiece(int first, int n) override { run(3, n, first, kPar, kInB, kEdgeB, kOutB); fence(); }
+    void passBPiece(int first, int n) override {
+        const VkCommandBuffer cb = timer() ? c_.cmd() : VK_NULL_HANDLE;   // 0.103.0: the piece's time on the GPU (CardFill's early time check)
+        if (cb) { vkCmdResetQueryPool(cb, tq_, 0, 2); vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, tq_, 0); }
+        run(3, n, first, kPar, kInB, kEdgeB, kOutB);
+        if (cb) vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, tq_, 1);
+        timed_ = cb != VK_NULL_HANDLE;
+        fence();
+    }
+    double pieceGpuMs() override {
+        if (!timed_ || ticket_) return -1;                              // (not timed, or not finished)
+        std::uint64_t r[4] = {0, 0, 0, 0};                              // (value, available) twice
+        const VkResult res = vkGetQueryPoolResults(c_.ctx().device, tq_, 0, 2, sizeof r, r, 2 * sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        if (res != VK_SUCCESS || !r[1] || !r[3]) return -1;
+        const std::uint64_t a = r[0] & tsMask_, b = r[2] & tsMask_;
+        if (a == 0 || b < a) return -1;
+        return static_cast<double>(b - a) * tsNs_ / 1e6;
+    }
     void passBCopy() override { copyOut(); fence(); }
     bool done(bool wait) override {
         if (!ticket_) return true;
@@ -1805,6 +1833,34 @@ private:
     std::uint64_t ticket_ = 0;
     int nA_ = 0, nChi_ = 0, nS_ = 0;
     bool mapped_ = false, hang_ = false;
+    VkQueryPool tq_ = VK_NULL_HANDLE;                                    // 0.103.0: two timestamps round the last piece of a fill
+    int tqState_ = 0;                                                    //   0 not tried, 1 made, -1 this queue has no timestamps
+    bool timed_ = false;
+    double tsNs_ = 0;
+    std::uint64_t tsMask_ = ~std::uint64_t(0);
+    bool timer() {
+        if (tqState_ == 0) {
+            tqState_ = -1;
+            const VkDevCtx& x = c_.ctx();
+            VkPhysicalDeviceProperties p{};
+            vkGetPhysicalDeviceProperties(x.phys, &p);
+            std::uint32_t nq = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(x.phys, &nq, nullptr);
+            std::vector<VkQueueFamilyProperties> qf(nq);
+            vkGetPhysicalDeviceQueueFamilyProperties(x.phys, &nq, qf.data());
+            const std::uint32_t bits = x.family < nq ? qf[x.family].timestampValidBits : 0;
+            if (bits > 0 && p.limits.timestampPeriod > 0) {
+                tsNs_ = p.limits.timestampPeriod;
+                tsMask_ = bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+                VkQueryPoolCreateInfo qi{};
+                qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+                qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+                qi.queryCount = 2;
+                if (vkCreateQueryPool(x.device, &qi, nullptr, &tq_) == VK_SUCCESS) tqState_ = 1; else tq_ = VK_NULL_HANDLE;
+            }
+        }
+        return tqState_ == 1;
+    }
 
     // the inputs on the card (copied in by the batch); the outputs the processor reads in memory it can see (kOutB on the card, copied to kHost)
     void room(int b, VkDeviceSize bytes, bool host) {

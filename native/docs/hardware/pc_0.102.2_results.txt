@@ -1,0 +1,130 @@
+﻿Physics Lab hardware checks, 2026-12-06 00:18:26
+INFO setup  PhysicsLab.exe , 2026-12-04 09:03
+INFO device  Windows: AMD Radeon RX 9060 XT, driver 32.0.32029.2010, 2560 x 1440 at 255 Hz
+INFO device  Windows: AMD Radeon(TM) Graphics, driver 32.0.21045.29003, no screen
+INFO device  vulkaninfo: apiVersion         = 1.4.359
+INFO device  vulkaninfo: driverVersion      = 2.0.416
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon RX 9060 XT
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (LLPC)
+INFO device  vulkaninfo: driverVersion      = 2.0.353
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+INFO device  vulkaninfo: apiVersion         = 1.4.315
+INFO device  vulkaninfo: deviceName         = AMD Radeon(TM) Graphics
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (AMD proprietary shader compiler)
+INFO device  python --version: none
+PASS 3c.bh.sky.run  the sky comparison ran (exit 0, 43.6 s)
+PASS 3c.bh.sky.startup  the sky's start-up check passes on this driver
+PASS 3c.bh.sky.tonecheck  the start-up check's camera curve: every probe pixel within its limit (0 of 3840 over)
+PASS 3c.bh.tone.near  the camera curve's picture: 0 of 169862 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.far  the camera curve's picture: 0 of 191670 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.streaks  the camera curve's picture: 0 of 216798 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.close  the camera curve's picture: 0 of 4146 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closespin  the camera curve's picture: 0 of 145188 disc pixels over 8 levels (max 2)
+PASS 3c.bh.tone.pole  the camera curve's picture: 0 of 142137 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closetable  the camera curve's picture: 0 of 145795 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.hot  the camera curve's picture: 0 of 235390 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.edgesky  the camera curve's picture: 0 of 186998 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.edgetable  the camera curve's picture: 3 of 186815 disc pixels over 8 levels (max 33)
+PASS 3c.bh.tone.thick05  the camera curve's picture: 0 of 194300 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick99  the camera curve's picture: 0 of 204174 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick99table  the camera curve's picture: 6 of 203823 disc pixels over 8 levels (max 61)
+PASS 3c.bh.tone.thick30close  the camera curve's picture: 0 of 160217 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30edge  the camera curve's picture: 23 of 177543 disc pixels over 8 levels (max 140)
+PASS 3c.bh.tone.thick30edge.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30streaks  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 160217 disc pixels (holes 184: the streaks' own dark lanes)
+PASS 3c.bh.tone.spin99rim  the camera curve's picture: 0 of 39322 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99rim.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.spin99close  the camera curve's picture: 0 of 211621 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.upside0  the camera curve's picture: 0 of 198052 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.upside9  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99gasclose  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 200142 disc pixels (holes 3371: the streaks' own dark lanes)
+PASS 3c.bh.tone.spin99under  the camera curve's picture: 0 of 146205 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99under.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+INFO 3c.bh.skypic.film  a=0.6 b=8.29e-06 case=film dir=1.06e-05 dirbad=0 dirbadfar=0.0 dirnear=1.16e-01 discpx=4126 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=74.1 ends=0 endsfar=0 endsfarpx=0.0 g=4.29e-06 gas=3.86e-05 gasbad=0 gaspx=4126 lost=0 phi=1.05e-05 px=64000 r=2.98e-05 rbad=0 reflost=0 sky=61858 t=1.86e-05 th=1.51076 timebad=0 timepx=4061 u=2.98e-05 ubad=0
+INFO 3c.bh.skypic.benchmark  a=0.9 b=6.47e-06 case=benchmark dir=1.21e-05 dirbad=0 dirbadfar=0.0 dirnear=3.05e-04 discpx=38458 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=2.81e-06 gas=6.76e-05 gasbad=0 gaspx=38458 lost=0 phi=7.39e-04 px=64000 r=9.92e-06 rbad=0 reflost=0 sky=61030 t=2.25e-04 th=1.39626 timebad=0 timepx=37690 u=1.68e-05 ubad=0
+INFO 3c.bh.skypic.top  a=0.99 b=2.79e-06 case=top dir=9.06e-04 dirbad=0 dirbadfar=0.0 dirnear=5.61e-03 discpx=44885 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=6 ends=0 endsfar=0 endsfarpx=0.0 g=1.94e-04 gas=4.79e-05 gasbad=0 gaspx=44885 lost=0 phi=9.63e-04 px=64000 r=1.25e-03 rbad=1 reflost=0 sky=48012 t=9.87e-04 th=1.40000 timebad=0 timepx=43003 u=1.25e-03 ubad=1
+INFO 3c.bh.skypic.plane  a=0.9 b=4.58e-06 case=plane dir=1.71e-05 dirbad=0 dirbadfar=0.0 dirnear=7.65e-04 discpx=39414 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=4.40e-06 gas=5.09e-05 gasbad=0 gaspx=33642 lost=0 phi=1.05e-05 px=64000 r=2.90e-05 rbad=0 reflost=0 sky=57314 t=6.00e-04 th=1.57080 timebad=0 timepx=32743 u=2.90e-05 ubad=0
+PASS 3c.bh.precision.1000  the shadow's edge 5.031e-07 px, 0 on the wrong side, the bent sky 1.886e-06 rad, from 0.1 px of the edge 6.935e-07 rad (limits 1e-3 px, 1e-5 rad)
+FAIL 3c.bh.precision.27  the shadow's edge 3.139e-06 px, 0 on the wrong side, the bent sky 4.761e-06 rad, from 0.1 px of the edge 2.795e-05 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3c.bh.precision.2.5  the shadow's edge 1.350e-06 px, 0 on the wrong side, the bent sky 4.577e-06 rad, from 0.1 px of the edge 9.750e-06 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3e.edgeon.count  the edge-on views were compared (16 of 16; exit 0)
+PASS 3e.edgeon.57.5@1.575000  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019136 over 8 levels)
+PASS 3e.edgeon.1000@1.575000  the card = the double lookup (0 of 523400 differ), the near disc smooth (0 of 505466 over 8 levels)
+PASS 3e.edgeon.1000@1.570796  the card = the double lookup (4 of 1019614 differ), the near disc smooth (0 of 1008540 over 8 levels)
+PASS 3e.edgeon.57.5@1.570796  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018364 over 8 levels)
+PASS 3e.edgeon.57.5@1.567296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.57.5@1.568996  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018872 over 8 levels)
+PASS 3e.edgeon.57.5@1.570096  the card = the double lookup (6 of 1024000 differ), the near disc smooth (0 of 1018686 over 8 levels)
+PASS 3e.edgeon.57.5@1.571496  the card = the double lookup (8 of 1024000 differ), the near disc smooth (0 of 1018686 over 8 levels)
+PASS 3e.edgeon.57.5@1.572596  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018872 over 8 levels)
+PASS 3e.edgeon.57.5@1.574296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.1000@1.567296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.571496  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3e.edgeon.1000@1.570096  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3e.edgeon.1000@1.572596  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3e.edgeon.1000@1.574296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.568996  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3c.bh.skytime.0  the sky pass timed, cut at 0 (5 views; exit 0)
+INFO 3c.bh.skytime.0.spin  median 5.679 ms, fastest 5.540 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.0.spingas  median 7.696 ms, fastest 7.575 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick  median 6.943 ms, fastest 6.681 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30close  median 6.697 ms, fastest 6.469 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30edge  median 7.279 ms, fastest 7.022 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.1  the sky pass timed, cut at 1 (5 views; exit 0)
+INFO 3c.bh.skytime.1.spin  median 0.451 ms, fastest 0.366 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.1.spingas  median 0.445 ms, fastest 0.443 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick  median 0.303 ms, fastest 0.302 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30close  median 0.444 ms, fastest 0.302 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30edge  median 0.300 ms, fastest 0.300 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.2  the sky pass timed, cut at 2 (5 views; exit 0)
+INFO 3c.bh.skytime.2.spin  median 0.664 ms, fastest 0.447 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.2.spingas  median 0.439 ms, fastest 0.422 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick  median 0.432 ms, fastest 0.421 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30close  median 0.440 ms, fastest 0.426 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30edge  median 0.440 ms, fastest 0.426 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.3  the sky pass timed, cut at 3 (5 views; exit 0)
+INFO 3c.bh.skytime.3.spin  median 5.176 ms, fastest 4.944 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.3.spingas  median 6.845 ms, fastest 6.623 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick  median 6.180 ms, fastest 5.919 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30close  median 5.939 ms, fastest 5.758 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30edge  median 6.526 ms, fastest 6.243 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.4  the sky pass timed, cut at 4 (5 views; exit 0)
+INFO 3c.bh.skytime.4.spin  median 5.079 ms, fastest 4.847 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.4.spingas  median 6.720 ms, fastest 6.546 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick  median 6.093 ms, fastest 5.776 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30close  median 5.857 ms, fastest 5.680 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30edge  median 6.366 ms, fastest 6.248 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.5  the sky pass timed, cut at 5 (5 views; exit 0)
+INFO 3c.bh.skytime.5.spin  median 0.254 ms, fastest 0.254 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.5.spingas  median 0.168 ms, fastest 0.167 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick  median 0.251 ms, fastest 0.250 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30close  median 0.244 ms, fastest 0.168 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30edge  median 0.167 ms, fastest 0.167 ms (2560 x 1369, moving gas 1)
+PASS 3d.bench  the benchmark ran and saved its result (physics-lab-benchmark-2026-12-06-002658.txt; 279 s)
+INFO 3d.bench  Display refresh rate: 255 Hz
+INFO 3d.bench  ui.resize_blackhole         37.7      11.4      37.7        102.9 ms   no         processor                                     Panels, the window resized over the Black Hole Lab
+INFO 3d.bench  blackhole.thick_spin        81.4      51.9      88.2        172.0 ms   no         graphics card                                 Black Hole Lab, the top spin's thick disc from the closest place at its surface
+INFO 3d.bench  orbit.true_light_stars      369.1     254.1     369.1       -          no         processor                                     Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+INFO 3d.bench  orbit.porkchop              400.9     262.6     400.9       -          yes        processor                                     Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+INFO 3d.bench  orbit.sun_surface           421.8     378.3     421.8       -          yes        graphics card                                 Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+INFO 3d.bench  Rules: "reaches" is yes when the 1 % low and the new pictures a second are both at least the display's refresh rate (255 Hz), and, for a Black Hole Lab scene, its lag (the worst time the shown picture was behind the settings) is at most 2 frames at that rate (7.8 ms; "-": not a Black Hole Lab scene). "Limited by" compares the frame's CPU work c with the GPU's busy time g: processor when c >= 1.5 g, graphics card when g >= 1.5 c, else both (no reliable GPU time: "processor?" when c is 80 % of the frame or more); where the new pictures a second fall under 90 % of the frames a second it names what makes the pictures off the frame. Slowest first by the lower of the 1 % low and the new pictures a second.
+INFO 3d.bench  response.sun_photo.network              15000 ms    > 15000 ms  4.3 ms       NASA's photo of the Sun, downloaded
+INFO 3d.bench  response.sun_photo.cache                4307 ms     4307 ms     4.4 ms       NASA's photo of the Sun, from the cache
+INFO 3d.bench  response.porkchop_grid                  12 ms       12 ms       4.9 ms       A new porkchop grid
+INFO 3d.bench  response.sun_photo.network: the Orbit Lab at its defaults on 10 May 2024, that day's photo removed from the cache and from memory: the Sun picked, close up; until NASA SDO/HMI's photo is downloaded on its worker, read and drawn (a build or a PC without the download: until the drawn surface is settled)
+INFO 3d.bench  response.sun_photo.cache: the same, the photo saved by the line above: the Sun picked, close up; until it is read from the disk on its worker and drawn
+INFO 3d.bench  response.porkchop_grid: the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)
+INFO 3d.bench  rest.orbit            quiet    1.0 % (12 % of a thread)  0.09 ms      no                  idle    Orbit Lab at its defaults, time stopped
+INFO 3d.bench  rest.blackhole_glare  busy     0.6 % (7 % of a thread)  5.17 ms      395 times           idle    Black Hole Lab, a feeding hole with the eye's glare
+INFO 3d.bench  ui.resize_blackhole  Panels, the window resized over the Black Hole Lab
+INFO 3d.bench  blackhole.thick_spin  Black Hole Lab, the top spin's thick disc from the closest place at its surface
+INFO 3d.bench  orbit.true_light_stars  Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+INFO 3d.bench  orbit.porkchop  Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+INFO 3d.bench  orbit.sun_surface  Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+DONE  57 passed, 1 failed

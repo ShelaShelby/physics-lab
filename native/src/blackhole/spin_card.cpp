@@ -264,6 +264,7 @@ void CardFill::start(const Settings& s, double W, double H, double cx, double cy
     edgeChi_.resize(static_cast<std::size_t>(nEdge));
     for (int i = 0; i < nEdge; i++) edgeChi_[static_cast<std::size_t>(i)] = 2 * kPi * i / nEdge;
     t0_ = tStep_ = nowMs();
+    projSlow_ = 0; projRays_ = 0; lastPiece_ = 0; tBusy_ = 0; minLow_ = 0;
     stepwise_ = fills_ == 0;                               // (0.55.7: the run's first fill, step by step)
     if (stepwise_ && g_) g_->begin(fmt("fill 1: dispatch pass A (the shadow's edge and a probe ray at %.0f azimuths)", nEdge));
     K_.passA(par_, edgeChi_);
@@ -310,22 +311,37 @@ std::shared_ptr<CardTableData> CardFill::pump() {
         }
     }
     if (stage_ == 4) {                                     // (the first fill: the rows' edges or a piece finished? then the next piece, or the copy)
-        if (!K_.done(false)) { late(limit_); return nullptr; }
+        if (!K_.done(false)) { tBusy_ = nowMs(); late(limit_); return nullptr; }
         if (tell) g_->end(wait_, fmt("%.1f ms", nowMs() - tStep_));
-        tStep_ = nowMs();
         const int n = K_.nodes();
+        if (slowMs_ > 0 && lastPiece_ >= kProjectFrom && (K_.pieceGpuMs() > 0 || tBusy_ > tStep_) && next_ < n) {   // 0.103.0: the early time check (spin_card.h setSlowLimit)
+            const double gpu = K_.pieceGpuMs();
+            const double low = gpu > 0 ? gpu : tBusy_ - tStep_;   // (the GPU's own time, else: the piece was still running at tBusy_)
+            minLow_ = minLow_ > 0 ? std::min(minLow_, low) : low;
+            const double whole = (tBusy_ - t0_) + double((n - next_) / render::IKerrCompute::kPiece) * minLow_;
+            if (whole > slowMs_) {
+                projSlow_ = whole; projRays_ = next_;
+                say(fmt("a piece of %.0f rays took %.1f ms on the GPU (or more), so the whole fill would take at least %.0f ms: the fill is dropped", lastPiece_, low, whole));
+                stage_ = 0; run_.reset(); wait_.clear();
+                return nullptr;
+            }
+        }
+        tStep_ = nowMs();
+        tBusy_ = 0;
         if (next_ < n) {
             const int m = std::min(piece_, n - next_);
             pieces_++;
             const std::string what = "fill 1: piece " + std::to_string(pieces_) + " (rays " + std::to_string(next_) + " to " + std::to_string(next_ + m - 1) + " of " + std::to_string(n) + ")";
             if (tell) g_->begin("dispatch " + what);
             K_.passBPiece(next_, m);
+            lastPiece_ = m;
             wait_ = "fence wait, " + what;
             if (tell) { g_->end("dispatch " + what); g_->begin(wait_); }
             next_ += m;
             piece_ = std::min(piece_ * 4, render::IKerrCompute::kPiece);
             return nullptr;
         }
+        lastPiece_ = 0;
         if (tell) g_->begin("fill 1: copy the nodes for the processor");
         K_.passBCopy();
         wait_ = "fill 1: fence wait, the copy";

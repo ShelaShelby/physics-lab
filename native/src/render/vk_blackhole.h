@@ -30,6 +30,7 @@
 
 #include <volk.h>
 
+#include "async_keyed.h"
 #include "kerr_compute.h"
 #include "renderer2d.h"
 #include "vk_card.h"
@@ -228,6 +229,14 @@ private:
     Tex glareNear_, glareCorr_;
     int glareTabB_ = 0;
     double glareTabK_ = 0;
+    // 0.103.0: the tables are made on a thread of their own (they took 40 to 67 ms on the frame's thread at each new scale on the owner's PC).
+    // Until they are ready the frame takes the processor's veil (the read-back path). The key matches as glareTabB_ and glareTabK_ did: on b and K.
+    struct GlareTabKey { int b = 0, fbW = 0, fbH = 0; double K = 0, cx = 0, cy = 0;
+                         void (*tables)(int, int, double, double, double, std::vector<float>&, std::vector<float>&, double[2]) = nullptr;
+                         bool operator==(const GlareTabKey& o) const { return b == o.b && K == o.K && tables == o.tables; } };
+    struct GlareTabs { std::vector<float> nearT, corr; double eye[2] = {0, 0}; };
+    AsyncKeyed<GlareTabKey, GlareTabs> glareTabs_;
+    bool glareTabsWait_ = false;                                        // the tests (veilTest): made on the calling thread
     bool veilCard_ = false;
     float glareEye_[2] = {0, 0};                         // the eye's age and pigmentation (light.h), from the tables' call
     // the veil on the card from glareSrc_ (kGlareLevelFS, kGlareSumFS) into gL_[0].S, recorded into cb; false: it cannot be made (the processor's then)

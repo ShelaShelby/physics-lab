@@ -14,6 +14,7 @@
 //  - 0.55.3, the looks (looks.h): 0.100.2: J15's far view's numbers from James et al. 2015 (the extract; with PL_SOURCES_DIR set, the saved original
 //    itself, and every block of the extract found in it); the Film look is gone, an old file's look=film loads as Real (testLookFilmLoad).
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <thread>
 #include <atomic>
@@ -52,6 +53,7 @@
 #include "blackhole/tone.h"
 #include "blackhole/sky_card.h"
 #include "render/shaders.h"
+#include "render/async_keyed.h"
 #include "orbit/camera_motion.h"
 #include "orbit/sky.h"
 #include "orbit/units.h"
@@ -5386,6 +5388,42 @@ static void testKerrTurningPoint01021() {
     }
 }
 
+// 0.103.0: the glare's tables are made off the frame's thread (render/async_keyed.h). Asking never waits for a running job, the value comes for its
+// own key, a new key starts a new job, and the owner's end waits for a job still running.
+static void testAsyncKeyed01030() {
+    using Clock = std::chrono::steady_clock;
+    const auto ms = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
+    const auto make = [](const int& k, std::vector<int>& v) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); v.assign(3, k * 7); };
+    {
+        render::AsyncKeyed<int, std::vector<int>> a;
+        auto t0 = Clock::now();
+        const std::vector<int>* v = a.get(5, make);
+        double worst = ms(t0);
+        check(!v && a.busy() && a.starts() == 1, "async tables: the first ask starts a job and returns nothing");
+        for (int i = 0; i < 20; i++) { t0 = Clock::now(); v = a.get(5, make); worst = std::max(worst, ms(t0)); }
+        check(!v && a.starts() == 1, "async tables: asking again while it runs starts no second job");
+        check(worst < 5, "async tables: asking while the job runs takes under 5 ms (worst " + std::to_string(worst) + " ms)");
+        const auto tw = Clock::now();
+        while (!v && ms(tw) < 5000) { v = a.get(5, make); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        check(v && v->size() == 3 && (*v)[0] == 35, "async tables: the value comes for its key");
+        check(a.get(5, make) == v && a.starts() == 1, "async tables: the same key keeps the value without a new job");
+        check(!a.get(6, make) && a.starts() == 2, "async tables: a new key starts a new job");
+        while (a.busy()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const std::vector<int>* w = a.get(6, make);
+        check(w && (*w)[0] == 42, "async tables: the new key's value");
+        check(!a.get(5, make) && a.starts() == 3, "async tables: going back to an older key makes it again");
+        const auto te = Clock::now();
+        a.join();
+        check(ms(te) > 100, "async tables: the owner's end waits for a running job");
+        check(a.get(5, make) && (*a.get(5, make))[0] == 35, "async tables: the joined job's value is kept");
+    }
+    {
+        const auto te = Clock::now();
+        { render::AsyncKeyed<int, std::vector<int>> b; b.get(1, make); }
+        check(ms(te) > 150, "async tables: the destructor waits for a running job");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5397,6 +5435,7 @@ int main() {
         if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
         if (!std::strcmp(only, "fix01014")) testKerrFixes01014();
         if (!std::strcmp(only, "fix01021")) testKerrTurningPoint01021();
+        if (!std::strcmp(only, "async01030")) testAsyncKeyed01030();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
@@ -5483,6 +5522,7 @@ int main() {
     testLimb087();
     testReturning087();
     testEquationsPaper0101();
+    testAsyncKeyed01030();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

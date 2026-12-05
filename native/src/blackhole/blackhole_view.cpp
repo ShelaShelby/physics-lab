@@ -1246,6 +1246,7 @@ bool BlackHoleView::cardReady(render::Renderer2D& R) {
         cardWhy_.clear();
         G.begin("between the check and the first fill");
         if (!cardFill_) cardFill_ = std::make_unique<CardFill>(*R.kerrCompute(), &G, cardStepLimitMs());
+        cardFill_->setSlowLimit(kCardFirstFillSlowMs);                    // 0.103.0: a first fill that cannot finish in time is dropped early
         std::printf("PLBHCARD state=%d checkms=%.1f edge=%.2e dir=%.2e b=%.2e u=%.2e ends=%d why=-\n", cardState_, cardCheck_.ms, cardCheck_.edge, cardCheck_.dir,
                     cardCheck_.b, cardCheck_.u, cardCheck_.endsDiffer);
     }
@@ -1279,6 +1280,7 @@ void BlackHoleView::pumpCard(const Settings& s, double W, double H, double cx, d
             continue;
         }
         if (!cardFill_->idle() || !start || retQueued()) break;            // (0.87.0: not while a piece of the returning light is on the card)
+        if (cardFill_->projectedSlowMs() > 0) break;                        // (0.103.0: dropped by its early time check: drawAsync switches the path off)
         const double thC = camTheta(s.pitch);
         const bool have = cardFine_ && cardFine_->spin() == s.spin && cardFine_->rC() == s.dist && cardFine_->thC() == thC;
         const bool withWorker = cardPostedKey_[0] == s.spin && cardPostedKey_[1] == s.dist && cardPostedKey_[2] == thC &&
@@ -1323,6 +1325,14 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         if (!cardFill_->lateStep().empty() && cardState_ == 1) {           // 0.55.7: a step of a fill ran out of time: the processor's path from now on
             app::gpuGuard().timedOut(cardFill_->lateStep());
             cardOff("a step of the card's fill did not finish in time (" + cardFill_->lateStep() + ")");
+        } else if (cardState_ == 1 && cardFill_->projectedSlowMs() > 0) {
+            // 0.103.0: the same rule, decided on the first fill's first pieces (spin_card.h setSlowLimit). On the owner's RX 9060 XT the whole fill took
+            // about 2 s and the view waited for it (blackhole.real_move: 0 new pictures while turning, 1 % low 9.5 fps, REPORT 0.103.0).
+            char b[220];
+            std::snprintf(b, sizeof b, "the whole fill would take at least %.0f ms (more than %.0f ms, timed on its first %d rays): the processor's table is faster on this card",
+                          cardFill_->projectedSlowMs(), kCardFirstFillSlowMs, cardFill_->projectedFromRays());
+            app::gpuGuard().timedOut(b);
+            cardOff(b);
         } else if (cardState_ == 1 && cardFill_->fills() > 0 && cardFill_->lastMs() > (cardFill_->fills() == 1 ? kCardFirstFillSlowMs : kCardFillSlowMs)) {
             // 0.85.3: a card whose double precision is slow (the owner's RX 9060 XT: 147,456 rays in 1,856 ms) holds the GPU's queue for the whole fill,
             // so frames wait (blackhole.close_spin: worst frame 1,780 ms, 3.6 fps) and each new view waits for a whole fill. The processor's table
@@ -1341,13 +1351,17 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     lookUse_ = cardLook;
     const bool upToDate = current && (shownExact_ || !exact) && (!fine || st_.spinFine) && !(shownDiscCoarse_ && !movingNow);
     const bool asked = posted_ && postedKey_ == want && (postedExact_ || !exact) && postedFine_ == fine.get() && !(postedMoving_ && !movingNow);
-    if (!upToDate && !asked && !((card || cardWait) && !fine)) {                         // (card: a view of a new spin, distance or tilt is the card's to start)
+    // 0.103.0: also while the card's check or fill of this spin, distance and tilt is under way: the worker draws with the processor's moving table
+    // meanwhile (until 0.102.2 the view waited for the card's table: blackhole.real_move on the owner's RX 9060 XT showed no new picture for 2 s)
+    if (!upToDate && !asked) {
         auto r = std::make_unique<Request>();
         r->s = s; r->W = W; r->H = H; r->cx = cx; r->cy = cy; r->exact = exact; r->fine = fine; r->want = want; r->seq = ++reqSeq_;
         r->sky = sky; r->skyLook = cardReadLook(R.skyStats()); r->cardLook = cardLook; r->moving = movingNow;
         posted_ = true; postedKey_ = want; postedExact_ = exact; postedFine_ = fine.get(); postedMoving_ = movingNow;
-        {   std::lock_guard<std::mutex> g(workMx_);
-            req_ = std::move(r); }                                          // (a request not yet taken is replaced: the newest wins)
+        {   std::lock_guard<std::mutex> g(workMx_);                     // (a request not yet taken is replaced: the newest wins)
+            if (req_ && req_->card && req_->card->s.spin == s.spin && req_->card->s.dist == s.dist && camTheta(req_->card->s.pitch) == thC)
+                r->card = std::move(req_->card);                            // (but a finished card table it carries goes on with the newer view)
+            req_ = std::move(r); }
         workCv_.notify_one();
     }
     st_.behind = !current;

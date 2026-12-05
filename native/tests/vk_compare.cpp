@@ -1099,6 +1099,97 @@ static void testFuzzTable01021() {
     check("0.102.1 fuzzTable: O(h^2) trapezoidal matches x K_1(x) within 1e-5", worst < 1e-5);
 }
 
+// 0.103.0: the first fill's early time check (blackhole/spin_card.h CardFill::setSlowLimit), against a stand-in for the card that runs at a set time per ray.
+// The stand-in replays the owner's RX 9060 XT: the 22 pieces of its first fill of the fine table (147,456 rays, 1,995 ms in all), each piece's fence
+// wait as its log gave it (pc_tests 0.102.2, native/docs/hardware/pc_0.102.2.md), times a scale. Until 0.102.2 the whole fill ran (pieces of 58 to
+// 133 ms that the frames' acquire waited for) before the light paths went off. Fails on 0.102.2 (no early check: every ray is dispatched).
+namespace {
+struct TimedKerr : render::IKerrCompute {
+    double scale = 1, busyUntil = 0, queuedAt = 0;
+    long dispatched = 0;
+    int piece = 0;
+    static constexpr double kPieceMs[22] = {29.4, 16.4, 59.8, 76.7, 81.9, 59.1, 122.0, 127.8, 83.8, 61.1, 79.1, 116.7, 100.2, 88.5, 83.8, 129.8, 132.7, 92.7, 58.0, 85.4, 124.5, 75.1};
+    std::vector<double> nodeData;
+    static double now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+    void queue(double ms) { queuedAt = now(); busyUntil = queuedAt + ms; }
+    int nEdge = 0, nRows = 0;
+    void passA(const std::vector<double>&, const std::vector<double>& chi) override { nEdge = static_cast<int>(chi.size()); queue(1); }
+    void passB(const std::vector<double>&, const std::vector<double>& rowChi, int nS) override { nRows = static_cast<int>(rowChi.size()); nodes_ = 2 * nRows * nS; dispatched += nodes_; queue(1995 * scale); }
+    bool passBRows(const std::vector<double>&, const std::vector<double>& rowChi, int nS) override { nRows = static_cast<int>(rowChi.size()); nodes_ = 2 * nRows * nS; queue(1); return true; }
+    double last = -1;
+    void passBPiece(int, int n) override { dispatched += n; last = kPieceMs[std::min(piece++, 21)] * scale; queue(last); }
+    double pieceGpuMs() override { return gpuTimes && now() >= busyUntil ? last : -1; }
+    bool gpuTimes = true;
+    void passBCopy() override { queue(1); }
+    bool done(bool wait) override { if (wait) while (now() < busyUntil) std::this_thread::sleep_for(std::chrono::milliseconds(1)); return now() >= busyUntil; }
+    double queuedMs() const override { return now() - queuedAt; }
+    void queueRays(const std::vector<double>&, const std::vector<double>&) override {}
+    void readRays(std::vector<double>& out) override { out.clear(); }
+    void queueEdges(const std::vector<double>&, const std::vector<double>&) override {}
+    void readEdges(std::vector<double>& out) override { out.clear(); }
+    void queueMath(const std::vector<double>&, const std::vector<double>&) override {}
+    void readMath(std::vector<double>& out) override { out.clear(); }
+    void readA(std::vector<double>& edge, std::vector<double>& probe) override {   // a round shadow, its probes' far directions round the axis
+        edge.assign(static_cast<std::size_t>(nEdge), 0.3);
+        probe.assign(static_cast<std::size_t>(10 * nEdge), 0.0);
+        for (int i = 0; i < nEdge; i++) {
+            const double c = 2 * 3.14159265358979323846 * i / nEdge;
+            probe[static_cast<std::size_t>(10 * i)] = std::cos(c); probe[static_cast<std::size_t>(10 * i + 1)] = std::sin(c); probe[static_cast<std::size_t>(10 * i + 2)] = 0.2;
+            probe[static_cast<std::size_t>(10 * i + 8)] = 1;
+        }
+    }
+    const double* mapB(std::vector<double>& rowEdge) override { rowEdge.assign(static_cast<std::size_t>(2 * nRows), 0.3); nodeData.assign(static_cast<std::size_t>(10) * nodes_, 0.0); return nodeData.data(); }
+    void release() override { nodeData.clear(); }
+    bool mapped() const override { return !nodeData.empty(); }
+    void rays(const std::vector<double>&, const std::vector<double>&, std::vector<double>& out) override { out.clear(); }
+    void edges(const std::vector<double>&, const std::vector<double>&, std::vector<double>& out) override { out.clear(); }
+    void math(const std::vector<double>&, const std::vector<double>&, std::vector<double>& out) override { out.clear(); }
+};
+struct FillRun { bool finished = false; double projected = 0, ms = 0; long dispatched = 0; int nodes = 0; };
+// one first fill of the fine table (the app's grid), the frame's thread pumping it every framePeriodMs, at most 6 s
+FillRun runFill(double scale, double framePeriodMs, bool gpuTimes = true) {
+    TimedKerr K;
+    K.scale = scale;
+    K.gpuTimes = gpuTimes;
+    blackhole::CardFill F(K);
+    F.setSlowLimit(blackhole::kCardFirstFillSlowMs);
+    blackhole::Settings s;
+    s.spin = 0.9; s.dist = 20; s.bend = true;
+    const double t0 = TimedKerr::now();
+    F.start(s, 2560, 1369, 1280, 684, blackhole::kSpinChiFine, blackhole::kSpinSFine, blackhole::kSpinEdge);
+    FillRun r;
+    while (TimedKerr::now() - t0 < 6000) {
+        std::shared_ptr<blackhole::CardTableData> d = F.pump();
+        if (d) { r.finished = true; d->used->store(true); break; }
+        if (F.idle()) break;
+        std::this_thread::sleep_for(std::chrono::microseconds(static_cast<long long>(framePeriodMs * 1000)));
+    }
+    r.ms = TimedKerr::now() - t0;
+    r.projected = F.projectedSlowMs();
+    r.dispatched = K.dispatched;
+    r.nodes = K.nodes();
+    return r;
+}
+}  // namespace
+
+static void cardFillEarly() {
+    // the owner's card at 255 Hz: dropped within its first pieces (at most 4 % of the rays, a sixth of the whole fill's 2 s)
+    const FillRun slow = runFill(1.0, 1000.0 / 255);
+    std::printf("card fill as the RX 9060 XT, 255 Hz: %s after %.0f ms, %ld of %d rays dispatched, bound %.0f ms\n", slow.finished ? "finished" : "dropped", slow.ms, slow.dispatched, slow.nodes, slow.projected);
+    check("0.103.0 card fill early check: the RX 9060 XT's 1,995 ms fill is dropped (its bound over kCardFirstFillSlowMs)", !slow.finished && slow.projected > blackhole::kCardFirstFillSlowMs);
+    check("0.103.0 card fill early check: dropped after at most 4 % of the rays and within 350 ms", slow.nodes > 0 && slow.dispatched <= 0.04 * slow.nodes && slow.ms < 350);
+    // a card whose whole fill takes about 300 ms of GPU time, pumped at 60 Hz (the coarsest timing; a sleep on Windows can take 16 to 31 ms): never
+    // dropped by the early check. (Near the end the bound is the time so far: a fill that ends past the limit is switched off by the old rule anyway.)
+    const FillRun ok60 = runFill(0.15, 1000.0 / 60);
+    std::printf("card fill at 0.15 of the RX 9060 XT's times, 60 Hz: %s after %.0f ms, bound %.0f ms\n", ok60.finished ? "finished" : "dropped", ok60.ms, ok60.projected);
+    check("0.103.0 card fill early check: a 300 ms fill pumped at 60 Hz finishes (the bound stays under the real time)", ok60.finished && ok60.projected == 0);
+    const FillRun ok255 = runFill(0.3, 1000.0 / 255);
+    check("0.103.0 card fill early check: a 600 ms fill pumped at 255 Hz finishes", ok255.finished && ok255.projected == 0);
+    // without GPU timestamps (the bound from the frames' pumps): never drops a fill under the limit
+    const FillRun noTs = runFill(0.3, 1000.0 / 255, false);
+    check("0.103.0 card fill early check, no GPU timestamps: a 600 ms fill pumped at 255 Hz finishes", noTs.finished && noTs.projected == 0);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);                          // 0.85.2: unbuffered (the owner's Radeon crashed it with the last lines still in the buffer)
     const std::string dir = argc > 1 ? argv[1] : "";
@@ -1139,6 +1230,7 @@ int main(int argc, char** argv) {
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
     if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
     if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
+    if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); }   // 0.103.0
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);

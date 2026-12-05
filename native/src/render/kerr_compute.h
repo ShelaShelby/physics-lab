@@ -33,6 +33,8 @@ public:
     virtual bool passBRows(const std::vector<double>& par, const std::vector<double>& rowChi, int nS) = 0;   // false: the last table is still mapped
     virtual void passBPiece(int first, int n) = 0;
     virtual void passBCopy() = 0;
+    // 0.103.0: the last piece's time on the GPU (timestamps around its dispatch), once done() has said it finished; -1: not timed (no timestamps)
+    virtual double pieceGpuMs() { return -1; }
     int nodes() const { return nodes_; }                                                 // pass B's rays (2 x rows x nS)
     // the last queued work has finished. wait: waits for it, at most kWaitLimitMs in all (0.55.7: a fence that never signals cannot hold the app);
     // false then too. queuedMs: how long ago the last work was queued (the callers' time limits)

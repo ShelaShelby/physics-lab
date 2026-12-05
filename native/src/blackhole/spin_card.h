@@ -105,6 +105,19 @@ public:
     void clearLate() { late_.clear(); }
     const std::string& lateStep() const { return late_; }  // a step ran out of time (the fill was dropped; the caller switches the card's path off)
     static constexpr int kFirstPiece = 64;
+    // 0.103.0: the first fill's early time check. A first fill slower than kCardFirstFillSlowMs switches the light paths off once it has finished
+    // (blackhole_view.cpp drawAsync). On the owner's RX 9060 XT that whole fill took 1,995 ms and held the GPU queue in pieces of 58 to 133 ms that
+    // the frames' acquire waited for (REPORT 0.103.0). So each piece of at least kProjectFrom rays is timed on the GPU (IKerrCompute::pieceGpuMs,
+    // timestamps round its dispatch). Without timestamps: from its dispatch to the last pump that saw it unfinished, a lower bound of its time.
+    // The smallest such time is taken as a lower bound of a whole piece of kPiece rays (a piece of 4,096 rays runs the same shader on half as many
+    // rays). The fill's lower bound is the time so far plus that much for each whole piece left (the last, partial piece counts 0). Past the limit the
+    // fill is dropped at once and projectedSlowMs() returns that bound. 0 (the default): no early check.
+    // (Pieces under 4,096 rays are not timed: they do not fill the GPU, so their time per ray is far higher. The owner's card: 58 us a ray for
+    // 1,024 rays, 7 to 16 us for 8,192.)
+    void setSlowLimit(double ms) { slowMs_ = ms; }
+    double projectedSlowMs() const { return projSlow_; }   // > 0: the last fill was dropped by the early check
+    int projectedFromRays() const { return projRays_; }     //   the rays dispatched by then
+    static constexpr int kProjectFrom = 4096;
 private:
     render::IKerrCompute& K_;
     app::GpuGuard* g_;
@@ -119,6 +132,8 @@ private:
     std::shared_ptr<CardTableData> run_, out_;
     std::vector<double> par_, edgeChi_;
     double t0_ = 0, lastMs_ = 0;
+    double slowMs_ = 0, projSlow_ = 0, tBusy_ = 0, minLow_ = 0;   // (tBusy_: the last pump that saw the queued step unfinished; minLow_: 0 none yet)
+    int lastPiece_ = 0, projRays_ = 0;
     long fills_ = 0;
 };
 
