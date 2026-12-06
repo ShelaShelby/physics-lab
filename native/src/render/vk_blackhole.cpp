@@ -209,6 +209,7 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
 }
 
 void VkBlackHole::destroy() {
+    quitting_ = true;
     for (std::thread& t : workers_) if (t.joinable()) t.join();
     workers_.clear();
     stopGlareThread();
@@ -449,6 +450,7 @@ void VkBlackHole::startWorker(int p, KerrSteps* steps, const std::string& step) 
     P.state = 1;
     workers_.emplace_back([this, p, steps, step] {
         Program& Q = prog_[p];
+        const double t0 = nowMs();
         if (steps) steps->begin(step);
         std::string w;
         const bool ok = makePipelines(p, w);
@@ -460,6 +462,9 @@ void VkBlackHole::startWorker(int p, KerrSteps* steps, const std::string& step) 
         std::printf("PLVKBH pipeline %s %s ms=%.1f spirv=%zu\n", progName(p), ok ? "made" : "FAILED", Q.ms, codeOf(p).bytes);
         std::fflush(stdout);
         if (ok) writeCache();
+        // 0.103.1 (tests: PL_VK_LENS_HOLD_MS=<ms>): the lens pass's pipeline counts as made only that long after it was begun, as on a cold driver cache
+        if (const char* hold = p == pLens ? std::getenv("PL_VK_LENS_HOLD_MS") : nullptr)
+            while (!quitting_ && nowMs() - t0 < std::atof(hold)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
         Q.why = w;
         Q.state = ok ? 2 : -1;
     });
@@ -1347,7 +1352,26 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
         G.failed(lensBad ? "the lens pass's pipeline" : "the spinning hole's table pass's pipeline", prog_[lensBad ? pLens : pKerr].why);
     }
     if (guardState_ == 1 && c_->done(firstTicket_)) { G.end("the first full picture", "drawn"); G.finished(true); guardState_ = 2; }
-    if (!ok_ || prog_[pLens].state != 2 || fbW <= 0 || fbH <= 0) return;   // (no lens program: nothing drawn)
+    lensPath_ = 0;
+    if (!ok_ || fbW <= 0 || fbH <= 0) return;
+    // 0.103.1: the lens pass's pipeline is needed only for what it draws: the non-spinning picture, the card's exposure at spin 0, the sky per pixel's
+    // first picture. A spinning view drawn by the table pass waits only for that pass's pipeline (726 ms against the lens pass's 2,928 ms on the owner's
+    // RX 9060 XT with a cold driver cache, REPORT 0.103.1). Until 0.103.0 every view waited for the lens pass, and nothing was drawn meanwhile.
+    const bool kerrAsked = L.kerr && L.bend && L.kA && L.kB && L.kEdge && L.kTau && L.kChi >= 4 && L.kS >= 4 && L.kEdgeN >= 4 && !(L.kerrSky && skyReady());
+    const bool lensNeeded = !kerrAsked || (L.whiteMode == 1 && L.disc && L.discU);
+    const bool ready = lensNeeded ? prog_[pLens].state == 2 : prog_[pKerr].state == 2;
+    if (!ready) {                                                       // no pipeline for this view yet: the CPU's picture of it (when the view made one)
+        if (!L.cpuPic || L.cpuW <= 0 || L.cpuH <= 0 || L.cpuPic->size() < static_cast<std::size_t>(L.cpuW) * L.cpuH * 4) return;
+        VkCommandBuffer cb = c_->cmd();
+        if (!cb) return;
+        if (L.cpuVersion != cpuVer_ || !cpuTex_.img) { upload(cb, cpuTex_, L.cpuW, L.cpuH, kRgba8, L.cpuPic->data(), 4, "the CPU's picture"); cpuVer_ = L.cpuVersion; }
+        if (!cpuTex_.img) return;
+        use(cb, cpuTex_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        pictureView_ = cpuTex_.view;
+        lensValid_ = false;                                            // (the passes draw anew once their pipeline is made)
+        lensPath_ = 1;
+        return;
+    }
     VkCommandBuffer cb = c_->cmd();
     if (!cb) return;
     ptW_ = ptW; ptH_ = ptH; skyTexW_ = skyTexW;
@@ -1435,6 +1459,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     if (!cb) return;
     if (!composed_) compose(cb, L, fbW, fbH);
     else pictureView_ = out_.img && glareOn && glareValid_ ? out_.view : lensTex_.view;
+    lensPath_ = kerr && !skyDrawn_ ? 2 : 3;                            // 0.103.1
     // the frame reads the picture and the mask in its fragment shaders
     Tex& pic = pictureView_ == out_.view && out_.img ? out_ : lensTex_;
     use(cb, pic, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -1672,7 +1697,7 @@ std::size_t vkKerrSpirvBytes() { return sizeof k_r2d_kerrtable_comp; }
 namespace {
 class VkKerr : public IKerrCompute {
 public:
-    VkKerr(VkCards& c, VkPipelineCache cache) : c_(c), cache_(cache) {}
+    VkKerr(VkCards& c, VkPipelineCache cache) : own_(ownCards(c)), c_(own_ ? *own_ : c), cache_(cache) {}
     ~VkKerr() override {
         if (th_.joinable()) th_.join();
         if (c_.ctx().device) vkDeviceWaitIdle(c_.ctx().device);
@@ -1680,7 +1705,9 @@ public:
         if (tq_) vkDestroyQueryPool(c_.ctx().device, tq_, nullptr);
         c_.dropKernel(k_);
         c_.collect();
+        if (own_) own_->destroy();
     }
+    bool ownQueue() const override { return own_ != nullptr; }
     void start(KerrSteps* steps) {
         hang_ = std::getenv("PL_BH_CARDHANG") != nullptr;
         state_ = 1;
@@ -1694,9 +1721,10 @@ public:
             else ok = c_.makeKernel(k_r2d_kerrtable_comp, sizeof k_r2d_kerrtable_comp, k_, w, cache_);
             ms_ = nowMs() - t0;
             char b[160];
-            std::snprintf(b, sizeof b, "%s in %.0f ms (SPIR-V %zu bytes)", ok ? "made" : "FAILED", ms_, sizeof k_r2d_kerrtable_comp);
+            std::snprintf(b, sizeof b, "%s in %.0f ms (SPIR-V %zu bytes); the fill on %s", ok ? "made" : "FAILED", ms_, sizeof k_r2d_kerrtable_comp,
+                          own_ ? "a compute queue of its own" : "the frames' queue");
             if (steps) steps->end(step, ok ? std::string(b) : std::string(b) + ": " + w);
-            std::printf("PLVKBH pipeline lightpaths %s ms=%.1f spirv=%zu\n", ok ? "made" : "FAILED", ms_, sizeof k_r2d_kerrtable_comp);
+            std::printf("PLVKBH pipeline lightpaths %s ms=%.1f spirv=%zu queue=%s\n", ok ? "made" : "FAILED", ms_, sizeof k_r2d_kerrtable_comp, own_ ? "own" : "shared");
             std::fflush(stdout);
             why_ = w;
             state_ = ok ? 2 : -1;
@@ -1759,7 +1787,7 @@ public:
             while (nowMs() - t0 < kWaitLimitMs) std::this_thread::sleep_for(std::chrono::milliseconds(50));
             return false;
         }
-        if (c_.done(ticket_)) { ticket_ = 0; return !c_.failed(); }
+        if (c_.done(ticket_)) { ticket_ = 0; if (own_) own_->collect(); return !c_.failed(); }
         if (!wait) return false;
         app::FrameCostLabel l("the light paths' fill");
         if (!c_.waitFor(ticket_, kWaitLimitMs / 1000)) return false;
@@ -1822,6 +1850,20 @@ public:
 
 private:
     enum { kPar, kInA, kEdgeA, kOutA, kInB, kEdgeB, kOutB, kHost, kBufs };
+    // 0.103.1: the batches on the light paths' own queue (VkDevCtx::lightQueue, a compute-only family) when the card has one, so a piece of the fill
+    // runs beside the frames. On the owner's RX 9060 XT the first fill's pieces (30 to 61 ms each) shared the frames' queue and each held the frames'
+    // acquire for that long (REPORT 0.103.1). Its buffers are its own and only the processor reads them (mapped memory after the fence): nothing
+    // passes between the two queues. Without such a queue: the frames' batches (c), as before.
+    static std::unique_ptr<VkCards> ownCards(VkCards& c) {
+        VkDevCtx x = c.ctx();
+        if (!x.lightQueue || !c.ok()) return nullptr;
+        x.queue = x.lightQueue; x.family = x.lightFamily; x.compute = true;
+        std::unique_ptr<VkCards> k(new VkCards());
+        std::string w;
+        if (!k->init(x, nullptr, c.float64(), w)) { std::printf("PLVKBH lightqueue failed: %s\n", w.c_str()); return nullptr; }
+        return k;
+    }
+    std::unique_ptr<VkCards> own_;
     VkCards& c_;
     VkPipelineCache cache_;
     VkCards::Kernel k_;

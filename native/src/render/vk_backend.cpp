@@ -121,6 +121,8 @@ struct VkBackend::Impl {
     VkDraw2D* d2 = nullptr;                    // 0.60.0: the labs' pictures (initPicture)
     VkCards* cards = nullptr;                  // 0.61.0: the card programs (initCards)
     bool float64 = false, computeQueue = false, sync2 = false, khr12 = false;   // (0.69.0: khr12: a Vulkan 1.2 card with the two extensions)
+    int lightFamily = -1;                      // 0.103.1: the light paths' own compute queue family (-1: none)
+    VkQueue lightQueue = VK_NULL_HANDLE;
     VkDevCtx ctx;
     // 0.63.0: the benchmark's timer (benchTimer): kBenchSlots frames in flight, two timestamps each, then two for benchLoad
     static constexpr int kBenchSlots = 8;
@@ -514,6 +516,12 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
         std::vector<VkQueueFamilyProperties> qf(nq);
         vkGetPhysicalDeviceQueueFamilyProperties(d.phys, &nq, qf.data());
         d.computeQueue = d.family < nq && (qf[d.family].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+        // 0.103.1: a family with compute and timestamps but no graphics: the light paths' fill runs there, beside the frames (the owner's RX 9060 XT:
+        // family 1, 8 queues). On one queue each piece of the first fill held the frames' acquire for 51 to 55 ms (REPORT 0.103.1).
+        d.lightFamily = -1;
+        for (uint32_t i = 0; i < nq && d.lightFamily < 0 && !std::getenv("PL_VK_ONE_QUEUE"); i++)
+            if (i != d.family && (qf[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && qf[i].queueCount > 0 && qf[i].timestampValidBits > 0)
+                d.lightFamily = static_cast<int>(i);
     }
     // 0.62.0: Vulkan 1.3's dynamic rendering and synchronization2 (the Black Hole Lab's passes, render/vk_blackhole.cpp), as queried; 0.69.0: on a 1.2
     // card the same two features from their extensions (VK_KHR_dynamic_rendering, VK_KHR_synchronization2: their own feature structures, queried)
@@ -540,8 +548,10 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
     di.pNext = featChain;
     di.pEnabledFeatures = &want;
     di.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    di.queueCreateInfoCount = 1;
-    di.pQueueCreateInfos = &qi;
+    VkDeviceQueueCreateInfo qis[2] = {qi, qi};                           // 0.103.1: and the light paths' queue
+    if (d.lightFamily >= 0) qis[1].queueFamilyIndex = static_cast<uint32_t>(d.lightFamily);
+    di.queueCreateInfoCount = d.lightFamily >= 0 ? 2u : 1u;
+    di.pQueueCreateInfos = qis;
     di.enabledExtensionCount = nDevExts;
     di.ppEnabledExtensionNames = devExts;
     if (!d.check(vkCreateDevice(d.phys, &di, nullptr, &d.device), "vkCreateDevice")) { d.device = VK_NULL_HANDLE; return fail("device", d.lastFailure); }
@@ -554,9 +564,12 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
             return fail("device", "this graphics card's driver lists VK_KHR_dynamic_rendering and VK_KHR_synchronization2 but not their functions");
     }
     vkGetDeviceQueue(d.device, d.family, 0, &d.queue);
+    d.lightQueue = VK_NULL_HANDLE;
+    if (d.lightFamily >= 0) vkGetDeviceQueue(d.device, static_cast<uint32_t>(d.lightFamily), 0, &d.lightQueue);
     guard.end("device", deviceName_ + ", driver " + driverText_ + ", Vulkan " + apiText_ + " (the card's; asked for " + versionText(d.apiVersion) +
                         (bestKhr ? ", dynamic rendering and synchronization2 on from VK_KHR_dynamic_rendering and VK_KHR_synchronization2" : ", dynamic rendering and synchronization2 on") + "), queue family " + std::to_string(d.family) +
-                        (d.computeQueue ? " (graphics and compute)" : " (graphics; no compute)") + ", double precision in shaders (shaderFloat64): " +
+                        (d.computeQueue ? " (graphics and compute)" : " (graphics; no compute)") +
+                        (d.lightQueue ? ", the light paths on queue family " + std::to_string(d.lightFamily) + " (compute only)" : std::string(", the light paths on the same queue")) + ", double precision in shaders (shaderFloat64): " +
                         (d.float64 ? "yes" : feat.shaderFloat64 ? "switched off (PL_VK_NO_FLOAT64)" : "no"));
 
     // ---- swapchain ----
@@ -1362,6 +1375,8 @@ bool VkBackend::initPicture(Renderer2D& r, bool msaa, bool breakCheck, std::stri
     c.guard = d.guard;
     c.family = d.family;
     c.compute = d.computeQueue;
+    c.lightQueue = d.lightQueue;                       // 0.103.1
+    c.lightFamily = d.lightFamily >= 0 ? static_cast<std::uint32_t>(d.lightFamily) : 0;
     d.ctx = c;
     d.d2 = new VkDraw2D();
     std::string w;

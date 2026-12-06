@@ -89,10 +89,21 @@ bool start(Ctx& h, std::string& why) {
     qi.queueFamilyIndex = h.fam;
     qi.queueCount = 1;
     qi.pQueuePriorities = &prio;
+    // 0.103.1: the light paths' own queue, as the app's (render/vk_backend.cpp): a family with compute and timestamps but no graphics; PL_VK_ONE_QUEUE: none
+    int light = -1;
+    {   std::uint32_t nq = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(h.phys, &nq, nullptr);
+        std::vector<VkQueueFamilyProperties> qf(nq);
+        vkGetPhysicalDeviceQueueFamilyProperties(h.phys, &nq, qf.data());
+        for (std::uint32_t i = 0; i < nq && light < 0 && !std::getenv("PL_VK_ONE_QUEUE"); i++)
+            if (i != h.fam && (qf[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && qf[i].queueCount > 0 && qf[i].timestampValidBits > 0)
+                light = static_cast<int>(i); }
+    VkDeviceQueueCreateInfo qis[2] = {qi, qi};
+    if (light >= 0) qis[1].queueFamilyIndex = static_cast<std::uint32_t>(light);
     VkDeviceCreateInfo di{};
     di.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    di.queueCreateInfoCount = 1;
-    di.pQueueCreateInfos = &qi;
+    di.queueCreateInfoCount = light >= 0 ? 2u : 1u;
+    di.pQueueCreateInfos = qis;
     di.pEnabledFeatures = &want;
     VkPhysicalDeviceVulkan13Features f13{};                                      // 0.62.0: dynamic rendering and synchronization2, as the app asks for them
     f13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
@@ -110,6 +121,7 @@ bool start(Ctx& h, std::string& why) {
     vkGetPhysicalDeviceProperties(h.phys, &p);
     std::printf("Vulkan: %s (Vulkan %u.%u), double precision in shaders: %s, validation %s\n", p.deviceName, VK_VERSION_MAJOR(p.apiVersion), VK_VERSION_MINOR(p.apiVersion), h.f64 ? "yes" : "no", h.validation ? "on" : "off");
     h.c.phys = h.phys; h.c.device = h.dev; h.c.queue = h.q; h.c.limits = p.limits; h.c.family = h.fam; h.c.compute = true;
+    if (light >= 0) { vkGetDeviceQueue(h.dev, static_cast<std::uint32_t>(light), 0, &h.c.lightQueue); h.c.lightFamily = static_cast<std::uint32_t>(light); }
     vkGetPhysicalDeviceMemoryProperties(h.phys, &h.c.mem);
     h.c.check = [](VkResult r, const char* what) { if (r >= 0) return true; std::printf("Vulkan call failed: %s (%d)\n", what, static_cast<int>(r)); return false; };
     Ctx* hp = &h;

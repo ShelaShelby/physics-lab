@@ -880,8 +880,43 @@ def part_eqpaper(binary, work):
         if n.startswith("spin0"): check(m["shadowmoved"] == 0, f"eqpaper motion {n}: the horizon's ink is still at spin 0 ({m['shadowmoved']})")
         else: check(m["shadowmoved"] > 0.01 * m["shadow"], f"eqpaper motion {n}: the horizon's ink turns at spin 0.9 ({m['shadowmoved']} of {m['shadow']})")
 
+# 0.103.1: the first start of a new build (a cold driver cache: the lens pass's pipeline took 2.9 s to make on the owner's RX 9060 XT, and the picture was
+# black meanwhile; pc_tests 3b.smoke.blackhole.draws failed then). PL_VK_LENS_HOLD_MS holds that pipeline back as a cold cache would. (1) Held for the whole
+# run: the frame passes check_shell.py's smoke rule (at least 20 colours and 8 % of the samples away from the main colour in the middle of the picture),
+# drawn by the CPU's picture (PLBHLENSPATH path=1) with most of it lit. (PL_BH_ASYNC: the app's own drawing off the frame; the card closed: the samples are the picture's.) (2) Held 2 s: once a picture is shown there is never a frame without one, and the
+# lens pass draws it once its pipeline is made (path 3). Fails on 0.103.0 (a black frame, no PLBHLENSPATH line).
+def lens_paths(r):
+    return [dict(re.findall(r"(\w+)=([\w.x]+)", l)) for l in r.out.splitlines() if l.startswith("PLBHLENSPATH ")]
+
+def part_coldlens(binary, work):
+    a = run_app(binary, work, "bh_coldlens_held", dict(BASE, PL_BLACKHOLE="1", PL_BH_ASYNC="1", PL_PANELS="blackhole.card=c", PL_VK_LENS_HOLD_MS="600000"), frames=60, timeout=600)
+    pa = lens_paths(a)
+    print("coldlens held:", [(p.get("frame"), p.get("path"), p.get("lit")) for p in pa])
+    check(a.code == 0, f"coldlens: the app ends cleanly with the lens pass held back (exit {a.code})")
+    check(any(p.get("path") == "1" and float(p.get("lit", "0")) >= 0.5 for p in pa) and not any(p.get("path") == "3" for p in pa),
+          f"coldlens: the CPU's picture is drawn while the lens pass has no pipeline, most of it lit ({pa})")
+    if os.path.exists(a.bmp):
+        b = Bmp(a.bmp)
+        px = [b.px(x, y) for y in range(int(0.3 * b.h), int(0.7 * b.h), 2) for x in range(int(0.25 * b.w), int(0.6 * b.w), 2)]
+        counts = {}
+        for c in px:
+            counts[c] = counts.get(c, 0) + 1
+        mode = max(counts, key=counts.get)
+        off = sum(1 for c in px if max(abs(c[i] - mode[i]) for i in range(3)) > 24)
+        check(len(counts) >= 20 and off >= 0.08 * len(px), f"coldlens: the frame is not empty while the lens pass is held ({len(counts)} colours, {off} of {len(px)} samples away from {mode})")
+    else:
+        check(False, "coldlens: the frame was read back")
+    c = run_app(binary, work, "bh_coldlens_2s", dict(BASE, PL_BLACKHOLE="1", PL_BH_ASYNC="1", PL_PANELS="blackhole.card=c", PL_VK_LENS_HOLD_MS="2000", PL_EXIT_AFTER_SECONDS="20"), frames=1000000, timeout=600)
+    pc = lens_paths(c)
+    print("coldlens 2 s:", [(p.get("frame"), p.get("path"), p.get("lens")) for p in pc])
+    paths = [p.get("path") for p in pc]
+    first = next((i for i, x in enumerate(paths) if x != "0"), None)
+    check(first is not None and paths[first] == "1", f"coldlens: the first picture shown is the CPU's ({paths})")
+    check(first is not None and "0" not in paths[first:], f"coldlens: once shown, no frame is without a picture ({paths})")
+    check("3" in paths and (first is None or paths.index("3") > first), f"coldlens: the lens pass draws it once its pipeline is made ({paths})")
+
 PARTS = {"sky": precision_sky, "skyfull": precision_skyfull, "open": part_open, "presets": part_presets, "distance": part_distance, "light": part_light, "realest": part_realest, "orbitcard": part_orbitcard,
-         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout, "eqpaper": part_eqpaper}
+         "settings": part_settings, "precision": part_precision, "precisioncard": precision_card, "disc": part_disc, "gasrow": part_gasrow, "gasglare": part_gasglare, "edgeon": part_edgeon, "spin": part_spin, "alllight": part_alllight, "whiteout": part_whiteout, "eqpaper": part_eqpaper, "coldlens": part_coldlens}
 
 if __name__ == "__main__":
     binary, work = sys.argv[1], sys.argv[2]

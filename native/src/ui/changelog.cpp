@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.103.1", "No frame stalls from the light paths and no black picture on a first start",
+     "Black Hole Lab: on graphics cards with a separate compute queue (such as AMD Radeon cards), the spinning hole's light paths are now worked out "
+     "on that queue, beside the drawing. Their first pieces no longer hold the picture for up to about 60 ms each just after the lab opens. On the "
+     "first start of a new version, while the graphics driver is still preparing the lab's main picture program, the lab now shows a picture made by "
+     "the processor (the same bent sky and disc, at a lower resolution) instead of a black screen for two to three seconds. The full picture replaces "
+     "it as soon as it is ready. A spinning hole is drawn by its own program as soon as that one is ready."},
     {"0.103.0", "The spinning black hole keeps up while the view moves on a first start",
      "Black Hole Lab: on graphics cards whose double precision is slow, the first fill of the spinning hole's light paths no longer runs for about "
      "two seconds before the app falls back to the processor's table. The fill is timed on its first pieces and dropped as soon as it clearly "

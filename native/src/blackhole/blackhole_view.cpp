@@ -30,6 +30,9 @@
 #include "blackhole/kerr_closed.h"
 #include "blackhole/gas.h"
 #include "orbit/sky.h"
+#include "render/cie1931.h"
+#include "render/planet_maps.h"
+#include "blackhole/tone.h"
 #include <thread>
 
 namespace blackhole {
@@ -538,6 +541,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
     orbit::skyViewToGalactic(orbit::skyData(), v.ca, v.sa, v.cb, v.sb, M);
     for (int k = 0; k < 9; k++) L.M[k] = static_cast<float>(M[k]);
     L.bright = 1;
+    if (cpuPic_) { L.cpuPic = cpuPic_.get(); L.cpuW = cpuW_; L.cpuH = cpuH_; L.cpuVersion = cpuVer_; }   // 0.103.1 (cpuPicture)
     L.bend = s.bend && table_;
     if (table_) {
         L.alphaSh = kPi - table_->edge();
@@ -972,6 +976,7 @@ struct BlackHoleView::Request {
     bool sky = false;                                                       // 0.56.0: the card draws sky and disc (the worker: the stars only, no exposure scan)
     bool cardLook = false, moving = false;                                  //   the card finds the exposure (also at spin 0); the view is moving (spin 0: the moving disc table)
     DiscLook skyLook;                                                       //   and the card's exposure as last read back (0.70.0: all of it; any false: none yet)
+    bool cpuPic = false;                                                    // 0.103.1: the lens pass's pipeline is not made yet: the CPU's picture too (cpuPicture)
 };
 struct BlackHoleView::Picture {
     Request req;
@@ -992,6 +997,8 @@ struct BlackHoleView::Picture {
     double made[4] = {0, 0, 0, 0};
     double workMs = 0;
     bool discCoarse = false;                                                // 0.56.0: made with the moving disc table (spin 0)
+    std::shared_ptr<const std::vector<float>> cpu;                          // 0.103.1: the CPU's picture (cpuPicture), cpuW x cpuH; null: none asked for
+    int cpuW = 0, cpuH = 0;
 };
 
 void BlackHoleView::ensureWorker() {
@@ -1000,6 +1007,67 @@ void BlackHoleView::ensureWorker() {
     engine_->fineExternal_ = true;
     const std::function<void()> loop = [this] { workLoop(); };
     worker_ = std::thread(loop);
+}
+
+// 0.103.1: the picture made by the CPU while the lens pass's pipeline is not made yet (VkBlackHole::lens draws it instead of nothing). On the first
+// start of a new build the driver's cache is cold and kLensFS takes about 2.9 s to make on the owner's RX 9060 XT (REPORT 0.103.1): the picture was
+// black that long. The same references as the tests' picture (tests/blackhole_picture.cpp): spin 0 the sky by lensPixel and the disc by discPixel
+// (this view's own tables, in double); spinning the disc by spinPixel (the shown table) over a black sky. The map at the Orbit Lab's full level
+// (skyBehind, bright 1), the disc through the lab's tone curve at this view's exposure (tone.h toneRGB). One ray per pixel at about 320 x 200 at most:
+// a first picture in tens of ms, replaced by the lens pass's once it is made. Not drawn: the moving gas, the glare and the true exposure's faint sky.
+std::shared_ptr<const std::vector<float>> BlackHoleView::cpuPicture(const Settings& s, double W, double H, double cx, double cy, int& cw, int& ch) {
+    const int step = std::max(1, static_cast<int>(std::ceil(std::max(W / 320.0, H / 200.0))));   // (640 x 400 took 52 ms a picture on the owner's PC and held the worker's next picture)
+    cw = std::max(1, static_cast<int>(W) / step); ch = std::max(1, static_cast<int>(H) / step);
+    static const render::MapImage* map = [] { auto* m = new render::MapImage(); if (!render::decodeMap(render::Map::Sky, *m)) m->w = m->h = 0; return m; }();
+    const HoleView v = holeView(s, W, H, cx, cy);
+    const bool spinning = s.spin > 0 && s.bend;
+    const bool skyOn = !spinning && s.skyOurs && !trueSkyOn(s) && !s.eqPaper && map->w > 0 && map->h > 0;
+    const bool discOn = s.disc && s.bend && (spinning ? spin_ != nullptr : disc_ != nullptr);
+    DiscLook lk = st_.look;
+    if (discOn && !spinning && !(lk.k > 0)) lk = discLook(*disc_, s, v, W, H, 4);
+    const bool toneOk = discOn && finishLook(lk, s) && lk.k > 0;
+    ToneExposure te; te.k = lk.k; te.lw = lk.lw; te.logAvg = lk.logAvg; te.yMax = lk.brightY; te.ok = toneOk;
+    const orbit::Sky& S = orbit::skyData();
+    const Vec3 G0 = S.galCentre, G1 = cross(S.galPole, S.galCentre), G2 = S.galPole;
+    const auto texel = [&](const Vec3& d) {                                 // the map, bilinear (as blackhole_picture's sample), still sRGB-encoded
+        const double l = std::atan2(dot(d, G1), dot(d, G0)), b = std::asin(std::clamp(dot(d, G2), -1.0, 1.0));
+        double u, w;
+        render::skyUV(l, b, u, w);
+        const double fx = u * map->w - 0.5, fy = std::clamp(w * map->h - 0.5, 0.0, map->h - 1.0);
+        const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+        const double ax = fx - x0, ay = fy - y0;
+        std::array<double, 3> q{0, 0, 0};
+        for (int c = 0; c < 3; c++)
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) {
+                    const int xx = ((x0 + i) % map->w + map->w) % map->w, yy = std::min(y0 + j, map->h - 1);
+                    q[static_cast<std::size_t>(c)] += (i ? ax : 1 - ax) * (j ? ay : 1 - ay) * map->rgba[(static_cast<std::size_t>(yy) * map->w + xx) * 4 + c] / 255.0;
+                }
+        return q;
+    };
+    const DiscGeom g = discGeom(s);
+    auto out = std::make_shared<std::vector<float>>(static_cast<std::size_t>(cw) * ch * 4, 0.0f);
+    std::vector<float>& o = *out;
+    parallelFor(ch, [&](int j) {
+        for (int i = 0; i < cw; i++) {
+            const double X = (i + 0.5) * W / cw, Y = H - (j + 0.5) * H / ch;    // (rows from the bottom, as the lens pass's picture)
+            std::array<double, 3> lin{0, 0, 0};
+            bool onDisc = false;
+            if (discOn && toneOk) {
+                const DiscPixel q = spinning ? spinPixel(s, v, X, Y) : discPixelG(*disc_, s, g, v, X, Y);
+                if (q.hit.order >= 0) { lin = toneRGB(q.rgb, te); onDisc = true; }
+            }
+            if (!onDisc && skyOn) {
+                Vec3 d;
+                const int k = s.bend && table_ ? lensPixel(*table_, v, X, Y, d) : (viewDirection(v, X, Y, d) ? 0 : -1);
+                if (k == 0) lin = skyBehind(texel(d), 1, 1);
+            }
+            float* px = &o[(static_cast<std::size_t>(j) * cw + i) * 4];
+            for (int c = 0; c < 3; c++) px[c] = static_cast<float>(cie::srgbEncode(lin[static_cast<std::size_t>(c)]));
+            px[3] = 1;
+        }
+    });
+    return out;
 }
 
 void BlackHoleView::workLoop() {
@@ -1038,6 +1106,7 @@ void BlackHoleView::workLoop() {
         std::copy(E.made_, E.made_ + 4, p->made);
         p->workMs = msSince(t0);
         p->discCoarse = E.discCoarse_ && p->disc != nullptr;
+        if (r->cpuPic) p->cpu = E.cpuPicture(r->s, r->W, r->H, r->cx, r->cy, p->cpuW, p->cpuH);   // 0.103.1
         p->req = std::move(*r);
         std::unique_ptr<Picture> old;                                       // (a picture the frame did not take is freed here, outside the lock)
         {   std::lock_guard<std::mutex> g(workMx_);
@@ -1125,6 +1194,7 @@ void BlackHoleView::install(Picture& p) {
     spin_ = std::move(p.spin); spinVer_ = p.spinVer;
     discF_ = std::move(p.discF); discFSpin_ = p.discFSpin; discFLog0_ = p.discFLog0; discFDl_ = p.discFDl; discFVer_ = p.discFVer;
     dots_ = std::move(p.dots);
+    if (p.cpu) { cpuPic_ = std::move(p.cpu); cpuW_ = p.cpuW; cpuH_ = p.cpuH; cpuVer_++; }   // 0.103.1 (kept until a newer one: the lens pass replaces it)
     st_ = p.st;
     st_.workMs = p.workMs;
     lit_ = p.lit;
@@ -1292,6 +1362,20 @@ void BlackHoleView::pumpCard(const Settings& s, double W, double H, double cx, d
 
 void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W, double H, double cx, double cy) {
     ensureWorker();
+    {   // 0.103.1: what drew the last frame's picture, each time it changes (tests/check_blackhole.py coldlens): 0 nothing, 1 the CPU's picture, 2 the table pass, 3 the lens pass
+        static int lastPath = -1;
+        static long frames = 0;
+        frames++;
+        const int path = R.lensPath();
+        if (path != lastPath) {
+            long lit = 0, n = 0;
+            if (path == 1 && cpuPic_)
+                for (std::size_t k = 0; k + 3 < cpuPic_->size(); k += 4, n++) lit += std::max({(*cpuPic_)[k], (*cpuPic_)[k + 1], (*cpuPic_)[k + 2]}) > 8.0f / 255;
+            std::printf("PLBHLENSPATH frame=%ld path=%d lens=%d cpu=%dx%d lit=%.3f\n", frames, path, R.skyLensState(), cpuW_, cpuH_, n ? double(lit) / n : 0.0);
+            std::fflush(stdout);
+            lastPath = path;
+        }
+    }
     const bool spinning = s.spin > 0 && s.bend;
     const bool card = spinning && gpuPaths && cardReady(R);                // 0.55.6: the card fills the table (no coarse table, no fine thread)
     const bool cardWait = spinning && gpuPaths && (cardState_ == 0 || cardState_ == 2);   // 0.55.7: its check is under way (or starts in a frame or two)
@@ -1357,6 +1441,7 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         auto r = std::make_unique<Request>();
         r->s = s; r->W = W; r->H = H; r->cx = cx; r->cy = cy; r->exact = exact; r->fine = fine; r->want = want; r->seq = ++reqSeq_;
         r->sky = sky; r->skyLook = cardReadLook(R.skyStats()); r->cardLook = cardLook; r->moving = movingNow;
+        r->cpuPic = R.skyLensState() != 2;                                  // 0.103.1: no lens pass yet (or none on this PC): the CPU's picture meanwhile
         posted_ = true; postedKey_ = want; postedExact_ = exact; postedFine_ = fine.get(); postedMoving_ = movingNow;
         {   std::lock_guard<std::mutex> g(workMx_);                     // (a request not yet taken is replaced: the newest wins)
             if (req_ && req_->card && req_->card->s.spin == s.spin && req_->card->s.dist == s.dist && camTheta(req_->card->s.pitch) == thC)

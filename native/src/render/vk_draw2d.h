@@ -34,6 +34,10 @@ struct VkDevCtx {
     app::GpuGuard* guard = nullptr;
     std::uint32_t family = 0;                                                 // 0.61.0: the queue's family, and whether it also runs compute shaders
     bool compute = false;
+    // 0.103.1: a queue of its own for the light paths' fill (a family with compute and no graphics), so its pieces never hold the frames' queue.
+    // VK_NULL_HANDLE: none (the card has no such family, or PL_VK_ONE_QUEUE): the fill shares the frames' queue as before.
+    VkQueue lightQueue = VK_NULL_HANDLE;
+    std::uint32_t lightFamily = 0;
 };
 
 // 0.63.0 (Vulkan step 5): synchronization2 everywhere (as render/vk_blackhole.cpp): one image's layout change and the writes before it made visible to the

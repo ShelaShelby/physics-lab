@@ -86,6 +86,8 @@ public:
     long redraws() const { return redraws_; }
     // 0.85.3: the lens pass's pipeline: 0 not asked, 1 being made, 2 made, -1 failed. The sky's first full picture needs it made.
     int lensState() const { return prog_[pLens].state.load(); }
+    // 0.103.1: what drew the last picture: 0 nothing, 1 the CPU's picture (LensSky::cpuPic, no pipeline for this view yet), 2 the table pass, 3 the lens pass
+    int lensPath() const { return lensPath_; }
     // (0.72.0: a veil being made again only because the moving gas moved on, while a veil is shown, is not "under way": the picture is finished)
     bool glareBusy() const { return (glareStage_ != 0 && !(want_.gasOnly && glareValid_)) || (want_.gen != 0 && !glareValid_); }
     VkPipelineCache cache() const { return cache_; }
@@ -204,6 +206,10 @@ private:
     bool lensValid_ = false, skyDrawn_ = false, maskValid_ = false, glareValid_ = false, composed_ = false;
     VkImageView pictureView_ = VK_NULL_HANDLE;
     long redraws_ = 0;
+    std::atomic<bool> quitting_{false};                  // 0.103.1: destroy() began (the tests' PL_VK_LENS_HOLD_MS hold ends)
+    Tex cpuTex_;                                         // 0.103.1: the CPU's picture (LensSky::cpuPic) while the pass for the view has no pipeline
+    std::uint64_t cpuVer_ = 0;
+    int lensPath_ = 0;
     int guardState_ = 0;                                 // the lens guard: 0 its pipelines, 1 its first full picture under way, 2 done, -1 failed
     std::uint64_t firstTicket_ = 0;
     Renderer2D::SkyStats skyStats_;

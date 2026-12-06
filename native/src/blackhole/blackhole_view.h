@@ -165,6 +165,11 @@ public:
 private:
     struct Request;
     struct Picture;
+    // 0.103.1: the CPU's picture while the lens pass's pipeline is not made (blackhole_view.cpp cpuPicture); the last one stays until a newer one comes
+    std::shared_ptr<const std::vector<float>> cpuPicture(const Settings& s, double W, double H, double cx, double cy, int& cw, int& ch);
+    std::shared_ptr<const std::vector<float>> cpuPic_;
+    int cpuW_ = 0, cpuH_ = 0;
+    std::uint64_t cpuVer_ = 0;
     std::shared_ptr<const SpinTable> spin_;
     std::unique_ptr<SpinStars> spinStars_;
     std::uint64_t spinVer_ = 0;

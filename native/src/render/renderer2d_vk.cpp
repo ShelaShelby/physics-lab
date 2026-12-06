@@ -248,6 +248,7 @@ void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int
     if (vkbh_) vkbh_->veilTest(W, H, cx, cy, K, b, src, out, tables);
 }
 int Renderer2D::skyLensState() const { return vkbh_ ? vkbh_->lensState() : 2; }
+int Renderer2D::lensPath() const { return vkbh_ ? vkbh_->lensPath() : 0; }
 double Renderer2D::skyWhiteWait() { if (!vkbh_) return 0; const double w = vkbh_->whiteWait(); skyStats_ = vkbh_->skyStats(); return w; }   // (0.70.0: the stats too, at once)
 
 bool Renderer2D::uploadSunPhoto(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why) {   // 0.94.0: linear grey (UNORM), with mip levels

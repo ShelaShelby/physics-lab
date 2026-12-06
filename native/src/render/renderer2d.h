@@ -290,6 +290,11 @@ public:
     // changed (or the picture's size); otherwise the kept picture is drawn again. M and bright as skyMap. The middle is put on a whole pixel.
     struct LensSky {
         double cx = 0, cy = 0, kRad = 1;
+        // 0.103.1: the CPU's picture of the shown view (blackhole_view.cpp cpuPicture: RGBA, sRGB-encoded 0..1, rows from the bottom, cpuW x cpuH), drawn
+        // while the pass that would draw this view has no pipeline yet (the lens pass on a cold driver cache: VkBlackHole::lens); a new number for a new one
+        const std::vector<float>* cpuPic = nullptr;
+        int cpuW = 0, cpuH = 0;
+        std::uint64_t cpuVersion = 0;
         float M[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         double bright = 1;
         bool bend = true;
@@ -430,6 +435,8 @@ public:
     double skyWhiteWait();
     // 0.85.3: the lens pass's pipeline (render/vk_blackhole.h lensState): 2 made, -1 failed, 0 or 1 not yet. 2 without Vulkan's Black Hole programs.
     int skyLensState() const;
+    // 0.103.1: what drew the Black Hole Lab's picture in the last frame (VkBlackHole::lensPath): 0 nothing, 1 the CPU's picture, 2 the table pass, 3 the lens pass
+    int lensPath() const;
     void skyProbeRead(std::vector<float>& out);
     long lensRedraws() const { return lensRedraws_; }
     bool glareBusy() const { return vk_ && vkGlareBusy_; }   // (0.62.0: Vulkan's mirrored each frame)   // 0.55.5: an asynchronous glare is under way   // how many times the bent sky was drawn anew (the rest of the frames reused it)

@@ -60,6 +60,7 @@ public:
     bool init(const VkDevCtx& c, VkDraw2D* d2, bool float64, std::string& why);
     void destroy();                                          // waits for the card; every program made from this must be gone first
     bool ok() const { return ok_ && !failed_; }
+    bool graphicsQueue() const { return gfx_; }              // 0.103.1: false on a compute-only queue (no vertex or draw stages in its barriers)
     bool float64() const { return float64_; }
     const VkDevCtx& ctx() const { return c_; }
     VkDraw2D* draw2d() const { return d2_; }
@@ -143,7 +144,7 @@ private:
 
     VkDevCtx c_;
     VkDraw2D* d2_ = nullptr;
-    bool ok_ = false, failed_ = false, float64_ = false;
+    bool ok_ = false, failed_ = false, float64_ = false, gfx_ = true;
     VkCommandPool pool_ = VK_NULL_HANDLE;
     std::vector<Slot> slots_;
     int open_ = -1;

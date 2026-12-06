@@ -106,6 +106,13 @@ bool VkCards::init(const VkDevCtx& c, VkDraw2D* d2, bool float64, std::string& w
     d2_ = d2;
     float64_ = float64;
     if (!c_.compute) { why = "the window's queue on this card does not run compute shaders"; return false; }
+    {   // 0.103.1: a compute-only queue (the light paths' own) takes no vertex or draw stages in its barriers
+        std::uint32_t nq = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(c_.phys, &nq, nullptr);
+        std::vector<VkQueueFamilyProperties> qf(nq);
+        vkGetPhysicalDeviceQueueFamilyProperties(c_.phys, &nq, qf.data());
+        gfx_ = c_.family >= nq || (qf[c_.family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
+    }
     VkCommandPoolCreateInfo pi{};
     pi.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -254,6 +261,11 @@ bool VkCards::openSlot() {
     if (!c_.check(vkBeginCommandBuffer(s.cmd, &bi), "vkBeginCommandBuffer (card programs)")) { failed_ = true; return false; }
     // after everything submitted before it: the frames that drew from buffers this batch may write again (their vertex input and shaders, write after
     // read), the batches whose writes this one reads (compute, transfer)
+    if (!gfx_)                                                // 0.103.1: a compute-only queue: its own batches before it (compute, transfer)
+        vkMemoryBarrier2(s.cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    else
     vkMemoryBarrier2(s.cmd, VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT |
                      VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,   // (0.68.0: the lines' draw count, read by a frame before)
                      VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -358,6 +370,7 @@ void VkCards::copyIn(const void* data, std::size_t bytes, const Buf& dst, VkDevi
 
 void VkCards::barrier(VkPipelineStageFlags by, unsigned to) {
     if (!openSlot()) return;
+    if (!gfx_) to &= ~unsigned(kToVertex | kToIndirect);      // 0.103.1: (no such stages on a compute-only queue)
     VkPipelineStageFlags dst = 0;
     VkAccessFlags da = 0;
     if (to & kToCompute) { dst |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; da |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT; }

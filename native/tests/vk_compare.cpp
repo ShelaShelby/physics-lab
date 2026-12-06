@@ -1172,6 +1172,59 @@ FillRun runFill(double scale, double framePeriodMs, bool gpuTimes = true) {
 }
 }  // namespace
 
+// 0.103.1: the first fill on the real card, as the app runs it (CardFill with the early time check), its pieces on the light paths' own queue. While a
+// piece is on the card, a frame's batch (the graphics queue's VkCards, as Renderer2D's) is submitted and timed to its fence. On the owner's RX 9060 XT
+// the pieces shared the frames' queue until 0.103.0, and the frames' acquire waited 51 to 55 ms for each (REPORT 0.103.1). The bound: two frames at
+// the owner's 255 Hz (7.8 ms). Checked where the card has a compute-only queue family (with timestamps); PL_VK_ONE_QUEUE (the 0.103.0 path) fails it.
+static void cardFillQueue() {
+    if (!g_vk.f64) { std::printf("card fill queue: skipped (no double precision in shaders)\n"); return; }
+    bool family = false;
+    {   std::uint32_t nq = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, nullptr);
+        std::vector<VkQueueFamilyProperties> qf(nq);
+        vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, qf.data());
+        for (std::uint32_t i = 0; i < nq; i++)
+            if (i != g_vk.fam && (qf[i].queueFlags & VK_QUEUE_COMPUTE_BIT) && !(qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && qf[i].timestampValidBits > 0) family = true; }
+    render::VkCards frame;
+    std::string why;
+    if (!frame.init(g_vk.c, nullptr, g_vk.f64, why)) { check("card fill queue: the frames' batches start (" + why + ")", false); return; }
+    render::IKerrCompute* K = render::makeVkKerrCompute(frame, VK_NULL_HANDLE, nullptr, why);
+    if (!K) { check("card fill queue: the light paths start (" + why + ")", false); frame.destroy(); return; }
+    while (K->building()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::string w;
+    if (render::vkKerrState(K, w) != 2) { check("card fill queue: the light paths' pipeline is made (" + w + ")", false); delete K; frame.destroy(); return; }
+    std::printf("card fill queue: a compute-only family %s; the fill on %s\n", family ? "exists" : "does not exist", K->ownQueue() ? "its own queue" : "the frames' queue");
+    blackhole::CardFill F(*K);
+    F.setSlowLimit(blackhole::kCardFirstFillSlowMs);
+    blackhole::Settings s;
+    s.spin = 0.9; s.dist = 20; s.bend = true;
+    F.start(s, 2560, 1369, 1280, 684, blackhole::kSpinChiFine, blackhole::kSpinSFine, blackhole::kSpinEdge);
+    const auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    double worst = 0, sum = 0;
+    int probes = 0;
+    const double t0 = now();
+    while (now() - t0 < 30000) {
+        std::shared_ptr<blackhole::CardTableData> d = F.pump();
+        if (d) { d->used->store(true); d.reset(); F.pump(); break; }
+        if (F.idle()) break;
+        if (K->done(false)) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
+        frame.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, render::VkCards::kToCompute);   // (a frame's batch: opened, one barrier, submitted)
+        const std::uint64_t t = frame.flush(false);
+        const double a = now();
+        while (t && !frame.done(t) && now() - a < 5000) std::this_thread::yield();   // (not a sleep: one on Windows lasts a 15.6 ms timer tick)
+        const double ms = now() - a;
+        worst = std::max(worst, ms); sum += ms; probes++;                     // (each submitted while a piece was on the card)
+    }
+    std::printf("card fill queue: %d frame batches while a piece ran: worst %.2f ms, mean %.2f ms; fill %s after %.0f ms\n", probes, worst, probes ? sum / probes : 0.0,
+                F.projectedSlowMs() > 0 ? "dropped by the early check" : "finished", now() - t0);
+    if (family) check("0.103.1 card fill on its own queue: a frame's batch submitted while a piece runs finishes within two frames at 255 Hz (7.8 ms; worst " +
+                      std::to_string(worst) + " ms over " + std::to_string(probes) + ")", probes > 0 && worst <= 7.8);
+    else std::printf("card fill queue: the check skipped (this card has no compute-only queue family: the fill shares the frames' queue)\n");
+    delete K;
+    frame.collect();
+    frame.destroy();
+}
+
 static void cardFillEarly() {
     // the owner's card at 255 Hz: dropped within its first pieces (at most 4 % of the rays, a sixth of the whole fill's 2 s)
     const FillRun slow = runFill(1.0, 1000.0 / 255);
@@ -1185,6 +1238,8 @@ static void cardFillEarly() {
     check("0.103.0 card fill early check: a 300 ms fill pumped at 60 Hz finishes (the bound stays under the real time)", ok60.finished && ok60.projected == 0);
     const FillRun ok255 = runFill(0.3, 1000.0 / 255);
     check("0.103.0 card fill early check: a 600 ms fill pumped at 255 Hz finishes", ok255.finished && ok255.projected == 0);
+    check("0.103.1 card fill: a fill under the limit dispatches every ray (" + std::to_string(ok255.dispatched) + " of " + std::to_string(ok255.nodes) + ")",
+          ok255.nodes > 0 && ok255.dispatched == ok255.nodes);
     // without GPU timestamps (the bound from the frames' pumps): never drops a fill under the limit
     const FillRun noTs = runFill(0.3, 1000.0 / 255, false);
     check("0.103.0 card fill early check, no GPU timestamps: a 600 ms fill pumped at 255 Hz finishes", noTs.finished && noTs.projected == 0);
@@ -1230,7 +1285,7 @@ int main(int argc, char** argv) {
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
     if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
     if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
-    if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); }   // 0.103.0
+    if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); cardFillQueue(); }   // 0.103.0 (0.103.1: and on the card's queues)
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);
