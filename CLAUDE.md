@@ -42,6 +42,12 @@ These are the rules in force. DECISIONS.md is a record of the owner's decisions;
 - A problem that fails 3 times is skipped and written in REPORT.md and ROADMAP.md.
 - Checks that need real hardware (the GPU on a real driver, the benchmark, the refresh rate, window and screen behaviour) run on the owner's PC through Remote Control with native/tools/pc_tests.ps1, after the push, on the new release (PhysicsLab-windows-x64.zip and PhysicsLab-tests-windows-x64.zip in one folder). A job that needs them says so in its REPORT. Results go to native/docs/hardware/.
 
+## Working on the owner's Windows PC
+- Empty or fresh folder: never stop and wait for files. Clone `https://github.com/ShelaShelby/physics-lab.git` on branch `native` into the working folder (`git clone --branch native ...`), or if already cloned run `git fetch origin && git checkout -B native origin/native`.
+- Getting the latest built app and test binaries: download `PhysicsLab-windows-x64.zip` and `PhysicsLab-tests-windows-x64.zip` from the `latest` GitHub release of `ShelaShelby/physics-lab` (using `gh release download latest -R ShelaShelby/physics-lab` or PowerShell `Invoke-WebRequest` to `https://github.com/ShelaShelby/physics-lab/releases/download/latest/...`) and unpack both zips into one clean folder outside the git tree (e.g. `..\release-latest\`), then run `native/tools/pc_tests.ps1` there when needed.
+- Local Windows builds: build outside the git tree (e.g. `..\build`) with CMake + Ninja/MSVC from the cloned repo; never leave build outputs or unpacked release zips inside the git repo.
+- Only ask the owner for help if a required tool (`git`, `cmake`, compiler, or GitHub push auth) is missing or fails.
+
 ## Writing
 - Developer files (code comments, REPORT.md, plan files, CLAUDE.md, ROADMAP.md) use standard terms: GPU, CPU, shader, build machine. Short sentences, one fact each. No chains of semicolons and colons.
 - Text users see in the app keeps its plain words.
