@@ -1,0 +1,19 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-phys-constants.txt.gz
+# sha256 of the original: 81efc6b7da957d701f00f2a464f8cb216cbd8cd5cc8b4a116352d6ccfa224389
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 1, Physical Constants, Table 1.1 (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-phys-constants.pdf
+# Date read: 2026-12-08
+# Place in the original: Table 1.1: the Fermi constant and the weak-mixing angle rows, and footnote †† (the effective angle)
+
+#--- begin GF
+Fermi coupling constant‡‡         GF /(~c)3                                   1.166 378 5(6) ×10−5 GeV−2                                               514
+#--- end GF
+#--- begin sw2.msbar
+weak-mixing angle‡‡               sin2 θb(MZ ) (MS)                           0.231 22(6)††                                                      2.6 × 105
+#--- end sw2.msbar
+#--- begin sw2.eff
+       Derived from sin2 θ for the effective angle s̄2
+                                                     `
+                                                       = 0.23154(6).
+#--- end sw2.eff

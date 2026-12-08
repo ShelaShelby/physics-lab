@@ -1,0 +1,29 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-sum-leptons.txt.gz
+# sha256 of the original: a9118d914f456294bcc4ef84ec589461f0416e835184e1920471137ddcba8c18
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Lepton Summary Table (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/tables/rpp2025-sum-leptons.pdf
+# Date read: 2026-12-08
+# Place in the original: the mu and tau entries
+
+#--- begin mu.life
+                  Mean life τ = (2.1969811 ± 0.0000022) × 10−6 s
+#--- end mu.life
+#--- begin mu.br.enunu
+e − ν e νµ                                           ≈ 100%                                             53
+#--- end mu.br.enunu
+#--- begin tau.life
+              Mean life τ = (290.3 ± 0.5) × 10−15 s
+#--- end tau.life
+#--- begin tau.br.mununu
+  µ− ν µ ντ                                    [g ]     (17.37 ± 0.04 ) %                               885
+#--- end tau.br.mununu
+#--- begin tau.br.enunu
+  e − ν e ντ                                   [g ]     (17.85 ± 0.04 ) %                               888
+#--- end tau.br.enunu
+#--- begin tau.br.pinu
+     π − ντ                                    [g ]     (10.82 ± 0.05 ) %                               883
+#--- end tau.br.pinu
+#--- begin tau.br.pipi0nu
+        π − π 0 ντ                             [g ]     (25.49 ± 0.09 ) %                               878
+#--- end tau.br.pipi0nu

@@ -1,0 +1,53 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/mass_width_2025.txt
+# sha256 of the original: 24df41d7db48d8be875dbc8f69aab95fdf26a0512cd8c033cef2d73cc92c24ef
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update: the masses and widths for Monte Carlo programs (2025 edition, generated 22-Apr-2025)
+# URL: https://pdg.lbl.gov/2025/mcdata/mass_width_2025.txt
+# Date read: 2026-12-08
+# Place in the original: one data line per particle (columns: MC id, mass GeV, errors, width GeV, errors, name)
+
+#--- begin mc.11
+      11                          5.1099895000E-04  +1.5E-13 -1.5E-13  0.E+00            +0.0E+00 -0.0E+00 e                   -
+#--- end mc.11
+#--- begin mc.13
+      13                          1.056583755E-01   +2.3E-09 -2.3E-09  2.9959836E-19     +3.0E-25 -3.0E-25 mu                  -
+#--- end mc.13
+#--- begin mc.15
+      15                          1.77693E+00       +9.0E-05 -9.0E-05  2.267E-12         +4.0E-15 -4.0E-15 tau                 -
+#--- end mc.15
+#--- begin mc.22
+      22                          0.E+00            +0.0E+00 -0.0E+00  0.E+00            +0.0E+00 -0.0E+00 gamma               0
+#--- end mc.22
+#--- begin mc.23
+      23                          9.11880E+01       +2.0E-03 -2.0E-03  2.4955E+00        +2.3E-03 -2.3E-03 Z                   0
+#--- end mc.23
+#--- begin mc.24
+      24                          8.0369E+01        +1.3E-02 -1.3E-02  2.14E+00          +5.0E-02 -5.0E-02 W                   +
+#--- end mc.24
+#--- begin mc.111
+     111                          1.349768E-01      +5.0E-07 -5.0E-07  7.81E-09          +1.2E-10 -1.2E-10 pi                  0
+#--- end mc.111
+#--- begin mc.211
+     211                          1.3957039E-01     +1.8E-07 -1.8E-07  2.5284E-17        +5.0E-21 -5.0E-21 pi                  +
+#--- end mc.211
+#--- begin mc.130
+     130                          4.97611E-01       +1.3E-05 -1.3E-05  1.287E-17         +5.0E-20 -5.0E-20 K(L)                0
+#--- end mc.130
+#--- begin mc.321
+     321                          4.93677E-01       +1.5E-05 -1.5E-05  5.317E-17         +9.0E-20 -9.0E-20 K                   +
+#--- end mc.321
+#--- begin mc.310
+     310                          4.97611E-01       +1.3E-05 -1.3E-05  7.3508E-15        +2.9E-18 -2.9E-18 K(S)                0
+#--- end mc.310
+#--- begin mc.333
+     333                          1.019460E+00      +1.6E-05 -1.6E-05  4.249E-03         +1.3E-05 -1.3E-05 phi(1020)           0
+#--- end mc.333
+#--- begin mc.443
+     443                          3.096900E+00      +6.0E-06 -6.0E-06  9.26E-05          +1.7E-06 -1.7E-06 J/psi(1S)           0
+#--- end mc.443
+#--- begin mc.553
+     553                          9.46040E+00       +1.0E-04 -1.0E-04  5.40E-05          +1.3E-06 -1.3E-06 Upsilon(1S)         0
+#--- end mc.553
+#--- begin mc.2212
+    2212                          9.3827208816E-01  +2.9E-10 -2.9E-10  0.E+00            +0.0E+00 -0.0E+00 p                   +
+#--- end mc.2212

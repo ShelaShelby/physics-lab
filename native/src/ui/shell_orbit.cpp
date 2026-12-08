@@ -50,6 +50,7 @@ ChipInfo chipInfo(AppState& app) {
     ChipInfo c;
     c.play = true; c.paused = app.paused;
     if (app.lab == blackhole::kLabIndex) return blackholeChip(app);   // 0.55.0
+    if (app.lab == collider::kLabIndex) return colliderChip(app);     // 0.104.0
     if (app.lab == molecule::kLabIndex) {                       // 0.18: the Molecule Lab: "H2O · Water" and its mass and size (no clock: the shape is fixed)
         const molecule::Molecule& mo = app.molecule.mol();
         char b[96];
@@ -81,6 +82,7 @@ std::string subjectName(const AppState& app) {
     if (app.lab == 1) return atom::name(app.atom.p.Z);
     if (app.lab == molecule::kLabIndex) return app.molecule.mol().name;
     if (app.lab == blackhole::kLabIndex) return blackholeSubject(app);   // 0.55.0
+    if (app.lab == collider::kLabIndex) return colliderSubject(app);     // 0.104.0
     const orbit::Selection& sel = app.view.sel;
     if (sel.kind == orbit::Selection::None) return "";
     static orbit::Selection cachedSel;                       // the name of a selection never changes: looked up once, not 47 strings built every frame

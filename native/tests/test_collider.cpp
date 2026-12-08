@@ -1,0 +1,484 @@
+// Collider Lab (0.104.0) physics tests, written before the code (src/collider). Independent references only:
+//  - pdg.cpp's numbers against the saved PDG 2025 lines (data/collider/*.extract.txt), read here from the extracts;
+//  - four-momentum conservation: the whole event at B = 0 and every decay vertex at any B (< 1e-10 GeV);
+//  - the helix: R = p_T / (0.299792458 |q| B) (PDG Review 49 / the SI c), a half turn ends 2R away, a positive charge turns clockwise in B > 0
+//    seen from +z, straight lines at B = 0;
+//  - time dilation: the mean lab decay length is beta gamma c tau (the exponential law's mean);
+//  - the Breit-Wigner: 1 at M^2, full width at half maximum 2 M Gamma in s (Gamma (1 + Gamma^2 / 8 M^2 + ...) in sqrt s);
+//  - cross sections: (51.3) 4 pi alpha^2 / 3s; (51.2) integrated, beta (3 - beta^2) / 2 of it; (51.8) integrated by Simpson's rule from its
+//    Mandelstam form; the Z alone at its peak against (51.1) with the partial widths of (51.24); a resonance at its peak against (51.1);
+//  - invariant masses (< 1e-10 GeV) of the Z, J/psi, Upsilon(1S) pairs and K_S's daughters; missing p_T equals the neutrinos' p_T sum;
+//  - the V-A muon decay: the mean electron energy fraction 7/10 and <x^2> = 8/15 of the Michel spectrum x^2 (3 - 2x) (PDG Review 57, (57.3),
+//    rho = 3/4, eta = 0);
+//  - the detector's signatures for e, photon, mu, neutrino.
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "collider/detector.h"
+#include "collider/ee_sim.h"
+#include "collider/kinematics.h"
+#include "collider/lab.h"
+#include "collider/pdg.h"
+
+using namespace collider;
+
+static int g_failed = 0, g_checks = 0;
+static void check(bool ok, const std::string& what) {
+    g_checks++;
+    if (!ok) { g_failed++; std::printf("FAIL: %s\n", what.c_str()); }
+    else if (std::getenv("PL_COLLIDER_VERBOSE")) std::printf("ok: %s\n", what.c_str());
+}
+static std::string f(double v) { char b[64]; std::snprintf(b, sizeof b, "%.12g", v); return b; }
+static bool near(double a, double b, double tol) { return std::fabs(a - b) <= tol; }
+static bool rel(double a, double b, double tol) { return std::fabs(a - b) <= tol * std::fabs(b); }
+
+// ---- the saved lines ----
+static std::map<std::string, std::vector<std::string>> readExtract(const std::string& name) {
+    std::map<std::string, std::vector<std::string>> out;
+    std::ifstream in(std::string(PL_DATA_DIR) + "/collider/" + name);
+    std::string l, blk;
+    while (std::getline(in, l)) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (l.rfind("#--- begin ", 0) == 0) { blk = l.substr(11); out[blk]; continue; }
+        if (l.rfind("#--- end ", 0) == 0) { blk.clear(); continue; }
+        if (!blk.empty()) out[blk].push_back(l);
+    }
+    return out;
+}
+static const std::string kMinus = "\xE2\x88\x92";    // U+2212, the PDG text's minus sign
+// "10−N" or "10N" after position p: the power of ten (0 if none)
+static int powerAfter(const std::string& s, std::size_t p) {
+    const std::size_t t = s.find("10", p);
+    if (t == std::string::npos || t > p + 12) return 0;
+    std::size_t q = t + 2;
+    int sign = 1;
+    if (s.compare(q, kMinus.size(), kMinus) == 0) { sign = -1; q += kMinus.size(); }
+    return sign * std::atoi(s.c_str() + q);
+}
+static double parseQuote(const std::vector<std::string>& lines, int column, bool& ok) {
+    ok = false;
+    std::string all;
+    for (const std::string& l : lines) all += l + "\n";
+    if (column == -1 || column == -2) {                // the MC table: id, mass, +err, -err, width, +err, -err, name
+        char* e = nullptr;
+        const char* c = lines.empty() ? "" : lines[0].c_str();
+        std::strtol(c, &e, 10);
+        const double m = std::strtod(e, &e);
+        std::strtod(e, &e); std::strtod(e, &e);
+        const double w = std::strtod(e, &e);
+        ok = !lines.empty();
+        return column == -1 ? m : w;
+    }
+    if (column == 0) {                                 // "(X ± ..) × 10−N" or "(X ± ..) %"
+        const std::size_t a = all.find('(');
+        if (a == std::string::npos) return 0;
+        const double v = std::strtod(all.c_str() + a + 1, nullptr);
+        const std::size_t b = all.find(')', a);
+        if (b == std::string::npos) return 0;
+        std::size_t q = b + 1;
+        while (q < all.size() && all[q] == ' ') q++;
+        ok = true;
+        if (all[q] == '%') return v / 100;
+        if (all.compare(q, 2, "\xC3\x97") == 0) return v * std::pow(10.0, powerAfter(all, q));   // U+00D7
+        return v;
+    }
+    if (column == 1) {                                 // "1.166 378 5(6) ×10−5": the digits before "(" with their spaces
+        const std::size_t x = all.find("\xC3\x97" "10");
+        const std::size_t b = all.rfind('(', x);
+        if (x == std::string::npos || b == std::string::npos) return 0;
+        std::size_t a = b;
+        while (a > 0 && (std::isdigit(static_cast<unsigned char>(all[a - 1])) || all[a - 1] == '.' || (all[a - 1] == ' ' && a > 1 && all[a - 2] != ' '))) a--;
+        std::string digits;
+        for (std::size_t i = a; i < b; i++) if (all[i] != ' ') digits += all[i];
+        ok = !digits.empty();
+        return std::strtod(digits.c_str(), nullptr) * std::pow(10.0, powerAfter(all, x + 2));
+    }
+    if (column == 2) {
+        const std::size_t a = all.find("= ");
+        if (a == std::string::npos) return 0;
+        ok = true;
+        return std::strtod(all.c_str() + a + 2, nullptr);
+    }
+    if (column == 3) { ok = all.find("\xE2\x89\x88 100%") != std::string::npos; return 1.0; }   // "≈ 100%"
+    return 0;
+}
+
+static void testQuotes() {
+    std::map<std::string, std::map<std::string, std::vector<std::string>>> files;
+    for (const Quote& q : quotes()) {
+        if (!files.count(q.file)) files[q.file] = readExtract(q.file);
+        const auto& blocks = files[q.file];
+        const auto it = blocks.find(q.block);
+        check(it != blocks.end(), std::string("extract block ") + q.file + " " + q.block);
+        if (it == blocks.end()) continue;
+        bool ok = false;
+        const double v = parseQuote(it->second, q.column, ok);
+        check(ok && rel(v, q.value, 1e-12), std::string("pdg value ") + q.block + ": table " + f(q.value) + ", source " + f(v));
+        // the table's masses and widths are the quoted ones
+        if (q.column == -1 || q.column == -2) {
+            const int id = std::atoi(q.block + 3);
+            const Particle* P = find(id);
+            check(P && rel(q.column == -1 ? P->mass : P->width, q.value, 1e-15), std::string("table entry for ") + q.block);
+        }
+    }
+    check(quotes().size() >= 50, "every PDG number is quoted (" + std::to_string(quotes().size()) + ")");
+    // each decay mode's fraction is one of the quoted ones (K_L semileptonic: half the quoted sum per charge)
+    for (const Particle& P : table())
+        for (const Mode& m : P.modes) {
+            bool found = false;
+            for (const Quote& q : quotes()) if (q.column >= 0 && (rel(m.br, q.value, 1e-12) || rel(2 * m.br, q.value, 1e-12))) found = true;
+            check(found, std::string("decay fraction of ") + P.name + " " + f(m.br) + " is quoted");
+        }
+    // lifetimes vs widths: hbar / tau for those with a mean life
+    check(rel(meanLife(kMuon), 2.1969811e-6, 1e-15), "muon mean life");
+    check(rel(meanLife(kZ), kHbarGeVs / 2.4955, 1e-12), "Z mean life is hbar / Gamma");
+    check(rel(kHbarGeVs, 6.582119569e-25, 1e-9), "hbar in GeV s (CODATA 2022: 6.582 119 569... e-25)");
+    check(rel(cTau(kKS), kC * 0.8954e-10, 1e-15), "K_S c tau");
+}
+
+// CODATA 2022 (data/collider/codata2022_allascii.txt, NIST): the value column of a named line, its spaces removed ("..." of an exact value dropped)
+static double codata(const std::string& quantity) {
+    std::ifstream in(std::string(PL_DATA_DIR) + "/collider/codata2022_allascii.txt");
+    std::string l;
+    while (std::getline(in, l)) {
+        if (l.rfind(quantity, 0) != 0 || l.size() < 60 || l[quantity.size()] != ' ') continue;
+        if (l.find_first_not_of(' ', quantity.size()) < 60) continue;            // a longer name that starts the same
+        std::string v;
+        const std::string col = l.substr(60, 25);
+        for (std::size_t i = 0; i < col.size(); i++) {
+            if (col.compare(i, 3, "...") == 0) { i += 2; continue; }
+            if (col[i] != ' ') v += col[i];
+        }
+        return std::strtod(v.c_str(), nullptr);
+    }
+    return 0;
+}
+static void testCodata() {
+    check(rel(kAlpha, codata("fine-structure constant"), 1e-15), "alpha is CODATA 2022's: " + f(codata("fine-structure constant")));
+    check(rel(kMe * 1e3, codata("electron mass energy equivalent in MeV"), 1e-15), "m_e is CODATA 2022's");
+    check(rel(kMp * 1e3, codata("proton mass energy equivalent in MeV"), 1e-15), "m_p is CODATA 2022's");
+    check(rel(kC, codata("speed of light in vacuum"), 0), "c is CODATA 2022's");
+    check(rel(kE, codata("elementary charge"), 1e-15) && rel(kH, codata("Planck constant"), 1e-15), "e and h are CODATA 2022's");
+    check(rel(kHbarGeVs * 1e9, codata("reduced Planck constant in eV s"), 1e-9), "hbar in eV s from h and e is CODATA 2022's 6.582 119 569...");
+    check(rel(mass(kElectron), kMe, 0) && rel(mass(kProton), kMp, 0), "the table's electron and proton are CODATA 2022's");
+}
+
+// ---- kinematics ----
+static void testKinematics() {
+    const double mpi = mass(kPiPlus), mmu = mass(kMuon);
+    check(rel(twoBodyP(mpi, mmu, 0), (mpi * mpi - mmu * mmu) / (2 * mpi), 1e-14), "(49.17): pi -> mu nu momentum");
+    const P4 P = fromMomentum({3, -4, 12}, 2.0);
+    const P4 v{1.5, 0.3, -0.7, 0.4};
+    const P4 lab = boostFromRest(v, P, 2.0), back = boostToRest(lab, P, 2.0);
+    check(near(back.E, v.E, 1e-13) && near(back.px, v.px, 1e-13) && near(back.pz, v.pz, 1e-13), "boost there and back");
+    check(near(lab.m2(), v.m2(), 1e-12), "a boost keeps the invariant mass");
+    const P4 rest = boostToRest(P, P, 2.0);
+    check(near(rest.E, 2.0, 1e-13) && near(rest.p(), 0, 1e-13), "the parent at rest in its own frame");
+}
+
+// ---- cross sections ----
+static void testCrossSections() {
+    const double a2 = kAlpha * kAlpha;
+    for (double rs : {5.0, 10.0, 30.0}) {
+        const double s = rs * rs;
+        check(rel(sigmaBorn(rs, 0, -1, -0.5, true, false), 4 * kPi * a2 / (3 * s), 1e-12), "(51.3) at sqrt s = " + f(rs));
+    }
+    const double mt = mass(kTau);
+    for (double rs : {3.6, 4.0, 6.0}) {
+        const double b = std::sqrt(1 - 4 * mt * mt / (rs * rs));
+        check(rel(sigmaBorn(rs, mt, -1, -0.5, true, false), 4 * kPi * a2 / (3 * rs * rs) * b * (3 - b * b) / 2, 1e-12), "(51.2) integrated, tau pairs at " + f(rs));
+    }
+    check(sigma(Channel::TauTau, 3.5) == 0, "no tau pairs below threshold");
+    // the Z alone at its peak: (51.1) with k = sqrt(s) / 2, B_in = B_out = Gamma_ll / Gamma, Gamma_ll from (51.24)
+    {
+        const double M = 91.1880, G = 2.4955, sw = 0.23154, GF = 1.1663785e-5;
+        const double gll = std::sqrt(2.0) * GF * M * M * M / (6 * kPi) * ((-0.5 + sw) * (-0.5 + sw) + sw * sw);
+        const double peak = 3 * kPi / (M * M / 4) * (gll / G) * (gll / G);
+        check(rel(sigmaBorn(M, 0, -1, -0.5, false, true), peak, 1e-12), "the Z alone at its peak: (51.1) with (51.24): " + f(peak * kGeV2mb * 1e6) + " nb");
+        // the full mu pair cross section near the Z is close to the Z alone (the photon part is small there)
+        const double full = sigma(Channel::MuMu, M);
+        check(full > 0.95 * peak && full < 1.05 * peak, "mu pairs at the Z: " + f(full * kGeV2mb * 1e6) + " nb");
+    }
+    // e+e- -> gamma gamma: (51.8) dsigma/dOmega = alpha^2 / (2s) (u^2 + t^2) / (t u), t = -s (1 - c)/2, u = -s (1 + c)/2, 2 pi in phi,
+    // each pair once (identical photons): 1/2. Simpson's rule on |c| < kGammaCosMax.
+    {
+        const double rs = 10, s = rs * rs;
+        const auto d = [&](double c) { const double t = -s * (1 - c) / 2, u = -s * (1 + c) / 2; return 0.5 * 2 * kPi * a2 / (2 * s) * (u * u + t * t) / (t * u); };
+        const int n = 20000;
+        const double h = 2 * kGammaCosMax / n;
+        double sum = d(-kGammaCosMax) + d(kGammaCosMax);
+        for (int i = 1; i < n; i++) sum += (i % 2 ? 4 : 2) * d(-kGammaCosMax + i * h);
+        const double ref = sum * h / 3;
+        check(rel(sigma(Channel::GammaGamma, rs), ref, 1e-9), "(51.8) integrated: " + f(ref));
+        check(rel(dsigmaDcos(Channel::GammaGamma, rs, 0.3), d(0.3), 1e-12), "(51.8) at cos = 0.3");
+        check(dsigmaDcos(Channel::GammaGamma, rs, 0.97) == 0, "no photons inside the beam cone");
+    }
+    // a narrow resonance at its peak: (51.1), J = 1, two spin-1/2 beams: 3 pi / k^2 B_in B_out
+    {
+        const double M = 3.096900, k2 = M * M / 4 - kMe * kMe;
+        check(rel(sigma(Channel::JpsiMuMu, M), 3 * kPi / k2 * 0.05971 * 0.05961, 1e-12), "J/psi -> mu mu at its peak, (51.1)");
+        const double Mu = 9.46040, ku = Mu * Mu / 4 - kMe * kMe;
+        check(rel(sigma(Channel::UpsTauTau, Mu), 3 * kPi / ku * 0.0239 * 0.0260, 1e-12), "Upsilon(1S) -> tau tau at its peak, (51.1)");
+    }
+    // the Breit-Wigner shape
+    {
+        const double M = mass(kZ), G = find(kZ)->width;
+        check(near(bwShape(M * M, M, G), 1.0, 1e-15), "Breit-Wigner: 1 at the Z mass");
+        double best = 0, at = 0;
+        for (int i = -2000; i <= 2000; i++) { const double rs = M + i * 1e-4; const double v = bwShape(rs * rs, M, G); if (v > best) { best = v; at = rs; } }
+        check(near(at, M, 1e-4), "Breit-Wigner: its peak at the PDG Z mass (" + f(at) + ")");
+        const auto half = [&](double lo, double hi) {
+            for (int i = 0; i < 200; i++) { const double c = 0.5 * (lo + hi); ((bwShape(c * c, M, G) < 0.5) == (lo < M) ? lo : hi) = c; }
+            return 0.5 * (lo + hi);
+        };
+        const double a = half(M - 5, M), b = half(M, M + 5);
+        check(rel(b * b - a * a, 2 * M * G, 1e-12), "Breit-Wigner: full width 2 M Gamma in s");
+        check(rel(b - a, std::sqrt(M * M + M * G) - std::sqrt(M * M - M * G), 1e-10), "Breit-Wigner: full width in sqrt s, exact");
+        check(rel(b - a, G, 2e-4), "Breit-Wigner: full width in sqrt s is Gamma_Z (" + f(b - a) + " GeV)");
+    }
+    // the Natural mix: only channels open at this energy
+    Rng r(7);
+    bool ok = false;
+    { bool all = true; for (int i = 0; i < 200; i++) { const Channel c = pickChannel(Process::Natural, 2.0, r, ok); all = all && ok && (c == Channel::MuMu || c == Channel::GammaGamma); } check(all, "at 2 GeV: mu pairs or photon pairs only"); }
+}
+
+// ---- events ----
+static void conservation(const Event& e, double B, const std::string& what) {
+    const Reco r = reconstruct(e, B);
+    if (B == 0) {
+        const P4 t = r.visible + r.invisible;
+        check(near(t.E, e.sqrtS, 1e-10) && near(t.px, 0, 1e-10) && near(t.py, 0, 1e-10) && near(t.pz, 0, 1e-10), "four-momentum conserved: " + what);
+        check(near(r.metX, r.invisible.px, 1e-10) && near(r.metY, r.invisible.py, 1e-10), "missing p_T is the neutrinos' p_T: " + what);
+    }
+    for (std::size_t i = 0; i < r.tracks.size(); i++) {
+        const Track& t = r.tracks[i];
+        if (t.end_ != End::Decay) continue;
+        P4 sum;
+        int n = 0;
+        for (const Track& k : r.tracks) if (k.parentTrack == static_cast<int>(i)) { sum = sum + k.p0; n++; }
+        const P4 d = sum - t.p1;
+        check(n >= 2 && near(d.E, 0, 1e-10) && near(d.px, 0, 1e-10) && near(d.py, 0, 1e-10) && near(d.pz, 0, 1e-10), "vertex conserves four-momentum: " + what);
+    }
+}
+
+static void testEvents() {
+    const struct { Channel c; double rs; } runs[] = {
+        {Channel::MuMu, 91.1880}, {Channel::TauTau, 91.1880}, {Channel::TauTau, 10.0}, {Channel::GammaGamma, 10.0},
+        {Channel::JpsiEE, 3.096900}, {Channel::JpsiMuMu, 3.096900}, {Channel::UpsEE, 9.46040}, {Channel::UpsMuMu, 9.46040},
+        {Channel::UpsTauTau, 9.46040}, {Channel::PhiKK, 1.019460}, {Channel::PhiKSKL, 1.019460}};
+    const int before = g_failed;
+    for (const auto& run : runs)
+        for (std::uint64_t seed = 1; seed <= 40; seed++) {
+            const Event e = generate(run.c, run.rs, seed);
+            check(e.ok, std::string("event made: ") + channelName(run.c));
+            for (double B : {0.0, 2.0, 4.0}) conservation(e, B, std::string(channelName(run.c)) + " seed " + std::to_string(seed) + " B " + f(B));
+            if (g_failed > before + 20) return;
+        }
+    // invariant masses
+    const auto pairMass = [](Channel c, double rs, double B) { const Event e = generate(c, rs, 3); return reconstruct(e, B).pairMass; };
+    check(near(pairMass(Channel::MuMu, 91.1880, 2), 91.1880, 1e-10), "mu pair mass at the Z: " + f(pairMass(Channel::MuMu, 91.1880, 2)));
+    check(near(pairMass(Channel::JpsiEE, 3.096900, 2), 3.096900, 1e-10), "J/psi -> e e pair mass");
+    check(near(pairMass(Channel::UpsMuMu, 9.46040, 2), 9.46040, 1e-10), "Upsilon(1S) -> mu mu pair mass");
+    {
+        int found = 0;
+        for (std::uint64_t seed = 1; seed < 200 && found < 20; seed++) {
+            const Reco r = reconstruct(single(kKS, {1.0, 0.5, 2.0}, seed), 2.0);
+            if (r.tracks.empty() || r.tracks[0].end_ != End::Decay) continue;
+            P4 s;
+            for (const Track& k : r.tracks) if (k.parentTrack == 0) s = s + k.p0;
+            check(near(s.m(), mass(kKS), 1e-10), "K_S daughters' invariant mass " + f(s.m()));
+            found++;
+        }
+        check(found == 20, "K_S decays inside the detector");
+    }
+    // the same event re-curves with the field: same particles, same production momenta
+    {
+        const Event e = generate(Channel::TauTau, 10.0, 11);
+        const Reco a = reconstruct(e, 1.0), b = reconstruct(e, 3.0);
+        check(a.tracks.size() >= 4 && a.tracks[0].id == b.tracks[0].id && near(a.tracks[0].p0.px, b.tracks[0].p0.px, 0) && near(a.tracks[0].radius * 1.0, b.tracks[0].radius * 3.0, 1e-12),
+              "a changed field re-curves the same event (R B fixed)");
+    }
+    // a determined event: the same seed gives the same event
+    {
+        const Event a = generate(Process::Natural, 91.1880, 42), b = generate(Process::Natural, 91.1880, 42);
+        check(a.parts.size() == b.parts.size() && a.parts[0].p.px == b.parts[0].p.px, "the same seed gives the same event");
+    }
+    // the angular distribution of mu pairs well below the Z: (51.2), 1 + c^2: <c^2> = 2/5 over [-1, 1] at beta = 1
+    {
+        double s2 = 0;
+        const int n = 20000;
+        for (int i = 0; i < n; i++) { const Event e = generate(Channel::MuMu, 10.0, 1000 + static_cast<std::uint64_t>(i)); const double c = e.parts[0].p.pz / e.parts[0].p.p(); s2 += c * c; }
+        // the Z changes <c^2> at 10 GeV by less than 1e-3; the statistics: sd(c^2) / sqrt n
+        check(near(s2 / n, 0.4, 4 * 0.3 / std::sqrt(static_cast<double>(n)) + 1e-3), "(51.2): <cos^2> of mu pairs at 10 GeV " + f(s2 / n));
+    }
+}
+
+static void testHelix() {
+    const double B = 2.0;
+    const P4 p = fromMomentum({1.0, 0, 0}, mass(kMuon));
+    const double R = 1.0 / (0.299792458 * B);
+    check(rel(helixRadius(1.0, 1, B), R, 1e-15), "R = p_T / (0.2998 |q| B): " + f(R) + " m");
+    V3 x;
+    P4 q;
+    helixAt({0, 0, 0}, p, +1, B, kPi * R, x, q);
+    check(near(x.x, 0, 1e-12) && near(x.y, -2 * R, 1e-12) && near(q.px, -1, 1e-12), "mu+ in B > 0: half a clockwise turn ends at (0, -2R)");
+    helixAt({0, 0, 0}, p, -1, B, kPi * R, x, q);
+    check(near(x.y, 2 * R, 1e-12), "mu-: anticlockwise");
+    helixAt({0, 0, 0}, p, +1, 0.0, 2.0, x, q);
+    check(near(x.x, 2, 1e-15) && x.y == 0, "B = 0: a straight line");
+    const P4 p3 = fromMomentum({0.6, 0.8, 1.5}, mass(kMuon));
+    helixAt({0, 0, 0}, p3, +1, B, 1.7, x, q);
+    check(rel(q.p(), p3.p(), 1e-14) && rel(q.pz, p3.pz, 1e-15) && near(x.z, 1.7 * 1.5 / p3.p(), 1e-14), "a helix keeps |p| and p_z");
+    // the detector's tracks at B = 0 are straight
+    const Reco r = reconstruct(generate(Channel::MuMu, 10.0, 5), 0.0);
+    for (const Track& t : r.tracks) {
+        bool straight = t.radius == 0;
+        for (const V3& v : t.pts) {
+            const V3 d = v - t.start;
+            const double cr = std::hypot(d.y * t.p0.pz - d.z * t.p0.py, d.z * t.p0.px - d.x * t.p0.pz) + std::fabs(d.x * t.p0.py - d.y * t.p0.px);
+            if (cr > 1e-9 * (1 + d.norm())) straight = false;
+        }
+        check(straight, "B = 0: straight tracks");
+    }
+    const Reco r2 = reconstruct(generate(Channel::MuMu, 10.0, 5), B);
+    for (const Track& t : r2.tracks) check(rel(t.radius, t.p0.pt() / (0.299792458 * B), 1e-14) && t.turn == (t.charge > 0 ? -1 : 1), "track radius and turn");
+}
+
+static void testTimeDilation() {
+    for (const int id : {kKS, kTau}) {
+        const V3 p{0, 0, id == kKS ? 2.0 : 5.0};
+        const double bg = p.norm() / mass(id);
+        double sum = 0;
+        const int n = 100000;
+        for (int i = 0; i < n; i++) {
+            const Event e = single(id, p, 77 + static_cast<std::uint64_t>(i));
+            sum += bg * e.parts[0].properLength;
+        }
+        const double ref = bg * cTau(id);
+        check(near(sum / n, ref, 4 * ref / std::sqrt(static_cast<double>(n))), std::string("mean lab decay length beta gamma c tau of ") + symbol(id) + ": " + f(sum / n) + " m vs " + f(ref));
+        const Reco r = reconstruct(single(id, p, 5), 2.0);
+        check(rel(r.tracks[0].decayLength, bg * single(id, p, 5).parts[0].properLength, 1e-14), "the track's decay length is beta gamma x its proper length");
+    }
+}
+
+static void testMichel() {
+    // mu- -> e- nubar_e nu_mu at rest: x = 2 E_e / m_mu; Michel (57.3) at rho = 3/4, eta = 0 (the SM values, the extract's sm.rho) and m_e -> 0:
+    // the spectrum x^2 (3 - 2x) on [0, 1], <x> = 7/10, <x^2> = 8/15
+    Rng r(3);
+    const double M = mass(kMuon), ms[3] = {mass(kElectron), 0, 0};
+    double s1 = 0, s2 = 0;
+    const int n = 200000;
+    for (int i = 0; i < n; i++) {
+        P4 out[3];
+        if (!vaDecayAtRest(M, ms, r, out)) { check(false, "V-A decay made"); return; }
+        const double x = 2 * out[0].E / M;
+        s1 += x; s2 += x * x;
+    }
+    const double sd1 = std::sqrt(8.0 / 15 - 0.49);
+    check(near(s1 / n, 0.7, 4 * sd1 / std::sqrt(static_cast<double>(n)) + 2e-4), "Michel <x> = 7/10: " + f(s1 / n));
+    check(near(s2 / n, 8.0 / 15, 4 * 0.25 / std::sqrt(static_cast<double>(n)) + 2e-4), "Michel <x^2> = 8/15: " + f(s2 / n));
+}
+
+static void testSignatures() {
+    const double B = 2.0;
+    const auto one = [&](int id, const V3& p) { return reconstruct(single(id, p, 9), B); };
+    {
+        const Reco r = one(kElectron, {5, 0, 0.5});
+        check(r.tracks.size() == 1 && r.tracks[0].end_ == End::Ecal && r.deposits.size() == 1 && r.deposits[0].layer == Layer::Ecal &&
+              rel(r.deposits[0].E, r.tracks[0].p0.E, 1e-15) && r.hits.size() == kSiliconLayers, "electron: a track and its whole energy in the ECAL");
+    }
+    {
+        const Reco r = one(kPhoton, {5, 0, 0.5});
+        check(r.tracks.size() == 1 && r.tracks[0].end_ == End::Ecal && r.deposits.size() == 1 && r.hits.empty() && r.tracks[0].radius == 0, "photon: no track, all in the ECAL");
+    }
+    {
+        const Reco r = one(-kMuon, {5, 0, 0.5});
+        int mu = 0, si = 0;
+        for (const Hit& h : r.hits) (h.muon ? mu : si)++;
+        check(r.tracks[0].end_ == End::Exit && r.deposits.empty() && si == kSiliconLayers && mu == kMuonStations && r.tracks[0].visible, "muon: tracker and muon-station hits, leaves the detector");
+    }
+    {
+        const Reco r = one(kNuMu, {5, 0, 0.5});
+        check(r.tracks[0].end_ == End::Exit && r.deposits.empty() && r.hits.empty() && !r.tracks[0].visible && near(r.invisible.pt(), 5, 1e-12) && r.met == 0,
+              "neutrino: unseen (no hits, no energy; alone in its event, nothing visible to balance)");
+    }
+    {
+        const Reco r = one(kElectron, {0.1, 0, 0});
+        check(r.tracks[0].end_ == End::Looper, "a 0.1 GeV electron curls in the tracker at 2 T (R = 17 cm)");
+    }
+}
+
+static void testLab() {
+    // the settings: kept and read back, bad values to the defaults or the range's edge
+    Settings s = settingsDefaults();
+    s.sqrtS = 9.4604; s.B = 0.5; s.process = Process::TauTau; s.ecal = false; s.endOn = true; s.yaw = 0.3; s.pitch = -0.2; s.zoom = 40; s.seed = 123456789012ull;
+    std::map<std::string, std::string> m;
+    saveSettings(s, m);
+    const Settings t = loadSettings(m);
+    check(t.sqrtS == s.sqrtS && t.B == s.B && t.process == s.process && !t.ecal && t.hcal && t.endOn && t.yaw == s.yaw && t.pitch == s.pitch && t.zoom == s.zoom && t.seed == s.seed, "settings kept and read back");
+    m["b"] = "9"; m["sqrts"] = "x"; m["zoom"] = "0"; m["process"] = "nonsense";
+    const Settings u = loadSettings(m);
+    check(u.B == kBMax && u.sqrtS == 91.1880 && u.zoom == kZoomMin && u.process == Process::Natural, "bad settings: the range's edge or the default");
+    setProcess(s, Process::PhiKaons);
+    check(s.sqrtS == mass(kPhi), "the phi showcase sets sqrt s to the phi's mass");
+    {   std::map<std::string, std::string> q;
+        saveSettings(settingsDefaults(), q);
+        q["process"] = "phi";
+        check(loadSettings(q).sqrtS == mass(kPhi), "the phi showcase read back: at the phi's mass, whatever sqrt s was kept"); }
+    // the event and its field: a new field re-curves the same event
+    Settings a = settingsDefaults();
+    a.process = Process::MuMu;
+    State st;
+    check(refresh(a, st) && st.event.ok && st.reco.tracks.size() == 2, "the first event");
+    const double px = st.event.parts[0].p.px, r2 = st.reco.tracks[0].radius;
+    a.B = 1.0;
+    check(refresh(a, st) && st.event.parts[0].p.px == px && rel(st.reco.tracks[0].radius, 2 * r2, 1e-14), "B halved: the same event, the radius doubled");
+    check(!refresh(a, st), "nothing changed: nothing made again");
+    a.B = 0;
+    refresh(a, st);
+    check(st.reco.tracks[0].radius == 0, "B = 0: straight");
+    const std::uint64_t seed0 = a.seed;
+    collide(a, st);
+    check(a.seed == seed0 + 1 && st.event.parts[0].p.px != px, "Collide: the next event");
+    // the projection: end-on, x to the right and y up; the 3D view keeps lengths along the screen's axes
+    Settings e = settingsDefaults();
+    e.endOn = true;
+    const Projection P = projection(e, 1000, 800, 500, 400);
+    double x = 0, y = 0, d = 0;
+    P.toScreen({1, 0, 3}, x, y, d);
+    check(near(x, 500 + P.scale, 1e-9) && near(y, 400, 1e-9), "end-on: x to the right, z along the view");
+    P.toScreen({0, 1, 0}, x, y, d);
+    check(near(x, 500, 1e-9) && near(y, 400 - P.scale, 1e-9), "end-on: y up");
+    const Projection Q = projection(settingsDefaults(), 1000, 800, 500, 400);
+    const V3 v = Q.viewDir();
+    double vx = 0, vy = 0, vd = 0, ox = 0, oy = 0, od = 0;
+    Q.toScreen(v, vx, vy, vd); Q.toScreen({0, 0, 0}, ox, oy, od);
+    check(near(vx, ox, 1e-9) && near(vy, oy, 1e-9) && near(vd, -1, 1e-12), "3D: the view direction is the screen's depth");
+    // picking: a click on a track's drawn path finds it
+    const Projection Pe = projection(e, 1000, 800, 500, 400);
+    const Track& tr = st.reco.tracks[0];
+    double tx = 0, ty = 0, td = 0;
+    Pe.toScreen(tr.pts[tr.pts.size() / 2], tx, ty, td);
+    check(pickTrack(st.reco, Pe, tx + 1, ty, 6) == 0, "a click on the track picks it");
+}
+
+int main() {
+    testQuotes();
+    testCodata();
+    testKinematics();
+    testCrossSections();
+    testHelix();
+    testTimeDilation();
+    testMichel();
+    testEvents();
+    testSignatures();
+    testLab();
+    std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

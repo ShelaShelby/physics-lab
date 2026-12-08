@@ -1,0 +1,44 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-cross-section-formulae.txt.gz
+# sha256 of the original: c507369a2b150be20a13d6010d7f87349aa82d927711d6072eeadb48c56f5577
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 51, Cross-Section Formulae for Specific Processes (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-cross-section-formulae.pdf
+# Date read: 2026-12-08
+# Place in the original: Eqs. (51.1), (51.2), (51.8), (51.24), (51.25) and the Z couplings under it (layout as pdftotext gives it)
+
+#--- begin bw.51.1
+                                  2J + 1       4π        Γ 2 /4
+                     σ(E) =                                            Bin Bout ,                       (51.1)
+                            (2S1 + 1)(2S2 + 1) k 2 (E − E0 )2 + Γ 2 /4
+#--- end bw.51.1
+#--- begin qed.51.2
+                                = Nc β 1 + cos2 θ + (1 − β 2 ) sin2 θ Q2f ,
+#--- end qed.51.2
+#--- begin gg.51.8
+Annihilation of e+ e− into γγ has the cross section
+
+                                dσ + −              α2 u2 + t2
+                                   (e e → γγ) =                .                             (51.8)
+                               dΩ                   2s tu
+#--- end gg.51.8
+#--- begin z.51.25
+    The full differential cross section for fi f¯j → (W, Z) → fi0 f¯j 0 is given by
+
+                     dσ  Nf    1            s2
+                        = ci ·      ·
+                     dΩ  Nc 256π 2 s (s − M 2 )2 + sΓ 2
+                           h
+                         × (L2 + R2 )(L02 + R02 )(1 + cos2 θ)
+                                                              i
+                         + (L2 − R2 )(L02 − R02 )2 cosθ                                         (51.25)
+#--- end z.51.25
+#--- begin z.couplings
+For Z, the couplings are L = (8GF mZ / 2) (T3 − sin θW Q); R = −(8GF mZ / 2) sin2 θW Q,
+                                                           2                      2      1/2
+#--- end z.couplings
+#--- begin z.51.24
+                                           2GF m3Z
+                       Γ (Z → f f ) = Nc
+                                        h    6π                              i
+                                       × (T3 − Qf sin2 θW )2 + (Qf sin2 θW )2 .                 (51.24)
+#--- end z.51.24

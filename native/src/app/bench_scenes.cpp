@@ -77,6 +77,11 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "A feeding hole spinning at 0.9 with Equations paper on (clean paper; the disc engraved in rings of the lab's real equations that turn with the "
             "gas; white horizon equations turning in the shadow), gas disc on (moving streaks and clump at the fastest rate), from 10 GM/c\xC2\xB2 with a 60\xC2\xB0 view, "
             "turning slowly round the axis.");
+        // 0.104.0: the Collider Lab's detector and tracks (Renderer2D on the GPU): tau pairs at 10 GeV, the most tracks of the lab's processes, many of them
+        // curling at the top field; the 3D view with every layer, turned as a drag does, the field dragged and a new event often (the tracking redone each time)
+        add(true, "collider.orbit", BenchKind::ColliderOrbit, -1, "Collider Lab, tau pairs at 10 GeV, the detector turning, the field dragged",
+            "e+e- -> tau+ tau- at 10 GeV in the 3D view with every layer shown, zoom 1, the camera turning 0.5 rad a second and tilting, the field dragged "
+            "between 0.5 and 4 T (0.05 T steps, the event curved again each step) and Collide pressed every 0.4 s.");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz

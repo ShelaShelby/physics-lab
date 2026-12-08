@@ -115,6 +115,7 @@ void labsToPrefs(const AppState& app, app::Prefs& p) {
     p.atomMore = app.atom.moreStored;
     if (app.visited[molecule::kLabIndex] || !p.molecule.empty()) p.molecule = molecule::saveSettings(app.molecule.set);   // (only once the lab was opened: older settings files stay as they were)
     if (app.visited[blackhole::kLabIndex] || !p.blackhole.empty()) blackhole::saveSettings(app.blackhole, p.blackhole);    // 0.55.0 (the same rule)
+    if (app.visited[collider::kLabIndex] || !p.collider.empty()) collider::saveSettings(app.collider, p.collider);        // 0.104.0 (the same rule)
     p.lab = app::labName(app.lab);
     p.units = fmt::imperial() ? "imperial" : "metric";
 }
@@ -187,6 +188,7 @@ void prefsToLabs(AppState& app, const app::Prefs& p) {
     app.molecule.vibSize = fm.vibSize;                      // (not saved: every start opens them as the list)
     app.molecule.vibAnharm = fm.vibAnharm;
     app.blackhole = blackhole::loadSettings(p.blackhole, realistic::freshBlackHole());   // 0.55.0
+    app.collider = collider::loadSettings(p.collider);      // 0.104.0
     app.lab = app::labIndex(p.lab);
     fmt::setImperial(p.units == "imperial");
 }
@@ -522,6 +524,21 @@ void themePicker(AppState& app, const ImVec2* hang) {
 
 // The two "Put ... back?" questions of Defaults (0.15 stage 3: split from the button so the new UI's menu can open them from its own window)
 void defaultsPopups(AppState& app) {
+    if (app.lab == collider::kLabIndex) {                   // 0.104.0
+        ImGui::SetNextWindowSize(ImVec2(24 * ImGui::GetFontSize(), 0));
+        if (ImGui::BeginPopupModal("Put Collider Lab back?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+            panelDecor(app::PanelKind::Floating);
+            ImGui::TextWrapped("This puts every Collider Lab setting back to how it started: collisions at the Z's mass (91.19 GeV), a 2 T field, the natural mix of "
+                               "processes, every layer shown, the 3D view. Your units choice stays.");
+            ImGui::Spacing();
+            if (ui::Button("Yes, put them back")) { app.collider = collider::settingsDefaults(); ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            ImGui::SetItemDefaultFocus();
+            ImGui::EndPopup();
+        }
+        return;
+    }
     if (app.lab == blackhole::kLabIndex) {                  // 0.55.0
         ImGui::SetNextWindowSize(ImVec2(24 * ImGui::GetFontSize(), 0));
         if (ImGui::BeginPopupModal("Put Black Hole Lab back?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
@@ -576,12 +593,13 @@ std::string setupText(const AppState& app) {
     labsToPrefs(app, p);
     p.molecule = molecule::saveSettings(app.molecule.set);
     blackhole::saveSettings(app.blackhole, p.blackhole);    // 0.55.0
+    collider::saveSettings(app.collider, p.collider);       // 0.104.0
     std::string o = std::string("# Physics Lab ") + appVersion() + " setup: in the app, Menu > Paste setup opens this same state (the lab, its settings, the date, the selected body).\n";
     o += "setup=1\n";
     std::istringstream in(app::savePrefs(p));
     std::string line;
     while (std::getline(in, line))
-        if (line.rfind("lab=", 0) == 0 || line.rfind("molecule=", 0) == 0 || line.rfind("orbit.", 0) == 0 || line.rfind("atom.", 0) == 0 || line.rfind("blackhole.", 0) == 0) o += line + "\n";
+        if (line.rfind("lab=", 0) == 0 || line.rfind("molecule=", 0) == 0 || line.rfind("orbit.", 0) == 0 || line.rfind("atom.", 0) == 0 || line.rfind("blackhole.", 0) == 0 || line.rfind("collider.", 0) == 0) o += line + "\n";
     o += "date=" + std::to_string(app.sys.currentUnixMs()) + "\n";
     if (app.view.sel.kind == orbit::Selection::Body)
         for (const auto& b : app.sys.bodies) if (b.id == app.view.sel.bodyId) o += "select=" + b.name + "\n";
@@ -591,7 +609,7 @@ bool applySetup(AppState& app, const std::string& text, std::string& why) {
     if (text.find("setup=1") == std::string::npos) { why = "The clipboard holds no Physics Lab setup (Menu > Copy setup makes one)."; return false; }
     const app::Prefs in = app::loadPrefs(text);
     app::Prefs p = app.prefs;
-    p.orbit = in.orbit; p.atom = in.atom; p.molecule = in.molecule; p.blackhole = in.blackhole; p.lab = in.lab;
+    p.orbit = in.orbit; p.atom = in.atom; p.molecule = in.molecule; p.blackhole = in.blackhole; p.collider = in.collider; p.lab = in.lab;
     prefsToLabs(app, p);
     labsToPrefs(app, app.prefs);
     std::istringstream is(text);

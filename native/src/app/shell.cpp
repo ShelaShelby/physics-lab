@@ -469,6 +469,9 @@ void dropLastChar(std::string& s) {
 
 std::string labTabId(int lab) { return std::string("top.tab.") + labKey(lab); }
 std::string labMenuId(int lab) { return std::string("lab.") + labKey(lab); }
-std::string labTabText(int lab) { return labIndex(labName(lab)) == 3 ? std::string("Black Hole") : std::string(labName(lab)); }
+std::string labTabText(int lab) {
+    const int i = labIndex(labName(lab));
+    return i == 3 ? std::string("Black Hole") : i == 4 ? std::string("Collider") : std::string(labName(lab));   // (0.104.0: the Collider Lab's tab is "Collider")
+}
 
 }  // namespace app::shell

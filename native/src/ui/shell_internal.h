@@ -48,6 +48,10 @@ void blackholeControls(AppState& app, sh::Panel& p, const SectionFn& section);
 void blackholeCard(AppState& app, sh::Panel& p);                                // the readout card
 app::shell::Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);   // its bottom bar (Bending, Reset view)
 app::shell::Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);   // 0.72.0: the moving gas's clocks, on the picture
+// 0.104.0: the Collider Lab (ui/shell_collider.cpp)
+void colliderControls(AppState& app, sh::Panel& p, const SectionFn& section);
+void colliderCard(AppState& app, sh::Panel& p);                                 // the event's readout card
+app::shell::Rect colliderBar(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);    // its bottom bar (Collide, 3D / End-on, Reset view)
 bool controlsOpen();
 void controlsToggle();
 const char* controlsSectionOf(PanelId id);       // the section an old toolbar panel's contents moved to ("" if it did not move)
@@ -71,6 +75,8 @@ struct ChipInfo {
 ChipInfo chipInfo(AppState& app);
 ChipInfo blackholeChip(const AppState& app);                 // 0.55.0
 std::string blackholeSubject(const AppState& app);
+ChipInfo colliderChip(const AppState& app);                  // 0.104.0
+std::string colliderSubject(const AppState& app);
 void pickFilterClear();                                      // the Pick a body list's filter text goes (the panel was closed)
 void todayAction(AppState& app);                             // the Today button: the date goes back to now (also leaves the Time panel's "Set manually" view)
 std::string subjectName(const AppState& app);                // the selected thing's name (Orbit) or the element (Atom); "" if none
@@ -86,6 +92,7 @@ std::vector<LegendEntry> legendEntries(const AppState& app);
 using SearchAdd = std::function<void(const char* group, const std::string& label, const std::string& id, std::function<void()> act)>;
 void orbitSearch(AppState& app, const SearchAdd& add);
 void blackholeSearch(AppState& app, const SearchAdd& add);   // 0.55.0
+void colliderSearch(AppState& app, const SearchAdd& add);    // 0.104.0
 void shellOpenPanel(PanelId id);                              // opens a dropdown or toolbar panel (search uses it); defined in ui/shell.cpp
 
 // The Time panel's pieces that need state of their own

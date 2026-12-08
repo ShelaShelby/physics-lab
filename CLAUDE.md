@@ -5,7 +5,7 @@ These are the rules in force. DECISIONS.md is a record of the owner's decisions;
 - Write in chat only when you need the owner's answer, and once at the end. The final message starts with the outcome.
 
 ## The app
-- native/ is the app: Windows, C++17, SDL3, Vulkan, Dear ImGui. Four labs: Orbit, Atom, Molecule, Black Hole. It stays C++. No Rust in this repo.
+- native/ is the app: Windows, C++17, SDL3, Vulkan, Dear ImGui. Five labs: Orbit, Atom, Molecule, Black Hole, Collider. It stays C++. No Rust in this repo.
 - There is no other version of the app. Never mention, copy from or compare with one.
 - Every simulation runs on the GPU. The CPU version stays as the exact reference the tests check the GPU against. It is also the fallback where the GPU or driver cannot run it (the guard in app/gpu_guard). A feature is not finished while its heavy repeated work runs only on the CPU. New drawing is on the GPU from the start.
 - Target: the screen's refresh rate in every scene on the owner's PC (255 Hz). A job that adds something drawn adds a benchmark scene to the Hard list (app/bench_scenes.cpp). The scene has a stable id, moves as a user does, and uses the hardest view the controls reach. A feature with a wait (a picture made off the frame, a table, a cloud filling) adds a response line (ui/benchmark.cpp waitDefs).

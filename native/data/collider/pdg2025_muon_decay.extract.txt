@@ -1,0 +1,14 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-muon-decay-params.txt.gz
+# sha256 of the original: 0cca110b46fed1969da3216b7ce3e3ab69e42849b7ce114e740e34cc2a6dd0aa
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 57, Muon Decay Parameters (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-muon-decay-params.pdf
+# Date read: 2026-12-08
+# Place in the original: Eq. (57.3), the Standard Model electron spectrum (rho = 3/4)
+
+#--- begin sm.rho
+the Standard Model coupling, we obtain ρ = ξδ = 3/4, ξ = 1, η = 0 and the differential decay rate
+#--- end sm.rho
+#--- begin michel.57.3
+                                  = F 3 [3 − 2x ± Pµ cos ϑ(2x − 1)] · x2 .                 (57.3)
+#--- end michel.57.3

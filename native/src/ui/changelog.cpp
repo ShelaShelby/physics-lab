@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.104.0", "A fifth lab: the Collider Lab",
+     "New Collider Lab (key 5): electrons and positrons collide at an energy you choose, from 1 to 250 GeV, with presets at the J/ψ, the Υ(1S), "
+     "the Z and 240 GeV. Each collision is drawn at random from the Standard Model's lowest-order cross sections (the Particle Data Group's 2025 "
+     "review), with the particles' measured masses, lifetimes and decays. An ideal detector shows the event in 3D (drag to turn it) or along the "
+     "beam: charged tracks curve in the magnetic field you set, neutral particles are dashed, neutrinos dotted, and the calorimeters show where "
+     "energy was left. The missing momentum of the neutrinos is an arrow. Click a track or a deposit to read its particle, momentum and how it ended. "
+     "Processes: the natural mix at that energy, muon pairs, tau pairs, photon pairs and a φ meson showcase whose K⁰S flies a few centimetres before "
+     "it decays. Press Collide or Space for a new event. The lab says its limits: lowest order, no radiation from the beams, quarks are not turned "
+     "into jets, and the detector is ideal. Also: the Black Hole Lab frees its small processor picture when it closes."},
     {"0.103.1", "No frame stalls from the light paths and no black picture on a first start",
      "Black Hole Lab: on graphics cards with a separate compute queue (such as AMD Radeon cards), the spinning hole's light paths are now worked out "
      "on that queue, beside the drawing. Their first pieces no longer hold the picture for up to about 60 ms each just after the lab opens. On the "

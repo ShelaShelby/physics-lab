@@ -50,6 +50,7 @@ void applyLab(AppState& app) {
     if (app.lab == 0) applyOrbit(app);
     else if (app.lab == molecule::kLabIndex) applyMolecule(app);
     else if (app.lab == blackhole::kLabIndex) applyBlackHole(app);
+    else if (app.lab == collider::kLabIndex) {}    // 0.104.0: nothing to choose: the Collider Lab's physics is one exact model
     else applyAtom(app);
 }
 void applyAll(AppState& app) { applyOrbit(app); applyAtom(app); applyMolecule(app); applyBlackHole(app); }

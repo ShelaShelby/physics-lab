@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # The app's start and its GPU guards, in the REAL app (Linux, headless on Mesa's software Vulkan, lavapipe; not Windows, not a GPU). tests/TESTS.md lists every part.
-#   check_shell.py <PhysicsLab binary> <work folder> <part>      parts: smoke, vulkan, novulkan, guardturn, gpuhelper
+#   check_shell.py <PhysicsLab binary> <work folder> <part>      parts: smoke, collider (0.104.0), vulkan, novulkan, guardturn, gpuhelper
 # 0.76.0: the parts on text sizes, window layout, keys, the reading view and the Vulkan coverage views (vulkan2d, vulkancards, vulkanbh) were deleted (git keeps them).
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -157,11 +157,11 @@ def part_gpuhelper(binary, work):
     check(offs == ["lines", "surface"], f"helper: only those two kept off in the settings ({offs})")
     check("PLLINESCARD state=-1" in t.out, "helper: the Orbit Lab draws its lines on the processor")
 
-# 0.76.0: ui_smoke, the short check every job runs: the app starts, each of the four labs opens and draws a frame that is not empty with zero Vulkan validation
+# 0.76.0: ui_smoke, the short check every job runs: the app starts, each of the labs (0.104.0: five) opens and draws a frame that is not empty with zero Vulkan validation
 # errors, the app ends with exit code 0.
 # 0.96.0: the Atom Lab opens in Most realistic (the owner, 28 Nov 2026), so at the Fixed scale hydrogen is a cloud of a few pixels (1.3 % of the samples off the
 # background, under the 8 % rule; uranium too). The smoke zooms in 16 times (zoom 1.2), as a user would. The rule is the same.
-SMOKE_LABS = {"orbit": {}, "atom": {"PL_ATOM": "1", "PL_ATOM_SET": "zoom=1.2"}, "molecule": {"PL_MOLECULE": "H2O"}, "blackhole": {"PL_BLACKHOLE": "1"}}
+SMOKE_LABS = {"orbit": {}, "atom": {"PL_ATOM": "1", "PL_ATOM_SET": "zoom=1.2"}, "molecule": {"PL_MOLECULE": "H2O"}, "blackhole": {"PL_BLACKHOLE": "1"}, "collider": {"PL_COLLIDER": "1"}}   # (0.104.0: the Collider Lab)
 SMOKE_LABS = {k: dict(v, PL_VK_VALIDATION="1") for k, v in SMOKE_LABS.items()}   # (the validation layers on: each lab's drawing with zero errors)
 
 def part_smoke(binary, work):
@@ -189,10 +189,41 @@ def part_smoke(binary, work):
         print(f"smoke {lab}: {len(counts)} colours, {100 * off / len(px):.1f} % of the samples away from the main colour")
         check(len(counts) >= 20 and off >= 0.08 * len(px), f"smoke {lab}: the frame is not empty ({len(counts)} colours, {off} of {len(px)} samples away from {mode})")
 
+# 0.104.0: the Collider Lab (ui_shell): its tab opens it with its card and bar; Collide makes the next event; the field slider re-curves the same event at once
+# (the helix radius R = pT / (0.2998 |q| B): half the field, twice the radius); a restart keeps its settings.
+def _co(r, key):
+    for n in reversed(r.notes):
+        if n.startswith(key + " "):
+            return dict(kv.split("=", 1) for kv in n.split()[1:] if "=" in kv)
+    return None
+
+def part_collider(binary, work):
+    sf = os.path.join(work, "co_settings.txt")
+    if os.path.exists(sf): os.remove(sf)
+    a = run_app(binary, work, "co_open", {"PL_SETTINGS": sf, "PL_SCRIPT": "5:click=top.tab.collider;9:click=collider.process.1;12:click=collider.bar.collide"}, frames=20)
+    check(not a.scripted_missing(), f"collider: the tab, the process row and Collide were there to click ({a.scripted_missing()})")
+    s, e = _co(a, "collider"), _co(a, "coevent")
+    check(s is not None and s["process"] == "1" and s["seed"] == "2" and s["view"] == "3d", f"collider: the tab opens the lab, mu pairs chosen, Collide made the next event ({s})")
+    check(any(n.startswith("top.tab.collider.on") for n in a.rects) and "colliderbar" in a.rects and any(n.startswith("card.collider.card") for n in a.rects), "collider: its tab is lit, its card and bar are on screen")
+    check(e is not None and e["ok"] == "1" and e["channel"] == "0" and abs(float(e["pair"]) - 91.188) < 1e-6, f"collider: a mu pair at the Z, its pair mass sqrt s ({e})")
+    txt = open(sf, encoding="utf-8").read() if os.path.exists(sf) else ""
+    check("lab=Collider Lab" in txt and "collider.process=mumu" in txt and "collider.seed=2" in txt, "collider: written to the settings file")
+    # the field: 4 T, then the slider's middle (2 T): the same event (the same momentum), twice the radius
+    b4 = run_app(binary, work, "co_b4", {"PL_COLLIDER": "1", "PL_CO_SET": "b=4;process=mumu;sqrts=10;seed=5"}, frames=10)
+    b2 = run_app(binary, work, "co_b2", {"PL_COLLIDER": "1", "PL_CO_SET": "b=4;process=mumu;sqrts=10;seed=5", "PL_SCRIPT": "6:click=collider.field"}, frames=14)
+    e4, e2, s2 = _co(b4, "coevent"), _co(b2, "coevent"), _co(b2, "collider")
+    check(not b2.scripted_missing() and s2 is not None and float(s2["b"]) == 2.0, f"collider: a click on the field slider's middle sets 2 T ({s2})")
+    check(e4 is not None and e2 is not None and e4["px0"] == e2["px0"] and abs(float(e2["r0"]) - 2 * float(e4["r0"])) < 1e-9 * float(e4["r0"]),
+          f"collider: the same event curved again: half the field, twice the radius ({e4 and e4['r0']} -> {e2 and e2['r0']})")
+    # a restart keeps the lab and its settings
+    c = run_app(binary, work, "co_keep", {"PL_SETTINGS": sf}, frames=8)
+    s3 = _co(c, "collider")
+    check(s3 is not None and s3["process"] == "1" and s3["seed"] == "2", f"collider: a restart opens the lab as it was left ({s3})")
+
 def main():
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]
     os.makedirs(work, exist_ok=True)
-    {"smoke": part_smoke, "vulkan": part_vulkan, "novulkan": part_novulkan, "guardturn": part_guardturn, "gpuhelper": part_gpuhelper}[part](binary, work)
+    {"smoke": part_smoke, "collider": part_collider, "vulkan": part_vulkan, "novulkan": part_novulkan, "guardturn": part_guardturn, "gpuhelper": part_gpuhelper}[part](binary, work)
     print(f"{checks} checks, {fails} failed")
     return 1 if fails else 0
 

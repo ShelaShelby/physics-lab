@@ -24,6 +24,7 @@
 #include "atom/atom_tools.h"
 #include "atom/chart.h"
 #include "blackhole/lab.h"
+#include "collider/lab.h"
 #include "molecule/molecule.h"
 #include "molecule/rotation.h"
 #include "atom/chart_view.h"
@@ -302,6 +303,7 @@ std::vector<SearchEntry> searchEntries(AppState& app) {
     // 0.25: the lab's "Most realistic" button (ui/realest.h)
     add("Settings", "Most realistic: every choice closest to reality", "realest", [&app] { real::applyLab(app); });
     if (app.lab == blackhole::kLabIndex) blackholeSearch(app, add);                 // 0.55.0
+    if (app.lab == collider::kLabIndex) colliderSearch(app, add);                   // 0.104.0
     if (app.lab == 1) {                                                             // 0.22 stage 7: the Atom Lab had nothing of its own in search: its elements, famous isotopes, pictures and guides
         for (int z = 1; z <= 118; z++) add("Elements", std::string(atom::name(z)) + " (" + atom::symbol(z) + ", Z = " + std::to_string(z) + ")", "el:" + std::to_string(z), [&app, z] { atom::pickElement(app.atom, z); });
         const auto& fam = atom::famous();
@@ -531,8 +533,9 @@ std::vector<std::string> readoutLines(const AppState& app, double fps) {
 float shellTopBarH() { return S.topBarH; }
 void shellNoteDrag() { S.frozen = true; }
 bool shellSpace(AppState& app, bool textInput) {
-    const KeyOutcome o = applyKey(S.ui, Key::Space, textInput, app.lab != molecule::kLabIndex && app.lab != blackhole::kLabIndex);   // (0.55.0: nor the Black Hole Lab: the camera hovers, nothing moves)   // 0.22 stage 7: the Molecule Lab has no clock (it was always "true": Space played or paused the other labs unseen)
-    if (o.togglePlay) app.paused = !app.paused;
+    const KeyOutcome o = applyKey(S.ui, Key::Space, textInput, app.lab != molecule::kLabIndex && app.lab != blackhole::kLabIndex);   // (0.104.0: in the Collider Lab Space makes a new collision)   // (0.55.0: nor the Black Hole Lab: the camera hovers, nothing moves)   // 0.22 stage 7: the Molecule Lab has no clock (it was always "true": Space played or paused the other labs unseen)
+    if (o.togglePlay && app.lab == collider::kLabIndex) collider::collide(app.collider, app.colliderState);
+    else if (o.togglePlay) app.paused = !app.paused;
     return o.consumed;
 }
 
@@ -774,6 +777,8 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     }
     if (app.lab == blackhole::kLabIndex && !pane)            // 0.55.0: the Black Hole Lab's readout card (top right)
         card("card", "Black hole", Anchor::TopRight, 21, false, [&](sh::Panel& p) { blackholeCard(app, p); });
+    if (app.lab == collider::kLabIndex && !pane)             // 0.104.0: the Collider Lab's readout card (top right)
+        card("card", "Event", Anchor::TopRight, 21, false, [&](sh::Panel& p) { colliderCard(app, p); });
     if (app.lab == molecule::kLabIndex && !pane && app.molecule.rotCard && molecule::rot::hasRotation(app.molecule.mol()))   // 0.53: the Rotation card (opened from the Rotation section)
         card("rotation", "Rotation", Anchor::TopRight, 20, false, [&](sh::Panel& p) { moleculeRotationCard(app, p); });
     if (app.lab == molecule::kLabIndex && !pane && app.molecule.anharmOn())   // 0.53.1: the Bond energy card (with Vibrations › Anharmonic ticked)
@@ -887,6 +892,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
 
     // ---- 0.18: the Molecule Lab's bar, bottom centre (where the other labs have their toolbar) ----
     if (!pane && app.lab == molecule::kLabIndex) { const Rect br = moleculeBar(app, fr, m); occ.push_back(br); auditRect("moleculebar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }
+    if (!pane && app.lab == collider::kLabIndex) { const Rect br = colliderBar(app, fr, m); occ.push_back(br); auditRect("colliderbar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.104.0
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect br = blackholeBar(app, fr, m); occ.push_back(br); auditRect("blackholebar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.55.0
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect cr = blackholeClocks(app, fr, m); if (cr.w > 0) { occ.push_back(cr); auditRect("blackholeclocks", static_cast<float>(cr.x), static_cast<float>(cr.y), static_cast<float>(cr.w), static_cast<float>(cr.h)); } }   // 0.72.0
 
@@ -962,7 +968,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
             };
             collectPanelItems(true);
             sh::bodyFloor(true);
-            if (app.lab == 0) orbitControls(app, cp, section); else if (app.lab == molecule::kLabIndex) moleculeControls(app, cp, section); else if (app.lab == blackhole::kLabIndex) blackholeControls(app, cp, section); else atomControls(app, cp, section);
+            if (app.lab == 0) orbitControls(app, cp, section); else if (app.lab == molecule::kLabIndex) moleculeControls(app, cp, section); else if (app.lab == blackhole::kLabIndex) blackholeControls(app, cp, section); else if (app.lab == collider::kLabIndex) colliderControls(app, cp, section); else atomControls(app, cp, section);
             sh::bodyFloor(false);
             collectPanelItems(false);
             auditNote(shownSections);
@@ -1145,7 +1151,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
             if (icon("top.data", Icon::Plot, "Data: tables, plots and fits (Ctrl+D)", dataOpen())) dataToggle();   // 0.51
             if (icon("top.search", Icon::Search, "Search (Ctrl+K)", S.ui.search)) { if (S.ui.search) S.ui.search = false; else { S.ui.search = true; S.ui.open = PanelId::None; S.query[0] = 0; S.searchSel = 0; S.searchFocus = true; S.queryGen++; } }   // (5k: a second click closes it)
             if (S.askDefaults && app.lab == molecule::kLabIndex) S.askDefaults = false;   // (the Molecule Lab has no Defaults row: Reset view is in its own bar)
-            if (S.askDefaults) { ImGui::OpenPopup(app.lab == 1 ? "Put Atom Lab back?" : app.lab == blackhole::kLabIndex ? "Put Black Hole Lab back?" : "Put Orbit Lab back?"); S.askDefaults = false; }
+            if (S.askDefaults) { ImGui::OpenPopup(app.lab == 1 ? "Put Atom Lab back?" : app.lab == blackhole::kLabIndex ? "Put Black Hole Lab back?" : app.lab == collider::kLabIndex ? "Put Collider Lab back?" : "Put Orbit Lab back?"); S.askDefaults = false; }
             defaultsPopups(app);
             sh::endPanel(bar);
         }
@@ -1253,6 +1259,10 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     if (app.lab == molecule::kLabIndex) {                 // 0.18: the molecule is centred in the part of the picture the bars and the Controls panel leave free
         const Rect fr2 = atomFreeRect(fr.window, occ, bottomLeftTop);
         app.molecule.freeX = fr2.x / dpi; app.molecule.freeY = fr2.y / dpi; app.molecule.freeW = fr2.w / dpi; app.molecule.freeH = fr2.h / dpi;
+    }
+    if (app.lab == collider::kLabIndex) {                 // 0.104.0: the collision point in the middle of the same free part
+        const Rect fr2{0, fr.topBar.bottom(), fr.freeW > 0 ? fr.freeW : W, H - fr.topBar.bottom()};
+        app.coFreeX = fr2.x / dpi; app.coFreeY = fr2.y / dpi; app.coFreeW = fr2.w / dpi; app.coFreeH = fr2.h / dpi;
     }
     if (app.lab == blackhole::kLabIndex) {                // 0.55.0: the hole stays in the middle of the part of the picture the top bar and the Controls panel leave free (not the card: it folds away)
         const Rect fr2{0, fr.topBar.bottom(), fr.freeW > 0 ? fr.freeW : W, H - fr.topBar.bottom()};

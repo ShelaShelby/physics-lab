@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.103.1 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.104.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -215,6 +215,17 @@ target_include_directories(blackhole_core PUBLIC src)
 target_link_libraries(blackhole_core PUBLIC orbit_core)   # the night sky's projection (orbit/sky.h skyDirection) and the constants of orbit/units.h
 target_compile_options(blackhole_core PRIVATE ${PL_WARNINGS})
 
+# 0.104.0: the Collider Lab's physics (src/collider): the particle table, kinematics, the e+e- collisions and the detector. No graphics.
+add_library(collider_core STATIC
+  src/collider/pdg.cpp
+  src/collider/kinematics.cpp
+  src/collider/ee_sim.cpp
+  src/collider/detector.cpp
+  src/collider/lab.cpp
+)
+target_include_directories(collider_core PUBLIC src)
+target_compile_options(collider_core PRIVATE ${PL_WARNINGS})
+
 # 0.96.0: the "Most realistic" list (app/realistic.h), below the UI: the labs' fresh settings, the button and the marks read it (the owner, 28 Nov 2026)
 add_library(realistic_core STATIC src/app/realistic.cpp)
 target_include_directories(realistic_core PUBLIC src)
@@ -274,6 +285,11 @@ if(PL_BUILD_TESTS)
   target_compile_definitions(blackhole_tests PRIVATE PL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data" PL_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_compile_options(blackhole_tests PRIVATE ${PL_WARNINGS})
   add_test(NAME blackhole_physics COMMAND blackhole_tests)
+  add_executable(collider_tests tests/test_collider.cpp)   # 0.104.0: the Collider Lab's physics against the saved PDG lines (data/collider)
+  target_link_libraries(collider_tests PRIVATE collider_core)
+  target_compile_definitions(collider_tests PRIVATE PL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  target_compile_options(collider_tests PRIVATE ${PL_WARNINGS})
+  add_test(NAME collider_physics COMMAND collider_tests)
   # 0.54.3: the reference picture (docs/blackhole) and the speed measurements; a tool run by hand, not a test and not part of the app
   add_executable(blackhole_picture tests/blackhole_picture.cpp)
   target_link_libraries(blackhole_picture PRIVATE blackhole_core maps_core app_core)
@@ -572,6 +588,8 @@ if(PL_BUILD_APP)
     src/blackhole/blackhole_view.cpp
     src/blackhole/equations_atlas.cpp
     src/ui/shell_blackhole.cpp
+    src/collider/collider_view.cpp
+    src/ui/shell_collider.cpp
     src/ui/blackhole_learn.cpp
     src/ui/orbit_panel.cpp
     src/ui/orbit_actions.cpp
@@ -604,7 +622,7 @@ if(PL_BUILD_APP)
     src/ui/benchmark.cpp
     src/ui/sysinfo.cpp
     src/ui/power.cpp)
-  target_link_libraries(PhysicsLab PRIVATE analysis_core orbit_core atom_core app_core molecule_core blackhole_core realistic_core maps_core imgui SDL3::SDL3-static)
+  target_link_libraries(PhysicsLab PRIVATE analysis_core orbit_core atom_core app_core molecule_core blackhole_core collider_core realistic_core maps_core imgui SDL3::SDL3-static)
   target_compile_options(PhysicsLab PRIVATE ${PL_WARNINGS})
   target_include_directories(PhysicsLab PRIVATE ${CMAKE_BINARY_DIR}/vk_shaders)
   if(WIN32)
@@ -639,9 +657,9 @@ if(PL_BUILD_APP)
       add_test(NAME ui_smoke COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_smoke
                check_shell.py:smoke)
       set_tests_properties(ui_smoke PROPERTIES TIMEOUT 900 COST 30)
-      # ui_shell: the app's start on Vulkan, the message without Vulkan, the GPU guards and the crash-safe helper; the calculator, the Data panel, About and the changelog
+      # ui_shell: the app's start on Vulkan, the message without Vulkan, the GPU guards and the crash-safe helper; the Collider Lab (0.104.0); the calculator, the Data panel, About and the changelog
       add_test(NAME ui_shell COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_shell
-               check_shell.py:vulkan check_shell.py:novulkan check_shell.py:guardturn check_shell.py:gpuhelper check_5k.py:calc check_5k.py:data check_5k.py:about check_5k.py:log check_5k.py:celestial)
+               check_shell.py:vulkan check_shell.py:novulkan check_shell.py:guardturn check_shell.py:gpuhelper check_shell.py:collider check_5k.py:calc check_5k.py:data check_5k.py:about check_5k.py:log check_5k.py:celestial)
       set_tests_properties(ui_shell PROPERTIES TIMEOUT 900 COST 232)
       # ui_screens: Settings, the Benchmark window, search in every lab, the look of the themes
       add_test(NAME ui_screens COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_screens
@@ -700,7 +718,7 @@ endif()
 # 0.15 stage 4.1: labels and a fast, identical environment for the tests. quick = the unit test programs, glsl and the source scan (about a minute, no app start);
 # pictures = everything that starts the real app (on Mesa's software Vulkan, lavapipe). One thread per app start (so `ctest -j<cores>` uses every core instead of every start fighting for
 # all of them) and a shared Mesa shader cache (a start no longer rebuilds its shaders): the pictures are the same (the picture guards prove it).
-foreach(t orbit_physics atom_physics blackhole_physics movinggas_physics calc_logic analysis_logic molecule_logic vibration_logic rotation_logic density_logic app_settings font_coverage nbody_physics jpl_validation moon_validation moon_real_validation glsl_shaders windows_decorated)
+foreach(t orbit_physics atom_physics blackhole_physics collider_physics movinggas_physics calc_logic analysis_logic molecule_logic vibration_logic rotation_logic density_logic app_settings font_coverage nbody_physics jpl_validation moon_validation moon_real_validation glsl_shaders windows_decorated)
   if(TEST ${t})
     set_tests_properties(${t} PROPERTIES LABELS "quick")
   endif()

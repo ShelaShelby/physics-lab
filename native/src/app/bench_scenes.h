@@ -34,7 +34,8 @@ enum class BenchKind {
     OrbitTrueLightStars,                                                         // 0.86.0: the stars on the camera's exposure
     OrbitSunSurface,                                                             // 0.94.0: the Sun's surface at the closest zoom (granulation, the spots filled)
     OrbitJupiterLimb,                                                            // 0.96.0: Jupiter filling the view, its own edge and phase law (render/giant_photometry.h)
-    BlackHoleEquations                                                           // 0.101.0: Equations paper visual skin with spinning hole and black-ink gas disc
+    BlackHoleEquations,                                                          // 0.101.0: Equations paper visual skin with spinning hole and black-ink gas disc
+    ColliderOrbit                                                                // 0.104.0: the Collider Lab turned, the field dragged, new events
 };
 
 struct BenchSceneText {
@@ -47,8 +48,8 @@ struct BenchSceneText {
     bool hard = false;      // in the default run
 };
 
-constexpr int kBenchHardScenes = 20;      // 0.101.0: + blackhole.equations (0.100.3: 19; 0.100.2: 28)
-constexpr int kBenchAllScenes = 75;       // ... and with "All scenes"
+constexpr int kBenchHardScenes = 21;      // 0.104.0: + collider.orbit (0.101.0: 20, + blackhole.equations; 0.100.3: 19; 0.100.2: 28)
+constexpr int kBenchAllScenes = 76;       // ... and with "All scenes" (0.104.0: + collider.orbit)
 
 const std::vector<BenchSceneText>& benchSceneTexts();   // the Hard scenes first, in the order they run, then the others of All
 int benchSceneIndex(const std::string& id);             // -1: no such scene

@@ -7,6 +7,8 @@
 #include "atom/atom_view.h"
 #include "blackhole/blackhole_view.h"
 #include "blackhole/lab.h"
+#include "collider/collider_view.h"
+#include "collider/lab.h"
 #include "molecule/molecule_view.h"
 #include "orbit/orbit_view.h"
 #include "orbit/solar_system.h"
@@ -73,7 +75,7 @@ struct AppState {
     std::string learnJump;                 // a section to scroll to in the open guide ("bar" = back to the list of headings)
     // ---- Atom Lab ----
     app::Prefs prefs;                      // everything remembered between runs (theme, text size, ...); see ui/settings.h
-    int lab = 0;                           // the lab on screen: 0 Orbit Lab, 1 Atom Lab, 2 Molecule Lab, 3 Black Hole Lab (app::labName; each keeps its state while another is shown)
+    int lab = 0;                           // the lab on screen: 0 Orbit Lab, 1 Atom Lab, 2 Molecule Lab, 3 Black Hole Lab, 4 Collider Lab (app::labName; each keeps its state while another is shown)
     bool visited[app::kLabCount] = {};      // labs already opened this run (reduced motion pauses a lab the first time it opens)
     atom::AtomLab atom;
     atom::AtomView atomView;
@@ -97,6 +99,11 @@ struct AppState {
     blackhole::GasClocks bhClocks;                                    // 0.102.1: accumulated proper-time clocks (far, clump, camera) in seconds
     int bhLearn = 0;                       // the open Black Hole Lab guide: 0 none, 1 What is real in this picture
     std::string bhLearnJump;
+    // ---- Collider Lab (0.104.0) ----
+    collider::Settings collider = collider::settingsDefaults();
+    collider::State colliderState;                                    // the event on screen and its detector picture (not saved: the seed is)
+    collider::ColliderView colliderView;
+    double coFreeX = 0, coFreeY = 0, coFreeW = 0, coFreeH = 0;        // the free part of the picture (between the panels): the collision point is drawn in its middle
     int drawCalls = 0, drawInstances = 0;  // what the renderer drew last frame (the Atom Lab's Performance card)
 };
 

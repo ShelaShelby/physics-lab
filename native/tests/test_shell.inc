@@ -851,7 +851,7 @@ void testShellReadout() {
 
 // 0.55.0: the shell's lab lists come from one place: every lab has its tab and menu id (distinct, from its settings key) and its tab's words; four labs
 void testShellLabLists() {
-    checkTrue("0.55.0: four labs", kLabCount == 4);
+    checkTrue("0.55.0: four labs (0.104.0, on purpose: five, the Collider Lab)", kLabCount == 5);
     std::set<std::string> tabs, menu;
     for (int i = 0; i < kLabCount; i++) { tabs.insert(labTabId(i)); menu.insert(labMenuId(i)); }
     checkTrue("0.55.0: one tab and one Labs-menu row per lab, all different", static_cast<int>(tabs.size()) == kLabCount && static_cast<int>(menu.size()) == kLabCount);
@@ -859,6 +859,7 @@ void testShellLabLists() {
              "top.tab.orbit top.tab.atom top.tab.molecule lab.orbit lab.atom lab.molecule");
     checkStr("0.55.0: the fourth lab's ids", labTabId(3) + " " + labMenuId(3), "top.tab.blackhole lab.blackhole");
     checkStr("0.55.0: the tabs' words", labTabText(0) + "|" + labTabText(1) + "|" + labTabText(2) + "|" + labTabText(3), "Orbit Lab|Atom Lab|Molecule Lab|Black Hole");
+    checkStr("0.104.0: the fifth lab's ids and tab word", labTabId(4) + " " + labMenuId(4) + " " + labTabText(4), "top.tab.collider lab.collider Collider");
 }
 
 void testShell() {

@@ -217,7 +217,8 @@ void VkBlackHole::destroy() {
     vkDeviceWaitIdle(dev_);
     writeCache();
     for (Tex* t : {&lensTex_, &layer_[0], &layer_[1], &mask_, &out_, &low_[0], &low_[1], &low_[2], &low_[3], &glareSrc_, &glareVeil_, &glareNear_, &glareCorr_, &probe_,
-                   &debug_, &args_, &mathOut_, &table_, &discU_, &discP_, &discC_, &discTt_, &streak_, &hgt_, &ret_, &kA_, &kB_, &kC_, &kE_, &kT_, &kF_, &white_}) dropTex(*t);
+                   &debug_, &args_, &mathOut_, &table_, &discU_, &discP_, &discC_, &discTt_, &streak_, &hgt_, &ret_, &kA_, &kB_, &kC_, &kE_, &kT_, &kF_, &white_, &cpuTex_}) dropTex(*t);
+    cpuVer_ = 0;   // 0.104.0: cpuTex_ is freed above (the 0.103.1 ui_smoke validation error)
     for (Tex& t : exp_) dropTex(t);
     exp_.clear();
     for (GlareLevel& g : gL_) for (Tex* t : {&g.E, &g.D, &g.M1, &g.M2, &g.S}) dropTex(*t);

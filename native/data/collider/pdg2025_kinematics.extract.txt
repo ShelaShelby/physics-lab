@@ -1,0 +1,17 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-kinematics.txt.gz
+# sha256 of the original: 8ccb65df42f65a6b6d1236689b75c93e7da4c42d046ed5038c4e07e993165b40
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 49, Kinematics (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-kinematics.pdf
+# Date read: 2026-12-08
+# Place in the original: Sec. 49.4.2 Eq. (49.17) and the Kallen function; Sec. 49.4.3.1 the uniform Dalitz plot
+
+#--- begin twobody.49.17
+                                   |p1 | = |p2 | =     λ(M 2 , m21 , m22 ) ,                    (49.17)
+#--- end twobody.49.17
+#--- begin kallen
+where λ(α, β, γ) = α2 + β 2 + γ 2 − 2αβ − 2αγ − 2βγ is the Källén function and dΩ = dφ1 d(cos θ1 )
+#--- end kallen
+#--- begin dalitz.uniform
+constant, the allowed region of the plot will be uniformly populated with events [see Eq. (49.22)].
+#--- end dalitz.uniform

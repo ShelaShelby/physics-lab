@@ -123,6 +123,12 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Idea, not planned: a "radio picture" look at 1.3 mm.
 - **source needed**: measured spectra of hot stars (a named library, e.g. Pickles 1998, PASP 110, 863, to check) to shift their light exactly. Today each star is shifted as a black body at eq. (14)'s temperature, far below a B or O star's Teff (0.97.0).
 
+## Collider Lab
+- Part 2: Discovery Mode (sweep the energy and find the resonances), a burst of many events filled into a histogram on the GPU, the Data panel's fit of the peak (mass and width against PDG).
+- Part 3: the Learn guide, the detector's measured resolution (smeared tracks and energies), Cherenkov light.
+- Event tracking (the helix stepping in detector.cpp) runs on the CPU: about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes. Move it to the GPU with part 2's bursts.
+- Higher orders (initial-state radiation, QCD corrections to quark pairs, hadronisation into jets) are left out: the lab states lowest order.
+
 ## Whole app
 - Benchmark: confirm on GitHub ui-1 that response.lab_switch.blackhole_orbit after orbit.porkchop is no longer capped (0.98.2 shows the Orbit Lab first in the preparation). If it still is, check_6b prints the PLBENCH-WAIT and PLBENCH-PREP lines with the blocker.
 - **fix**: vk_compare_tests on the owner's Radeon: Glow soft dots, Wheel, dark page (additive) differ by 2 levels (585 of 200,000 pixels; the limit is 1). The rocks' regression guard (llvmpipe's measured 0.00357 points + 1 %) is exceeded there: 0.00578 points in scenes 1 and 6 (the stated bound kRockPx 0.01 holds). Also failing there (0.99.9 to 0.100.3, pc_0.100.3.md): comet grains Hale-Bopp (worst 0.0366 points) and Encke (0.611) against 0.01 (0.101.5 moved alpha to CPU double and bounded parabolic hi; re-check with pc_tests.ps1), the stars on the exposure view 0, and pc_tests 3b smoke draws for the Orbit Lab (5690 of 122752 samples, needs 8 %). Scene 13 fails only when vk_compare_tests runs in the repository root (0.100.3).

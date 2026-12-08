@@ -157,8 +157,14 @@ static void testSettingsFrom018() {
     checkStr("0.18 file: Molecule Lab kept", loadPrefs("lab=Molecule Lab\n").lab, "Molecule Lab");
     checkTrue("lab indexes: Orbit 0, Atom 1, Molecule 2, Black Hole 3 (0.55.0)", labIndex("Orbit Lab") == 0 && labIndex("Atom Lab") == 1 && labIndex("Molecule Lab") == 2 && labIndex("Black Hole Lab") == 3);
     checkTrue("lab index of a removed or unknown lab is the default lab", labIndex("Defense Lab") == 0 && labIndex("3") == 0 && labIndex("") == 0 && labIndex("Black Hole lab") == 0);
-    checkTrue("lab names round trip", std::string(labName(0)) == "Orbit Lab" && std::string(labName(1)) == "Atom Lab" && std::string(labName(2)) == "Molecule Lab" && std::string(labName(3)) == "Black Hole Lab" && std::string(labName(4)) == "Orbit Lab" && std::string(labName(-1)) == "Orbit Lab");
-    checkTrue("lab count", kLabCount == 4);
+    checkTrue("lab names round trip", std::string(labName(0)) == "Orbit Lab" && std::string(labName(1)) == "Atom Lab" && std::string(labName(2)) == "Molecule Lab" && std::string(labName(3)) == "Black Hole Lab" && std::string(labName(4)) == "Collider Lab" && std::string(labName(5)) == "Orbit Lab" && std::string(labName(-1)) == "Orbit Lab");   // (0.104.0, on purpose: the fifth lab)
+    checkTrue("lab count (0.104.0, on purpose: 5, the Collider Lab)", kLabCount == 5);
+    checkTrue("0.104.0: the Collider Lab is index 4, key collider", labIndex("Collider Lab") == 4 && std::string(labKey(4)) == "collider");
+    {   // 0.104.0: the Collider Lab's settings lines are kept and written back (collider.*)
+        const Prefs c = loadPrefs("lab=Collider Lab\ncollider.b=1.5\ncollider.sqrts=9.4604\n");
+        const std::string out = savePrefs(c);
+        checkTrue("0.104.0: collider.* lines read and written back", c.lab == "Collider Lab" && c.collider.at("b") == "1.5" && out.find("collider.b=1.5\n") != std::string::npos && out.find("collider.sqrts=9.4604\n") != std::string::npos);
+    }
     checkTrue("0.55.0: lab keys (settings and panel prefixes)", std::string(labKey(0)) == "orbit" && std::string(labKey(1)) == "atom" && std::string(labKey(2)) == "molecule" && std::string(labKey(3)) == "blackhole" && std::string(labKey(9)) == "orbit");
     // 0.55.0: a 0.54 file (no Black Hole lines) loads as before and saves byte for byte; a newer file read by an older app: an unknown lab name opens the
     // Orbit Lab (as the Defense Lab above) and unknown lines are ignored, which this app does too for a lab it does not know
@@ -290,7 +296,7 @@ static void testTextSizes() {
 }
 
 static void testPages() {
-    checkTrue("About names the four labs", std::string(kAboutHtml).find("Labs: Orbit Lab · Atom Lab · Molecule Lab · Black Hole Lab.") != std::string::npos);
+    checkTrue("About names the five labs (0.104.0, on purpose: + Collider Lab)", std::string(kAboutHtml).find("Labs: Orbit Lab · Atom Lab · Molecule Lab · Black Hole Lab · Collider Lab.") != std::string::npos);
     {   // 0.55.0: About's Black Hole Lab sources: every paper with its public address, and the presets' numbers as presets.h has them
         const std::string a = kAboutHtml;
         bool links = true;
@@ -1154,12 +1160,12 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.101.0: + blackhole.equations, 20 and 75; 0.100.3: 19 and 74): 20 Hard scenes first, 75 in All", app::kBenchHardScenes == 20 && app::kBenchAllScenes == 75 && int(v.size()) == 75);
+    checkTrue("benchmark lists (on purpose, 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75; 0.100.3: 19 and 74): 21 Hard scenes first, 76 in All", app::kBenchHardScenes == 21 && app::kBenchAllScenes == 76 && int(v.size()) == 76);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
     // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[75] = {
+    static const char* const ids[76] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
         "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
         "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
@@ -1171,6 +1177,7 @@ static void testBenchSceneNumbers() {
         "orbit.porkchop",                                                        // 0.92.0
         "orbit.sun_surface",                                                     // 0.94.0 (blackhole.moving_gas went to All scenes by the 1.5 x rule)
         "blackhole.equations",                                                   // 0.101.0: Equations paper visual skin
+        "collider.orbit",                                                        // 0.104.0: the Collider Lab
         // 0.100.3: moved to All scenes by the owner's job of 1 Dec 2026 (ids and set-ups the same)
         "orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all",
         "orbit.jupiter_limb",
@@ -1194,7 +1201,7 @@ static void testBenchSceneNumbers() {
         unique = unique && seen.insert(v[i].id).second;
         const std::size_t dot = v[i].id.find('.');
         const std::string lab = dot == std::string::npos ? "" : v[i].id.substr(0, dot);
-        form = form && (lab == "orbit" || lab == "atom" || lab == "molecule" || lab == "blackhole" || lab == "ui") && dot + 1 < v[i].id.size();
+        form = form && (lab == "orbit" || lab == "atom" || lab == "molecule" || lab == "blackhole" || lab == "collider" || lab == "ui") && dot + 1 < v[i].id.size();
         for (char c : v[i].id) form = form && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.');
         checkTrue("benchmark id " + v[i].id + ": benchSceneIndex finds it", app::benchSceneIndex(v[i].id) == int(i));
     }

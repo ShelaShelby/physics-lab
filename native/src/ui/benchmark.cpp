@@ -796,6 +796,15 @@ void setupScene(AppState& app, BenchState& b, int idx) {
         case K::BlackHoleCloseSpin: blackholeBench(app, "blackhole.close_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.84.0
         case K::BlackHoleThickSpin: blackholeBench(app, "blackhole.thick_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.95.0
         case K::BlackHoleEquations: blackholeBench(app, "blackhole.equations"); break;   // 0.101.0
+        case K::ColliderOrbit: {                                                 // 0.104.0: tau pairs at 10 GeV, 3D, every layer, the top field
+            commonSetup(app);
+            app.lab = collider::kLabIndex;
+            app.visited[collider::kLabIndex] = true;
+            app.collider = collider::settingsDefaults();
+            app.collider.sqrtS = 10.0; app.collider.process = collider::Process::TauTau; app.collider.B = collider::kBMax; app.collider.seed = 1;
+            b.nextPress = 0;
+            break;
+        }
         case K::UiGuideScroll: {
             commonSetup(app);
             // the longest Learn guide (measured in 0.56.1 at 1280 x 800: the Orbit Lab's timeline, 7,157 px of scrolling; the next the Orbit Lab's "What am I looking
@@ -935,6 +944,15 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
                 blackhole::setDistance(s, d); blackhole::setFov(s, f);
                 blackhole::turn(s, 0.3 * dt, 0.15 * std::cos(1.3 * (m - half)) * dt);   // turning and tilting
             }
+            break;
+        }
+        case K::ColliderOrbit: {                                                 // 0.104.0: turning and tilting as a drag does, the field dragged, Collide every 0.4 s
+            collider::Settings& s = app.collider;
+            s.yaw = 1.15 + 0.5 * u;
+            s.pitch = 0.32 + 0.25 * std::sin(0.7 * u);
+            s.B = std::round((2.25 + 1.75 * std::sin(1.3 * u)) * 20) / 20;
+            if (u >= b.nextPress) { b.nextPress += 0.4; collider::collide(s, app.colliderState); }
+            collider::refresh(s, app.colliderState);
             break;
         }
         case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleEquations: {   // 0.72.0: turning slowly round the axis (0.15 rad a second), as a user looks round
@@ -1095,6 +1113,7 @@ std::string scenePath(AppState& app, BenchState& b, int idx, int runIdx) {
             if (v.skyState() == -1) return "the sky and disc: the processor's table, because " + v.skyWhy();
             return "the sky and disc: not decided yet";
         }
+        case K::ColliderOrbit: return "the detector and tracks: the graphics card (the 2D renderer's lines and triangles); each event's tracking on the processor when it changes";   // 0.104.0
         default: return "";
     }
 }
@@ -1119,6 +1138,12 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
         case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations:
             std::snprintf(z, sizeof z, "Black Hole Lab: distance %.1f GM/c\xC2\xB2, field of view %.0f\xC2\xB0, pitch %.3f rad (at the set-up)", app.blackhole.dist, app.blackhole.fovDeg, app.blackhole.pitch);
             return z;
+        case K::ColliderOrbit: {
+            const collider::ViewStats& v = app.colliderView.stats();
+            std::snprintf(z, sizeof z, "Collider Lab: %s at %.3g GeV, field %.2f T, %d tracks, %d lines, picture %.0f x %.0f points", collider::channelName(app.colliderState.event.channel),
+                          app.collider.sqrtS, app.collider.B, v.tracks, v.segments, app.canvasW, app.canvasH);
+            return z;
+        }
         case K::UiGuideScroll: return "Learn guide " + b.pickedGuide + " (lab:guide)";
         case K::UiResizeBlackHole: { std::string l; resizeBegin(l); return l; }   // 0.83.0: the window's size at the start kept here (sceneLine runs once, after the set-up)
         case K::OrbitSaturnRealFast:

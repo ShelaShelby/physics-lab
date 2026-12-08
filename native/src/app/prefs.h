@@ -46,6 +46,7 @@ struct Prefs {
     std::string molecule;                // 0.18: the Molecule Lab's settings text (molecule::saveSettings, versioned; written only when set)
     std::map<std::string, std::string> orbit, atom;   // each lab's settings, as text (checked when they are used)
     std::map<std::string, std::string> blackhole;     // 0.55.0: the Black Hole Lab's settings (blackhole/lab.h saveSettings; written only once the lab was opened)
+    std::map<std::string, std::string> collider;      // 0.104.0: the Collider Lab's settings (collider/lab.h saveSettings; written only once the lab was opened)
     std::string gpuSky;                  // 0.56.0: the same for the spinning hole drawn per pixel (app/gpu_guard.h gpuSkyGuard)
     std::string gpuSlice, gpuJump;       // 0.57.0: the same for the Atom Lab's Slice dots and jump groups on the card (gpuSliceGuard, gpuJumpGuard)
     std::string gpuMolCloud;             // 0.57.1: the same for the Molecule Lab's Density cloud on the card (gpuMolCloudGuard)
@@ -61,10 +62,10 @@ Prefs loadPrefs(const std::string& text);         // unknown or broken lines are
 bool writeSettingsFile(const std::string& path, const std::string& text);   // 0.19: true only when every byte reached the disk
 
 // the labs and their indexes (AppState::lab); a removed or unknown lab name gives the default lab, 0
-constexpr int kLabCount = 4;   // 0.19: Orbit 0, Atom 1, Molecule 2 (the Defense Lab, index 2 in 0.17 and 0.18, was removed); 0.55.0: Black Hole 3
+constexpr int kLabCount = 5;   // 0.19: Orbit 0, Atom 1, Molecule 2 (the Defense Lab, index 2 in 0.17 and 0.18, was removed); 0.55.0: Black Hole 3; 0.104.0: Collider 4
 const char* labName(int index);
 int labIndex(const std::string& name);
-const char* labKey(int index);  // 0.55.0: "orbit", "atom", "molecule", "blackhole": the prefix of the lab's names in the settings file and the panel states (the default lab's for a bad index)
+const char* labKey(int index);  // 0.55.0: "orbit", "atom", "molecule", "blackhole", "collider": the prefix of the lab's names in the settings file and the panel states (the default lab's for a bad index)
 
 bool validTheme(const std::string& id);
 bool validTextSize(const std::string& k);

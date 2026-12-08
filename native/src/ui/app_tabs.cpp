@@ -252,7 +252,7 @@ void paneWindow(AppState& app, float top) {
 // Every frame: the guide that goes back to its lab
 void appTabsFrame(AppState& app) {
     // a guide opened from the Learn tab in another lab: when it closes, that lab goes away again
-    if (app.learnBack >= 0 && (app.lab == 0 ? app.learn : app.lab == molecule::kLabIndex ? app.molLearn : app.lab == blackhole::kLabIndex ? app.bhLearn : app.atomLearn) == 0) { app.lab = app.learnBack; app.learnBack = -1; }   // (0.25: only this lab's guide: one left open in another lab kept you here)
+    if (app.learnBack >= 0 && (app.lab == 0 ? app.learn : app.lab == molecule::kLabIndex ? app.molLearn : app.lab == blackhole::kLabIndex ? app.bhLearn : app.lab == collider::kLabIndex ? 0 : app.atomLearn) == 0) { app.lab = app.learnBack; app.learnBack = -1; }   // (0.25: only this lab's guide: one left open in another lab kept you here)
 }
 
 }  // namespace ui

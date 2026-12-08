@@ -1,0 +1,11 @@
+# Extract for the Collider Lab (native 0.104.0): the lines of the original that src/collider/pdg.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-clebsch-gordan-coefs.txt.gz
+# sha256 of the original: f95f3aa3010a4e759ca15d02ecea1f0859b2d76ada4fb09684e30be5ead268d4
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 45, Clebsch-Gordan Coefficients, Spherical Harmonics and d Functions (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-clebsch-gordan-coefs.pdf
+# Date read: 2026-12-08
+# Place in the original: Table 45.1: Y_1^1 (the angular shape sin^2 theta of a J = 1, Jz = +-1 state going to two spin-0 particles)
+
+#--- begin Y11
+                                                                  Y11 = −        sin θ eiφ
+#--- end Y11

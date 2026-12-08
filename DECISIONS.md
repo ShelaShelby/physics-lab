@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 8 Dec 2026
+- A fifth lab, the Collider Lab: e+e- collisions with exact lowest-order physics from PDG 2025 data and a 3D/end-on GPU detector picture. Part 1 now; Discovery Mode, the burst histogram and the Data panel fit in part 2; the Learn guide, resolution and Cherenkov light in part 3 (job 0.104.0).
+
 ## 1 Dec 2026
 - Equations paper visual polish (Option A fountain-pen ink font): use an OFL fountain-pen handwriting font (Kalam Regular, with Inter Regular fallback styled with matching slant and ink weight only for math/Greek symbols not in Kalam); keep disc brightness free of moving-gas streak noise (`gf = 1`) in paper mode so letters stay solid deep black ink across the radial/Doppler gradient; un-mirror disc UVs so front-of-disc equations read left-to-right and right-side-up while orbiting prograde; and strictly separate equations by physical region (orbital/disc/light-path formulas on the gas disc only; horizon/spacetime/shadow formulas on the black shadow sphere only) (job 0.101.2).
 - Equations paper is redesigned as Option B: clean warm matte paper with grain and no equations in the sky; the gas disc (when on) an opaque black-ink engraving of concentric rings of real, verified equations with fine orbital lines in (ln r, phi), turning with the gas at Omega = 1/(r^(3/2) + a) at the light's emission time and pausing with the gas; ink contrast from the disc's tone-mapped brightness; white horizon equations in the shadow turning at Omega_H = a/(2 r+), with a subtle black rim; real font glyphs; an honest visual-skin note in the guide. Other skies stay pixel-identical (job 0.101.1). Supersedes the background writing and the charcoal-wash disc of the line below.

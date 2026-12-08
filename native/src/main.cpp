@@ -537,6 +537,24 @@ int main(int argc, char** argv) {
     if (const char* g = SDL_getenv("PL_BH_GAST")) app.bhGasT = std::atof(g);   // 0.72.0 (tests): the moving gas's far time at the start (GM/c^3)
     if (SDL_getenv("PL_BH_GLARENOW")) app.blackholeView.glareNow = true;   // 0.62.0 (checks): the eye's glare made at once in its frame, on both APIs
     if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) if (dm->refresh_rate > 0) app.blackholeView.refreshHz = dm->refresh_rate;   // 0.56.0
+    if (SDL_getenv("PL_COLLIDER")) {                    // 0.104.0: PL_COLLIDER=1 opens the Collider Lab; PL_CO_SET="sqrts=91.188;b=2;process=mumu;view=endon;seed=7;zoom=3" (automatic checks)
+        app.lab = collider::kLabIndex;
+        app.visited[collider::kLabIndex] = true;
+        if (const char* cs = SDL_getenv("PL_CO_SET")) {
+            std::map<std::string, std::string> m;
+            collider::saveSettings(app.collider, m);
+            const std::string list = cs;
+            for (std::size_t i = 0; i < list.size();) {
+                std::size_t e = list.find(';', i);
+                if (e == std::string::npos) e = list.size();
+                const std::string item = list.substr(i, e - i);
+                const std::size_t q = item.find('=');
+                if (q != std::string::npos) m[item.substr(0, q)] = item.substr(q + 1);
+                i = e + 1;
+            }
+            app.collider = collider::loadSettings(m);
+        }
+    }
     if (SDL_getenv("PL_BLACKHOLE")) {                   // 0.55.0: PL_BLACKHOLE=1 opens the Black Hole Lab; PL_BH_SET="preset=m87;dist=3;bend=off;sky=black;fov=120;mass=1e6;yaw=..;pitch=..;disc=on;feed=0.1;outer=30;exposure=auto" (automatic checks)
         app.lab = blackhole::kLabIndex;
         app.visited[blackhole::kLabIndex] = true;
@@ -679,14 +697,17 @@ int main(int argc, char** argv) {
                 if (!io.WantCaptureKeyboard && e.key.key == SDLK_SPACE) { ui::shellSpace(app, io.WantTextInput); }
                 if (!io.WantCaptureKeyboard && !io.WantTextInput && !ui::readingShown() && !app.pane && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) {   // 0.22: 1 2 3 open a lab; + and − zoom; R or Home resets the view
                     const SDL_Keycode k = e.key.key;
-                    if (k == SDLK_1 || k == SDLK_2 || k == SDLK_3 || k == SDLK_4 || k == SDLK_KP_1 || k == SDLK_KP_2 || k == SDLK_KP_3 || k == SDLK_KP_4) {   // (0.55.0: 4, the Black Hole Lab)
-                        const int lab = (k == SDLK_1 || k == SDLK_KP_1) ? 0 : (k == SDLK_2 || k == SDLK_KP_2) ? 1 : (k == SDLK_3 || k == SDLK_KP_3) ? molecule::kLabIndex : blackhole::kLabIndex;
+                    if (k == SDLK_1 || k == SDLK_2 || k == SDLK_3 || k == SDLK_4 || k == SDLK_5 || k == SDLK_KP_1 || k == SDLK_KP_2 || k == SDLK_KP_3 || k == SDLK_KP_4 || k == SDLK_KP_5) {   // (0.55.0: 4, the Black Hole Lab; 0.104.0: 5, the Collider Lab)
+                        const int lab = (k == SDLK_1 || k == SDLK_KP_1) ? 0 : (k == SDLK_2 || k == SDLK_KP_2) ? 1 : (k == SDLK_3 || k == SDLK_KP_3) ? molecule::kLabIndex : (k == SDLK_4 || k == SDLK_KP_4) ? blackhole::kLabIndex : collider::kLabIndex;
                         if (app.journey.active && lab != app.lab) ui::journeyStop(app);
                         ui::openLab(app, lab);
                     }
                     const int dz = (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) ? 1 : (k == SDLK_MINUS || k == SDLK_KP_MINUS) ? -1 : 0;
                     const bool reset = (k == SDLK_R || k == SDLK_HOME) && !(app.lab == 1 && app.atom.chartOn() && k == SDLK_HOME);
-                    if (app.lab == molecule::kLabIndex) {
+                    if (app.lab == collider::kLabIndex) {       // 0.104.0: + − zoom about the collision point (25 % a step); R / Home the first view
+                        if (dz) { app.collider.zoom *= std::pow(1.25, dz); collider::clampSettings(app.collider); }
+                        if (reset) { const collider::Settings d; app.collider.yaw = d.yaw; app.collider.pitch = d.pitch; app.collider.zoom = d.zoom; }
+                    } else if (app.lab == molecule::kLabIndex) {
                         if (dz) app.molecule.wheel(dz);           // one wheel notch (15 %)
                         if (reset) app.molecule.resetView();
                     } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: + closer, − farther (15 % of the distance a step, as a wheel notch); R / Home the first view
@@ -711,6 +732,10 @@ int main(int argc, char** argv) {
                 if (!app::labInputAllowed(app.benchRunning)) break;
                 if (app.lab == molecule::kLabIndex) {   // Molecule Lab: 15 % a notch (design)
                     if (!io.WantCaptureMouse && !ui::readingShown() && e.wheel.mouse_x < canvasWinW && e.wheel.mouse_y >= headerH) app.molecule.wheel(e.wheel.y);
+                    break;
+                }
+                if (app.lab == collider::kLabIndex) {   // 0.104.0: the wheel zooms about the collision point, 25 % a notch
+                    if (!io.WantCaptureMouse && !ui::readingShown() && e.wheel.mouse_x < canvasWinW && e.wheel.mouse_y >= headerH) { app.collider.zoom *= std::pow(1.25, static_cast<double>(e.wheel.y)); collider::clampSettings(app.collider); }
                     break;
                 }
                 if (app.lab == blackhole::kLabIndex) {  // 0.55.0: the wheel moves the camera closer (up) or farther (down), 15 % of the distance a notch (0.82.0: eased over 0.15 s, as the Orbit Lab's)
@@ -746,7 +771,10 @@ int main(int argc, char** argv) {
                     if (!dragging && std::hypot(e.motion.x - downX, e.motion.y - downY) > 4 * scale) { dragging = true; ui::shellNoteDrag(); }
                     // 3D: dragging turns the view, unless "Drag moves the view" is on, or with the right button or Shift held
                     const bool rotate = app.set.view3D && !app.view.panMode && !rightDrag && !(SDL_GetModState() & SDL_KMOD_SHIFT);
-                    if (dragging && app.lab == blackhole::kLabIndex)   // 0.82.0: drag circles the camera round the hole as the Orbit Lab's round a planet (any button: nothing to slide here)
+                    if (dragging && app.lab == collider::kLabIndex) {   // 0.104.0: drag turns the detector (3D view); end-on it stays along the beam
+                        if (!app.collider.endOn) { app.collider.yaw -= (e.motion.x - lastX) / scale * 0.008; app.collider.pitch += (e.motion.y - lastY) / scale * 0.008; collider::clampSettings(app.collider); }
+                    }
+                    else if (dragging && app.lab == blackhole::kLabIndex)   // 0.82.0: drag circles the camera round the hole as the Orbit Lab's round a planet (any button: nothing to slide here)
                         blackhole::dragTurn(app.blackhole, app.bhCam, (e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale);
                     else if (dragging && app.lab == molecule::kLabIndex) app.molecule.drag((e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale, rightDrag || (SDL_GetModState() & SDL_KMOD_SHIFT));   // 0.18: turn; Shift / right / middle: move
                     else if (dragging && app.lab == 1) app.atom.drag((e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale, rightDrag || (SDL_GetModState() & SDL_KMOD_SHIFT));
@@ -756,7 +784,14 @@ int main(int argc, char** argv) {
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 if (mouseDown && !dragging && app::labInputAllowed(app.benchRunning) && e.button.button == SDL_BUTTON_LEFT) {
-                    if (app.lab == blackhole::kLabIndex) {}       // 0.55.0: nothing to pick
+                    if (app.lab == collider::kLabIndex) {        // 0.104.0: a track or a deposit (within 8 points), else nothing
+                        const double px = e.button.x / scale, py = (e.button.y - headerH) / scale;
+                        const collider::Projection& P = app.colliderView.lastProjection();
+                        collider::State& cs = app.colliderState;
+                        const int d = collider::pickDeposit(cs.reco, P, px, py, 8), t = d >= 0 ? -1 : collider::pickTrack(cs.reco, P, px, py, 8);
+                        cs.selDeposit = d; cs.selTrack = t;
+                    }
+                    else if (app.lab == blackhole::kLabIndex) {}       // 0.55.0: nothing to pick
                     else if (app.lab == molecule::kLabIndex) app.molecule.click(e.button.x / scale, (e.button.y - headerH) / scale);
                     else if (app.lab == 1) {
                         const atom::MarksDrawn& md = atom::marksDrawn();   // 0.20: a click on the folded info text opens it (and folds it again)
@@ -822,6 +857,8 @@ int main(int argc, char** argv) {
         maxPhysicsDt = std::max(maxPhysicsDt, dt);
         sectMark(5);                                    // (PL_SECTSTAT: the frame's parts from here)
         if (app.pane) {                                 // the Learn tab is open: the lab waits
+        } else if (app.lab == collider::kLabIndex) {    // 0.104.0: the event follows the settings (a changed field re-curves it); nothing moves by itself
+            collider::refresh(app.collider, app.colliderState);
         } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: the camera hovers; 0.72.0: the moving gas's clock runs (blackhole/lab.h gasTick)
             static const char* gasEnv = SDL_getenv("PL_BH_GAS");       // (checks that need a still picture: PL_BH_GAS=off keeps the gas still)
             if (gasEnv) app.blackhole.gasMoving = std::string(gasEnv) != "off";
@@ -915,6 +952,11 @@ int main(int argc, char** argv) {
         else if (app.lab == molecule::kLabIndex) {
             app.moleculeView.draw(renderer, text, scale, app.molecule, app.canvasW, app.canvasH, ui::look().c);
             text->PopClipRect();
+        } else if (app.lab == collider::kLabIndex) {    // 0.104.0: the collision point in the middle of the free part of the picture
+            const double cx = app.coFreeW > 0 ? app.coFreeX + app.coFreeW / 2 : app.canvasW / 2, cy = app.coFreeH > 0 ? app.coFreeY + app.coFreeH / 2 : app.canvasH / 2;
+            collider::refresh(app.collider, app.colliderState);
+            app.colliderView.draw(renderer, app.collider, app.colliderState, app.canvasW, app.canvasH, cx, cy, ui::look().c);
+            text->PopClipRect();
         } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: the hole in the middle of the free part of the picture
             const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;
             static const char* bhMove = SDL_getenv("PL_BH_MOVE");
@@ -980,6 +1022,7 @@ int main(int argc, char** argv) {
         if (app.lab == 1) ui::atomLearnWindow(app);
         else if (app.lab == molecule::kLabIndex) ui::moleculeLearnWindow(app);
         else if (app.lab == blackhole::kLabIndex) ui::blackholeLearnWindow(app);
+        else if (app.lab == collider::kLabIndex) {}     // 0.104.0: no guide yet (part 3)
         else ui::learnWindow(app);
         ui::settingsWindow(app);
         ui::benchmarkWindow(app);                       // the benchmark: what it will do, the progress, the result
