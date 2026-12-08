@@ -16,6 +16,7 @@
 #include "molecule/density.h"
 #include "molecule/molecule.h"
 #include "molecule/vibration.h"
+#include "render/shaders.h"
 
 using namespace molecule;
 
@@ -238,7 +239,38 @@ static void testBlendVibNaN0981() {
     check(n > 0 && lost == 0, "the app's vibrating potentials at s = 0: every still value comes back (" + std::to_string(lost) + " lost of " + std::to_string(n) + ")");
 }
 
+// 0.106.2, WRITTEN BEFORE the code: trilinear sampling of a grid with a NaN corner (a potential value not computed) leaves that corner out and
+// renormalises the other weights: sum w_c v_c / sum w_c over the known corners. NaN only when every corner is. 0.106.1 gave NaN for the whole cell.
+static void testSampleNaN01062() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    dens::Grid g;
+    g.ox = g.oy = g.oz = 0; g.h = 1; g.nx = g.ny = g.nz = 2;
+    g.v = {0.10f, -0.20f, 0.30f, -0.40f, 0.50f, 0.60f, 0.70f, nan};
+    const double x = 0.3, y = 0.6, z = 0.8;
+    double s = 0, w = 0;
+    for (int c = 0; c < 7; c++) {
+        const int a = c & 1, b = (c >> 1) & 1, e = c >> 2;
+        const double wc = (a ? x : 1 - x) * (b ? y : 1 - y) * (e ? z : 1 - z);
+        s += wc * static_cast<double>(g.v[static_cast<std::size_t>(c)]); w += wc;
+    }
+    const double got = g.sample(x, y, z);
+    dens::Grid all = g;
+    for (float& v : all.v) v = nan;
+    g.v[7] = 0.25f;
+    double full = 0;
+    for (int c = 0; c < 8; c++) {
+        const int a = c & 1, b = (c >> 1) & 1, e = c >> 2;
+        full += (a ? x : 1 - x) * (b ? y : 1 - y) * (e ? z : 1 - z) * static_cast<double>(g.v[static_cast<std::size_t>(c)]);
+    }
+    check(std::fabs(got - s / w) < 1e-12 && std::isnan(all.sample(x, y, z)) && g.sample(x, y, z) == full,
+          "0.106.2 a grid cell with one NaN corner: the other seven renormalised (" + f(got) + " / " + f(s / w) + "); all NaN gives NaN; none NaN is the plain trilinear sum");
+    const std::string cs = render::kSurfaceMakeCS;
+    check(cs.find("if (isnan(v)) { gap = v; continue; }") != std::string::npos && cs.find("return wv > 0.0 ? s / wv : gap;") != std::string::npos,
+          "0.106.2 the surface shader's samplePot leaves a NaN corner out as dens::Grid::sample");
+}
+
 int main() {
+    testSampleNaN01062();
     testVibDensity();
     testPlainWaste0571();
     testBlendVibNaN0981();

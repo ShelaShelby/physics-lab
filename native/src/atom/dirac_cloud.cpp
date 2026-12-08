@@ -270,7 +270,13 @@ double lineStrength(int l, int j2, int lp, int jp2) {
 
 std::string diracStateText(int n, int l, int j2) {
     static const char* const sub[] = {"₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"};
-    return std::to_string(n) + "spdfghi"[l] + sub[j2 % 10] + "/₂";
+    // 0.106.2: every digit of 2j as a subscript (2j = 11 for h11/2; until 0.106.1 only its last digit: "h₁/₂"), and the letters past i (k, l, m, ...: the
+    // spectroscopic sequence skips j); a negative 2j or l has no label
+    static const char kL[] = "spdfghiklmnoqrtuv";
+    if (l < 0 || l >= static_cast<int>(sizeof kL) - 1 || j2 < 0) return "?";
+    std::string d;
+    for (const char c : std::to_string(j2)) d += sub[c - '0'];
+    return std::to_string(n) + kL[l] + d + "/₂";
 }
 
 }  // namespace atom

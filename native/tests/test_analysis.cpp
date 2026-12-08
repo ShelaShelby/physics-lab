@@ -961,12 +961,15 @@ static void test01013() {
         std::size_t row = 0; bool all = true, anyDeg = false;
         for (int i = 0; i < int(ms.size()); i++) {
             if (vib::degenerateFirst(id, i) != i) continue;
-            const double d = vib::degeneracy(id, i), want = d * ms[std::size_t(i)].irKmMol;
+            // 0.106.2: the reference is the sum of the set's components (a band's intensity is the sum over its states); until 0.106.1 d x the first one's
+            const double d = vib::degeneracy(id, i);
+            double want = 0;
+            for (int k = i; k < i + static_cast<int>(d); k++) want += ms[std::size_t(k)].irKmMol;
             all = all && row < t.cols[6].v.size() && t.cols[2].v[row] == d && std::fabs(t.cols[6].v[row] - want) <= 1e-12 * std::fabs(want) + 1e-300;
             if (d > 1 && ms[std::size_t(i)].irKmMol > 0) anyDeg = true;
             row++;
         }
-        check(std::string("0.101.3 modes ") + id + ": calculated IR = degeneracy x one component", all && row == t.cols[6].v.size());
+        check(std::string("0.101.3 modes ") + id + ": calculated IR = the sum of the set's components (0.106.2)", all && row == t.cols[6].v.size());
         check(std::string("0.101.3 modes ") + id + ": has an IR-active degenerate set to test", anyDeg);
     }
     // (3) The confidence band of a power law with the exponent held at an integer (zero covariance row and column): sigma_A |x|^n exactly, also at x = 0 and x < 0,
@@ -1051,7 +1054,70 @@ static void testColliderTables() {
     }
 }
 
+// 0.106.2, WRITTEN BEFORE the code. (1) modesOf: a degenerate set's calculated IR is the sum of its own components' intensities (a band's intensity is
+// the sum over its states), not the first one's times the count. (2) quantumDefects: delta's uncertainty is n* u_E / (2 (I - E)) from the level's own
+// u_E (d delta / d E from delta = n - sqrt(R_M / (I - E))). The limit's u_I is common to every row, so it goes in its own column (the same n* / (2 (I - E))
+// factor times u_I). (3) A negative x uncertainty is an error also when y has uncertainties. (4) A fit whose last small step falls on turn maxIter - 1
+// is done: run with maxIter = the iterations a free run needed, it gives the same answer (0.106.1 said it did not settle).
+static void testAnalysis01062() {
+    using namespace analysis;
+    LabContext c;
+    Table t;
+    c.lab = 2;
+    int sets = 0, differ = 0;
+    double worst = 0;
+    for (const char* id : {"CH4", "CO2", "C2H2", "HCN", "C6H6", "C2H4", "NH3"}) {
+        c.molecule = id;
+        if (!makeTable("modes", c, t)) continue;
+        const auto& ms = molecule::vib::modes(id);
+        std::size_t row = 0;
+        for (int i = 0; i < static_cast<int>(ms.size()); i++) {
+            if (molecule::vib::degenerateFirst(id, i) != i) continue;
+            const int g = molecule::vib::degeneracy(id, i);
+            double sum = 0;
+            for (int k = i; k < i + g; k++) sum += ms[std::size_t(k)].irKmMol;
+            if (g > 1) { sets++; if (std::fabs(ms[std::size_t(i)].irKmMol * g - sum) > 1e-9 * std::max(sum, 1e-300)) differ++; }
+            if (row < t.rows()) worst = std::max(worst, std::fabs(t.cols[6].v[row] - sum) / std::max(std::fabs(sum), 1e-300));
+            row++;
+        }
+        check(std::string("0.106.2 modes of ") + id + ": one row per set", row == t.rows());
+    }
+    check("0.106.2 modes: a degenerate set's calculated IR is the sum of its components (" + std::to_string(sets) + " sets, " + std::to_string(differ) + " where it is not first x count), worst " + std::to_string(worst),
+          sets >= 5 && differ >= 1 && worst < 1e-12);
+    c.lab = 1; c.Z = 11; c.N = 12;
+    if (makeTable("defects", c, t) && t.cols.size() >= 9) {
+        const Column &E = t.cols[3], &W = t.cols[4], &ns = t.cols[5], &d = t.cols[6], &dI = t.cols[8];
+        double worstE = 0, uI0 = -1, spread = 0;
+        for (std::size_t r = 0; r < t.rows(); r++) {
+            const double k = ns.v[r] / (2 * W.v[r]);
+            if (std::isfinite(E.sigma[r])) worstE = std::max(worstE, std::fabs(d.sigma[r] / (k * E.sigma[r]) - 1));
+            const double uI = dI.v[r] / k;
+            if (uI0 < 0) uI0 = uI;
+            spread = std::max(spread, std::fabs(uI / uI0 - 1));
+        }
+        check("0.106.2 Na quantum defects: sigma(delta) = n* u_E / (2 (I - E)) from the level alone (worst " + std::to_string(worstE) + "), the limit's u_I " + std::to_string(uI0) + " cm^-1 in its own column",
+              t.rows() >= 8 && worstE < 1e-12 && uI0 > 0 && spread < 1e-12);
+    } else check("0.106.2 Na quantum defects: the u_I column is there", false);
+    {
+        const std::vector<double> x = {0, 1, 2, 3, 4}, y = {1.1, 2.9, 5.2, 6.8, 9.1}, sy(5, 0.1), sx = {0.05, 0.05, -0.05, 0.05, 0.05};
+        const FitResult a = fitCurve([](const double* p, double xx) { return p[0] + p[1] * xx; }, {0, 1}, x, y, sy, sx);
+        const FitResult b = fitLinear([](double xx, double* row) { row[0] = 1; row[1] = xx; }, 2, x, y, sy, sx);
+        check("0.106.2 fit: a negative x uncertainty is refused with y uncertainties given (curve: " + a.error + "; line: " + b.error + ")",
+              !a.ok && !b.ok && a.error.find("negative") != std::string::npos && b.error.find("negative") != std::string::npos);
+    }
+    {
+        std::vector<double> x, y;
+        for (int i = 0; i < 20; i++) { x.push_back(0.25 * i); y.push_back(3 * std::exp(-0.7 * 0.25 * i) + 0.01 * std::sin(1.3 * i)); }
+        const CurveFn f = [](const double* p, double xx) { return p[0] * std::exp(-p[1] * xx); };
+        const FitResult free = fitCurve(f, {1, 0.2}, x, y);
+        const FitResult cap = free.ok ? fitCurve(f, {1, 0.2}, x, y, {}, {}, free.iterations) : FitResult{};
+        check("0.106.2 fit: the last small step on turn maxIter - 1 (" + std::to_string(free.iterations) + ") ends the fit (" + cap.error + ")",
+              free.ok && cap.ok && cap.p.size() == 2 && cap.p[0] == free.p[0] && cap.p[1] == free.p[1]);
+    }
+}
+
 int main() {
+    testAnalysis01062();
     testStrd();
     testLines();
     testModels();

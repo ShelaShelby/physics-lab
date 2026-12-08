@@ -759,6 +759,30 @@ static void testStopGeometry() {
           "K0S at 45 degrees: decays at 2.2 m, stopped at 2.3 m (barrel 2.263 m)");
 }
 
+// 0.106.2: a muon that decays beyond the ECAL: its electron is not stopped in the ECAL at its birth point. B = 0 (straight lines), the muon across the beam
+// (p = 5 GeV/c along x), its decay point put at a chosen radius by its proper flight (decay length = (p / m) c tau). In the gap before the HCAL (1.58 m): the
+// electron flies on to the HCAL (r = 1.60 m) and stops there; in the HCAL's material (2.2 m): stopped there; in the muon chambers (4.0 m): it leaves the
+// detector. In the ECAL's material (1.40 m) it still showers there. detector.h: kEcalIn r 1.25, kEcalOut 1.55, kHcalIn 1.60, kHcalOut 2.90.
+static void testDaughterOutsideEcal0106() {
+    for (const double rd : {1.40, 1.58, 2.2, 4.0}) {
+        Event e = single(kMuon, {5, 0, 0}, 21);
+        if (e.parts.empty() || e.parts[0].nKids == 0) { check(false, "0.106.2: the muon has its decay"); return; }
+        e.parts[0].properLength = rd * mass(kMuon) / e.parts[0].p.p();
+        const Reco r = reconstruct(e, 0.0);
+        int ie = -1;
+        for (int i = 0; i < static_cast<int>(r.tracks.size()); i++) if (std::abs(r.tracks[static_cast<std::size_t>(i)].id) == kElectron) ie = i;
+        if (ie < 0 || r.tracks[0].end_ != End::Decay) { check(false, "0.106.2: the muon decays at " + f(rd) + " m into an electron"); continue; }
+        const Track& t = r.tracks[static_cast<std::size_t>(ie)];
+        const double r0 = std::hypot(t.start.x, t.start.y), r1 = std::hypot(t.end.x, t.end.y);
+        int dep = 0;
+        for (const Deposit& d : r.deposits) if (d.track == ie) dep += d.layer == Layer::Hcal ? 2 : d.layer == Layer::Ecal ? 1 : 4;
+        if (rd < 1.55) check(t.end_ == End::Ecal && dep == 1 && near(r1, r0, 1e-12), "0.106.2: an electron born in the ECAL's material (" + f(r0) + " m) showers there (" + endName(t.end_) + ")");
+        else if (rd < 1.60) check(t.end_ == End::Hcal && dep == 2 && (near(r1, 1.60, 1e-9) || std::fabs(t.end.z) >= 3.40 - 1e-9), "0.106.2: an electron born in the gap (" + f(r0) + " m) stops at the HCAL (ends at " + f(r1) + " m, " + endName(t.end_) + ")");
+        else if (rd < 2.90) check(t.end_ == End::Hcal && dep == 2 && near(r1, r0, 1e-12), "0.106.2: an electron born in the HCAL's material (" + f(r0) + " m) stops there (" + endName(t.end_) + ")");
+        else check(t.end_ == End::Exit && dep == 0 && (near(r1, 5.50, 1e-9) || std::fabs(t.end.z) >= 7.0 - 1e-9), "0.106.2: an electron born in the muon chambers (" + f(r0) + " m) leaves the detector (ends at " + f(r1) + " m, " + endName(t.end_) + ")");
+    }
+}
+
 int main() {
     testQuotes();
     testCodata();
@@ -775,6 +799,7 @@ int main() {
     testCherenkov();
     testIsr();
     testStopGeometry();
+    testDaughterOutsideEcal0106();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

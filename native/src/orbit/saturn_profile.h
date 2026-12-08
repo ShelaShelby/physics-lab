@@ -37,6 +37,11 @@ void saturnAlbedoRegions(int bounds[4], double albedo[5]);
 // bin's mean transmission along the Sun's slanted path: tau_eff = -mu0 ln(mean exp(-tau / mu0)). Out: inner, outer (planet radii), tau_eff, 3 floats a bin.
 int saturnShadowBands(double mu0, double eqKm, int n, float* out);
 // 0.102.0: high-resolution Cassini UVIS optical depth profile for Saturn's ring shadow on the globe (n uniform bins from C inner edge to A outer edge).
+// Each bin holds the mean tau of its measurements, independent of the Sun's height mu0, so the card's exp(-tau / mu0) is the transmission of that mean,
+// not the mean transmission (exp is convex: the shadow is too dark where tau varies inside a bin). 0.106.2, measured with 1024 bins (61 km): at
+// mu0 = 0.45 at most 0.44 in transmission (one bin, the ringlet at 77,873 km), 0.004 on average over the bins; at mu0 = 0.05 at most 0.71 (the
+// Cassini Division's inner edge, 117,731 km), 0.008 on average. The exact form, -mu0 ln(mean exp(-tau / mu0)) as saturnShadowBands, depends on mu0 and
+// would need the table made again whenever the Sun's height changes (ROADMAP).
 void saturnShadowProfile(double eqKm, int n, float* out, float& rLo, float& invStep);
 
 }  // namespace orbit::rings

@@ -296,8 +296,8 @@ Table quantumDefects(int Z) {
               "δ = δ₀ + δ₂ / n*². R_M = " + fmt("%.4f", RM) + " cm⁻¹ for this ion core; I = " + limitText(L, uL) + " cm⁻¹ (NIST ASD).";
     t.sources = {kAsd, kCodata};
     Column n = num("n", "", "NIST ASD configuration"), l = num("l", "", "NIST ASD term"), J = num("J", "", "NIST ASD"), E = num("E", "cm^-1", "NIST ASD level, with its uncertainty"),
-           W = num("I − E", "cm^-1", "computed: the binding energy"), ns = num("n*", "", "computed: √(R_M / (I − E))"), d = num("δ", "", "computed: n − n*, with its uncertainty from E and I"),
-           x = num("1/n*²", "", "computed");
+           W = num("I − E", "cm^-1", "computed: the binding energy"), ns = num("n*", "", "computed: √(R_M / (I − E))"), d = num("δ", "", "computed: n − n*, with its uncertainty from E alone"),
+           x = num("1/n*²", "", "computed"), dI = num("δ shift from I", "", "computed: n* u_I / (2 (I − E)), the change of δ if I moved by its uncertainty u_I: the same sign for every row");
     addSigma(E); addSigma(d);
     for (const atom::AlkLevel& lv : atom::alkaliLevels(Z)) {
         const double w = L - lv.cm;
@@ -306,18 +306,21 @@ Table quantumDefects(int Z) {
         n.v.push_back(lv.n); l.v.push_back(lv.l); J.v.push_back(lv.j2 / 2.0);
         E.v.push_back(lv.cm); E.sigma.push_back(lv.unc > 0 ? lv.unc : kNaN);
         W.v.push_back(w); ns.v.push_back(nst); d.v.push_back(lv.n - nst);
-        const double u = std::sqrt((lv.unc > 0 ? lv.unc * lv.unc : 0) + uL * uL);
-        d.sigma.push_back(u > 0 ? nst / (2 * w) * u : kNaN);
+        // 0.106.2: delta's own uncertainty from the level's alone. The limit's u_I is shared by every row (all move together if I moves), so a fit that
+        // took it as each row's independent scatter counted it again and again; it is in its own column. Until 0.106.1 sqrt(u_E^2 + u_I^2) per row.
+        d.sigma.push_back(lv.unc > 0 ? nst / (2 * w) * lv.unc : kNaN);
+        dI.v.push_back(uL > 0 ? nst / (2 * w) * uL : kNaN);
         x.v.push_back(1 / (nst * nst));
     }
-    t.cols = {n, l, J, E, W, ns, d, x};
+    t.cols = {n, l, J, E, W, ns, d, x, dI};
     t.group = 1;
     Preset p;
     p.label = "The s series: δ against 1/n*² (Rydberg-Ritz)";
     p.x = 7; p.y = 6; p.group = "0"; p.model = Model::Line;
     p.expect = "A straight line: the intercept is δ₀, the s electron's defect at the series limit, the slope δ₂. The defects fall fast with l: f and higher are almost hydrogen (δ ≈ 0). "
                "Weighted by NIST's tiny level uncertainties, χ²/dof is huge and Q = 0: two Ritz terms do not describe the lowest levels to NIST's precision (higher terms matter at n = 3 to 5). "
-               "With 3 levels there is 1 degree of freedom, so δ₀ and δ₂ here are the low-n values, not the series-limit ones of long Rydberg series.";
+               "With 3 levels there is 1 degree of freedom, so δ₀ and δ₂ here are the low-n values, not the series-limit ones of long Rydberg series. "
+               "The weights use each level's own uncertainty; the limit's uncertainty u_I is shared by all rows (the last column: every δ moves together if I moves), so it is not in them.";
     t.presets.push_back(p);
     Preset q;
     q.label = "δ against l (every level)";
@@ -454,7 +457,12 @@ Table modesOf(const std::string& id) {
         deg.v.push_back(vib::degeneracy(id, i));
         fund.v.push_back(me ? me->fund : kNaN); harm.v.push_back(me ? me->harm : kNaN);
         calc.v.push_back(ms[std::size_t(i)].nuCalc > 0 ? ms[std::size_t(i)].nuCalc : kNaN);
-        irc.v.push_back(ms[std::size_t(i)].irKmMol * vib::degeneracy(id, i));   // 0.101.3: the whole band, as the measured IR beside it (CCCBDB lists a degenerate set's total); one component's value times the set's size
+        {   // 0.101.3: the whole band, as the measured IR beside it (CCCBDB lists a degenerate set's total). 0.106.2: the sum of the set's own components (until
+            // 0.106.1 the first component's value times the set's size)
+            double band = 0;
+            for (int c = i; c < static_cast<int>(ms.size()) && c < i + vib::degeneracy(id, i); c++) band += ms[std::size_t(c)].irKmMol;
+            irc.v.push_back(band);
+        }
         irm.v.push_back(me ? me->ir : kNaN); irm.sigma.push_back(me && me->irUnc > 0 ? me->irUnc : kNaN);
     }
     t.cols = {k, sym, deg, fund, harm, calc, irc, irm};

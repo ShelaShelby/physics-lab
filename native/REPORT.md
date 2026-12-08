@@ -1,24 +1,23 @@
-# Report: native 0.106.1
+# Report: native 0.106.2
 
 ## What changed
-- Collider: `kColliderCS` bursts now decay tau and K± through the full pdg.cpp mode tables, as the CPU does. Three-body decays use a flat Dalitz plot, and muon and lepton modes use massive V-A by accept-reject. Decays in flight are checked against the barrel and the end caps, and KS→π0π0 is included. Angles come from the massive Born cos θ law. Every variable is initialised and there is no implicit int/float conversion.
-- Collider text: ISR says 75 % of one beam's energy (37.5 % of √s, √s′ ≥ √s/2). The resolution switch is hidden in Energy Scan. The σ y-label has its own row. The RICH caption is above the box, the box is 200 px, and the ring labels are clamped inside it.
-- Atom: the `deuteronFold` R = 0 node now has its `kStep` (the centre was 40x too high). The deformed charge density and dots carry Q0 = Z·shapeMomentRatio(β)·pointProtonMs: the ratio is scaled by pointProtonMs/⟨r²⟩_charge.
-- Black Hole: manual exposure keeps L_white at the automatic value (tone.cpp and the 4 shader copies of `cardExposure`). The spin-0 thick-disc surface hit must lie on the slab (CPU `discRayTable`, GPU `lensSurf`). The chip subtitle is shorter.
-- Orbit: `kPlanetFS` clamps ce and mu to 0 (no seam at the terminator). Star labels that would cover a planet are hidden. Molecule: `rotLines` uses the chosen isotope's rotor. The key hint reads "1 2 3 4 5 switch lab" in every lab.
+- Black Hole edgeon (0.106.1 full-test failure): the camera sat inside the thick slab, and the secant in `rootPiece` (CPU) and `sfPiece` (GPU) extrapolated past the far end. The step is now clamped to the bracket.
+- Black Hole: kKerrSkyTracePart takes Ψ₀ from atanS. The Kerr sub 1 I± average across r = r₋ (q2 = 0) on the CPU and GPU, and a finite r now gives I± (it gave 0). Rayleigh–Jeans scaling above the colour table's top is used on the CPU and at 3 shader sites. hotVsSun = visibleVsSun(f·T)/f⁴. The pole shadow scan uses a golden-section search on the top and bisection on the ends.
+- Collider: a daughter born in the ECAL or HCAL stops there. Undecayed particles say how far they flew and why they stopped.
+- Atom: partDensity uses lq. Dirac labels work for 2j ≥ 10 and l ≥ h. Molecule: DCl turns about its own centre of mass. The single swing uses the shown wavenumber's size.
+- Analysis: modesOf sums each degenerate set's components. The quantumDefects σ uses u_E only, and u_I has its own column. fitCurve and fitLinear refuse a negative σx. A small last step counts as convergence. Trilinear sampling skips NaN corners (CPU Grid::sample and samplePot). Orbit: the sunspot switch is at midnightFrom − 0.25, and the shader's sunCoveredLimb has the a, b ≤ 0 guard.
 
 ## Tests run
-- Tests first. On the old build: atom (deuteron 3.339 vs 0.0835, Q0 Ne-20 61.62 vs 57.36), analysis (8 failed), orbit, blackhole b01061 (18 surface hits off the slab, L_white) and vk gpuCollider all failed.
-- Now: analysis 785/0, atom 12518/0, orbit 3558/0, blackhole 1316/0, collider 3575/0, app 202674/0 (checks/failed).
-- `PL_VK_PART=gpuCollider vk_compare_tests`: 75 checks, 0 failed, 0 Vulkan validation errors. Tau Z0 χ² 45/51, tau 10 GeV 34/49, angles within 5√2 SE.
-- UI by hand: check_blackhole sky 27/0, skyfull 36/0, precisioncard 23/0. `check.sh job`: quick 19/19 passed, ui_smoke 1/1 passed.
-- Hardware: pc_tests.ps1 on the owner's PC is needed for `kColliderCS` and the tone change on the Radeon.
+- New tests in test_blackhole (b01062), test_collider, test_atom01062.inc, test_molecule, test_analysis, test_density, test_orbit. On 0.106.1 with the new tests copied in, all failed: blackhole b01062 6/12 failed (36,646 hits behind the camera), analysis 8, atom 4, collider 3, density 2, orbit 2. molecule did not compile (rot::turned, vib::shownScale). The exception is the orbitAngMom sign pin, which already passed.
+- Now: blackhole 1328 checks/0 failed (full run), analysis 796/0, atom 12527/0, collider 3579/0, molecule 686/0, density 388/0, orbit 3560/0.
+- `check_blackhole.py edgeon` by hand: 33 checks, 0 failed (0.106.1 full run: 2,246 of 1,024,000 pixels differed).
+- `check.sh job`: quick 19/19 passed, ui_smoke 1/1 passed.
 
 ## Not done
-- No new benchmark scene. Nothing new is drawn. The RICH diagram is already drawn in `collider.orbit`.
-- The RICH box and the BH chip at 1280x800 were checked by layout arithmetic, not by a screenshot.
+- Item 8 (orbitAngMom, a < 0): this is not a bug. The signed-a Page–Thorne convention gives L > 0 for gas moving in +φ. A test now pins L = u_φ.
+- Saturn profile: needs a μ0-dependent table remade for each Sun height. This is an architectural change. The size of the error is measured in saturn_profile.h and listed in ROADMAP.
+- hfs l > 0 keeps the documented formula (no a_e, no Dirac p/d factors). It is now tested against that formula and listed in ROADMAP. Only 1s is shown.
+- Hardware: pc_tests.ps1 on the owner's PC is needed for the shader changes (sfPiece, RJ, samplePot).
 
 ## References changed on purpose
-- vk_compare gpuCollider ideal burst: 61 bins (√s was on a bin edge with 60). Up to 3 of 2000 events may fall below √s, because a muon can decay in flight. The app's burst also uses 61 bins, and its start-up check allows the same 3 events.
-- test_atom0541.inc: the deformed ⟨3z²−r²⟩/⟨r²⟩ and the U-238 across-axis ratio now expect shapeMomentRatio·pointProtonMs/rms², not shapeMomentRatio.
-- shading.h `mcewenLunar`: cosE = 0 gives the limit value, not 0.
+- test_analysis 0.101.3 "modes": the calculated IR of a degenerate set is now the sum of its components, not degeneracy × the first one. A band's intensity is the sum over its states.

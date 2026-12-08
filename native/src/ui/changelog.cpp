@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.106.2", "Small corrections in every lab",
+     "Black Hole Lab: seen edge-on from inside a thick disc, the processor's check picture and the graphics card's now agree (a surface point could "
+     "land behind the camera). The colours of gas hotter than a billion kelvin keep growing in brightness as a real black body does. The readout's "
+     "visible brightness of the hottest ring uses the same colour correction as the picture, and the shadow's size seen near the pole is exact. "
+     "Collider Lab: a particle born inside the calorimeters stops there, and a particle that did not decay says how far it flew. Atom Lab: Dirac "
+     "labels from h orbitals up are right, and the alkali clouds' small part uses the right orbital. Molecule Lab: DCl turns about its own centre of "
+     "mass, a single vibration's size matches its measured wavenumber, and the potential colours have no gaps where a value is missing. Data tables: a degenerate vibration's calculated infrared band is the sum "
+     "of its parts, and the quantum defects' error bars no longer count the series limit's uncertainty in every row (it has its own column). Fits "
+     "refuse a negative x uncertainty and finish when the last step settles. Orbit Lab: the sunspot record changes at the right hour on 1 January 1992."},
     {"0.106.1", "Fixes across all five labs",
      "Collider Lab: Discovery Mode's bursts on the graphics card now decay tau leptons and kaons the way the processor does (every decay mode with its "
      "measured share, three-body decays spread as they really are, and particles that fly out of the detector before decaying), and the angles of the "

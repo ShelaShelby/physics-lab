@@ -286,7 +286,10 @@ void graspSample(const GraspLevel& g, orbit::Mulberry32& rng, double& x, double&
 }
 double partDensity(const hf::Part& p, int l, double r) {
     if (p.tabP.empty()) return 0;
-    const double P = hf::tabValue(p.tabP, p.tabR0, p.tabH, l, r), Q = hf::tabValue(p.tabQ, p.tabR0, p.tabH, l, r);
+    // 0.106.2: below the grid Q(r) goes as r^(l' + 1), l' the small component's l (l - 1 for kappa = +l, l + 1 for kappa = -(l + 1)), as hf.cpp evalPart.
+    // Until 0.106.1 it was extrapolated with the large component's l.
+    const int lq = (l > 0 && p.j2 == 2 * l - 1) ? l - 1 : l + 1;
+    const double P = hf::tabValue(p.tabP, p.tabR0, p.tabH, l, r), Q = hf::tabValue(p.tabQ, p.tabR0, p.tabH, lq, r);
     return P * P + Q * Q;
 }
 

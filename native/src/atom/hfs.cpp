@@ -26,6 +26,9 @@ double aConstEV(int Z, int N, int n, int l, int twoJ) {
     const double j = twoJ / 2.0, gI = nu->mu / (nu->twoI / 2.0);
     const double mr = 1 / (1 + 1 / nuclearMassMe(Z, N));                    // m_r / m_e
     double a = std::pow(kAlpha, 4) * kMecEV * gI / kMpOverMe * Z * Z * Z / (double(n) * n * n * j * (j + 1) * (2 * l + 1)) * mr * mr * mr;
+    // s levels only: the anomaly a_e and Breit's factor. For l > 0 both are left out on purpose (hfs.h): there A has an orbital part a_e does not touch
+    // and the Dirac p and d factors are not in, so a share of them would not be a consistent correction. The app shows only 1s (zeeman.cpp).
+    // 0.106.2: tests/test_atom01062.inc checks the l > 0 values against hfs.h's formula as written.
     if (l == 0) a *= (1 + kAe) * relativisticFactorS(Z, n);
     return a;
 }

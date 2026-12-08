@@ -79,6 +79,22 @@ void spinWeights(int twoI, bool sigmaMinus, int& gEven, int& gOdd) {
 }
 
 bool hasRotation(const Molecule& m) { return m.linear; }
+Molecule turned(const Molecule& m, int iso, double angle) {
+    // 0.106.2: the centre of mass of the isotopologue shown (HCl's iso: kNatural is H35Cl as rotor()); the atoms are placed with the main
+    // isotopologue's at the origin, so DCl's lies off it. Until 0.106.1 every isotope turned about the origin.
+    const bool hcl = m.id == "HCl";
+    const int i = iso == kNatural ? kH35Cl : iso;
+    double M = 0, px = 0, py = 0;
+    for (const Atom& a : m.atoms) {
+        const double w = hcl && element(a.el).Z == 1 ? massU(1, i == kD35Cl || i == kD37Cl ? 2 : 1) : hcl && element(a.el).Z == 17 ? massU(17, i == kH37Cl || i == kD37Cl ? 37 : 35) : element(a.el).massU;
+        M += w; px += w * a.x; py += w * a.y;
+    }
+    if (M > 0) { px /= M; py /= M; }
+    Molecule out = m;
+    const double c = std::cos(angle), s = std::sin(angle);
+    for (Atom& a : out.atoms) { const double x = a.x - px, y = a.y - py; a.x = px + c * x - s * y; a.y = py + s * x + c * y; }
+    return out;
+}
 
 Rotor rotor(const std::string& id, int iso) {
     Rotor r;

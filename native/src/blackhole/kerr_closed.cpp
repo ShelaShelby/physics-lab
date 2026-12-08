@@ -317,8 +317,15 @@ struct Radial {
             } else if (sub == 1) {
                 // 0.56.4: (B19), (B23): I+- = -F^(1) / r+-1 - (2 / (r31 r42)^(1/2)) r21 / (r+-1 r+-2) Pi(r+-1 r32 / (r+-2 r31); phi | k) (derived again here:
                 // r - r1 = r21 / (1 - n1 s^2), n1 = r32 / r31, so 1 / (r - r+-) = -1 / r+-1 - r21 / (r+-1 r+-2 (1 - n+- s^2)))
-                const double q1 = rr - r1, q2 = rr - r2, np = q1 * (r3 - r2) / (q2 * (r3 - r1));
-                v = -F / q1 - pref * (r2 - r1) / (q1 * q2) * ellPiang(np, s, c, kc2);
+                // 0.106.2: at lambda = 2 r-+ / a, R(r-+) = (2 r-+ - a lambda)^2 = 0 makes r-+ a root, here r2, and q2 = r-+2 = 0 (n infinite, Pi and the
+                // sum NaN). The integral itself is smooth there in r-+ (the path, r2 <= r+ < r, stays away from it): the mean of the same formula at
+                // r-+ = r2 +- e (exact to e^2, e = 1e-5 r31) stands for it within |q2| < e.
+                const auto one = [&](double x) {
+                    const double p1 = x - r1, p2 = x - r2, np = p1 * (r3 - r2) / (p2 * (r3 - r1));
+                    return -F / p1 - pref * (r2 - r1) / (p1 * p2) * ellPiang(np, s, c, kc2);
+                };
+                const double e = 1e-5 * (r3 - r1);
+                v = std::fabs(rr - r2) < e ? 0.5 * (one(r2 + e) + one(r2 - e)) : one(rr);
             } else if (sub == 3) {
                 const double q1 = rr - r1, q2 = rr - r2, al = (BB * q2 + AA * q1) / (BB * q2 - AA * q1);
                 if (std::fabs(al * al - 1) < kNearR2) { v = nearR2(s, c, F); (k == 0 ? ip : im) = v; continue; }
@@ -465,7 +472,7 @@ bool closedRadialIntegrals(double a, double lambda, double eta, double rs, doubl
     rd.amp(rs, false, s0, c0);
     rd.amp(inf ? 0 : r, inf, s1, c1);
     I0 = rd.I0(s1, c1) - rd.I0(s0, c0);
-    if (rd.sub == 1) { Ip = Im = 0; return true; }
+    if (rd.sub == 1 && inf) { Ip = Im = 0; return true; }   // (0.106.2: case (1) to a finite r gives I+- too; until 0.106.1 0 for every r)
     rd.Ipm(s0, c0, p0, m0);
     rd.Ipm(s1, c1, p1, m1);
     Ip = p1 - p0; Im = m1 - m0;

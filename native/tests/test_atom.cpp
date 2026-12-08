@@ -4357,6 +4357,7 @@ static void testQuadrupole(double guardMinSepDeformed) {
 #include "test_clean.inc"   // 0.12 stage 2: the accuracy clean-up
 #include "test_audit028.inc"   // 0.28: the 0.26 audit's small items
 #include "test_hfs.inc"        // 0.31: hyperfine structure
+#include "test_atom01062.inc"   // 0.106.2: Q below the grid, Dirac labels, hyperfine for l > 0
 #include "test_gpu_colours.inc"   // 0.13 stage 1: phase colours on the GPU
 #include "test_gpu_compute.inc"   // 0.13 stage 2: the superposition and the jump on the GPU (the physics check; the GPU comparison is tests/vk_compare.cpp)
 #include "test_outline_norm.inc"   // 0.13 stage 3: the exact normalisation (part B) and the 90 % outline
@@ -4655,6 +4656,7 @@ static void testGraspLazyBound01022() {
 }
 
 int main() {
+    testAtom01062();
     testGraspLazyBound01022();
     testPhotonPattern078();
     testSuperheavyFamilies();

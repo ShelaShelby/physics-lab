@@ -479,7 +479,8 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
         else if (vb::irActive(v)) std::snprintf(b, sizeof b, "%.1f km/mol (calculated%s)", band, whole); else std::snprintf(b, sizeof b, "none: the dipole does not change");
         pStat(p, "Infrared absorption", b);
         }
-        if (!L.anharmOn()) { std::snprintf(b, sizeof b, "%.3f Å (zero-point turning point)", vb::largestMoveA(mo, v)); pStat(p, "Biggest atom swing", b); }
+        const double nuS = vb::nuShown(mo.id, L.vibMode), sf = vb::swingFactor(v, nuS);   // 0.106.2: the size drawn, at the wavenumber shown (vibration.h shownScale)
+        if (!L.anharmOn()) { std::snprintf(b, sizeof b, "%.3f Å (zero-point turning point)", vb::largestMoveA(mo, v) * sf); pStat(p, "Biggest atom swing", b); }
         {
             const float half = (p.w - static_cast<float>(m.s8)) / 2;
             const ImVec2 o = here(p);
@@ -493,7 +494,7 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
         real::markLabels("molecule", "vibsize", {"Real size", "3 times bigger"});
         if (L.anharmOn()) pCaption(p, "The anharmonic swing is always drawn at its real size.");
         else if (pSegmented(p, "molecule.vib.size", {"Real size", "3 times bigger"}, &sz, &szn)) L.vibSize = sz;
-        if (!L.anharmOn() && L.vibSize == 1 && vb::drawnScale(mo, v, true) < vb::kExaggerate) { std::snprintf(b, sizeof b, "This swing is already big: drawn %.1f times, so no atom moves more than %.1f Å.", vb::drawnScale(mo, v, true), vb::kMaxDrawnA); pCaption(p, b); }
+        if (!L.anharmOn() && L.vibSize == 1 && vb::shownScale(mo, v, nuS, true) / sf < vb::kExaggerate) { std::snprintf(b, sizeof b, "This swing is already big: drawn %.1f times, so no atom moves more than %.1f Å.", vb::shownScale(mo, v, nuS, true) / sf, vb::kMaxDrawnA); pCaption(p, b); }
         if (ui::look().reduced) pCaption(p, L.anharmOn() ? "Motion is Reduced (Settings): the atoms are held at the outer turning point." : "Motion is Reduced (Settings): the atoms are held at one end of the swing.");
         if (vb::degeneracy(mo.id, L.vibMode) > 1) pCaption(p, std::to_string(vb::degeneracy(mo.id, L.vibMode)) + " modes share this wavenumber; one of them is shown (any mixture of them is an equally good mode).");
     }

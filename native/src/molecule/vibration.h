@@ -72,6 +72,12 @@ void displaced(const Molecule& eq, const Mode& md, double s, double scale, Molec
 constexpr double kExaggerate = 3;                         // the picture's "3 times" choice ...
 constexpr double kMaxDrawnA = 0.3;                        // ... but no atom drawn more than 0.3 A from its place (a slow twist's real swing is already 0.4 A)
 double drawnScale(const Molecule& m, const Mode& md, bool bigger);   // 1 (Real size), or kExaggerate capped so the biggest swing drawn is at most kMaxDrawnA (never below 1)
+// 0.106.2: the single swing as drawn takes its size from the wavenumber shown (measured where CCCBDB lists it), as its speed does and as liveDisplaced:
+// Q = sqrt(hbar / omega_shown). turningPoint keeps nuSwing (the vibrating density's ends were made with it: tests/test_density.cpp). Until 0.106.1 the
+// swing moved at the measured wavenumber but had the calculated one's size.
+double swingFactor(const Mode& md, double nuShow);       // sqrt(nuSwing / nuShow): the shown zero-point swing over turningPoint's (1 when either is not > 0)
+double shownScale(const Molecule& m, const Mode& md, double nuShow, bool bigger);   // displaced()'s scale: swingFactor times 1 (Real size), or times the
+                                                                                    // kExaggerate capped so the biggest swing drawn is at most kMaxDrawnA
 // The slow-down: a mode of 1000 cm^-1 takes kScreenSAt1000 seconds per swing on screen, so every mode keeps its true speed relative to the others
 constexpr double kScreenSAt1000 = 2.0;
 double periodS(double nu);                                // the real period, s: 1 / (c nu)

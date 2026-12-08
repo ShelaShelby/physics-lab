@@ -176,6 +176,8 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
     const bool wy = allPositive(sigmaY, m), wx = anyPositive(sigmaX, m);
     r.weighted = wy || wx;
     r.xErrors = wx;
+    // 0.106.2: a negative x uncertainty is refused whether or not y has uncertainties (until 0.106.1 it was silently skipped when y had them)
+    for (double v : sigmaX) if (v < 0) { r.error = "An x uncertainty is negative: an uncertainty is a size, 0 or more."; return r; }
     if (wx && !wy && !sigmaY.empty()) { r.error = "Some rows have no y uncertainty while x has one: give every row a y uncertainty, or none."; return r; }
     if (wx && !wy && !allPositive(sigmaX, m)) { r.error = "Some rows have no x or y uncertainty: give every row an x uncertainty, or give y uncertainties too."; return r; }
     if (!wy && !wx && !sigmaY.empty()) r.notes.push_back(kPartialSigmaNote);   // 0.99.5: said, not silent
@@ -347,6 +349,8 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
             }
         }
     }
+    // 0.106.2: a step on the last turn (maxIter - 1) that changed almost nothing was never tested for the minimum (the loop ended first): tested here
+    if (!converged && smallStep && jacobian(p, J) && atMinimum(J, res, S, p)) converged = true;
     r.iterations = it;
     if (!converged) { r.error = "The fit did not settle in " + std::to_string(maxIter) + " steps: try another model, or fewer parameters."; r.p = p; return r; }
     // the covariance from the Jacobian at the answer: of the residuals (y - f)/w(p), the effective sigma's change with p included. 0.98.1: kept so, not
@@ -374,6 +378,7 @@ FitResult fitLinear(const BasisFn& basis, int np, const std::vector<double>& x, 
     if (y.size() != m) { r.error = "x and y have different numbers of rows."; return r; }
     if (static_cast<int>(m) < np) { r.error = "Too few rows: this model has " + std::to_string(np) + " parameters and needs at least as many points."; return r; }
     const bool wy = allPositive(sigmaY, m);
+    for (double v : sigmaX) if (v < 0) { r.error = "An x uncertainty is negative: an uncertainty is a size, 0 or more."; return r; }   // (0.106.2: as fitCurve)
     std::vector<double> A(m * std::size_t(np)), b(m), row(static_cast<std::size_t>(np)), p, cov0;
     for (std::size_t i = 0; i < m; i++) {
         basis(x[i], row.data());

@@ -24,6 +24,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: Geiger and Marsden's "about 1 in 8,000" may be platinum, not gold (Proc. R. Soc. A 82, 495, 1909).
 - **source needed**: measured Landé g for Li, Rb, Cs, Fr, He, Be, Mg, Ca, Sr, Cd, Ra (NIST ASD lists none; Na 3P is checked against Arimondo et al. 1977 via Steck since 0.96.0).
 - One-electron atom: **source needed** the Lamb shift for n >= 3. Dirac clouds: 90 % outline, superpositions, m != j. Hyperfine beyond 1s.
+- Hyperfine A for l > 0 (hfs.cpp) leaves out the electron anomaly and the Dirac p and d factors, as hfs.h documents. Only 1s is shown now; add both before any l > 0 level is shown.
 - Ions between neutral and one-electron (tools/dhf). Clouds for the 7s and 7p shells of the heaviest atoms. More than 240,000 dots for heavy atoms.
 - The photon's dipole pattern for the many-electron atoms (the lab does not follow m or M there) and the light's polarisation.
 - Atoms in fields (rest): a broadened synthetic spectrum, a Boltzmann-plot temperature, the cloud of one M sublevel.
@@ -74,6 +75,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: ring spectra, Pluto, the grey moons and their maps, McEwen 1996's lunar phase polynomial, Uranus's and Neptune's limb darkening in numbers (Irwin et al. 2021, 2022 give figures only; Jupiter's and Saturn's are saved, PLAN_REVIEW.md R14), photometric functions for Mercury and Pluto.
 - **source needed**: the full papers for the rotation periods (Lamy et al. 2025 Uranus, Karkoschka 2011 Neptune: only abstract or news saved).
 - Spin axes and 3D drop lines are still drawn by the CPU's LinePen (about 0.006 ms a frame). They are drawn between the balls, so the GPU needs about 20 more draws.
+- **fix**: Saturn's ring shadow (saturn_profile.h) uses exp(-mean tau / mu0) per 61 km bin, not the mean of exp(-tau / mu0): up to 0.44 too dark at mu0 0.45 and 0.71 at mu0 0.05 in single bins (0.004 and 0.008 on average). The exact form needs a table made for each Sun height (0.106.2 audit, skipped).
 - Saturn close up, the night sky as a retained GPU mesh, Delta T after the last leap second and UT1 - UTC.
 - Eclipses: **source needed** a check against NASA's Five Millennium Canon. The red eclipsed Moon, shadows on and of moons, the giants' flattened shadows.
 - Earth's air: multiple scattering, the glow beyond the edge, twilight. Ozone and aerosol (sources saved: PLAN_REVIEW.md R13). **source needed**: a measured ocean colour, a standard ozone column and profile.

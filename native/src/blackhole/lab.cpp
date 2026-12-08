@@ -640,12 +640,35 @@ Readout readout(const Settings& s, bool latest) {
             static double ca = -1, cth = 0, camin = 0, camax = 0, cbmax = 0;
             const double thC = camTheta(s.pitch);
             if (ca != a || cth != thC) {
+                // 0.106.2: the visible arc of the critical curve (beta^2 >= 0) is one stretch of r; near the poles it is narrow (|lambda| <~ sin theta), so
+                // 4,001 even steps over [r~-, r~+] put only a few points on it and the width came out about 5 % small. Now: the steps find the top of
+                // beta^2, golden-section search refines it (the height), and bisection finds both ends where beta^2 = 0 (the width's extremes, at beta = 0)
                 double amin = 1e9, amax = -1e9, bmax = 0;
                 const double rm = criticalRadiusMinus(a), rp = criticalRadiusPlus(a);
+                const auto b2At = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return b2; };
+                const auto alAt = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return al; };
+                int best = 0;
+                double bestB2 = -1e300;
                 for (int i = 0; i <= 4000; i++) {
-                    double al, b2;
-                    if (!criticalScreen(a, rm + (rp - rm) * i / 4000.0, thC, al, b2)) continue;
-                    amin = std::min(amin, al); amax = std::max(amax, al); bmax = std::max(bmax, std::sqrt(b2));
+                    const double r = rm + (rp - rm) * i / 4000.0, b2 = b2At(r);
+                    if (b2 > bestB2) { bestB2 = b2; best = i; }
+                    if (b2 >= 0) { const double al = alAt(r); amin = std::min(amin, al); amax = std::max(amax, al); }
+                }
+                double lo = rm + (rp - rm) * std::max(best - 1, 0) / 4000.0, hi = rm + (rp - rm) * std::min(best + 1, 4000) / 4000.0;
+                for (int it = 0; it < 100; it++) {                                  // golden section on beta^2 (one top on the stretch)
+                    const double g = 0.3819660112501051, x1 = lo + g * (hi - lo), x2 = hi - g * (hi - lo);
+                    if (b2At(x1) < b2At(x2)) lo = x1; else hi = x2;
+                }
+                const double rTop = 0.5 * (lo + hi), b2Top = std::max(b2At(rTop), bestB2);
+                if (b2Top >= 0) {
+                    bmax = std::sqrt(b2Top);
+                    for (const double end : {rm, rp}) {                             // each end of the visible stretch: beta^2 = 0 (or the curve's own end)
+                        double in = rTop, out = end;
+                        if (b2At(out) >= 0) in = out;
+                        else for (int it = 0; it < 100; it++) { const double mid = 0.5 * (in + out); (b2At(mid) >= 0 ? in : out) = mid; }
+                        const double al = alAt(in);
+                        amin = std::min(amin, al); amax = std::max(amax, al);
+                    }
                 }
                 ca = a; cth = thC; camin = amin; camax = amax; cbmax = bmax;
             }
@@ -663,8 +686,10 @@ Readout readout(const Settings& s, bool latest) {
     r.rOut = s.outer;
     r.tHot = dp.hottest(&r.rHot);
     r.rHotKm = r.rHot * r.rgM / 1000;
-    r.hotVsSun = visibleVsSun(r.tHot);
     r.fcolHot = s.look == Look::Real && discLightRules().fcol ? colourCorrection(r.tHot) : 1;   // 0.87.0
+    // 0.106.2: the hottest ring's visible surface brightness as the picture draws it (disc.h, Done et al. 2012): a black body at f T, its light f^-4
+    // (until 0.106.1 the plain black body at T, f left out)
+    r.hotVsSun = visibleVsSun(r.fcolHot * r.tHot) / std::pow(r.fcolHot, 4);
     if (dp.ret) r.retShare = dp.ret->fluxAt(r.rHot) / std::max(discFlux(r.rHot, s.spin), 1e-300);
     r.efficiency = discEfficiency(a);
     r.lumW = s.feed * eddingtonLuminosity(s.massSun);

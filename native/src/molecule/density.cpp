@@ -212,12 +212,18 @@ double Grid::sample(double x, double y, double z) const {
     if (!(fx >= 0 && fy >= 0 && fz >= 0 && fx <= nx - 1 && fy <= ny - 1 && fz <= nz - 1)) return 0;
     const int i = std::min(nx - 2, static_cast<int>(fx)), j = std::min(ny - 2, static_cast<int>(fy)), k = std::min(nz - 2, static_cast<int>(fz));
     const double tx = fx - i, ty = fy - j, tz = fz - k;
-    double s = 0;
+    // 0.106.2: a corner that is NaN (a potential value not computed: blendVib, kSurfaceMakeCS potAt) is left out and the others' weights renormalised;
+    // NaN only when all eight are. Until 0.106.1 one NaN corner made the whole cell NaN. With no NaN corner the sum is as before (no division).
+    double s = 0, wv = 0;
+    bool gap = false;
     for (int c = 0; c < 8; c++) {
         const int a = c & 1, b = (c >> 1) & 1, e = c >> 2;
-        s += at(i + a, j + b, k + e) * (a ? tx : 1 - tx) * (b ? ty : 1 - ty) * (e ? tz : 1 - tz);
+        const double v = at(i + a, j + b, k + e), w = (a ? tx : 1 - tx) * (b ? ty : 1 - ty) * (e ? tz : 1 - tz);
+        if (std::isnan(v)) { gap = true; continue; }
+        s += v * w; wv += w;
     }
-    return s;
+    if (!gap) return s;
+    return wv > 0 ? s / wv : std::numeric_limits<double>::quiet_NaN();
 }
 
 // ---- integrals ----

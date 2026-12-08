@@ -117,15 +117,11 @@ struct MoleculeLab {
         return rot::weight(r, rotJ) > 0 ? rotJ : rotJ + 1;
     }
     void setTurning(bool on) { rotTurning = on; if (on) { vibMode = -1; vibLive = false; } moveRot(); }
-    void moveRot() {                         // the molecule turned by rotAngle about its z axis (through the centre of mass: the atoms are placed with it at the origin)
-        const Molecule& m = mol();
-        rotShown = m;
-        const double c = std::cos(rotAngle), s = std::sin(rotAngle);
-        for (Atom& a : rotShown.atoms) { const double x = a.x, y = a.y; a.x = c * x - s * y; a.y = s * x + c * y; }
-    }
+    void moveRot() { rotShown = rot::turned(mol(), rotIso, rotAngle); }   // the molecule turned by rotAngle about its z axis through the chosen isotope's centre of mass (0.106.2)
     void moveVib() {
         if (anharmOn()) { moveAnharm(); return; }
-        const vib::Mode& md = vib::modes(get(set.mol).id)[vibMode]; vib::displaced(get(set.mol), md, vibPhase, vib::drawnScale(get(set.mol), md, vibSize == 1), vibShown);
+        const vib::Mode& md = vib::modes(get(set.mol).id)[vibMode];
+        vib::displaced(get(set.mol), md, vibPhase, vib::shownScale(get(set.mol), md, vib::nuShown(get(set.mol).id, vibMode), vibSize == 1), vibShown);   // (0.106.2: the shown wavenumber's size)
     }
     // 0.53.1: the anharmonic bond (molecule/morse.h). For H2, N2, O2 and HCl, with "Anharmonic" ticked, the swing is the classical motion in the Morse curve at the energy of
     // level vibLevel (0 .. one above the last bound level, which dissociates), at real time vibT / vib::slowDown() (the same slow-down as the harmonic swings), drawn at real
@@ -182,7 +178,7 @@ struct MoleculeLab {
         const Molecule& m = shown();
         double vs = 0;                       // the swing's moment in units of the vibrating density's A ("3 times bigger" = the ends; Real size = 1 / A of them)
         const dens::VibDensityMode* vm = vibOn() ? dens::vibDensity(m.id, vibMode) : nullptr;
-        if (vm) vs = vibPhase * vib::drawnScale(mol(), vib::modes(m.id)[vibMode], vibSize == 1) / vm->A;
+        if (vm) vs = vibPhase * vib::shownScale(mol(), vib::modes(m.id)[vibMode], vib::nuShown(m.id, vibMode), vibSize == 1) / vm->A;   // (0.106.2: as moveVib; vm's ends are A turningPoints)
         return real.ensure(m.id, set.realDots, set.realIso, m, vm ? vibMode : -1, vs);
     }
     bool realOn() const { return set.style == Style::Realistic; }

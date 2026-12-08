@@ -92,6 +92,7 @@ struct Rotor {
     SpinMix mix = SpinMix::Balance;   // 0.97.0: the two spin forms kept as when warm, or in balance (only where hasSpinForms)
 };
 bool hasRotation(const Molecule& m);               // the linear ones (H2, N2, O2, HCl, CO2, HCN, C2H2)
+Molecule turned(const Molecule& m, int iso, double angle);   // 0.106.2: m turned by angle about the z axis through the centre of mass of HCl's isotope iso (others: their own)
 Rotor rotor(const std::string& id, int iso = kH35Cl);   // iso kNatural gives H35Cl (the natural mix's main part)
 double term(const Rotor& r, int v, int J);         // F_v(J), cm^-1
 double termG(const Rotor& r, int v);               // G(v) - G(0), cm^-1: 0 for v = 0, the band origin nu0 for v = 1 (HCl's, this isotope, from vib::anharmonic); NaN for other v

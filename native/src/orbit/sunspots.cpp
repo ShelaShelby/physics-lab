@@ -69,8 +69,10 @@ SpotDay sunspotsAt(double jdUT) {
     const Table& t = table();
     if (!t.info.ok) return s;
     const double x = jdUT - kSpotsDay0JD;
-    // before 1992-01-02 a row is at 12:00 UT of its day, from then at 00:00 UT (tools/make_sunspot_table.py): the record nearest the time
-    const int day = x < t.info.midnightFrom ? static_cast<int>(std::floor(x)) : static_cast<int>(std::floor(x + 0.5));
+    // before 1992-01-02 a row is at 12:00 UT of its day, from then at 00:00 UT (tools/make_sunspot_table.py): the record nearest the time. The last noon
+    // record (1992-01-01 12:00) and the first midnight one (1992-01-02 00:00) are 12 h apart: the nearest changes at 18:00, midnightFrom - 0.25
+    // (0.106.2; until 0.106.1 at midnightFrom, so 1992-01-01 18:00 to 24:00 UT took the record 6 to 12 h away)
+    const int day = x < t.info.midnightFrom - 0.25 ? static_cast<int>(std::floor(x)) : static_cast<int>(std::floor(x + 0.5));
     s.day = day;
     s.recordJD = kSpotsDay0JD + day + (day < t.info.midnightFrom ? 0.5 : 0.0);
     if (day < t.info.first || day > t.info.last || std::binary_search(t.missing.begin(), t.missing.end(), static_cast<std::uint16_t>(day))) { s.status = SpotDay::NoRecord; return s; }

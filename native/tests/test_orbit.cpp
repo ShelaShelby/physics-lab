@@ -2078,7 +2078,21 @@ static void testFix01015() {
     }
 }
 
+// 0.106.2, WRITTEN BEFORE the code. (1) The sunspot record nearest a time across the change of record time: the last noon record is 1992-01-01 12:00 UT,
+// the first midnight one 1992-01-02 00:00 UT (USAF/NOAA rows, tools/make_sunspot_table.py). 1992-01-01 21:00 UT is 9 h after the first and 3 h before
+// the second, so it takes 1992-01-02. 0.106.1 kept 1992-01-01 until 24:00. (2) The planet shader's sunCoveredLimb returns 0 for a = 0 or b = 0 before it
+// divides by a, as its C++ twin render/sun_limb.h does.
+static void testOrbit01062() {
+    const int d1 = orbit::spotDayOf(1992, 1, 1), d2 = orbit::spotDayOf(1992, 1, 2);
+    const orbit::SpotDay a = orbit::sunspotsAt(orbit::kSpotsDay0JD + d1 + 0.875), b = orbit::sunspotsAt(orbit::kSpotsDay0JD + d1 + 0.70), c = orbit::sunspotsAt(orbit::kSpotsDay0JD + d1 + 0.80);
+    check(orbit::sunspotTable().ok && d2 == orbit::sunspotTable().midnightFrom && a.day == d2 && b.day == d1 && c.day == d2 && a.recordJD == orbit::kSpotsDay0JD + d2,
+          "0.106.2 sunspots: 1992-01-01 21:00 UT takes 1992-01-02 00:00 (3 h away), 16:48 UT takes 1992-01-01 12:00, 19:12 UT takes 1992-01-02");
+    const std::string fs = render::kPlanetFS;
+    check(fs.find("if (a <= 0.0 || b <= 0.0 || th >= a + b) return vec3(0.0);") != std::string::npos, "0.106.2 planet shader: sunCoveredLimb returns 0 for a or b = 0, as render/sun_limb.h");
+}
+
 int main() {
+    testOrbit01062();
     testFix01015();
     testPerspective0993();
     testRingsSunBelts0992();

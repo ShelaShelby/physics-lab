@@ -194,7 +194,9 @@ void colliderCard(AppState& app, Panel& p) {
         if (tau > 0 && !collider::stable(t.id)) {
             pStat(p, "Mean life τ", timeText(tau) + "  ·  cτ " + lengthText(collider::cTau(t.id)));
             pStat(p, "Mean flight βγcτ", lengthText(pm / m * collider::cTau(t.id)) + " (time dilation: γ = " + sig(t.p0.E / m, 4) + ")");
-            pStat(p, "This one flew", lengthText(t.decayLength) + (t.end_ == collider::End::Decay ? std::string(" and decayed") : std::string(" (it left the detector first)")));
+            // 0.106.2: an undecayed one says where it really ended (until 0.106.1 always "it left the detector first", also for one stopped in a calorimeter)
+            if (t.end_ == collider::End::Decay) pStat(p, "This one flew", lengthText(t.decayLength) + " and decayed");
+            else pStat(p, "This one flew", lengthText(t.length) + " of its drawn " + lengthText(t.decayLength) + " (it " + collider::endName(t.end_) + " first)");
         }
         pStat(p, "Ended", collider::endName(t.end_));
         if (t.charge != 0) richSection(app, p, t, true);

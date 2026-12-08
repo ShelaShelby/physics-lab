@@ -5487,6 +5487,114 @@ static void testBlackHole01061() {
     check(surf > 1000 && bad == 0, "0.106.1 spin-0 thick disc: every surface hit lies on the slab (R in [rIn, rOut], |z| <= h(R)): " + f(static_cast<double>(bad)) + " of " + f(static_cast<double>(surf)) + " off it");
 }
 
+// 0.106.2, WRITTEN BEFORE the code (each part below fails on 0.106.1 except (4), which pins the sign convention the audit asked about).
+// (1) The owner's edge-on view (Sagittarius A*, the disc fed at 0.11, 57.5 GM/c^2 at pitch 1.575: the camera inside the thick disc's slab, |z| 0.24 < h
+//     0.66): no surface hit lies behind the camera. disc.cpp rootPiece's secant reached past the far end when that end was inside the slab (psi < 0).
+// (2) Case (1) radial integrals I+- (GLa (B19), (B23)) against a direct quadrature of Int dr / ((r - r+-) sqrt R), also at lambda = 2 r- / a where r- = r2
+//     (R(r-) = (2 r- - a lambda)^2 = 0) and q2 = 0 divided by 0 (kerr_closed.cpp Ipm). 0.106.1 gave 0 for case (1) to a finite r.
+// (3) Above the colour table's top (kTmax = 1e9 K) the visible light grows as T (Rayleigh-Jeans: h c / (lambda k T) < 4e-5 at 380 nm): the table's
+//     light at 4e9 K against the exact Planck integral (visibleVsSun) within 1e-3. 0.106.1 held it at 1e9 K's (a quarter).
+// (4) orbitAngMom with a < 0 (BPT (2.13), the signed a: the gas turns along +phi about a hole spinning the other way): L = u_phi from the equatorial Kerr
+//     metric (M = 1) with Omega = orbitOmega, u^t from u.u = -1, and E = -u_t. Positive: the orbit's own sense is +phi. No change; the audit's item is not a fault.
+// (5) The readout's visible brightness of the hottest ring carries Done et al.'s colour correction as the picture does: visibleVsSun(f T) / f^4.
+// (6) The shadow's width and height near the pole (pitch kPoleEps = 0.005 rad, spin 0.9, M87*): against 2,000,001 even points of the critical curve.
+// (7) kKerrSkyTracePart: Psi_0 from its sine and cosine (atanS(ps0, pc0)), not asin(ps0), as pE (shader text).
+static void testBlackHole01062() {
+    {   // (1)
+        Settings s = settingsDefaults();
+        applyPreset(s, "sgra");
+        s.disc = true; s.feed = 0.11;
+        setDistance(s, 57.5);
+        s.pitch = 1.575;
+        const DiscGeom g = discGeom(s);
+        const double camZ = std::fabs(s.dist * std::cos(s.pitch)), hCam = g.height ? g.height->at(s.dist * std::sin(s.pitch)) : 0;
+        const int W = 400, H = 250;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        const DiscTable T(s.dist);
+        long hits = 0, behind = 0;
+        double worst = 0;
+        for (int j = 0; j < H; j++)
+            for (int i = 0; i < W; i++) {
+                const DiscPixel q = discPixel(T, s, v, i + 0.5, j + 0.5, false);
+                if (q.hit.order != 0) continue;
+                hits++;
+                if (q.hit.psi < -1e-12) { behind++; worst = std::min(worst, q.hit.psi); }
+            }
+        check(camZ < hCam && hits > 1000 && behind == 0, "0.106.2 edge on, 57.5 M at pitch 1.575 (camera |z| " + f(camZ) + " inside the slab h " + f(hCam) + "): no surface hit behind the camera (" +
+              f(static_cast<double>(behind)) + " of " + f(static_cast<double>(hits)) + ", worst psi " + f(worst) + ")");
+    }
+    {   // (2)
+        const double a = 0.9, rp = horizon(a), rm = 2 - rp;
+        const auto Rof = [&](double lam, double eta, double r) { const double P = r * r + a * a - a * lam, D = r * r - 2 * r + a * a; return P * P - D * (eta + (lam - a) * (lam - a)); };
+        int cases = 0, singular = 0;
+        double worst = 0;
+        for (const double dl : {0.0, 1e-9, -1e-9, 1e-6, 0.05})
+            for (const double eta : {14.0, 17.0, 20.0, 24.0, 27.0, 31.0, 35.0}) {
+                const double lam = 2 * rm / a + dl;
+                const ClosedRadial c = closedRoots(a, lam, eta);
+                if (c.im1 != 0 || c.im3 != 0 || !(c.r4 > rp) || !(c.r3 > rp + 0.2)) continue;
+                const double rs = 0.5 * (rp + c.r3), r = rp + 0.25 * (rs - rp);
+                if (!(Rof(lam, eta, r) > 0) || !(Rof(lam, eta, rs) > 0)) continue;
+                double I0 = 0, Ip = 0, Im = 0;
+                const bool ok = closedRadialIntegrals(a, lam, eta, rs, r, I0, Ip, Im);
+                double q[3];
+                for (int j = 0; j < 3; j++) q[j] = gauss5([&](double x) { const double g0 = 1 / std::sqrt(Rof(lam, eta, x)); return j == 0 ? g0 : g0 / (x - (j == 1 ? rp : rm)); }, r, rs, 4000);
+                const double sg = I0 * q[0] < 0 ? -1 : 1;
+                const double e = std::max({std::fabs(sg * I0 / q[0] - 1), std::fabs(sg * Ip / q[1] - 1), std::fabs(sg * Im / q[2] - 1)});
+                cases++;
+                if (std::fabs(c.r2 - rm) < 1e-6) singular++;
+                worst = std::max(worst, ok && std::isfinite(Ip + Im) ? e : 1.0);
+            }
+        check(cases >= 6 && singular >= 3 && worst < 1e-8, "0.106.2 case (1) radial integrals I0, I+, I- against quadrature, " + f(cases) + " rays (" + f(singular) + " with r2 = r-, lambda = 2 r- / a): worst " + f(worst));
+    }
+    {   // (3)
+        const double T = 4e9, Y = visibleVsSun(T);
+        const std::array<double, 3> fast = blackBodyLinearFast(T), ex = blackBodyLinear(T), card = cardColour(T);
+        double ec = 0;
+        for (int k = 0; k < 3; k++) ec = std::max({ec, std::fabs(fast[static_cast<std::size_t>(k)] / ex[static_cast<std::size_t>(k)] - 1), std::fabs(card[static_cast<std::size_t>(k)] / ex[static_cast<std::size_t>(k)] - 1)});
+        check(std::fabs(visibleVsSunFast(T) / Y - 1) < 1e-3 && ec < 1e-3, "0.106.2 a black body at 4e9 K (past the table's 1e9 K): the tables' light = Planck's (Y " + f(visibleVsSunFast(T) / Y) + ", channels within " + f(ec) + ")");
+    }
+    {   // (4)
+        for (const double a : {-0.5, -0.9})
+            for (const double r : {10.0, 20.0, 100.0}) {
+                const double gtt = -(1 - 2 / r), gtp = -2 * a / r, gpp = r * r + a * a + 2 * a * a / r, Om = orbitOmega(r, a);
+                const double ut = 1 / std::sqrt(-(gtt + 2 * gtp * Om + gpp * Om * Om)), uphi = (gtp + gpp * Om) * ut, E = -(gtt + gtp * Om) * ut;
+                check(Om > 0 && orbitAngMom(r, a) > 0 && std::fabs(orbitAngMom(r, a) / uphi - 1) < 1e-12 && std::fabs(orbitEnergy(r, a) / E - 1) < 1e-12,
+                      "0.106.2 a = " + f(a) + ", r = " + f(r) + ": L = u_phi (" + f(orbitAngMom(r, a)) + " / " + f(uphi) + ") and E = -u_t of the orbit at Omega = orbitOmega (> 0: along +phi)");
+            }
+    }
+    {   // (5)
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, 0); setMass(s, 10);
+        const Readout r = readout(s);
+        const double f0 = colourCorrection(r.tHot), want = visibleVsSun(f0 * r.tHot) / std::pow(f0, 4);
+        check(r.fcolHot > 1.2 && std::fabs(r.fcolHot / f0 - 1) < 1e-15 && std::fabs(r.hotVsSun / want - 1) < 1e-12,
+              "0.106.2 the readout's hottest ring (" + f(r.tHot) + " K, f " + f(r.fcolHot) + "): visible brightness " + f(r.hotVsSun) + " = visibleVsSun(f T) / f^4 " + f(want));
+    }
+    {   // (6)
+        Settings s = settingsDefaults();
+        applyPreset(s, "m87");
+        setSpin(s, 0.9);
+        s.pitch = 0.005;
+        const Readout r = readout(s);
+        const double a = s.spin, th = camTheta(s.pitch), rm = criticalRadiusMinus(a), rp = criticalRadiusPlus(a);
+        double amin = 1e9, amax = -1e9, bmax = 0;
+        for (int i = 0; i <= 2000000; i++) {
+            double al, b2;
+            if (!criticalScreen(a, rm + (rp - rm) * i / 2000000.0, th, al, b2)) continue;
+            amin = std::min(amin, al); amax = std::max(amax, al); bmax = std::max(bmax, std::sqrt(b2));
+        }
+        const double perM = r.earthShadowMuas / (2 * std::sqrt(27.0)), wide = (amax - amin) * perM, high = 2 * bmax * perM;
+        check(r.realPreset && std::fabs(r.earthWideMuas / wide - 1) < 2e-4 && std::fabs(r.earthHighMuas / high - 1) < 2e-4,
+              "0.106.2 M87* at spin 0.9 seen 0.005 rad off the pole: shadow " + f(r.earthWideMuas) + " x " + f(r.earthHighMuas) + " uas against the dense curve's " + f(wide) + " x " + f(high));
+    }
+    {   // (7)
+        const std::string src = render::kKerrSkyTracePart;
+        check(src.find("float ph0 = atanS(ps0, pc0);") != std::string::npos && src.find("asin(clamp(ps0") == std::string::npos, "0.106.2 kKerrSkyTracePart: Psi_0 = atanS(ps0, pc0)");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5507,6 +5615,7 @@ int main() {
         if (!std::strcmp(only, "b0998")) testBlackHole0998();
         if (!std::strcmp(only, "b0999")) testBlackHole0999();
         if (!std::strcmp(only, "b01061")) testBlackHole01061();
+        if (!std::strcmp(only, "b01062")) testBlackHole01062();
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -5588,6 +5697,7 @@ int main() {
     testEquationsPaper0101();
     testAsyncKeyed01030();
     testBlackHole01061();
+    testBlackHole01062();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

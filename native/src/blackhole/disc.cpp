@@ -224,7 +224,11 @@ bool rootPiece(const SurfModel& m, double lo, double hi, int nMarch, const doubl
                 if (fm < 0) { x = mid; fx = fm; } else { a = mid; fa = fm; }
             }
             const double ua = m.u(a), sa = C * std::sin(a), Ra = ua > 0 ? std::sqrt(std::max(1 - sa * sa, 0.0)) / ua : 0.0;
-            delta = (fa < 1e29 && fa - fx > 0 && Ra >= d.rIn && Ra <= d.rOut) ? x + (a - x) * (-fx) / (fa - fx) : x;   // (0.99.8: no secant across the rim wall jump)
+            // 0.106.2: the secant stays inside [x, a]. Where the far end itself is inside the slab (the camera in the gas: f < 0 at both ends) the first step
+            // is no sign change; until 0.106.1 the secant then reached past the camera (-fx / (fa - fx) > 1), a root behind it with |z| anywhere from h to
+            // 1.5 h, and 0.106.1's 1.005 h test cut through that spread (the card and this lookup fell either side of it: tests/check_blackhole.py edgeon).
+            // Now that hit is the far end itself: the gas round the camera.
+            delta = (fa < 1e29 && fa - fx > 0 && Ra >= d.rIn && Ra <= d.rOut) ? x + (a - x) * std::min((-fx) / (fa - fx), 1.0) : x;   // (0.99.8: no secant across the rim wall jump)
             return true;
         }
         a = b; fa = fb;
@@ -321,26 +325,30 @@ const LightTable& lightTable() {
     }();
     return L;
 }
-inline bool lightAt(double T, int& i, double& f) {
+// 0.106.2: rj, the factor past the table's top: in the visible a black body far hotter than kTmax is in its Rayleigh-Jeans limit (B ~ 2 c k T / lambda^4;
+// at 1e9 K, h c / (lambda k T) < 4e-5 from 380 nm), so its light grows as T and its colour stays: the top node's light times T / T(node), exact to that.
+// Until 0.106.1 the light stood still above kTmax.
+inline bool lightAt(double T, int& i, double& f, double& rj) {
     const LightTable& L = lightTable();
     if (!(T >= kTmin)) return false;
-    const double q = std::min((std::log10(T) - L.l0) / L.dl, LightTable::N - 1.000001);
+    const double q0 = (std::log10(T) - L.l0) / L.dl, q = std::min(q0, LightTable::N - 1.000001);
     i = static_cast<int>(q); f = q - i;
+    rj = q0 > q ? std::pow(10.0, (q0 - q) * L.dl) : 1.0;
     return true;
 }
 }  // namespace
 double visibleVsSunFast(double T) {
-    int i; double f;
-    if (!lightAt(T, i, f)) return 0;
+    int i; double f, rj;
+    if (!lightAt(T, i, f, rj)) return 0;
     const LightTable& L = lightTable();
-    return std::exp(L.lnY[i] + f * (L.lnY[i + 1] - L.lnY[i]));
+    return rj * std::exp(L.lnY[i] + f * (L.lnY[i + 1] - L.lnY[i]));
 }
 std::array<double, 3> blackBodyLinearFast(double T) {
-    int i; double f;
-    if (!lightAt(T, i, f)) return {0, 0, 0};
+    int i; double f, rj;
+    if (!lightAt(T, i, f, rj)) return {0, 0, 0};
     const LightTable& L = lightTable();
     std::array<double, 3> r;
-    const double Y = std::exp(L.lnY[i] + f * (L.lnY[i + 1] - L.lnY[i]));
+    const double Y = rj * std::exp(L.lnY[i] + f * (L.lnY[i + 1] - L.lnY[i]));
     for (int k = 0; k < 3; k++) r[k] = Y * (L.c[3 * i + k] + f * (L.c[3 * i + 3 + k] - L.c[3 * i + k]));
     return r;
 }
@@ -370,13 +378,13 @@ std::array<double, 3> cardColour(double T) {
     int n; double l0, dl;
     const std::vector<float>& t = cardColourTable(n, l0, dl);
     if (!(T > 0)) return {0, 0, 0};
-    double c = (std::log10(T) - l0) / dl;
-    if (c < 0) return {0, 0, 0};
-    c = std::min(c, n - 1 - 0.001);
+    const double c0 = (std::log10(T) - l0) / dl;
+    if (c0 < 0) return {0, 0, 0};
+    const double c = std::min(c0, n - 1 - 0.001), rj = c0 > c ? std::pow(10.0, (c0 - c) * dl) : 1.0;   // (0.106.2: past the top, Rayleigh-Jeans: lightAt)
     const std::size_t k = static_cast<std::size_t>(c);
     const double f = c - static_cast<double>(k);
     const float* a = &t[4 * k];
-    const double Y = std::exp(a[3] + f * (a[7] - a[3]));
+    const double Y = rj * std::exp(a[3] + f * (a[7] - a[3]));
     std::array<double, 3> r;
     for (std::size_t q = 0; q < 3; q++) r[q] = Y * (a[q] + f * (a[4 + q] - a[q]));
     return r;

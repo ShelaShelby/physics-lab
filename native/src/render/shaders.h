@@ -470,7 +470,7 @@ float granCell(vec3 qIn, uint k) {
 vec3 limbP(float mu) { vec3 p = vec3(0.0); float m = 1.0; for (int n = 0; n < 6; n++) { p += uLimb[n] * m; m *= mu; } return p; }
 vec3 limbFlux() { vec3 f = vec3(0.0); for (int n = 0; n < 6; n++) f += 2.0 * uLimb[n] / float(n + 2); return f; }
 vec3 sunCoveredLimb(float a, float b, float th) {
-    if (th >= a + b) return vec3(0.0);
+    if (a <= 0.0 || b <= 0.0 || th >= a + b) return vec3(0.0);   // 0.106.2: as render/sun_limb.h (a = 0: B and T divided by 0)
     float B = b / a, T = th / a;
     vec3 full = vec3(0.0);
     float rin = min(1.0, max(0.0, B - T));
@@ -792,7 +792,7 @@ bool sfPiece(vec4 mA, vec4 mB, bool herm, float lo, float hi, int n, vec2 pw, fl
             float x = b, fx = fb;
             for (int it = 0; it < 6; it++) { float m = 0.5 * (x + a), fm = sfF(mA, mB, herm, m, C, ro); if (fm < 0.0) { x = m; fx = fm; } else { a = m; fa = fm; } }
             float ua = sfU(mA, mB, herm, a), sa = C * sin(a), Ra = ua > 0.0 ? sqrt(max(1.0 - sa * sa, 0.0)) / ua : 0.0;
-            dl = (fa < 1e29 && fa - fx > 0.0 && Ra >= ro.x && Ra <= ro.y) ? x + (a - x) * (-fx) / (fa - fx) : x;
+            dl = (fa < 1e29 && fa - fx > 0.0 && Ra >= ro.x && Ra <= ro.y) ? x + (a - x) * min((-fx) / (fa - fx), 1.0) : x;   // (0.106.2: inside [x, a], disc.cpp rootPiece)
             return true;
         }
         a = b; fa = fb;
@@ -988,8 +988,8 @@ vec3 discColourRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the 
     if (!(T > 0.0)) return vec3(0.0);
     float q = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (q < 0.0) return vec3(0.0);
-    q = min(q, float(uDN.z - 1) - 0.001);
-    vec3 c = bbAt(q) * gInv;
+    float qc = min(q, float(uDN.z - 1) - 0.001);         // 0.106.2: past the table's top the Rayleigh-Jeans limit, light times T / T(node) (disc.cpp lightAt)
+    vec3 c = bbAt(qc) * (gInv * exp2((q - qc) * uDT.w * 3.3219281));
     if (uAll > 0.0) c = allLight(c, gInv, T);
     return c * (limbOf(mu) / (fc * fc * fc * fc));
 }
@@ -1261,8 +1261,8 @@ vec3 discColourRaw(float r, float g, float mu) {      // 0.87.0: mu, the cosine 
     if (!(T > 0.0)) return vec3(0.0);
     float c = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (c < 0.0) return vec3(0.0);
-    c = min(c, float(uDN.y - 1) - 0.001);
-    vec3 col = bbAt(c) * uDT.y;
+    float cc = min(c, float(uDN.y - 1) - 0.001);         // 0.106.2: past the top, Rayleigh-Jeans (disc.cpp lightAt)
+    vec3 col = bbAt(cc) * (uDT.y * exp2((c - cc) * uDT.w * 3.3219281));
     if (uAll > 0.0) col = allLight(col, uDT.y, T);
     return col * (limbOf(mu) / (fc * fc * fc * fc));
 }
@@ -2617,7 +2617,7 @@ SkyRay traceRay(vec3 look) {
     } else if (eta == 0.0 && cth != 0.0 && A > 0.0) { // 0.101.4: off-equatorial eta = 0 separatrix (GLa Sec. III.C, sech motion; no elliptic integrals)
         sep = true; h = cth >= 0.0 ? 1.0 : -1.0; sq = sqrt(A); noG = !(abs(lam) > 1e-18); eq0 = true;
     } else eq0 = true;
-    float ph0 = asin(clamp(ps0, -1.0, 1.0));
+    float ph0 = atanS(ps0, pc0);                       // 0.106.2: Psi_0 from its sine and cosine, as pE below (asin(ps0) loses 5e-4 rad in single precision near a turning point)
     // ---- the radial roots (rootsOf) and the case (Radial::init)
     float B = 2.0 * (eta + (lam - a) * (lam - a)), C = -a * a * eta;
     float P = -A * A / 12.0 - C, Q = -A / 3.0 * ((A / 6.0) * (A / 6.0) - C) - B * B / 8.0;
@@ -2733,6 +2733,7 @@ SkyRay traceRay(vec3 look) {
             al[u] = (g0 * x - 1.0) / (g0 + x);
             n = 1.0 + al[u] * al[u]; nc = -al[u] * al[u];
         } else if (sub == 1) {
+            if (abs(rr - r2) < 1e-3 * r31) rr = r2 + (rr >= r2 ? 1e-3 : -1e-3) * r31;   // 0.106.2: r-+ = r2 (lambda = 2 r-+ / a): q2 = 0, n infinite (kerr_closed.cpp Ipm); taken 1e-3 r31 off
             float q1 = rr - r1, q2 = rr - r2;
             n = q1 * r32 / (q2 * r31); nc = (rr - r3) * r21 / (q2 * r31);
         }
@@ -2973,7 +2974,10 @@ SkyRay traceRay(vec3 look) {
                 if (rE[u]) ipm[u] = pref * (r31 / (r43 * r41) * (-c * d / max(s, 1e-30) + Fu - Pv) - Fu / r43);
                 else ipm[u] = -pref / r4_ * (Fu + r43 * r41 / (r4_ * r31) * Pv);
             }
-            else { float q1 = rr - r1, q2 = rr - r2; ipm[u] = -Fr / q1 - pref * r21 / (q1 * q2) * Pv; }
+            else {
+                if (abs(rr - r2) < 1e-3 * r31) rr = r2 + (rr >= r2 ? 1e-3 : -1e-3) * r31;   // (0.106.2: as its n above)
+                float q1 = rr - r1, q2 = rr - r2; ipm[u] = -Fr / q1 - pref * r21 / (q1 * q2) * Pv;
+            }
         }
         if (ipSet) { ipC[it - 3] = ipm[0]; imC[it - 3] = ipm[1]; continue; }
         float sgn = sub != 4 && amp < 0.0 ? -1.0 : 1.0;
@@ -3198,8 +3202,8 @@ vec3 allLight(vec3 c, float s, float T) {             // the eye's colour c (tim
 vec3 lightOfT(float T) {                              // 0.58.0: the light of a black body seen at T (the eye's or All light), before the white
     float c = (log(T) * 0.43429448 - uDT.z) / uDT.w;
     if (c < 0.0) return vec3(0.0);
-    c = min(c, float(uDN.y - 1) - 0.001);
-    vec3 col = bbAt(c);
+    float cc = min(c, float(uDN.y - 1) - 0.001);         // 0.106.2: past the top, Rayleigh-Jeans (disc.cpp lightAt)
+    vec3 col = bbAt(cc) * exp2((c - cc) * uDT.w * 3.3219281);
     if (uAll > 0.0) col = allLight(col, 1.0, T);
     return col;
 }
@@ -5310,14 +5314,21 @@ float samplePot(vec3 x) {
     int k = min(uP.z - 2, int(f.z));
     vec3 t = f - vec3(float(i), float(j), float(k));
     float s = 0.0;
+    float wv = 0.0;
+    float gap = 0.0;                                  // 0.106.2 (dens::Grid::sample): a NaN corner is left out, the others renormalised
     for (int c = 0; c < 8; c++) {
         int a = c & 1;
         int b = (c >> 1) & 1;
         int e = c >> 2;
         int idx = ((k + e) * uP.y + (j + b)) * uP.x + (i + a);
-        s += potAt(idx) * (a == 1 ? t.x : 1.0 - t.x) * (b == 1 ? t.y : 1.0 - t.y) * (e == 1 ? t.z : 1.0 - t.z);
+        float v = potAt(idx);
+        float w = (a == 1 ? t.x : 1.0 - t.x) * (b == 1 ? t.y : 1.0 - t.y) * (e == 1 ? t.z : 1.0 - t.z);
+        if (isnan(v)) { gap = v; continue; }
+        s += v * w;
+        wv += w;
     }
-    return s;
+    if (!isnan(gap)) return s;
+    return wv > 0.0 ? s / wv : gap;
 }
 float lnRho(vec3 x) { return log(max(1.0e-30, sampleRho(x))); }
 ivec3 pointOf(int p) { return ivec3(p % uG.x, (p / uG.x) % uG.y, p / (uG.x * uG.y)); }

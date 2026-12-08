@@ -122,6 +122,13 @@ double drawnScale(const Molecule& m, const Mode& md, bool bigger) {
     const double big = largestMoveA(m, md);
     return big > 0 ? std::max(1.0, std::min(kExaggerate, kMaxDrawnA / big)) : kExaggerate;
 }
+double swingFactor(const Mode& md, double nuShow) { return md.nuSwing > 0 && nuShow > 0 ? std::sqrt(md.nuSwing / nuShow) : 1.0; }
+double shownScale(const Molecule& m, const Mode& md, double nuShow, bool bigger) {
+    const double f = swingFactor(md, nuShow);
+    if (!bigger) return f;
+    const double big = largestMoveA(m, md) * f;
+    return (big > 0 ? std::max(1.0, std::min(kExaggerate, kMaxDrawnA / big)) : kExaggerate) * f;
+}
 double periodS(double nu) { return 1 / (kC * nu * 100); }
 double screenPeriodS(double nu) { return kScreenSAt1000 * 1000 / nu; }
 double slowDown() { return kScreenSAt1000 / periodS(1000); }

@@ -694,7 +694,49 @@ static void testSurfaceLinearAndEsp102() {
           "surface 0.102: surfaceColours outputs linear light (face-on = srgbDecode, half-lit = 0.5x)");
 }
 
+// 0.106.2, WRITTEN BEFORE the code. (1) The rotation picture turns a molecule about the centre of mass of the isotopologue shown. The atoms are placed
+// with H35Cl's centre of mass at the origin, so DCl's lies off it, toward the H end (masses: AME2020, rotation.cpp kIso). A rigid turn about the
+// right point keeps that point fixed and the bond length. 0.106.1 turned every isotopologue about the origin. (2) The single swing's size uses the
+// shown wavenumber (measured where CCCBDB lists it), as the live view does: at 0 K a diatomic's one mode has A^2 / 2 = hbar / (2 omega_shown), so
+// sqrt(2) liveRmsA = largestMoveA (Q = sqrt(hbar / omega_swing)) times sqrt(nuSwing / nuShown). 0.106.1 drew the single swing with nuSwing's size.
+static void testMolecule01062() {
+    using namespace molecule;
+    const Molecule& m = get(findId("HCl"));
+    for (const int iso : {rot::kH35Cl, rot::kD35Cl, rot::kD37Cl}) {
+        const double mh = rot::massU(1, iso == rot::kH35Cl ? 1 : 2), mc = rot::massU(17, iso == rot::kD37Cl ? 37 : 35);
+        const auto com = [&](const Molecule& q, double& x, double& y) {
+            double M = 0; x = 0; y = 0;
+            for (const Atom& a : q.atoms) { const double w = element(a.el).Z == 1 ? mh : mc; M += w; x += w * a.x; y += w * a.y; }
+            x /= M; y /= M;
+        };
+        double x0, y0, worst = 0, bond = 0;
+        com(m, x0, y0);
+        for (const double ang : {0.3, 1.7, 3.0, 5.5}) {
+            const Molecule t = rot::turned(m, iso, ang);
+            double x, y;
+            com(t, x, y);
+            const double d0 = std::hypot(m.atoms[0].x - m.atoms[1].x, m.atoms[0].y - m.atoms[1].y), d = std::hypot(t.atoms[0].x - t.atoms[1].x, t.atoms[0].y - t.atoms[1].y);
+            worst = std::max(worst, std::hypot(x - x0, y - y0));
+            bond = std::max(bond, std::fabs(d - d0));
+        }
+        check(m.atoms.size() == 2 && worst < 1e-12 && bond < 1e-12 && (iso == rot::kH35Cl ? std::hypot(x0, y0) < 1e-6 : std::hypot(x0, y0) > 0.03),
+              "0.106.2 rotation: HCl isotopologue " + std::to_string(iso) + " turns about its own centre of mass (" + std::to_string(std::hypot(x0, y0)) + " A from the origin), moved " + std::to_string(worst) + " A");
+    }
+    for (const char* id : {"HCl", "CO", "N2"}) {
+        const int i = findId(id);
+        if (i < 0) continue;
+        const Molecule& q = get(i);
+        const vib::Mode& md = vib::modes(id)[0];
+        const double nuS = vib::nuShown(id, 0), sf = vib::swingFactor(md, nuS);
+        const double live = std::sqrt(2.0) * vib::liveRmsA(q, 0), single = vib::largestMoveA(q, md) * vib::shownScale(q, md, nuS, false);
+        check(std::fabs(sf - std::sqrt(md.nuSwing / nuS)) < 1e-15 && std::fabs(single / live - 1) < 1e-9 && (std::string(id) != "HCl" || std::fabs(sf - 1) > 0.01),
+              std::string("0.106.2 vibration ") + id + " at 0 K: the single swing's largest move " + std::to_string(single) + " A = sqrt(2) x the live view's rms " + std::to_string(live) + " A (nuSwing " +
+              std::to_string(md.nuSwing) + ", shown " + std::to_string(nuS) + ")");
+    }
+}
+
 int main() {
+    testMolecule01062();
     testRotationPause0983();
     testSurfaceLight();
     testSurfaceLinearAndEsp102();

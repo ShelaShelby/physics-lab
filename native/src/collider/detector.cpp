@@ -90,7 +90,16 @@ Reco reconstruct(const Event& e, double B) {
         t.decayLength = decays ? pm / m * g.properLength : 0.0;
         End stopEnd = End::Exit;
         Layer stopLayer = Layer::None;
-        const Cyl& stop = stopOf(g.id, stopEnd, stopLayer);
+        const Cyl* stopP = &stopOf(g.id, stopEnd, stopLayer);
+        // 0.106.2: a daughter born already outside its layer's inner surface (an electron from a muon that decayed in the HCAL or in the muon chambers)
+        // stops where it really is: in the ECAL's material it stops there at once (it showers there); in the gap before the HCAL it flies on to the HCAL;
+        // in the HCAL's material it stops there at once; beyond the HCAL it leaves the detector. A hadron alike with the HCAL. Until 0.106.1 every e or
+        // photon born outside the ECAL's inner surface was marked stopped in the ECAL at its birth point.
+        if (!inside(td.start, *stopP)) {
+            if (stopEnd == End::Ecal && !inside(td.start, kEcalOut)) { stopP = &kHcalIn; stopEnd = End::Hcal; stopLayer = Layer::Hcal; }
+            if (stopEnd == End::Hcal && !inside(td.start, kHcalIn) && !inside(td.start, kHcalOut)) { stopP = &kMuonOut; stopEnd = End::Exit; stopLayer = Layer::None; }
+        }
+        const Cyl& stop = *stopP;
         // the step: at most 2 cm, and at most 1/96 of a turn on a helix
         const double k = t.radius > 0 ? td.p.pt() / (pm * t.radius) : 0.0;   // turn per metre of path
         double ds = 0.02;
