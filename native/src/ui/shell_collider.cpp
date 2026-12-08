@@ -13,6 +13,7 @@
 #include "collider/pdg.h"
 #include "imgui.h"
 #include "orbit/format.h"
+#include "ui/collider_discovery.h"
 #include "ui/look.h"
 #include "ui/shell_internal.h"
 #include "ui/shell_test.h"
@@ -133,9 +134,12 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     const double W = fr.window.w, H = fr.window.h;
     const auto widthOf = [&](const std::string& t) { return sh::width(Type::Body, false, t) + 2.0 * m.s12; };
     const char* collideName = "Collide";
+    const char* burstName = "Burst";
+    const char* discName = "Discovery";
     const char* endName = "End-on";
     const char* resetName = "Reset view";
-    const double cw = widthOf(collideName), ew = widthOf(endName), rw = widthOf(resetName), total = 2.0 * m.s8 + cw + m.s12 + ew + m.s12 + rw;
+    const double cw = widthOf(collideName), bw = widthOf(burstName), dw = widthOf(discName), ew = widthOf(endName), rw = widthOf(resetName);
+    const double total = 2.0 * m.s8 + cw + m.s8 + bw + m.s8 + dw + m.s12 + ew + m.s8 + rw;
     const double freeW = fr.freeW > 0 ? fr.freeW : W;
     const double x = std::max<double>(m.s12, std::min(freeW / 2 - total / 2, freeW - m.s12 - total));
     const Rect r{x, H - m.s12 - m.toolbarH, total, static_cast<double>(m.toolbarH)};
@@ -145,17 +149,23 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
         const float by = p.origin.y + (m.toolbarH - m.control) / 2.0f, ch = static_cast<float>(m.control);
         if (button("collider.bar.collide", ImVec2(bx, by), ImVec2(static_cast<float>(cw), ch), collideName, Face::Primary)) collider::collide(s, app.colliderState);
         if (ImGui::IsItemHovered()) ui::SetTooltip("A new collision at this energy (Space)");
-        bx += static_cast<float>(cw + m.s12);
+        bx += static_cast<float>(cw + m.s8);
+        if (button("collider.bar.burst", ImVec2(bx, by), ImVec2(static_cast<float>(bw), ch), burstName, Face::Secondary)) ui::colliderDiscoveryFireBurst(app);
+        if (ImGui::IsItemHovered()) ui::SetTooltip("Fire a batch of collisions into the live Discovery sample");
+        bx += static_cast<float>(bw + m.s8);
+        if (toolToggle("collider.bar.discovery", ImVec2(bx, by), ImVec2(static_cast<float>(dw), ch), discName, ui::colliderDiscoveryOpen())) ui::colliderDiscoveryToggle();
+        if (ImGui::IsItemHovered()) ui::SetTooltip("Open or close Discovery Mode (invariant-mass histogram and resonance energy scan)");
+        bx += static_cast<float>(dw + m.s12);
         if (toolToggle("collider.bar.endon", ImVec2(bx, by), ImVec2(static_cast<float>(ew), ch), endName, s.endOn)) s.endOn = !s.endOn;
         if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.endOn ? "Looking along the beam (on). Click for the 3D view." : "Look along the beam: the field bends the tracks in this plane.");
-        bx += static_cast<float>(ew + m.s12);
+        bx += static_cast<float>(ew + m.s8);
         if (button("collider.bar.reset", ImVec2(bx, by), ImVec2(static_cast<float>(rw), ch), resetName, Face::Quiet)) { const collider::Settings d; s.yaw = d.yaw; s.pitch = d.pitch; s.zoom = d.zoom; }
         if (ImGui::IsItemHovered()) ui::SetTooltip("Back to the first view: direction and zoom (key R)");
         endPanel(p);
     }
-    char b[300];
-    std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d", s.sqrtS, s.B, static_cast<int>(s.process),
-                  s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0);
+    char b[340];
+    std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d neutrinos=%d met=%d", s.sqrtS, s.B, static_cast<int>(s.process),
+                  s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0);
     auditNote(b);
     return r;
 }
@@ -204,13 +214,15 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (!shown) pCaption(p, "None of the lab's processes is open at this energy.");
         pCaption(p, "e⁺e⁻ → γγ is counted for photons more than 18° from the beams (|cos θ| < 0.95).");
     }
-    if (section("layers", "Detector layers", true)) {
+    if (section("layers", "Detector layers & visibility", true)) {
+        if (pRow(p, "collider.show.neutrinos", "Invisible neutrino paths", s.showNeutrinos)) s.showNeutrinos = !s.showNeutrinos;
+        if (pRow(p, "collider.show.met", "Missing pT arrow", s.showMet)) s.showMet = !s.showMet;
         if (pRow(p, "collider.layer.tracker", "Tracker (silicon layers)", s.tracker)) s.tracker = !s.tracker;
         if (pRow(p, "collider.layer.ecal", "Electromagnetic calorimeter", s.ecal)) s.ecal = !s.ecal;
         if (pRow(p, "collider.layer.hcal", "Hadron calorimeter", s.hcal)) s.hcal = !s.hcal;
         if (pRow(p, "collider.layer.muon", "Muon chambers", s.muon)) s.muon = !s.muon;
-        pCaption(p, "Solid lines: charged particles. Dashed: neutral ones. Dotted: neutrinos, which nothing here sees. Bars: energy left in a calorimeter. "
-                    "The pink arrow: the missing momentum across the beam.");
+        pCaption(p, "Real neutrinos leave no track in a detector; turn on Invisible neutrino paths as a teaching aid. "
+                    "Solid lines: charged particles. Dashed: neutral ones. Bars: energy left in a calorimeter. Pink arrow: missing pT.");
         pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point.");
     }
     if (section("limits", "Model limits", false)) {
@@ -221,12 +233,14 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         pCaption(p, "Decays use measured branching fractions, only those listed; τ and μ decays follow the V-A law, others even phase space. "
                     "Lifetimes are exact and every vertex conserves energy and momentum.", false);
         pCaption(p, "The detector is idealised: no energy loss, no scattering, no showers, a uniform field, perfect measurements. "
-                    "Its sizes are the lab's choice, like a general-purpose detector.", false);
+                    "Discovery Mode's Measured resolution option adds a simple parametric Gaussian smearing model, not a Geant4 simulation.", false);
     }
 }
 
 void colliderSearch(AppState& app, const SearchAdd& add) {
     add("Collider", "Collide (a new event)", "cocollide", [&app] { collider::collide(app.collider, app.colliderState); });
+    add("Collider", "Discovery Mode (histogram & energy scan)", "codiscovery", [] { ui::colliderDiscoveryToggle(); });
+    add("Collider", "Fire collision burst", "coburst", [&app] { ui::colliderDiscoveryFireBurst(app); });
     int n = 0;
     const collider::EnergyPreset* ps = collider::energyPresets(n);
     for (int i = 0; i < n; i++) { const double e = ps[i].sqrtS; add("Beam energy", std::string(ps[i].name), std::string("coenergy:") + ps[i].key, [&app, e] { app.collider.sqrtS = e; if (app.collider.process == collider::Process::PhiKaons) app.collider.process = collider::Process::Natural; }); }

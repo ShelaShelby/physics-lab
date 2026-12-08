@@ -1001,6 +1001,31 @@ static void testAnalysis01021() {
     }
 }
 
+static void testColliderTables() {
+    LabContext c;
+    c.lab = 4;
+    const std::vector<TableRef> refs = labTables(c);
+    bool hasScan = false, hasHist = false;
+    for (const TableRef& r : refs) {
+        if (r.id == "collider_scan") hasScan = true;
+        if (r.id == "collider_hist") hasHist = true;
+    }
+    check("collider tables: labTables(lab=4) lists collider_scan and collider_hist", hasScan && hasHist);
+    for (const char* id : {"collider_scan", "collider_hist"}) {
+        Table t;
+        const bool ok = makeTable(id, c, t);
+        check(std::string("collider tables: makeTable(") + id + ") succeeds with rows", ok && t.rows() >= 10 && t.cols.size() >= 3);
+        if (!ok) continue;
+        bool allFinite = true;
+        for (const Column& col : t.cols) {
+            if (col.isText()) continue;
+            if (col.v.size() != t.rows()) allFinite = false;
+            for (double v : col.v) if (!std::isfinite(v)) allFinite = false;
+        }
+        check(std::string("collider tables: ") + id + " has matching row counts and finite values", allFinite);
+    }
+}
+
 int main() {
     testStrd();
     testLines();
@@ -1015,6 +1040,7 @@ int main() {
     testZeemanTables();
     test01013();
     testAnalysis01021();
+    testColliderTables();
     std::printf("analysis: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

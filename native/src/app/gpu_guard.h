@@ -155,6 +155,8 @@ GpuGuard& gpuVulkanGuard();
 // (gpuVkOutlineGuard, "gpuvkoutline="), the belts' rocks (gpuVkRocksGuard, "gpuvkrocks=") and the Cloud 3D Glow dots (gpuVkCloudGuard, "gpuvkcloud=").
 // 0.92.0: the Orbit Lab's porkchop grid (render/porkchop_card.h): gpu-vkporkchop-step.txt, "gpuvkporkchop=", log lines "[vulkan] [porkchop] ", version "vulkan porkchop <hash>"
 GpuGuard& gpuVkPorkchopGuard();
+// 0.105.0: the Collider Lab's Discovery Mode (render/collider_card.h): gpu-vkcollider-step.txt, "gpuvkcollider=", log lines "[vulkan] [collider] "
+GpuGuard& gpuVkColliderGuard();
 GpuGuard& gpuVkGroupsGuard();
 GpuGuard& gpuVkOutlineGuard();
 GpuGuard& gpuVkRocksGuard();

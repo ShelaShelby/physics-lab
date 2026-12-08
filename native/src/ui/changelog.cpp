@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.105.0", "Collider Lab Discovery Mode: GPU bursts, energy scans and Data panel tables",
+     "Collider Lab: new Burst and Discovery buttons on the bottom bar open Discovery Mode beside the detector. Collect thousands of simulated "
+     "collisions into a live invariant-mass histogram or sweep the beam energy across the φ(1020), J/ψ, Υ(1S) and Z⁰ resonances with Poisson "
+     "error bars and a theory curve overlay. Switch between an ideal detector and a parametric measured-resolution model to see why narrow "
+     "resonances broaden in a real detector. Bursts and scans run on the graphics card through Vulkan compute (with an exact double-precision "
+     "processor fallback). Open in Data panel sends the live scan or histogram straight to the Data panel to inspect, export or fit. "
+     "Controls add toggles for Invisible neutrino paths (off by default, since real neutrinos leave no track) and the Missing pT arrow (on by "
+     "default). Also fixed: About now scrolls reliably to a fact's source entry regardless of page height."},
     {"0.104.0", "A fifth lab: the Collider Lab",
      "New Collider Lab (key 5): electrons and positrons collide at an energy you choose, from 1 to 250 GeV, with presets at the J/ψ, the Υ(1S), "
      "the Z and 240 GeV. Each collision is drawn at random from the Standard Model's lowest-order cross sections (the Particle Data Group's 2025 "

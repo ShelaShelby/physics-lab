@@ -43,6 +43,7 @@ void Renderer2D::useVulkan(VkDraw2D* d) {
 void Renderer2D::useVulkanCards(VkCards* c, std::vector<std::string>* why) {
     if (atomCard_) { atomCard_->reset(); delete atomCard_; atomCard_ = nullptr; }
     if (porkCard_) { porkCard_->reset(); delete porkCard_; porkCard_ = nullptr; }   // 0.92.0
+    if (colliderCard_) { colliderCard_->reset(); delete colliderCard_; colliderCard_ = nullptr; }   // 0.105.0
     if (molCard_) { molCard_->reset(); delete molCard_; molCard_ = nullptr; }
     delete ringCard_; ringCard_ = nullptr;   // 0.64.0
     delete classicCard_; classicCard_ = nullptr;
@@ -60,6 +61,7 @@ void Renderer2D::useVulkanCards(VkCards* c, std::vector<std::string>* why) {
     }
     vkc_ = c;
     vkPorkCard_ = c ? +[](VkCards& v) { return makeVkPorkchopCard(v); } : nullptr;
+    vkColliderCard_ = c ? +[](VkCards& v) { return makeVkColliderCard(v); } : nullptr;
     vkAtomCard_ = c ? +[](VkCards& v) { return makeVkAtomCard(v); } : nullptr;
     vkMolCard_ = c ? +[](VkCards& v) { return makeVkMoleculeCard(v); } : nullptr;
     vkRingCard_ = c ? +[](VkCards& v) { return makeVkRingCard(v); } : nullptr;

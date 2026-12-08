@@ -14,6 +14,8 @@
 #include "atom/atom_core.h"
 #include "atom/levels.h"
 #include "atom/zeeman.h"
+#include "collider/discovery.h"
+#include "collider/pdg.h"
 #include "molecule/molecule.h"
 #include "molecule/morse.h"
 #include "molecule/rotation.h"
@@ -750,6 +752,94 @@ double alkaliLimitCm(int Z, double* unc) {
 }
 double rydbergCm(double massMe) { return kRinfCm / (1 + 1 / massMe); }
 
+// ---- Collider Lab (0.105.0) ----
+Table colliderScanTable(const LabContext& c) {
+    collider::ScanResult fallback;
+    const collider::ScanResult* src = c.colliderScan && !c.colliderScan->points.empty() ? c.colliderScan : nullptr;
+    if (!src) {
+        collider::ScanInput in;
+        in.window = collider::ScanWindow::Z;
+        in.process = collider::Process::Natural;
+        in.nPoints = 41;
+        in.targetPeakCounts = 400;
+        in.seed = 1;
+        fallback = collider::runScanCpu(in);
+        src = &fallback;
+    }
+    Table t;
+    t.id = "collider_scan";
+    t.title = "Collider: energy scan";
+    t.about = std::string("Simulated e⁺e⁻ energy scan across ") + collider::scanWindowName(src->in.window) +
+              " (PDG 2025: M = " + fmt("%.6g", src->pdgMass) + " GeV, Γ = " + fmt("%.4g", src->pdgWidth) +
+              " GeV). Lowest-order cross section (no initial-state radiation tail yet).";
+    t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update (Review 51, mass_width_2025.txt)",
+                 "this app's Discovery Mode simulation (lowest-order e⁺e⁻ cross sections with Poisson counts)"};
+    Column e = num("√s", "GeV", "beam centre-of-mass energy");
+    Column sm = num("σ measured", "nb", "simulated counts / integrated luminosity (Poisson uncertainty)");
+    Column st = num("σ theory", "nb", "exact lowest-order cross section (PDG 2025)");
+    Column cnt = num("N", "", "simulated events at this energy");
+    for (const collider::ScanPoint& pt : src->points) {
+        e.v.push_back(pt.sqrtS);
+        sm.v.push_back(pt.sigmaMeasNb);
+        sm.sigma.push_back(pt.sigmaErrNb);
+        st.v.push_back(pt.sigmaTheoryNb);
+        cnt.v.push_back(static_cast<double>(pt.counts));
+    }
+    t.cols = {e, sm, st, cnt};
+    Preset p;
+    p.label = "Breit-Wigner fit: σ measured against √s";
+    p.x = 0; p.y = 1; p.model = Model::Lorentzian; p.useSigma = true;
+    p.expect = "Peak centre x₀ ≈ " + fmt("%.6g", src->pdgMass) + " GeV and full width Γ ≈ " + fmt("%.4g", src->pdgWidth) + " GeV (PDG 2025).";
+    t.presets.push_back(p);
+    return t;
+}
+
+Table colliderHistTable(const LabContext& c) {
+    collider::BurstResult fallback;
+    const collider::BurstResult* src = c.colliderBurst && c.colliderBurst->total > 0 && !c.colliderBurst->bins.empty() ? c.colliderBurst : nullptr;
+    if (!src) {
+        collider::BurstInput in;
+        in.process = collider::Process::Natural;
+        in.sqrtS = collider::mass(collider::kZ);
+        in.count = 500;
+        in.nBins = 40;
+        in.resolution = collider::Resolution::Measured;
+        in.seed = 1;
+        fallback = collider::runBurstCpu(in);
+        src = &fallback;
+    }
+    Table t;
+    t.id = "collider_hist";
+    t.title = "Collider: invariant-mass histogram";
+    t.about = "Reconstructed visible-pair invariant mass from " + std::to_string(src->total) +
+              " simulated e⁺e⁻ collisions at √s = " + fmt("%.6g", src->in.sqrtS) + " GeV (" +
+              collider::resolutionName(src->in.resolution) + ").";
+    t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update",
+                 "this app's Discovery Mode simulation"};
+    Column mc = num("M", "GeV/c^2", "bin centre");
+    Column cnt = num("counts", "", "events in bin (Poisson uncertainty √max(1, N))");
+    Column lo = num("bin low", "GeV/c^2", "lower bin edge");
+    Column hi = num("bin high", "GeV/c^2", "upper bin edge");
+    const double span = src->massMax - src->massMin;
+    for (int i = 0; i < src->nBins; i++) {
+        const double a = src->massMin + span * static_cast<double>(i) / static_cast<double>(src->nBins);
+        const double b = src->massMin + span * static_cast<double>(i + 1) / static_cast<double>(src->nBins);
+        const double n = static_cast<double>(src->bins[static_cast<std::size_t>(i)]);
+        mc.v.push_back(0.5 * (a + b));
+        cnt.v.push_back(n);
+        cnt.sigma.push_back(std::sqrt(std::max(1.0, n)));
+        lo.v.push_back(a);
+        hi.v.push_back(b);
+    }
+    t.cols = {mc, cnt, lo, hi};
+    Preset p;
+    p.label = "Gaussian peak fit: counts against M";
+    p.x = 0; p.y = 1; p.model = Model::Gaussian; p.useSigma = false;
+    p.expect = "Peak near √s = " + fmt("%.6g", src->in.sqrtS) + " GeV/c²; in Measured resolution mode, width σ reflects the parametric Gaussian detector resolution.";
+    t.presets.push_back(p);
+    return t;
+}
+
 std::vector<TableRef> labTables(const LabContext& c) {
     std::vector<TableRef> out;
     Table t;
@@ -757,6 +847,7 @@ std::vector<TableRef> labTables(const LabContext& c) {
     if (c.lab == 0) for (const char* id : {"planets", "dwarfs", "moons", "comets", "acenorbit", "acenstars", "acenplanets"}) add(id);   // 0.73.0: Alpha Centauri
     else if (c.lab == 1) for (const char* id : {"ionlines", "atomlines", "defects", "levels", "isotopes", "binding", "zeeman", "zshift"}) add(id);
     else if (c.lab == 2) for (const char* id : {"modes", "modesall", "ladder", "rotation", "rotlevels", "rotlines"}) add(id);
+    else if (c.lab == 4) for (const char* id : {"collider_scan", "collider_hist"}) add(id);   // 0.105.0: Collider Lab Discovery Mode
     // (0.55.0: lab 3, the Black Hole Lab, has no tables yet; before, any lab that was not 0 or 1 got the Molecule Lab's)
     return out;
 }
@@ -788,6 +879,8 @@ bool makeTable(const std::string& id, const LabContext& c, Table& out) {
         if (!molecule::rot::rotor(c.molecule).dipole) return false;
         out = rotLines(c);
     }
+    else if (id == "collider_scan") out = colliderScanTable(c);
+    else if (id == "collider_hist") out = colliderHistTable(c);
     else return false;
     return out.rows() > 0;
 }

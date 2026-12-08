@@ -57,6 +57,8 @@
 #include "ui/changelog.h"
 #include "ui/data_panel.h"
 #include "ui/celestial_panel.h"
+#include "ui/collider_discovery.h"
+#include "ui/collider_runner.h"
 #include "ui/porkchop_runner.h"
 #include "ui/fonts.h"
 #include "ui/journey_dates.h"
@@ -1192,6 +1194,7 @@ const std::vector<WaitDef>& waitDefs() {
         {"response.sun_photo.cache", "NASA's photo of the Sun, from the cache", "the same, the photo saved by the line above: the Sun picked, close up; until it is read "
                                                                      "from the disk on its worker and drawn", 1},
         {"response.porkchop_grid", "A new porkchop grid", "the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)", 1},
+        {"response.collider_burst", "A Collider Discovery burst (10,000 events)", "the Collider Lab at the Z0 peak, Discovery Mode open: a 10,000-event burst fired into the invariant-mass histogram; until the burst finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},
         {"response.orbit_date", "A jump to a far date in Real physics", "Planet physics Real: from today to 1850-06-01, 2095-01-01 and 1805-03-01; until the picture of that date is drawn"},
     };
     return v;
@@ -1282,6 +1285,11 @@ void waitPrepare(AppState& app, int w, int t) {
         app.paused = true;
         dataBenchOpenTool(app, "cm:transfer");
         celestialBenchPorkchop(app, 0);
+    } else if (id == "response.collider_burst") {                // 0.105.0: Collider Lab at Z0 with Discovery Mode open
+        app.lab = collider::kLabIndex;
+        app.collider = collider::settingsDefaults();
+        collider::refresh(app.collider, app.colliderState);
+        colliderDiscoverySetOpen(true);
     } else if (id == "response.orbit_date") {
         app.lab = 0;
         resetToToday(app);
@@ -1307,6 +1315,7 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "response.sunspot_table") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
     else if (id == "response.sun_photo.network" || id == "response.sun_photo.cache") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
     else if (id == "response.porkchop_grid") celestialBenchPorkchop(app, 40.0 / 900.0);   // the departure window 40 days on
+    else if (id == "response.collider_burst") colliderDiscoveryBenchStart(app);          // 0.105.0: 10,000-event Z0 burst
     else if (id == "response.orbit_date") {
         static const int64_t dates[3] = {-3773779200000LL, 3944678400000LL, -5201798400000LL};   // 1850-06-01, 2095-01-01, 1805-03-01 (00:00 UTC)
         jumpToDate(app, dates[t], true);   // (as the Go button: 0.67.0 walks a far date on a worker)
@@ -1719,10 +1728,12 @@ std::string benchLabWaitingFor(AppState& app, render::Renderer2D& R) {
         if (!orbit::linesCardSettled(R.vulkan())) return "the card's lines being made and checked";
         return "";
     }
+    if (app.lab == collider::kLabIndex && (colliderRunner().busy() || colliderRunner().stepping())) return "a Collider Discovery burst";
     return benchLabFinished(app, R) ? "" : "the lab's picture";
 }
 bool benchLabFinished(AppState& app, render::Renderer2D& R) {
     if (app.pane) return true;
+    if (app.lab == collider::kLabIndex) return !colliderRunner().busy() && !colliderRunner().stepping();   // 0.105.0
     if (app.lab == blackhole::kLabIndex)                     // 0.79.0: and the streaks' field made (gas.h streakFieldReady)
         return app.blackholeView.settled() && !R.glareBusy() && (!(blackhole::gasOn(app.blackhole) && app.blackhole.gasPattern) || blackhole::streakFieldReady());
     if (app.lab == 1) {

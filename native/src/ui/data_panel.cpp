@@ -21,6 +21,7 @@
 #include "ui/calc_panel.h"
 #include "ui/celestial_panel.h"
 #include "ui/changelog.h"
+#include "ui/collider_runner.h"
 #include "ui/look.h"
 #include "ui/orbit_panel.h"
 #include "ui/shell_test.h"
@@ -40,7 +41,7 @@ constexpr std::size_t kUserMax = 65536;  // the text box for the user's data
 
 struct DataState {
     bool open = false, fieldActive = false, benchDraw = false;
-    std::string tableId[4] = {"planets", "ionlines", "modes", "user"};   // the table on show in each lab (0.55.0: the Black Hole Lab has no tables yet: only your own data)
+    std::string tableId[5] = {"planets", "ionlines", "modes", "user", "collider_scan"};   // the table on show in each lab (0.105.0: + Collider Lab)
     LabContext built;                    // the selection the table was made for
     std::string builtId;
     int builtLab = -1;
@@ -130,12 +131,17 @@ LabContext contextOf(const AppState& app) {
     c.fieldT = app.atom.p.bfield;          // 0.54.0: the Zeeman tables of the line shown split
     c.zKind = app.atom.zeemanKind();
     c.zLine = app.atom.zeemanLine();
+    const ColliderRunner& cr = colliderRunner();   // 0.105.0: live Collider Discovery data
+    c.colliderGen = cr.dataGen();
+    c.colliderScan = cr.hasScan() ? &cr.scan() : nullptr;
+    c.colliderBurst = cr.hasBurst() ? &cr.burst() : nullptr;
     return c;
 }
 bool sameContext(const LabContext& a, const LabContext& b) {
     if (a.lab != b.lab) return false;
     if (a.lab == 1) return a.Z == b.Z && a.N == b.N && a.fieldT == b.fieldT && a.zKind == b.zKind && a.zLine == b.zLine;
     if (a.lab == 2) return a.molecule == b.molecule && a.T == b.T && a.rotIso == b.rotIso && a.spinMix == b.spinMix;
+    if (a.lab == 4) return a.colliderGen == b.colliderGen;
     return true;
 }
 bool numericCol(int c) { return c >= 0 && c < static_cast<int>(D.table.cols.size()) && !D.table.cols[std::size_t(c)].isText(); }
@@ -178,7 +184,7 @@ Table recordingTable() {
 // The table for this lab and selection (made again when the selection changes)
 void refreshTable(const AppState& app) {
     const LabContext c = contextOf(app);
-    std::string& id = D.tableId[std::clamp(app.lab, 0, 3)];
+    std::string& id = D.tableId[std::clamp(app.lab, 0, 4)];
     if (id == "user") {
         if (!D.userParsed) { D.userOk = parseText(D.user, D.userTable, D.userWhy, D.userNotes); D.userParsed = true; if (D.userOk) takeTable(D.userTable); }
         if (D.builtId != "user" || D.builtLab != app.lab) { D.builtId = "user"; D.builtLab = app.lab; if (D.userOk) takeTable(D.userTable); else D.have = false; }
@@ -637,7 +643,7 @@ std::string dataBenchShow(AppState& app) {
     const int rows = dataBenchLargest(app, &id, &title);
     if (rows < 0) return "no table";
     D.open = true; D.benchDraw = true; D.showTable = true;
-    D.tableId[std::clamp(app.lab, 0, 3)] = id;
+    D.tableId[std::clamp(app.lab, 0, 4)] = id;
     D.builtId.clear();
     refreshTable(app);
     int fit = -1;
@@ -651,9 +657,16 @@ std::string dataBenchShow(AppState& app) {
 
 void dataBenchOpenTool(AppState& app, const char* id) {
     D.open = true; D.benchDraw = true;
-    D.tableId[std::clamp(app.lab, 0, 3)] = id;
+    D.tableId[std::clamp(app.lab, 0, 4)] = id;
     D.builtId.clear();
     refreshTable(app);
+}
+void dataOpenTable(AppState& app, const char* id) {
+    D.open = true;
+    D.tableId[std::clamp(app.lab, 0, 4)] = id;
+    D.builtId.clear();
+    refreshTable(app);
+    rebuild();
 }
 bool dataOpen() { return D.open; }
 void dataToggle() { D.open = !D.open; }
@@ -703,7 +716,7 @@ Rect dataPanelDraw(AppState& app, const app::shell::Frame& fr, const app::shell:
         p.y += ib + static_cast<float>(m.s8);
     }
     // ---- which table ----
-    const int lab = std::clamp(app.lab, 0, 3);
+    const int lab = std::clamp(app.lab, 0, 4);
     std::string& id = D.tableId[lab];
     if (app.lab == 3)                                    // 0.55.0: said plainly, so no other lab's table is taken for this one's
         sh::pCaption(p, "The Black Hole Lab has no tables yet (planned: its special radii, the shadow's size against distance, the two black holes beside the telescope's rings). You can still type or paste your own data below.", false);

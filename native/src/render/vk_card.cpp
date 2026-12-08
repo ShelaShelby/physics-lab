@@ -32,6 +32,7 @@
 #include "r2d_dirac_comp.h"
 #include "r2d_stark_comp.h"
 #include "r2d_porkchop_comp.h"
+#include "r2d_collider_comp.h"
 #include "r2d_moldots_comp.h"
 #include "r2d_cgrid_vert.h"
 #include "r2d_mgrid_vert.h"
@@ -70,6 +71,7 @@ std::string vkCardVersion(const std::string& name) {
     if (name == "rocks") return vkCardId("rocks", {kRocksCS, kGrainsCS});   // (0.78.0: and the comets' grains)
     if (name == "cloud") return vkCardId("cloud", {kCloudVS, kCloudGridVS, kCloudGridFS, kBlobFS});
     if (name == "porkchop") return "vulkan " + porkchopShaderId();   // 0.92.0
+    if (name == "collider") return "vulkan " + colliderShaderId();   // 0.105.0
     if (name == "slice") return "vulkan " + sliceShaderId();
     if (name == "jump") return "vulkan " + jumpShaderId();
     if (name == "lightpaths") return vkCardId("lightpaths", {kKerrTableCS});                       // 0.62.0 (step 4): the Black Hole Lab's
@@ -1545,6 +1547,102 @@ private:
 };
 
 PorkchopCard* makeVkPorkchopCard(VkCards& c) { return new PorkchopCardVk(c); }
+
+// =====================================================================================================================================================
+// 0.105.0: Collider Lab Discovery Mode (kColliderCS): built and checked by ui/collider_runner.cpp under gpuVkColliderGuard
+// =====================================================================================================================================================
+class ColliderCardVk : public ColliderCard {
+public:
+    explicit ColliderCardVk(VkCards& c) : c_(c) {}
+    ~ColliderCardVk() override { reset(); }
+    bool build(KerrSteps* steps, std::string& why) override {
+        if (k_.pipe) return true;
+        const std::string name = "the collider discovery shader", cName = "compile " + name, lName = "link " + name;
+        if (steps) steps->begin(cName);
+        double t = nowS();
+        std::string w2;
+        VkDraw2D::Shader sh;
+        const bool good = reflectSpirv(k_r2d_collider_comp, sizeof k_r2d_collider_comp / 4, sh, w2);
+        if (steps) steps->end(cName, std::string(good ? "the SPIR-V read" : "FAILED") + " in " + msText(nowS() - t) + " (" + std::to_string(sizeof k_r2d_collider_comp) + " bytes, made at build time from shaders.h)");
+        if (!good) { why = "the SPIR-V of " + name + " is broken: " + w2; return false; }
+        if (steps) steps->begin(lName);
+        t = nowS();
+        const bool forced = forcedFail("collider");
+        const bool made = !forced && c_.makeKernel(k_r2d_collider_comp, sizeof k_r2d_collider_comp, k_, w2);
+        if (steps) steps->end(lName, std::string(made ? "the pipeline made" : "FAILED") + " in " + msText(nowS() - t) + (made ? std::string() : ": " + (forced ? std::string("made to fail on purpose (PL_VK_CARDFAIL)") : w2)));
+        if (!made) { why = forced ? std::string("the pipeline of ") + name + " was made to fail on purpose (PL_VK_CARDFAIL)" : "the Vulkan driver did not make the pipeline of " + name; return false; }
+        return true;
+    }
+    bool built() const override { return k_.pipe != VK_NULL_HANDLE; }
+    void reset() override {
+        while (!jobs_.empty()) release(jobs_.back().id);
+        c_.dropKernel(k_);
+        ready_ = false;
+    }
+    int begin(const ColliderJob& s) override {
+        if (!built() || !c_.ok() || s.count <= 0 || s.count > (1 << 20) || jobs_.size() >= 8) return 0;
+        const int nBins = std::max(4, std::min(512, s.nBins));
+        const std::size_t u32N = s.mode == 0 ? static_cast<std::size_t>(nBins + 13) : static_cast<std::size_t>(s.count);
+        const std::size_t f32N = static_cast<std::size_t>(s.count);
+        const std::size_t inN = s.mode == 1 ? std::max<std::size_t>(1, s.deltas.size()) : 1u;
+        Job j;
+        j.id = nextId_++;
+        j.u32Count = u32N;
+        j.f32Count = f32N;
+        if (!c_.makeBuffer(VkDeviceSize(u32N * 4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, j.outU32, "collider discovery u32") ||
+            !c_.makeBuffer(VkDeviceSize(f32N * 4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, j.outF32, "collider discovery f32") ||
+            !c_.makeBuffer(VkDeviceSize(inN * 4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, j.inF32, "collider discovery in")) { drop(j); return 0; }
+        std::memset(j.outU32.map, 0, u32N * 4);
+        std::memset(j.outF32.map, 0, f32N * 4);
+        if (s.mode == 1 && !s.deltas.empty()) std::memcpy(j.inF32.map, s.deltas.data(), s.deltas.size() * 4);
+        else std::memset(j.inF32.map, 0, inN * 4);
+        VkUniforms& u = k_.u;
+        u.i("uMode", &s.mode, 1); u.i("uCount", &s.count, 1); u.i("uProcess", &s.process, 1);
+        u.i("uResMode", &s.resMode, 1); u.i("uNBins", &nBins, 1); u.i("uScanRes", &s.scanRes, 1);
+        u.u("uSeedLo", &s.seedLo, 1); u.u("uSeedHi", &s.seedHi, 1);
+        u.f("uSqrtS", &s.sqrtS, 1);
+        u.f("uDeltaPhi", &s.deltaPhi, 1); u.f("uDeltaJpsi", &s.deltaJpsi, 1); u.f("uDeltaUps", &s.deltaUps, 1); u.f("uDeltaZ", &s.deltaZ, 1);
+        u.f("uMassMin", &s.massMin, 1); u.f("uMassMax", &s.massMax, 1);
+        u.f("uTrackA", &s.trackA, 1); u.f("uTrackB", &s.trackB, 1);
+        u.f("uCalStoch", &s.calStoch, 1); u.f("uCalConst", &s.calConst, 1);
+        u.f("uLumiNbInv", &s.lumiNbInv, 1);
+        if (!c_.dispatch(k_, {&j.outU32, &j.outF32, &j.inF32}, static_cast<std::uint32_t>((s.count + 63) / 64))) { drop(j); return 0; }
+        c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToHost);
+        j.ticket = c_.flush(false);
+        if (!j.ticket) { drop(j); return 0; }
+        jobs_.push_back(j);
+        return j.id;
+    }
+    JobState poll(int job, ColliderOut& res) override {
+        Job* j = find(job);
+        if (!j) return JobState::Failed;
+        if (!c_.done(j->ticket)) return JobState::Pending;
+        const bool good = !c_.failed();
+        if (good) {
+            res.u32.resize(j->u32Count);
+            res.f32.resize(j->f32Count);
+            std::memcpy(res.u32.data(), j->outU32.map, j->u32Count * 4);
+            std::memcpy(res.f32.data(), j->outF32.map, j->f32Count * 4);
+        }
+        release(job);
+        return good ? JobState::Done : JobState::Failed;
+    }
+    void cancel(int job) override { release(job); }
+private:
+    struct Job { int id = 0; std::uint64_t ticket = 0; VkCards::Buf outU32, outF32, inF32; std::size_t u32Count = 0, f32Count = 0; };
+    Job* find(int id) { for (Job& j : jobs_) if (j.id == id) return &j; return nullptr; }
+    void drop(Job& j) { c_.dropBuffer(j.outU32); c_.dropBuffer(j.outF32); c_.dropBuffer(j.inF32); }
+    void release(int id) {
+        for (std::size_t i = 0; i < jobs_.size(); i++)
+            if (jobs_[i].id == id) { drop(jobs_[i]); jobs_.erase(jobs_.begin() + static_cast<std::ptrdiff_t>(i)); return; }
+    }
+    VkCards& c_;
+    VkCards::Kernel k_;
+    std::vector<Job> jobs_;
+    int nextId_ = 1;
+};
+
+ColliderCard* makeVkColliderCard(VkCards& c) { return new ColliderCardVk(c); }
 
 
 // =====================================================================================================================================================

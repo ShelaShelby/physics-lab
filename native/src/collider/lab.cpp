@@ -62,6 +62,8 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["ecal"] = s.ecal ? "1" : "0";
     out["hcal"] = s.hcal ? "1" : "0";
     out["muon"] = s.muon ? "1" : "0";
+    out["neutrinos"] = s.showNeutrinos ? "1" : "0";
+    out["met"] = s.showMet ? "1" : "0";
     out["view"] = s.endOn ? "endon" : "3d";
     out["yaw"] = num(s.yaw);
     out["pitch"] = num(s.pitch);
@@ -76,6 +78,7 @@ Settings loadSettings(const std::map<std::string, std::string>& in) {
     if (const auto it = in.find("process"); it != in.end())
         for (int i = 0; i < static_cast<int>(Process::Count); i++) if (it->second == kProcessKeys[i]) s.process = static_cast<Process>(i);
     flag(in, "tracker", s.tracker); flag(in, "ecal", s.ecal); flag(in, "hcal", s.hcal); flag(in, "muon", s.muon);
+    flag(in, "neutrinos", s.showNeutrinos); flag(in, "met", s.showMet);
     if (const auto it = in.find("view"); it != in.end()) s.endOn = it->second == "endon";
     number(in, "yaw", s.yaw);
     number(in, "pitch", s.pitch);

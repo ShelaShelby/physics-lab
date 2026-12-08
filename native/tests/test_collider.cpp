@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "collider/detector.h"
+#include "collider/discovery.h"
 #include "collider/ee_sim.h"
 #include "collider/kinematics.h"
 #include "collider/lab.h"
@@ -468,6 +469,110 @@ static void testLab() {
     check(pickTrack(st.reco, Pe, tx + 1, ty, 6) == 0, "a click on the track picks it");
 }
 
+static void testVisibilitySettings() {
+    const Settings d = settingsDefaults();
+    check(!d.showNeutrinos && d.showMet, "visibility defaults: neutrinos off, missing pT on");
+    Settings s = d;
+    s.showNeutrinos = true;
+    s.showMet = false;
+    std::map<std::string, std::string> m;
+    saveSettings(s, m);
+    const Settings t = loadSettings(m);
+    check(t.showNeutrinos && !t.showMet, "visibility settings round-trip");
+    // 0.104.0 settings file without neutrinos/met keys keeps new defaults
+    m.erase("neutrinos");
+    m.erase("met");
+    const Settings legacy = loadSettings(m);
+    check(!legacy.showNeutrinos && legacy.showMet, "0.104.0 settings without visibility keys: neutrinos off, missing pT on");
+}
+
+static void testDiscovery() {
+    // 1. Energy scan across all four PDG 2025 resonance windows
+    for (int wi = 0; wi < static_cast<int>(ScanWindow::Count); wi++) {
+        const ScanWindow w = static_cast<ScanWindow>(wi);
+        ScanInput in;
+        in.window = w;
+        in.process = Process::Natural;
+        in.nPoints = 41;
+        in.targetPeakCounts = 1000;
+        in.seed = 42 + static_cast<std::uint64_t>(wi);
+        const ScanResult r = runScanCpu(in);
+        check(r.points.size() == 41, std::string("scan ") + scanWindowName(w) + ": 41 energy points");
+        // Peak of theory curve at saved PDG mass
+        std::size_t peakI = 0;
+        for (std::size_t i = 1; i < r.points.size(); i++)
+            if (r.points[i].sigmaTheoryNb > r.points[peakI].sigmaTheoryNb) peakI = i;
+        const double step = (r.points.back().sqrtS - r.points.front().sqrtS) / 40.0;
+        check(std::fabs(r.points[peakI].sqrtS - r.pdgMass) <= step * 1.01,
+              std::string("scan ") + scanWindowName(w) + ": theory peaks at PDG mass (" + f(r.points[peakI].sqrtS) + " vs " + f(r.pdgMass) + ")");
+        // FWHM above continuum baseline matches saved PDG width
+        const double base = std::min(r.points.front().sigmaTheoryNb, r.points.back().sigmaTheoryNb);
+        const double half = base + 0.5 * (r.points[peakI].sigmaTheoryNb - base);
+        auto cross = [&](std::size_t a, std::size_t b) {
+            const double ya = r.points[a].sigmaTheoryNb, yb = r.points[b].sigmaTheoryNb;
+            const double frac = (half - ya) / (yb - ya);
+            return r.points[a].sqrtS + frac * (r.points[b].sqrtS - r.points[a].sqrtS);
+        };
+        double eLo = r.points.front().sqrtS, eHi = r.points.back().sqrtS;
+        for (std::size_t i = peakI; i > 0; i--)
+            if (r.points[i - 1].sigmaTheoryNb <= half && r.points[i].sigmaTheoryNb >= half) { eLo = cross(i - 1, i); break; }
+        for (std::size_t i = peakI; i + 1 < r.points.size(); i++)
+            if (r.points[i].sigmaTheoryNb >= half && r.points[i + 1].sigmaTheoryNb <= half) { eHi = cross(i, i + 1); break; }
+        const double fwhm = eHi - eLo;
+        check(rel(fwhm, r.pdgWidth, 0.08),
+              std::string("scan ") + scanWindowName(w) + ": FWHM matches PDG width (" + f(fwhm) + " vs " + f(r.pdgWidth) + ")");
+        // Poisson-sampled scan total matches expected theory sum within 5 sigma
+        double expSum = 0.0;
+        for (const ScanPoint& pt : r.points) expSum += pt.sigmaTheoryNb * r.lumiNbInv;
+        check(std::fabs(static_cast<double>(r.totalCounts) - expSum) <= 5.0 * std::sqrt(std::max(1.0, expSum)),
+              std::string("scan ") + scanWindowName(w) + ": Poisson total matches theory (" + std::to_string(r.totalCounts) + " vs " + f(expSum) + ")");
+    }
+
+    // 2. Invariant-mass histogram: ideal e+e- -> mu+mu-
+    {
+        BurstInput in;
+        in.process = Process::MuMu;
+        in.sqrtS = mass(kZ);
+        in.count = 1000;
+        in.resolution = Resolution::Ideal;
+        in.nBins = 60;
+        in.seed = 123;
+        const BurstResult r = runBurstCpu(in);
+        std::uint32_t sumBins = r.underflow + r.overflow;
+        for (std::uint32_t c : r.bins) sumBins += c;
+        check(r.total == 1000u && sumBins == 1000u, "ideal burst: binned + under/overflow == N");
+        const int expectBin = static_cast<int>((in.sqrtS - r.massMin) / (r.massMax - r.massMin) * r.nBins);
+        check(expectBin >= 0 && expectBin < r.nBins && r.bins[static_cast<std::size_t>(expectBin)] == 1000u,
+              "ideal e+e- -> mu+mu-: all events land in the bin containing sqrt(s)");
+        check(near(r.meanMass, in.sqrtS, 1e-9) && r.stdMass < 1e-9, "ideal e+e- -> mu+mu-: exact mean and zero spread");
+        // mergeBurst doubles counts
+        BurstResult acc = r;
+        mergeBurst(acc, r);
+        check(acc.total == 2000u && acc.bins[static_cast<std::size_t>(expectBin)] == 2000u && near(acc.meanMass, in.sqrtS, 1e-9),
+              "mergeBurst accumulates counts and stats");
+    }
+
+    // 3. Invariant-mass histogram: measured resolution smearing matches configured Gaussian sigma
+    {
+        BurstInput in;
+        in.process = Process::MuMu;
+        in.sqrtS = mass(kZ);
+        in.count = 4000;
+        in.resolution = Resolution::Measured;
+        in.resParams.trackA = 0.0;               // pure constant 2% track momentum resolution => sigma_M / M = 0.02 / sqrt(2)
+        in.resParams.trackB = 0.02;
+        in.nBins = 60;
+        in.seed = 456;
+        const BurstResult r = runBurstCpu(in);
+        std::uint32_t sumBins = r.underflow + r.overflow;
+        for (std::uint32_t c : r.bins) sumBins += c;
+        check(r.total == 4000u && sumBins == 4000u, "smeared burst: binned + under/overflow == N");
+        const double wantSigma = in.sqrtS * 0.02 / std::sqrt(2.0);
+        check(rel(r.stdMass, wantSigma, 0.06),
+              "measured resolution: sample std dev matches Gaussian sigma (" + f(r.stdMass) + " vs " + f(wantSigma) + ")");
+    }
+}
+
 int main() {
     testQuotes();
     testCodata();
@@ -479,6 +584,8 @@ int main() {
     testEvents();
     testSignatures();
     testLab();
+    testVisibilitySettings();
+    testDiscovery();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

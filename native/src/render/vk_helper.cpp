@@ -28,6 +28,7 @@
 #include "render/ring_card.h"
 #include "render/atom_card.h"
 #include "render/porkchop_card.h"
+#include "render/collider_card.h"
 #include "render/molecule_card.h"
 #include "atom/classic_check.h"
 #include "atom/nucdens_check.h"
@@ -41,6 +42,7 @@
 #include "r2d_lines_comp.h"
 #include "r2d_surface_comp.h"
 #include "r2d_porkchop_comp.h"
+#include "r2d_collider_comp.h"
 #include "r2d_kerrvar_math.h"
 #include "r2d_kerrvar_step.h"
 #include "r2d_kerrvar_edge.h"
@@ -259,6 +261,19 @@ std::vector<Step> programsOf(const std::string& kind, const std::string& name) {
                                         j.dep = {1.0f, 0.0f, 0.0f, 0, 0.0f, 1.0f, 0.0f, 0, 0.98f, 0.17f, 0.0f, 0, -0.17f, 0.98f, 0.0f, 0};
                                         j.arr = {-1.2f, 1.0f, 0.0f, 0, -0.65f, -0.8f, 0.0f, 0, -1.4f, 0.8f, 0.0f, 0, -0.5f, -0.9f, 0.0f, 0};
                                         std::vector<float> res;
+                                        const int id = ok ? k->begin(j) : 0;
+                                        ok = id > 0 && waitJob([&] { return k->poll(id, res); });
+                                        if (!ok && why.empty()) why = "the run did not finish";
+                                        delete k;
+                                        return ok; }}};
+    if (name == "collider") return {kernel("the collider discovery shader's pipeline", k_r2d_collider_comp, sizeof k_r2d_collider_comp, false),   // 0.105.0
+                                    {"the collider discovery shader's first small run", [](Ctx& c, std::string& why) {
+                                        render::ColliderCard* k = render::makeVkColliderCard(c.cards);
+                                        bool ok = k->build(nullptr, why);
+                                        render::ColliderJob j;
+                                        j.mode = 1; j.count = 5; j.scanRes = 3; j.lumiNbInv = 100.0f;
+                                        j.deltas = {-2.0f, -1.0f, 0.0f, 1.0f, 2.0f};
+                                        render::ColliderOut res;
                                         const int id = ok ? k->begin(j) : 0;
                                         ok = id > 0 && waitJob([&] { return k->poll(id, res); });
                                         if (!ok && why.empty()) why = "the run did not finish";

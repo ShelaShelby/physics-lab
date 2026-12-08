@@ -37,6 +37,7 @@
 #include "orbit/tail_layer.h"
 #include "orbit/solar_data.h"
 #include "orbit/porkchop_gpu.h"
+#include "collider/discovery_gpu.h"
 #include "orbit/ring_check.h"
 #include "atom/classic_check.h"
 #include "atom/nucdens_check.h"
@@ -1002,6 +1003,97 @@ static void gpuPorkchop(render::Renderer2D& R) {
     }
 }
 
+// 0.105.0: Collider Lab Discovery Mode on the card (kColliderCS) against the double-precision CPU reference (collider/discovery.h):
+// all 4 resonance energy scans (shifted-energy BW < 1e-4 rel err even on J/psi and Upsilon(1S)), plus ideal & measured bursts.
+static void gpuCollider(render::Renderer2D& R) {
+    render::ColliderCard& C = R.colliderCard();
+    std::string why;
+    check("collider: the program is made (" + why + ")", C.build(nullptr, why));
+    const auto runJob = [&](const render::ColliderJob& j, render::ColliderOut& out) {
+        const int id = C.begin(j);
+        if (id <= 0) return false;
+        render::JobState st = render::JobState::Pending;
+        for (int t = 0; t < 4000 && st == render::JobState::Pending; t++) {
+            st = C.poll(id, out);
+            if (st == render::JobState::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return st == render::JobState::Done;
+    };
+    // 1. Energy scans across all 4 PDG 2025 resonances
+    for (int wi = 0; wi < static_cast<int>(collider::ScanWindow::Count); wi++) {
+        collider::ScanInput in;
+        in.window = static_cast<collider::ScanWindow>(wi);
+        in.process = collider::Process::Natural;
+        in.nPoints = 41;
+        in.targetPeakCounts = 1000;
+        in.seed = 101 + static_cast<std::uint64_t>(wi);
+        const collider::ScanResult ref = collider::runScanCpu(in);
+        double lumi = 1.0;
+        render::ColliderOut o;
+        const bool ok = runJob(collider::gpuScanJobOf(in, lumi), o);
+        check(std::string("collider scan ") + collider::scanWindowName(in.window) + ": batch finishes", ok);
+        if (!ok) continue;
+        const collider::ScanResult g = collider::scanOfCard(in, lumi, o);
+        double worstRel = 0.0;
+        double expSum = 0.0;
+        for (std::size_t i = 0; i < g.points.size() && i < ref.points.size(); i++) {
+            const double rV = ref.points[i].sigmaTheoryNb, gV = g.points[i].sigmaTheoryNb;
+            const double err = rV > 0.0 ? std::fabs(gV - rV) / rV : std::fabs(gV);
+            worstRel = std::max(worstRel, err);
+            expSum += rV * lumi;
+        }
+        std::printf("collider scan %s: worst rel err %.3e, GPU total=%u (expected %.1f)\n",
+                    collider::scanWindowName(in.window), worstRel, g.totalCounts, expSum);
+        check(std::string("collider scan ") + collider::scanWindowName(in.window) + ": GPU theory matches CPU double (< 1e-4)", worstRel < 1e-4);
+        check(std::string("collider scan ") + collider::scanWindowName(in.window) + ": GPU Poisson total within 5 sigma of theory",
+              std::fabs(static_cast<double>(g.totalCounts) - expSum) <= 5.0 * std::sqrt(std::max(1.0, expSum)));
+    }
+    // 2. Ideal Z0 -> mu+mu- burst: 100% in the bin containing sqrt(s)
+    {
+        collider::BurstInput in;
+        in.process = collider::Process::MuMu;
+        in.sqrtS = collider::mass(collider::kZ);
+        in.count = 2000;
+        in.resolution = collider::Resolution::Ideal;
+        in.nBins = 60;
+        in.seed = 202;
+        render::ColliderOut o;
+        const bool ok = runJob(collider::gpuBurstJobOf(in), o);
+        check("collider ideal burst: batch finishes", ok);
+        if (ok) {
+            const collider::BurstResult g = collider::burstOfCard(in, o);
+            std::uint32_t sumBins = g.underflow + g.overflow;
+            for (std::uint32_t c : g.bins) sumBins += c;
+            const int expectBin = static_cast<int>((in.sqrtS - g.massMin) / (g.massMax - g.massMin) * g.nBins);
+            check("collider ideal burst: total == N and all events land in sqrt(s) bin",
+                  g.total == 2000u && sumBins == 2000u && expectBin >= 0 && expectBin < g.nBins &&
+                  g.bins[static_cast<std::size_t>(expectBin)] == 2000u && std::fabs(g.meanMass - in.sqrtS) < 1e-3);
+        }
+    }
+    // 3. Measured resolution burst: std dev matches configured Gaussian sigma
+    {
+        collider::BurstInput in;
+        in.process = collider::Process::MuMu;
+        in.sqrtS = collider::mass(collider::kZ);
+        in.count = 4000;
+        in.resolution = collider::Resolution::Measured;
+        in.resParams.trackA = 0.0;
+        in.resParams.trackB = 0.02;
+        in.nBins = 60;
+        in.seed = 303;
+        render::ColliderOut o;
+        const bool ok = runJob(collider::gpuBurstJobOf(in), o);
+        check("collider measured burst: batch finishes", ok);
+        if (ok) {
+            const collider::BurstResult g = collider::burstOfCard(in, o);
+            const double wantSigma = in.sqrtS * 0.02 / std::sqrt(2.0);
+            std::printf("collider measured burst: GPU mean=%.4f std=%.4f (expected std=%.4f)\n", g.meanMass, g.stdMass, wantSigma);
+            check("collider measured burst: total == N and Gaussian std dev matches CPU reference",
+                  g.total == 4000u && std::fabs(g.stdMass - wantSigma) <= 0.06 * wantSigma);
+        }
+    }
+}
+
 // 0.102.0 (Bugs #16, #17, #18, #19), WRITTEN BEFORE the code: linear-light star photometry, 4x MSAA linear resolve,
 // sRGB Gaia sky map blending, and volumetric cloud linear accumulation + sRGB OETF. Fails on 0.101.5.
 static void testVisual102(render::Renderer2D& R) {
@@ -1287,6 +1379,7 @@ int main(int argc, char** argv) {
     if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
     if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); cardFillQueue(); }   // 0.103.0 (0.103.1: and on the card's queues)
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
+    if (want("gpuCollider")) { part("gpuCollider"); gpuCollider(R); }   // 0.105.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);
     R.useVulkan(nullptr);                                              // (the card programs' objects deleted before the device)

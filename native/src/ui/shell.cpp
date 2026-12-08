@@ -38,6 +38,7 @@
 #include "ui/realest.h"
 #include "ui/shell_internal.h"
 #include "ui/calc_panel.h"
+#include "ui/collider_discovery.h"
 #include "ui/data_panel.h"
 #include "ui/shell_test.h"
 #include "ui/shell_widgets.h"
@@ -893,6 +894,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     // ---- 0.18: the Molecule Lab's bar, bottom centre (where the other labs have their toolbar) ----
     if (!pane && app.lab == molecule::kLabIndex) { const Rect br = moleculeBar(app, fr, m); occ.push_back(br); auditRect("moleculebar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }
     if (!pane && app.lab == collider::kLabIndex) { const Rect br = colliderBar(app, fr, m); occ.push_back(br); auditRect("colliderbar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.104.0
+    if (!pane && app.lab == collider::kLabIndex) { const Rect dr = colliderDiscoveryDraw(app, fr, m); if (dr.w > 0) { occ.push_back(dr); auditRect("colliderdiscovery", static_cast<float>(dr.x), static_cast<float>(dr.y), static_cast<float>(dr.w), static_cast<float>(dr.h)); } }   // 0.105.0
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect br = blackholeBar(app, fr, m); occ.push_back(br); auditRect("blackholebar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.55.0
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect cr = blackholeClocks(app, fr, m); if (cr.w > 0) { occ.push_back(cr); auditRect("blackholeclocks", static_cast<float>(cr.x), static_cast<float>(cr.y), static_cast<float>(cr.w), static_cast<float>(cr.h)); } }   // 0.72.0
 

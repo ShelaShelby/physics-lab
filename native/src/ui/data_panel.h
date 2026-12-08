@@ -23,6 +23,7 @@ int dataBenchLargest(const AppState& app, std::string* id, std::string* title);
 std::string dataBenchShow(AppState& app);
 // 0.92.0 (the benchmark's orbit.porkchop): open the panel on a celestial tool (its id, "cm:transfer") and have it drawn while the benchmark runs; dataBenchClose ends that
 void dataBenchOpenTool(AppState& app, const char* id);
+void dataOpenTable(AppState& app, const char* id);               // 0.105.0: open the Data panel directly on a named table
 bool dataOpen();
 void dataToggle();
 void dataClose();

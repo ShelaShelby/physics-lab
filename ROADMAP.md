@@ -124,10 +124,9 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: measured spectra of hot stars (a named library, e.g. Pickles 1998, PASP 110, 863, to check) to shift their light exactly. Today each star is shifted as a black body at eq. (14)'s temperature, far below a B or O star's Teff (0.97.0).
 
 ## Collider Lab
-- Part 2: Discovery Mode (sweep the energy and find the resonances), a burst of many events filled into a histogram on the GPU, the Data panel's fit of the peak (mass and width against PDG).
-- Part 3: the Learn guide, the detector's measured resolution (smeared tracks and energies), Cherenkov light.
-- Event tracking (the helix stepping in detector.cpp) runs on the CPU: about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes. Move it to the GPU with part 2's bursts.
-- Higher orders (initial-state radiation, QCD corrections to quark pairs, hadronisation into jets) are left out: the lab states lowest order.
+- Part 3: the Learn guide, Cherenkov light.
+- Single-event helix stepping in detector.cpp runs on the CPU (about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
+- Higher orders: initial-state radiation (ISR / radiative return tail so the Z0 peak shows its asymmetric high-energy tail), QCD corrections to quark pairs, hadronisation into jets.
 
 ## Whole app
 - Benchmark: confirm on GitHub ui-1 that response.lab_switch.blackhole_orbit after orbit.porkchop is no longer capped (0.98.2 shows the Orbit Lab first in the preparation). If it still is, check_6b prints the PLBENCH-WAIT and PLBENCH-PREP lines with the blocker.

@@ -299,6 +299,11 @@ PorkchopCard& Renderer2D::porkchopCard() {
     return *porkCard_;
 }
 
+ColliderCard& Renderer2D::colliderCard() {
+    if (!colliderCard_) colliderCard_ = vk_ && vkc_ && vkColliderCard_ ? vkColliderCard_(*vkc_) : new ColliderCardNone();   // 0.105.0
+    return *colliderCard_;
+}
+
 AtomCard& Renderer2D::atomCard() {
     if (!atomCard_) atomCard_ = vk_ && vkc_ && vkAtomCard_ ? vkAtomCard_(*vkc_) : new AtomCardNone();   // 0.61.0: Vulkan's
     return *atomCard_;

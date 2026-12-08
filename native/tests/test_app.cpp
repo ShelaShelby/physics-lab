@@ -1252,8 +1252,9 @@ static void testBenchSceneNumbers() {
     // 0.92.0 (on purpose): 29 scenes (orbit.porkchop in; orbit.sun_edge and orbit.oort_region to All scenes by the owner's rule) and 47 waits (response.porkchop_grid, done once): 287.7 s
     // 0.94.0 (on purpose): 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the owner's rule) and 49 waits (response.sun_photo.network and .cache, once each): 290.9 s
     // 0.100.2 (on purpose, the owner's decision of 30 Nov 2026): 28 scenes and 43 waits (blackhole.film_tilt, response.blackhole_look and _look_back removed with the Film look): 274.8 s
+    // 0.105.0 (on purpose): 44 waits (+ response.collider_burst, done once)
     checkTrue("benchmark run: planned within the owner's 4.9 minutes (0.85.0, raised once from 4.5; " + std::to_string(app::benchPlannedS()) + " s)", app::benchPlannedS() >= 210 && app::benchPlannedS() <= 4.9 * 60 && near(app::kBenchLimitS, 294) &&
-              app::kBenchResponseActions == 43);
+              app::kBenchResponseActions == 44);
     checkTrue("benchmark run: every scene's warm-up and counted time are 0.65 of 0.56.0's 2 s and 8 s", near(kBenchWarmupS, 1.3) && near(kBenchMeasureS, 5.2));
 }
 static void testBenchSummary() {

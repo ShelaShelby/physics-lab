@@ -161,11 +161,15 @@ void ColliderView::draw(render::Renderer2D& r, const Settings& s, const State& s
     const Reco& reco = st.reco;
     const double top = std::max(1.0, st.event.sqrtS);
     // the selection's halo below the tracks
-    if (st.selTrack >= 0 && st.selTrack < static_cast<int>(reco.tracks.size())) pen.path(reco.tracks[static_cast<std::size_t>(st.selTrack)].pts, 9 * sc, rgb(c.fg, 0.28f));
+    if (st.selTrack >= 0 && st.selTrack < static_cast<int>(reco.tracks.size())) {
+        const Track& stTr = reco.tracks[static_cast<std::size_t>(st.selTrack)];
+        if (s.showNeutrinos || kind(stTr.id) != Kind::Neutrino) pen.path(stTr.pts, 9 * sc, rgb(c.fg, 0.28f));
+    }
     for (const Track& t : reco.tracks) {
+        const Kind k = kind(t.id);
+        if (k == Kind::Neutrino && !s.showNeutrinos) continue;
         const Color col = particleColor(t.id, c);
         const double wd = (1.4 + 0.7 * std::log10(1 + t.p0.E / 0.1)) * sc;
-        const Kind k = kind(t.id);
         if (k == Kind::Neutrino) pen.path(t.pts, wd, col, 2 * sc, 5 * sc);
         else if (t.charge == 0) pen.path(t.pts, wd, col, 8 * sc, 5 * sc);
         else pen.path(t.pts, wd, col);
@@ -190,7 +194,7 @@ void ColliderView::draw(render::Renderer2D& r, const Settings& s, const State& s
     }
     pen.dot({0, 0, 0}, 3.0 * sc, rgb(c.fg));                             // the collision point
     // the missing transverse momentum, across the beam at z = 0 (its length: the share of half the collision energy, to the muon chambers' edge)
-    if (reco.met > 1e-9) {
+    if (s.showMet && reco.met > 1e-9) {
         const double L = std::max(0.25, std::min(1.0, reco.met / (top / 2))) * kMuonOut.r;
         const V3 tip{reco.metX / reco.met * L, reco.metY / reco.met * L, 0};
         const Color mc = c.light ? hex(0xC2185B) : hex(0xFF6FB0);

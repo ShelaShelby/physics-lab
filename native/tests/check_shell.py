@@ -219,6 +219,16 @@ def part_collider(binary, work):
     c = run_app(binary, work, "co_keep", {"PL_SETTINGS": sf}, frames=8)
     s3 = _co(c, "collider")
     check(s3 is not None and s3["process"] == "1" and s3["seed"] == "2", f"collider: a restart opens the lab as it was left ({s3})")
+    # 0.105.0: Discovery Mode (burst + energy scan) and neutrino visibility toggle
+    d = run_app(binary, work, "co_disc", {
+        "PL_COLLIDER": "1",
+        "PL_SCRIPT": "6:click=collider.show.neutrinos;10:click=collider.bar.discovery;14:click=collider.disc.batch.500;16:click=collider.disc.run;28:click=collider.disc.mode.scan;32:click=collider.disc.run"
+    }, frames=48)
+    check(not d.scripted_missing(), f"collider discovery: controls were there to click ({d.scripted_missing()})")
+    sd, cd = _co(d, "collider"), _co(d, "codisc")
+    check(sd is not None and sd.get("neutrinos") == "1" and sd.get("met") == "1", f"collider discovery: neutrino toggle switched on, missing pT on ({sd})")
+    check(cd is not None and cd.get("open") == "1" and int(cd.get("burst", "0")) >= 500 and int(cd.get("scan", "0")) > 0,
+          f"collider discovery: Discovery Mode opened, burst and scan completed ({cd})")
 
 def main():
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]

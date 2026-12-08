@@ -3,16 +3,19 @@
 // No graphics and no AppState: the panel passes what is selected. tests/test_analysis.cpp checks the analyses against independent values.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "analysis/table.h"
 #include "orbit/vec3.h"
 
+namespace collider { struct BurstResult; struct ScanResult; }
+
 namespace analysis {
 
 struct LabContext {
-    int lab = 0;                   // 0 Orbit, 1 Atom, 2 Molecule (AppState::lab)
+    int lab = 0;                   // 0 Orbit, 1 Atom, 2 Molecule, 3 Black Hole, 4 Collider (AppState::lab)
     int Z = 1, N = 0;              // the Atom Lab's nucleus
     std::string molecule = "H2O";  // the Molecule Lab's molecule id
     double T = 298.15;             // 0.53: the Molecule Lab's temperature (K): the rotational shares and line strengths
@@ -20,6 +23,9 @@ struct LabContext {
     int spinMix = 0;               // 0.97.0: ortho and para, 0 kept as when warm, 1 in balance (molecule::rot::SpinMix)
     double fieldT = 0;             // 0.54.0: the Atom Lab's magnetic field (T; 0: off, no Zeeman tables)
     int zKind = -1, zLine = -1;    //         which levels it acts on (AtomLab::zeemanKind) and the line shown split (index into zeeman::labLines)
+    std::uint64_t colliderGen = 0; // 0.105.0: incremented whenever a Collider Discovery burst/scan finishes or clears
+    const collider::ScanResult* colliderScan = nullptr;
+    const collider::BurstResult* colliderBurst = nullptr;
 };
 struct TableRef { std::string id, title; };
 std::vector<TableRef> labTables(const LabContext& c);     // the tables on offer for this lab and selection (titles name the selection: "NIST lines of He II")

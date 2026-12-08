@@ -4019,6 +4019,381 @@ void main() {
 }
 )";
 
+// 0.105.0: Collider Lab Discovery Mode (burst invariant-mass histogram & resonance energy scan).
+// Uses shifted-energy parameterization delta = double(sqrtS - M_res) so single-precision Breit-Wigner
+// matches double-precision CPU sigma() to < 5e-7 even on the narrowest PDG 2025 resonances (J/psi, Upsilon(1S)).
+static const char* const kColliderCS = R"(#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) buffer OutU32 { uint uOut[]; };
+layout(std430, binding = 1) buffer OutF32 { float fOut[]; };
+layout(std430, binding = 2) readonly buffer InF32 { float fIn[]; };
+
+uniform int uMode;
+uniform int uCount;
+uniform int uProcess;
+uniform int uResMode;
+uniform int uNBins;
+uniform int uScanRes;
+uniform uint uSeedLo;
+uniform uint uSeedHi;
+uniform float uSqrtS;
+uniform float uDeltaPhi;
+uniform float uDeltaJpsi;
+uniform float uDeltaUps;
+uniform float uDeltaZ;
+uniform float uMassMin;
+uniform float uMassMax;
+uniform float uTrackA;
+uniform float uTrackB;
+uniform float uCalStoch;
+uniform float uCalConst;
+uniform float uLumiNbInv;
+
+const float kPi = 3.14159265359;
+const float kAlpha = 7.2973525643e-3;
+const float kGF = 1.1663785e-5;
+const float kSin2Eff = 0.23154;
+const float kGeV2nb = 389379.3721;
+const float kGammaCosMax = 0.95;
+
+const float kMe = 0.00051099895;
+const float kMmu = 0.1056583755;
+const float kMtau = 1.77693;
+const float kMpi0 = 0.1349768;
+const float kMpip = 0.13957039;
+const float kMkp = 0.493677;
+const float kMk0 = 0.497611;
+
+const float kMphi = 1.019460;
+const float kGphi = 4.249e-3;
+const float kBphiEE = 2.964e-4;
+const float kMjpsi = 3.096900;
+const float kGjpsi = 9.26e-5;
+const float kBjpsiEE = 0.05971;
+const float kMups = 9.46040;
+const float kGups = 5.40e-5;
+const float kBupsEE = 0.0239;
+const float kMZ = 91.1880;
+const float kGZ = 2.4955;
+
+uint pcgNext(inout uint state) {
+    state = state * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float randU(inout uint state) {
+    return float(pcgNext(state) >> 8u) * (1.0 / 16777216.0);
+}
+
+float randOpen(inout uint state) {
+    return max(1.0e-7, 1.0 - randU(state));
+}
+
+float randGauss(inout uint state) {
+    float u1 = randOpen(state);
+    float u2 = randU(state);
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * kPi * u2);
+}
+
+uint samplePoisson(float mu, inout uint state) {
+    if (!(mu > 0.0)) return 0u;
+    if (mu < 30.0) {
+        float L = exp(-mu);
+        float p = 1.0;
+        uint k = 0u;
+        for (uint it = 0u; it < 200u; it++) {
+            k = k + 1u;
+            p = p * randOpen(state);
+            if (p <= L) break;
+        }
+        return k > 0u ? (k - 1u) : 0u;
+    }
+    float x = mu + sqrt(mu) * randGauss(state);
+    return x > 0.0 ? uint(floor(x + 0.5)) : 0u;
+}
+
+float bwShifted(float delta, float M, float G) {
+    float d = delta * (2.0 * M + delta);
+    float r = d / (M * G);
+    return 1.0 / (1.0 + r * r);
+}
+
+float betaOf(float sqrtS, float m) {
+    float q = 1.0 - 4.0 * m * m / (sqrtS * sqrtS);
+    return q > 0.0 ? sqrt(q) : 0.0;
+}
+
+float bornMassless(float sqrtS, float deltaZ, float c) {
+    float s = sqrtS * sqrtS;
+    float dRe = deltaZ * (2.0 * kMZ + deltaZ);
+    float dIm = sqrtS * kGZ;
+    float dNorm2 = dRe * dRe + dIm * dIm;
+    float invDRe = dRe / dNorm2;
+    float invDIm = -dIm / dNorm2;
+    float k2 = 8.0 * kGF * kMZ * kMZ / 1.41421356237;
+    float qed = 4.0 * kPi * kAlpha / s;
+    float gL = -0.5 + kSin2Eff;
+    float gR = kSin2Eff;
+    float cp = (1.0 + c) * (1.0 + c);
+    float cm = (1.0 - c) * (1.0 - c);
+    float sum = 0.0;
+    float fLL = k2 * gL * gL;
+    float aLLr = qed + fLL * invDRe;
+    float aLLi = fLL * invDIm;
+    sum += (aLLr * aLLr + aLLi * aLLi) * cp;
+    float fRR = k2 * gR * gR;
+    float aRRr = qed + fRR * invDRe;
+    float aRRi = fRR * invDIm;
+    sum += (aRRr * aRRr + aRRi * aRRi) * cp;
+    float fLR = k2 * gL * gR;
+    float aLRr = qed + fLR * invDRe;
+    float aLRi = fLR * invDIm;
+    sum += 2.0 * (aLRr * aLRr + aLRi * aLRi) * cm;
+    return 2.0 * kPi * s / (256.0 * kPi * kPi) * sum;
+}
+
+float bornMassive(float sqrtS, float deltaZ, float c, float mf) {
+    float s = sqrtS * sqrtS;
+    float b = betaOf(sqrtS, mf);
+    float c2 = c * c;
+    float base = 2.0 * kPi * kAlpha * kAlpha / (4.0 * s);
+    float qed0 = base * (1.0 + c2);
+    float qed = base * b * (1.0 + c2 + (1.0 - b * b) * (1.0 - c2));
+    return qed + b * (bornMassless(sqrtS, deltaZ, c) - qed0);
+}
+
+float sigmaBorn(float sqrtS, float deltaZ, float mf) {
+    if (sqrtS <= 2.0 * mf) return 0.0;
+    float fm = bornMassive(sqrtS, deltaZ, -1.0, mf);
+    float f0 = bornMassive(sqrtS, deltaZ, 0.0, mf);
+    float fp = bornMassive(sqrtS, deltaZ, 1.0, mf);
+    return (fm + 4.0 * f0 + fp) / 3.0;
+}
+
+float sigmaCh(int ch, float sqrtS, float dPhi, float dJpsi, float dUps, float dZ) {
+    float s = sqrtS * sqrtS;
+    float k2 = s * 0.25 - kMe * kMe;
+    if (k2 <= 0.0) return 0.0;
+    if (ch == 0) return sigmaBorn(sqrtS, dZ, kMmu);
+    if (ch == 1) return sigmaBorn(sqrtS, dZ, kMtau);
+    if (ch == 2) return kPi * kAlpha * kAlpha / s * (2.0 * log((1.0 + kGammaCosMax) / (1.0 - kGammaCosMax)) - 2.0 * kGammaCosMax);
+    if (ch == 3) return sqrtS > 2.0 * kMe ? (3.0 * kPi / k2) * kBjpsiEE * 0.05971 * bwShifted(dJpsi, kMjpsi, kGjpsi) : 0.0;
+    if (ch == 4) return sqrtS > 2.0 * kMmu ? (3.0 * kPi / k2) * kBjpsiEE * 0.05961 * bwShifted(dJpsi, kMjpsi, kGjpsi) : 0.0;
+    if (ch == 5) return sqrtS > 2.0 * kMe ? (3.0 * kPi / k2) * kBupsEE * 0.0239 * bwShifted(dUps, kMups, kGups) : 0.0;
+    if (ch == 6) return sqrtS > 2.0 * kMmu ? (3.0 * kPi / k2) * kBupsEE * 0.0248 * bwShifted(dUps, kMups, kGups) : 0.0;
+    if (ch == 7) return sqrtS > 2.0 * kMtau ? (3.0 * kPi / k2) * kBupsEE * 0.0260 * bwShifted(dUps, kMups, kGups) : 0.0;
+    if (ch == 8) return sqrtS > 2.0 * kMkp ? (3.0 * kPi / k2) * kBphiEE * 0.499 * bwShifted(dPhi, kMphi, kGphi) : 0.0;
+    if (ch == 9) return sqrtS > 2.0 * kMk0 ? (3.0 * kPi / k2) * kBphiEE * 0.336 * bwShifted(dPhi, kMphi, kGphi) : 0.0;
+    return 0.0;
+}
+
+vec4 boostFromRest(vec4 v, vec4 P, float M) {
+    float pp = dot(P.xyz, v.xyz);
+    float k = pp / (M * (P.w + M)) + v.w / M;
+    return vec4(v.xyz + P.xyz * k, (P.w * v.w + pp) / M);
+}
+
+vec3 randDir(inout uint rng) {
+    float c = 2.0 * randU(rng) - 1.0;
+    float s = sqrt(max(0.0, 1.0 - c * c));
+    float ph = 2.0 * kPi * randU(rng);
+    return vec3(s * cos(ph), s * sin(ph), c);
+}
+
+vec4 smearVec4(vec4 p, float m, bool charged, inout uint rng) {
+    if (uResMode == 0) return p;
+    if (charged) {
+        float pt = length(p.xy);
+        float relSig = sqrt((uTrackA * pt) * (uTrackA * pt) + uTrackB * uTrackB);
+        float f = max(0.05, 1.0 + randGauss(rng) * relSig);
+        vec3 q = p.xyz * f;
+        return vec4(q, sqrt(dot(q, q) + m * m));
+    }
+    float E0 = max(1.0e-6, p.w);
+    float relSig = sqrt((uCalStoch * uCalStoch) / max(0.01, E0) + uCalConst * uCalConst);
+    float E = max(m, E0 * max(0.05, 1.0 + randGauss(rng) * relSig));
+    float pm0 = length(p.xyz);
+    float pm = sqrt(max(0.0, E * E - m * m));
+    float f = pm0 > 0.0 ? (pm / pm0) : 0.0;
+    return vec4(p.xyz * f, E);
+}
+
+vec4 sampleTauVisible(vec4 pTau, inout uint rng, out float mVis, out bool isCharged) {
+    float u = randU(rng) * 0.7153;
+    vec4 vRest = vec4(0.0);
+    mVis = kMpip;
+    isCharged = true;
+    if (u < 0.3522) {
+        mVis = (u < 0.1737) ? kMmu : kMe;
+        float x = 0.5;
+        for (int it = 0; it < 64; it++) {
+            float xt = randU(rng);
+            float w = xt * xt * (3.0 - 2.0 * xt);
+            if (w >= randU(rng)) { x = xt; break; }
+        }
+        float E = max(mVis, 0.5 * kMtau * x);
+        float pm = sqrt(max(0.0, E * E - mVis * mVis));
+        vec3 d = randDir(rng);
+        vRest = vec4(d * pm, E);
+    } else if (u < 0.4604) {
+        mVis = kMpip;
+        float E = (kMtau * kMtau + mVis * mVis) / (2.0 * kMtau);
+        float pm = sqrt(max(0.0, E * E - mVis * mVis));
+        vec3 d = randDir(rng);
+        vRest = vec4(d * pm, E);
+    } else {
+        mVis = kMpip;
+        float Emax = (kMtau * kMtau + mVis * mVis - kMpi0 * kMpi0) / (2.0 * kMtau);
+        float E = mVis + (Emax - mVis) * (0.25 + 0.5 * randU(rng));
+        float pm = sqrt(max(0.0, E * E - mVis * mVis));
+        vec3 d = randDir(rng);
+        vRest = vec4(d * pm, E);
+    }
+    return boostFromRest(vRest, pTau, kMtau);
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(uCount)) return;
+    uint rng = (uSeedLo ^ (idx * 2654435761u)) ^ (uSeedHi * 2246822519u) ^ 0x9E3779B9u;
+    pcgNext(rng);
+
+    if (uMode == 1) {
+        float delta = fIn[idx];
+        float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
+        float E = refM + delta;
+        float dPhi = uScanRes == 0 ? delta : (E - kMphi);
+        float dJpsi = uScanRes == 1 ? delta : (E - kMjpsi);
+        float dUps = uScanRes == 2 ? delta : (E - kMups);
+        float dZ = uScanRes == 3 ? delta : (E - kMZ);
+        float sum = 0.0;
+        if (uProcess == 1) sum = sigmaCh(0, E, dPhi, dJpsi, dUps, dZ);
+        else if (uProcess == 2) sum = sigmaCh(1, E, dPhi, dJpsi, dUps, dZ);
+        else if (uProcess == 3) sum = sigmaCh(2, E, dPhi, dJpsi, dUps, dZ);
+        else if (uProcess == 4) sum = sigmaCh(8, E, dPhi, dJpsi, dUps, dZ) + sigmaCh(9, E, dPhi, dJpsi, dUps, dZ);
+        else {
+            for (int c = 0; c < 10; c++) sum += sigmaCh(c, E, dPhi, dJpsi, dUps, dZ);
+        }
+        float sigNb = sum * kGeV2nb;
+        fOut[idx] = sigNb;
+        uOut[idx] = samplePoisson(sigNb * uLumiNbInv, rng);
+        return;
+    }
+
+    float w[10];
+    float tot = 0.0;
+    for (int c = 0; c < 10; c++) {
+        bool allow = (uProcess == 0) ||
+                     (uProcess == 1 && c == 0) ||
+                     (uProcess == 2 && c == 1) ||
+                     (uProcess == 3 && c == 2) ||
+                     (uProcess == 4 && (c == 8 || c == 9));
+        float sc = allow ? sigmaCh(c, uSqrtS, uDeltaPhi, uDeltaJpsi, uDeltaUps, uDeltaZ) : 0.0;
+        w[c] = sc;
+        tot += sc;
+    }
+    if (!(tot > 0.0)) {
+        fOut[idx] = -1.0;
+        return;
+    }
+    float uPick = randU(rng) * tot;
+    int ch = 0;
+    for (int c = 0; c < 10; c++) {
+        if (uPick < w[c]) { ch = c; break; }
+        uPick -= w[c];
+        ch = c;
+    }
+
+    float cosT = 2.0 * randU(rng) - 1.0;
+    if (ch == 2) {
+        float fmax = (1.0 + kGammaCosMax * kGammaCosMax) / (1.0 - kGammaCosMax * kGammaCosMax);
+        for (int it = 0; it < 256; it++) {
+            float ct = kGammaCosMax * (2.0 * randU(rng) - 1.0);
+            float ft = (1.0 + ct * ct) / (1.0 - ct * ct);
+            if (ft >= fmax * randU(rng)) { cosT = ct; break; }
+        }
+    } else if (ch == 8 || ch == 9) {
+        for (int it = 0; it < 64; it++) {
+            float ct = 2.0 * randU(rng) - 1.0;
+            if ((1.0 - ct * ct) >= randU(rng)) { cosT = ct; break; }
+        }
+    } else {
+        for (int it = 0; it < 64; it++) {
+            float ct = 2.0 * randU(rng) - 1.0;
+            if (0.5 * (1.0 + ct * ct) >= randU(rng)) { cosT = ct; break; }
+        }
+    }
+
+    float mPair = uSqrtS;
+    if (ch == 1 || ch == 7) {
+        float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - kMtau * kMtau));
+        float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
+        float ph = 2.0 * kPi * randU(rng);
+        vec3 dir = vec3(sT * cos(ph), sT * sin(ph), cosT);
+        vec4 t1 = vec4(dir * p0, 0.5 * uSqrtS);
+        vec4 t2 = vec4(-dir * p0, 0.5 * uSqrtS);
+        float m1 = 0.0;
+        float m2 = 0.0;
+        bool q1 = true;
+        bool q2 = true;
+        vec4 v1 = smearVec4(sampleTauVisible(t1, rng, m1, q1), m1, q1, rng);
+        vec4 v2 = smearVec4(sampleTauVisible(t2, rng, m2, q2), m2, q2, rng);
+        vec4 sumV = v1 + v2;
+        float m2v = sumV.w * sumV.w - dot(sumV.xyz, sumV.xyz);
+        mPair = sqrt(max(0.0, m2v));
+    } else if (ch == 9) {
+        float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - kMk0 * kMk0));
+        float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
+        float ph = 2.0 * kPi * randU(rng);
+        vec3 dir = vec3(sT * cos(ph), sT * sin(ph), cosT);
+        vec4 pKL = smearVec4(vec4(-dir * p0, 0.5 * uSqrtS), kMk0, false, rng);
+        vec4 pKS = vec4(dir * p0, 0.5 * uSqrtS);
+        float pPi = sqrt(max(0.0, 0.25 * kMk0 * kMk0 - kMpip * kMpip));
+        vec3 dPi = randDir(rng);
+        vec4 pi1 = smearVec4(boostFromRest(vec4(dPi * pPi, 0.5 * kMk0), pKS, kMk0), kMpip, true, rng);
+        vec4 pi2 = smearVec4(boostFromRest(vec4(-dPi * pPi, 0.5 * kMk0), pKS, kMk0), kMpip, true, rng);
+        vec4 a = pKL;
+        vec4 b = pi1.w >= pi2.w ? pi1 : pi2;
+        vec4 sumV = a + b;
+        float m2v = sumV.w * sumV.w - dot(sumV.xyz, sumV.xyz);
+        mPair = sqrt(max(0.0, m2v));
+    } else if (uResMode == 1) {
+        float mf = (ch == 0 || ch == 4 || ch == 6) ? kMmu : ((ch == 3 || ch == 5) ? kMe : (ch == 8 ? kMkp : 0.0));
+        if (ch == 2) {
+            float E0 = 0.5 * uSqrtS;
+            float relSig = sqrt((uCalStoch * uCalStoch) / max(0.01, E0) + uCalConst * uCalConst);
+            float E1 = E0 * max(0.05, 1.0 + randGauss(rng) * relSig);
+            float E2 = E0 * max(0.05, 1.0 + randGauss(rng) * relSig);
+            mPair = 2.0 * sqrt(max(0.0, E1 * E2));
+        } else {
+            float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - mf * mf));
+            float pt = p0 * sqrt(max(0.0, 1.0 - cosT * cosT));
+            float relSig = sqrt((uTrackA * pt) * (uTrackA * pt) + uTrackB * uTrackB);
+            float p1 = p0 * max(0.05, 1.0 + randGauss(rng) * relSig);
+            float p2 = p0 * max(0.05, 1.0 + randGauss(rng) * relSig);
+            float E1 = sqrt(p1 * p1 + mf * mf);
+            float E2 = sqrt(p2 * p2 + mf * mf);
+            float dp = p1 - p2;
+            mPair = sqrt(max(0.0, (E1 + E2) * (E1 + E2) - dp * dp));
+        }
+    }
+
+    fOut[idx] = mPair;
+    uint nb = uint(uNBins);
+    atomicAdd(uOut[nb + 2u], 1u);
+    atomicAdd(uOut[nb + 3u + uint(ch)], 1u);
+    if (mPair < uMassMin) {
+        atomicAdd(uOut[nb], 1u);
+    } else if (mPair >= uMassMax) {
+        atomicAdd(uOut[nb + 1u], 1u);
+    } else {
+        int bi = clamp(int((mPair - uMassMin) / (uMassMax - uMassMin) * float(uNBins)), 0, uNBins - 1);
+        atomicAdd(uOut[uint(bi)], 1u);
+    }
+}
+)";
+
 static const char* const kJumpShowCS = R"(#version 430 core
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer Fixed { uint fixedG[]; };

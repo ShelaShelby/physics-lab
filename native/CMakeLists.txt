@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.104.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.105.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -221,10 +221,12 @@ add_library(collider_core STATIC
   src/collider/kinematics.cpp
   src/collider/ee_sim.cpp
   src/collider/detector.cpp
+  src/collider/discovery.cpp
   src/collider/lab.cpp
 )
 target_include_directories(collider_core PUBLIC src)
 target_compile_options(collider_core PRIVATE ${PL_WARNINGS})
+target_link_libraries(analysis_core PUBLIC collider_core)   # 0.105.0: Collider Discovery tables in Data panel
 
 # 0.96.0: the "Most realistic" list (app/realistic.h), below the UI: the labs' fresh settings, the button and the marks read it (the owner, 28 Nov 2026)
 add_library(realistic_core STATIC src/app/realistic.cpp)
@@ -475,7 +477,7 @@ if(PL_BUILD_APP)
                       # storage buffers keep the bindings of their text)
                       "cloud_vert:kCloudVS" "moldot_vert:kMolDotVS" "cgrid_vert:kCloudGridVS" "mgrid_vert:kMolGridVS" "grid_frag:kCloudGridFS"
                       "groups_comp:kGroupsCS" "outdens_comp:kOutlineDensityCS" "outlevel_comp:kOutlineLevelCS" "rocks_comp:kRocksCS" "grains_comp:kGrainsCS" "slice_comp:kSliceDotsCS"
-                      "jump_comp:kJumpShowCS" "dirac_comp:kDiracSliceCS" "stark_comp:kStarkCS" "moldots_comp:kMolDotsCS" "porkchop_comp:kPorkchopCS"   # 0.92.0: the porkchop grid
+                      "jump_comp:kJumpShowCS" "dirac_comp:kDiracSliceCS" "stark_comp:kStarkCS" "moldots_comp:kMolDotsCS" "porkchop_comp:kPorkchopCS" "collider_comp:kColliderCS"   # 0.92.0: porkchop; 0.105.0: Collider Discovery
                       # 0.62.0 (Vulkan step 4): the Black Hole Lab's, the same way (kKerrSkyFS from its parts, as render/kerr_sky.cpp; the light paths' compute
                       # shader in double precision: shaderFloat64)
                       "lens_frag:kLensHeadPart+kSurfRootPart+kGasPart+kDiscLightPart+kLensMainPart" "kerr_frag:kKerrHeadPart+kSurfRootPart+kDiscLightPart+kKerrMainPart" "skytiny_frag:kKerrSkyTinyFS" "skymath_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyMathPart"
@@ -564,7 +566,7 @@ if(PL_BUILD_APP)
    
     src/render/kerr_compute.cpp
     src/render/kerr_sky.cpp
-    src/render/atom_card.cpp src/render/porkchop_card.cpp
+    src/render/atom_card.cpp src/render/porkchop_card.cpp src/render/collider_card.cpp
     src/render/molecule_card.cpp
     src/blackhole/spin_card.cpp
     src/blackhole/sky_card.cpp
@@ -590,6 +592,8 @@ if(PL_BUILD_APP)
     src/ui/shell_blackhole.cpp
     src/collider/collider_view.cpp
     src/ui/shell_collider.cpp
+    src/ui/collider_runner.cpp
+    src/ui/collider_discovery.cpp
     src/ui/blackhole_learn.cpp
     src/ui/orbit_panel.cpp
     src/ui/orbit_actions.cpp
@@ -632,12 +636,12 @@ if(PL_BUILD_APP)
   target_compile_definitions(PhysicsLab PRIVATE PL_VERSION="${PROJECT_VERSION}")
   if(PL_VK_TESTS)                                      # vk_compare_tests: the GPU programs against the CPU
     add_executable(vk_compare_tests tests/vk_compare.cpp src/atom/chart_draw.cpp src/render/renderer2d.cpp src/render/renderer2d_vk.cpp src/render/kerr_compute.cpp
-                   src/render/kerr_sky.cpp src/render/atom_card.cpp src/render/porkchop_card.cpp src/render/molecule_card.cpp src/orbit/belt_layer.cpp src/orbit/tail_layer.cpp src/orbit/ring_check.cpp src/atom/classic_check.cpp
+                   src/render/kerr_sky.cpp src/render/atom_card.cpp src/render/porkchop_card.cpp src/render/collider_card.cpp src/render/molecule_card.cpp src/orbit/belt_layer.cpp src/orbit/tail_layer.cpp src/orbit/ring_check.cpp src/atom/classic_check.cpp
                    src/atom/nucdens_check.cpp src/orbit/orbit_lines.cpp src/orbit/lines_check.cpp src/render/vk_lines.cpp src/molecule/surface_check.cpp src/render/vk_surface.cpp
                    src/render/vk_helper.cpp src/render/vk_card.cpp src/render/vk_draw2d.cpp src/render/vk_blackhole.cpp src/blackhole/spin_card.cpp src/blackhole/sky_card.cpp
                    ${PL_VK_SHADER_HEADERS})
     target_include_directories(vk_compare_tests PRIVATE src/render ${CMAKE_BINARY_DIR}/vk_shaders)
-    target_link_libraries(vk_compare_tests PRIVATE atom_core maps_core app_core molecule_core blackhole_core orbit_core volk::volk)
+    target_link_libraries(vk_compare_tests PRIVATE atom_core maps_core app_core molecule_core blackhole_core collider_core orbit_core volk::volk)
     target_compile_options(vk_compare_tests PRIVATE ${PL_WARNINGS})
     # the card programs and the renderer's pictures on Vulkan against the processor (lavapipe here; validation on where the layers are installed)
     add_test(NAME vk_cards COMMAND vk_compare_tests ${CMAKE_BINARY_DIR}/vk_pictures)

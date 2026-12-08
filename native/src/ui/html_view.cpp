@@ -28,7 +28,7 @@ namespace ui {
 namespace {
 
 std::string g_focus;                                  // 0.40: the About source entry asked for by a fact's "Show in About" (words in its text); "" = none
-bool g_focusScroll = false;                           // scroll to it once, the first frame it is drawn
+int g_focusScroll = 0;                                // 0.105.0: frames left to aim scroll while the reading view's ScrollMax settles
 
 // ---- a tiny HTML tree ----
 struct Node {
@@ -270,7 +270,16 @@ void block(const Node& n, const Ctx& cx, float left, float right, float sizePt, 
                 dl->AddRectFilled(ImVec2(left, c.y - 3 * s), ImVec2(right, y1 + 1 * s), col(look().w.accent, 0.16f), 4 * s);
                 dl->AddRectFilled(ImVec2(left, c.y - 3 * s), ImVec2(left + 3 * s, y1 + 1 * s), col(look().w.accent));
                 dl->ChannelsMerge();
-                if (g_focusScroll) { ImGui::SetScrollFromPosY(c.y - ImGui::GetWindowPos().y, 0.25f); g_focusScroll = false; }
+                if (g_focusScroll > 0) {
+                    if (ImGui::GetIO().MouseWheel != 0) g_focusScroll = 0;
+                    else {
+                        const float winTop = ImGui::GetWindowPos().y, winH = ImGui::GetWindowHeight();
+                        const float localY = c.y - winTop + ImGui::GetScrollY();
+                        ImGui::SetScrollY(std::max(0.0f, localY - winH * 0.25f));
+                        if (ImGui::GetScrollMaxY() > 0.0f && c.y > winTop + 20.0f && c.y < winTop + winH - 40.0f) g_focusScroll = 0;
+                        else g_focusScroll--;
+                    }
+                }
                 if (shellLogOn()) { std::printf("PLFOCUS top=%.1f bottom=%.1f\n", c.y, y1); std::fflush(stdout); }
             }
             ImGui::Dummy(ImVec2(0, (src ? 0 : 4) * s));
@@ -403,7 +412,7 @@ void block(const Node& n, const Ctx& cx, float left, float right, float sizePt, 
 
 }  // namespace
 
-void setHtmlFocus(const std::string& words) { g_focus = words; g_focusScroll = !words.empty(); }
+void setHtmlFocus(const std::string& words) { g_focus = words; g_focusScroll = words.empty() ? 0 : 8; }
 
 void htmlView(const std::string& html, const std::function<void()>& chips) {
     const auto root = parse(html);

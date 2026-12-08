@@ -1,0 +1,248 @@
+// 0.105.0: see discovery.h.
+#include "collider/discovery.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "collider/pdg.h"
+
+namespace collider {
+
+namespace {
+
+double gaussian(Rng& r) {
+    const double u1 = std::max(1e-15, r.uniformOpen());
+    const double u2 = r.uniform();
+    return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);
+}
+
+std::uint32_t samplePoisson(double mu, Rng& r) {
+    if (!(mu > 0.0) || !std::isfinite(mu)) return 0u;
+    if (mu < 30.0) {
+        const double L = std::exp(-mu);
+        double p = 1.0;
+        std::uint32_t k = 0;
+        do {
+            k++;
+            p *= r.uniformOpen();
+        } while (p > L && k < 1000u);
+        return k - 1u;
+    }
+    const double x = mu + std::sqrt(mu) * gaussian(r);
+    return x > 0.0 ? static_cast<std::uint32_t>(std::llround(x)) : 0u;
+}
+
+P4 smearParticle(int id, const P4& p, const ResolutionParams& rp, Rng& r) {
+    const int q = charge(id);
+    const double m = mass(id);
+    if (q != 0) {
+        const double relSig = std::hypot(rp.trackA * p.pt(), rp.trackB);
+        const double f = std::max(0.05, 1.0 + gaussian(r) * relSig);
+        const double px = p.px * f, py = p.py * f, pz = p.pz * f;
+        return {std::sqrt(px * px + py * py + pz * pz + m * m), px, py, pz};
+    }
+    const double E0 = std::max(1e-9, p.E);
+    const double relSig = std::hypot(rp.calStoch / std::sqrt(std::max(0.01, E0)), rp.calConst);
+    const double E = std::max(m, E0 * std::max(0.05, 1.0 + gaussian(r) * relSig));
+    const double pm0 = p.p();
+    const double pm = std::sqrt(std::max(0.0, E * E - m * m));
+    const double f = pm0 > 0.0 ? pm / pm0 : 0.0;
+    return {E, p.px * f, p.py * f, p.pz * f};
+}
+
+}  // namespace
+
+const char* scanWindowName(ScanWindow w) {
+    switch (w) {
+    case ScanWindow::Phi: return "φ(1020)";
+    case ScanWindow::Jpsi: return "J/ψ";
+    case ScanWindow::Upsilon: return "Υ(1S)";
+    case ScanWindow::Z: return "Z⁰";
+    default: return "";
+    }
+}
+
+const char* resolutionName(Resolution r) {
+    return r == Resolution::Measured ? "Measured resolution" : "Ideal detector";
+}
+
+void windowRange(ScanWindow w, int& pdgId, double& M, double& G, double& eMin, double& eMax) {
+    switch (w) {
+    case ScanWindow::Phi: pdgId = kPhi; break;
+    case ScanWindow::Jpsi: pdgId = kJpsi; break;
+    case ScanWindow::Upsilon: pdgId = kUpsilon; break;
+    case ScanWindow::Z:
+    default: pdgId = kZ; break;
+    }
+    const Particle* P = find(pdgId);
+    M = P ? P->mass : 91.1880;
+    G = P ? P->width : 2.4955;
+    eMin = std::max(0.01, M - 4.0 * G);
+    eMax = M + 4.0 * G;
+}
+
+double sigmaProcessNb(Process p, double sqrtS) {
+    double sum = 0.0;
+    switch (p) {
+    case Process::MuMu: sum = sigma(Channel::MuMu, sqrtS); break;
+    case Process::TauTau: sum = sigma(Channel::TauTau, sqrtS); break;
+    case Process::GammaGamma: sum = sigma(Channel::GammaGamma, sqrtS); break;
+    case Process::PhiKaons: sum = sigma(Channel::PhiKK, sqrtS) + sigma(Channel::PhiKSKL, sqrtS); break;
+    case Process::Natural:
+    default:
+        for (int i = 0; i < static_cast<int>(Channel::Count); i++)
+            sum += sigma(static_cast<Channel>(i), sqrtS);
+        break;
+    }
+    return sum * kGeV2mb * 1e6;
+}
+
+void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax) {
+    const double s = std::max(0.1, sqrtS);
+    const bool hasTau = (p == Process::TauTau) || (p == Process::Natural && s > 2.0 * mass(kTau));
+    if (hasTau) {
+        massMin = 0.0;
+        massMax = 1.15 * s;
+    } else {
+        massMin = 0.85 * s;
+        massMax = 1.15 * s;
+    }
+}
+
+double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r) {
+    if (!e.ok || e.parts.empty()) return 0.0;
+    const auto stopR = [](int id) -> double {
+        switch (kind(id)) {
+        case Kind::Electron:
+        case Kind::Photon: return 1.25;          // kEcalIn.r
+        case Kind::ChargedHadron:
+        case Kind::NeutralHadron: return 1.60;   // kHcalIn.r
+        default: return 5.50;                    // kMuonOut.r
+        }
+    };
+    std::vector<P4> labP(e.parts.size());
+    std::vector<bool> decayed(e.parts.size(), false);
+    std::vector<std::pair<int, P4>> vis;
+    vis.reserve(e.parts.size());
+    for (std::size_t i = 0; i < e.parts.size(); i++) {
+        const GenParticle& g = e.parts[i];
+        if (g.parent < 0) {
+            labP[i] = g.p;
+        } else {
+            const std::size_t par = static_cast<std::size_t>(g.parent);
+            if (!decayed[par]) continue;
+            const double pm = mass(e.parts[par].id);
+            labP[i] = pm > 0.0 ? boostFromRest(g.p, labP[par], pm) : g.p;
+        }
+        const double m = mass(g.id);
+        const double dLen = (g.nKids > 0 && g.properLength > 0.0 && m > 0.0) ? (labP[i].p() / m * g.properLength) : 1e30;
+        if (g.nKids > 0 && dLen < stopR(g.id)) {
+            decayed[i] = true;
+            continue;
+        }
+        if (kind(g.id) != Kind::Neutrino) {
+            P4 p = labP[i];
+            if (res == Resolution::Measured) p = smearParticle(g.id, p, rp, r);
+            vis.push_back({g.id, p});
+        }
+    }
+    if (vis.size() < 2) return 0.0;
+    int a = -1, b = -1;
+    for (int i = 0; i < static_cast<int>(vis.size()); i++) {
+        if (a < 0 || vis[static_cast<std::size_t>(i)].second.E > vis[static_cast<std::size_t>(a)].second.E) { b = a; a = i; }
+        else if (b < 0 || vis[static_cast<std::size_t>(i)].second.E > vis[static_cast<std::size_t>(b)].second.E) b = i;
+    }
+    return (vis[static_cast<std::size_t>(a)].second + vis[static_cast<std::size_t>(b)].second).m();
+}
+
+BurstResult runBurstCpu(const BurstInput& in) {
+    BurstResult out;
+    out.in = in;
+    out.nBins = std::max(4, std::min(512, in.nBins));
+    if (in.massMax > in.massMin) {
+        out.massMin = in.massMin;
+        out.massMax = in.massMax;
+    } else {
+        defaultMassRange(in.process, in.sqrtS, out.massMin, out.massMax);
+    }
+    out.bins.assign(static_cast<std::size_t>(out.nBins), 0u);
+    const double span = out.massMax - out.massMin;
+    const int n = std::max(0, in.count);
+    for (int i = 0; i < n; i++) {
+        const std::uint64_t evSeed = in.seed + static_cast<std::uint64_t>(i) * 0x9E3779B97F4A7C15ull + 1ull;
+        const Event ev = generate(in.process, in.sqrtS, evSeed);
+        if (!ev.ok) continue;
+        out.channelCounts[static_cast<int>(ev.channel)]++;
+        Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
+        const double m = pairMassEvent(ev, in.resolution, in.resParams, smearRng);
+        out.total++;
+        const double delta = m - out.meanMass;
+        out.meanMass += delta / static_cast<double>(out.total);
+        out.m2 += delta * (m - out.meanMass);
+        if (m < out.massMin) out.underflow++;
+        else if (m >= out.massMax) out.overflow++;
+        else {
+            const int b = std::min(out.nBins - 1, std::max(0, static_cast<int>((m - out.massMin) / span * out.nBins)));
+            out.bins[static_cast<std::size_t>(b)]++;
+        }
+    }
+    if (out.total > 0) {
+        out.stdMass = std::sqrt(std::max(0.0, out.m2 / static_cast<double>(out.total)));
+    }
+    out.usedGpu = false;
+    return out;
+}
+
+void mergeBurst(BurstResult& accum, const BurstResult& batch) {
+    if (accum.total == 0 || accum.nBins != batch.nBins || accum.massMin != batch.massMin || accum.massMax != batch.massMax) {
+        accum = batch;
+        return;
+    }
+    for (int i = 0; i < accum.nBins; i++) accum.bins[static_cast<std::size_t>(i)] += batch.bins[static_cast<std::size_t>(i)];
+    accum.underflow += batch.underflow;
+    accum.overflow += batch.overflow;
+    const double nA = static_cast<double>(accum.total);
+    const double nB = static_cast<double>(batch.total);
+    accum.total += batch.total;
+    for (int i = 0; i < static_cast<int>(Channel::Count); i++) accum.channelCounts[i] += batch.channelCounts[i];
+    if (nA > 0.0 && nB > 0.0) {
+        const double delta = batch.meanMass - accum.meanMass;
+        const double n = nA + nB;
+        accum.m2 = accum.m2 + batch.m2 + delta * delta * nA * nB / n;
+        accum.meanMass = (accum.meanMass * nA + batch.meanMass * nB) / n;
+        accum.stdMass = std::sqrt(std::max(0.0, accum.m2 / n));
+    }
+    accum.usedGpu = batch.usedGpu;
+}
+
+ScanResult runScanCpu(const ScanInput& in) {
+    ScanResult out;
+    out.in = in;
+    double eMin = 0.0, eMax = 0.0;
+    windowRange(in.window, out.resonanceId, out.pdgMass, out.pdgWidth, eMin, eMax);
+    const int nPts = std::max(5, std::min(256, in.nPoints));
+    const double peakSig = sigmaProcessNb(in.process, out.pdgMass);
+    const int target = std::max(10, in.targetPeakCounts);
+    out.lumiNbInv = peakSig > 0.0 ? static_cast<double>(target) / peakSig : 1.0;
+    out.points.resize(static_cast<std::size_t>(nPts));
+    Rng r(in.seed ^ 0x517CC1B727220A95ull);
+    for (int i = 0; i < nPts; i++) {
+        const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
+        const double E = eMin + (eMax - eMin) * f;
+        const double sig = sigmaProcessNb(in.process, E);
+        const double mu = sig * out.lumiNbInv;
+        const std::uint32_t k = samplePoisson(mu, r);
+        ScanPoint pt;
+        pt.sqrtS = E;
+        pt.sigmaTheoryNb = sig;
+        pt.counts = k;
+        pt.sigmaMeasNb = static_cast<double>(k) / out.lumiNbInv;
+        pt.sigmaErrNb = std::sqrt(std::max(1.0, static_cast<double>(k))) / out.lumiNbInv;
+        out.points[static_cast<std::size_t>(i)] = pt;
+        out.totalCounts += k;
+    }
+    out.usedGpu = false;
+    return out;
+}
+
+}  // namespace collider

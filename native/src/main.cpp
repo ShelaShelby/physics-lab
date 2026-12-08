@@ -60,6 +60,7 @@
 #include "ui/orbit_panel.h"
 #include "ui/celestial_panel.h"
 #include "ui/porkchop_runner.h"
+#include "ui/collider_runner.h"
 #include "ui/reading.h"
 #include "ui/input_log.h"
 #include "imgui_internal.h"
@@ -409,6 +410,7 @@ int main(int argc, char** argv) {
         for (const std::string& w : cardsWhy) { app::gpuVulkanGuard().log("card program on the processor: " + w); std::printf("Vulkan card program on the processor: %s\n", w.c_str()); }
         if (SDL_getenv("PL_NO_COMPUTE")) renderer.disableCompute();   // (checks: the processor's paths, to compare)
         ui::porkchopSetRenderer(&renderer);                                  // 0.92.0: the porkchop grid's card program is made on it (ui/porkchop_runner.h)
+        ui::colliderSetRenderer(&renderer);                                  // 0.105.0: Collider Discovery Mode GPU compute (ui/collider_runner.h)
         app.computeOk = renderer.compute() != nullptr; app.rocksOk = renderer.rockCompute() != nullptr; app.rocksWhy = renderer.rocksWhy();
         atom::setOutlineCompute(renderer.outlineCompute());
         std::printf("Vulkan card programs: %zu bytes of SPIR-V; double precision in shaders: %s\n", vk.cardSpirvBytes(), vk.float64() ? "yes" : "no");
@@ -890,6 +892,7 @@ int main(int argc, char** argv) {
             }
         }
         ui::celestialTick(app);                         // 0.94.1: the porkchop grid's worker and card polled each frame, not only while the Data panel draws
+        ui::colliderRunner().poll();                    // 0.105.0: Collider Discovery Mode GPU/CPU bursts and scans polled each frame
         fpsFrames++; fpsTime += frameDt;
         sectMark(0);
         if (fpsTime >= 0.5) { fps = fpsFrames / fpsTime; fpsFrames = 0; fpsTime = 0; }
