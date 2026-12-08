@@ -149,8 +149,11 @@ void ColliderRunner::advance() {
             } else {
                 const collider::BurstResult g = collider::burstOfCard(checkBurstIn_, o);
                 burstTotal = g.total;
-                const bool ok = g.total == static_cast<std::uint32_t>(checkBurstIn_.count) &&
-                                std::fabs(g.meanMass - checkBurstIn_.sqrtS) < 1e-3;
+                // 0.106.1: each event's pair at sqrt(s) within 1e-5; up to 3 of the 256 may lie below it (a muon decayed in flight, about 2e-5 of them, as on the CPU)
+                int atS = 0;
+                for (std::size_t i = 0; i < o.f32.size() && i < static_cast<std::size_t>(checkBurstIn_.count); i++)
+                    if (std::fabs(static_cast<double>(o.f32[i]) - checkBurstIn_.sqrtS) < 1e-5 * checkBurstIn_.sqrtS) atS++;
+                const bool ok = g.total == static_cast<std::uint32_t>(checkBurstIn_.count) && atS >= checkBurstIn_.count - 3;
                 if (!ok) { allOk_ = false; why_ = "ideal Z0 burst mass differed from CPU reference"; }
             }
         }

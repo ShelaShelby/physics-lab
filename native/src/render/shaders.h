@@ -608,9 +608,10 @@ void main() {
     vec3 L = normalize(vec3(vParam.y, -vParam.z, vParam.w));   // 0.46.7: the real 3D direction of the Sun (was the screen direction plus a fixed 0.35 towards you)
     float lit = max(dot(n, L), 0.0);
     if (uLunar == 1) {   // 0.50: McEwen's lunar function (arXiv:2504.08252 Eq. 23); cos e = n . vh and the phase angle is the angle between L and vh (0.99.3: per pixel)
-        float ci = dot(n, L), ce = dot(n, vh), phi = degrees(acos(clamp(dot(L, vh), -1.0, 1.0)));
+        // 0.106.1: cos e taken as 0 on the anti-aliased edge past the outline (the limb's own value; until 0.106.0 the light dropped to 0 there: a dark hairline)
+        float ci = dot(n, L), ce = max(dot(n, vh), 0.0), phi = degrees(acos(clamp(dot(L, vh), -1.0, 1.0)));
         float g = exp(-phi / 60.0);
-        lit = (ci > 0.0 && ce > 0.0) ? (1.0 - g) * ci + g * 2.0 * ci / (ci + ce) : 0.0;
+        lit = ci > 0.0 ? (1.0 - g) * ci + g * 2.0 * ci / (ci + ce) : 0.0;
     }
     if (uGiant == 1) c *= uGiantP;   // 0.96.0: Jupiter, I/F = mu0 P_c(alpha) (Dyudina et al. 2016 Eq. 1; P_c from Mayorga et al. 2016): render/giant_photometry.h giantLit
     if (uGiant == 2) {               // 0.96.0: Saturn, the Barkstrom law (Dyudina et al. 2016 Eq. 4, Table 3 red), times (2/3) / Ag(0): giantLit
@@ -642,9 +643,9 @@ void main() {
         for (int i = 0; i < 4; i++) if (i < uOccN) sunF *= sunlightPast(sp, uOcc[i], L);
     }
     if (uAir == 1) {   // 0.51.2: Earth's air, render/shading.h earthAirLight (the ring shadow's factor and the eclipse's dim both the surface's light and the air's)
-        float mu0 = dot(n, L), mu = dot(n, vh);
+        float mu0 = dot(n, L), mu = max(dot(n, vh), 0.0);   // (0.106.1: mu taken as 0 past the outline, as the Moon's cos e)
         vec3 airL = vec3(0.0);
-        if (mu0 > 0.0 && mu > 0.0) {
+        if (mu0 > 0.0) {
             float X0 = airMass(mu0), X = airMass(mu), cs = -dot(L, vh);
             vec3 T = airT(X0 + X), Ts = airT(1.0 / mu0 + X);   // 0.98.0: the air's own light on the flat column's sunlight path 1/mu0, so it meets the night side at the terminator
             airL = c * mu0 * T + 0.75 * (1.0 + cs * cs) / 4.0 * (mu0 * X / (1.0 + mu0 * X)) * (vec3(1.0) - Ts);
@@ -858,7 +859,7 @@ uniform float uKey;                                   // burn-out white in L (th
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
@@ -959,7 +960,9 @@ bool lensSurf(int row0, vec4 wr, float P, int k, float pk, float pN, float uN, f
     float u2 = d2 == d1 ? u1 : uLook(row0, wr, pk - d2, P);
     if (!(u2 > 0.0)) return false;
     float sl = Cn * sin(d2);
-    u = u2 / sqrt(max(1.0 - sl * sl, 1e-30)); psi = pk - d2;
+    float R = sqrt(max(1.0 - sl * sl, 1e-30)) / u2;           // 0.106.1: kept only on the slab, as kerr_closed.cpp's surface hits (disc.cpp discRayTable)
+    if (!(R >= uDR.z * 0.999 && R <= uDR.w * 1.001 && abs(sl / u2) <= hgtAt(clamp(R, uDR.z, uDR.w)) * 1.005)) return false;
+    u = 1.0 / R; psi = pk - d2;
     return true;
 }
 uniform float uAll;                                   // 0.58.0: 0 the eye's light; > 0 All light, 1 / T_sun (blackhole/disc.h allLightLinear)
@@ -1280,7 +1283,7 @@ uniform float uKey;                                   // burn-out white in L (th
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
@@ -1404,7 +1407,7 @@ uniform float uKey;                                   // burn-out white in L (th
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
@@ -3159,7 +3162,7 @@ uniform float uKey;                                   // burn-out white in L (th
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { inv = uKey * exp2(uEV) / exp(e.b / e.a); lw = inv * e.g; } }
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
     else if (e.r > 0.0) inv = exp2(uEV) / e.r;
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
@@ -4235,38 +4238,220 @@ vec4 smearVec4(vec4 p, float m, bool charged, inout uint rng) {
     return vec4(p.xyz * f, E);
 }
 
-vec4 sampleTauVisible(vec4 pTau, inout uint rng, out float mVis, out bool isCharged) {
-    float u = randU(rng) * 0.7153;
-    vec4 vRest = vec4(0.0);
-    mVis = kMpip;
-    isCharged = true;
-    if (u < 0.3522) {
-        mVis = (u < 0.1737) ? kMmu : kMe;
-        float x = 0.5;
-        for (int it = 0; it < 64; it++) {
-            float xt = randU(rng);
-            float w = xt * xt * (3.0 - 2.0 * xt);
-            if (w >= randU(rng)) { x = xt; break; }
-        }
-        float E = max(mVis, 0.5 * kMtau * x);
-        float pm = sqrt(max(0.0, E * E - mVis * mVis));
-        vec3 d = randDir(rng);
-        vRest = vec4(d * pm, E);
-    } else if (u < 0.4604) {
-        mVis = kMpip;
-        float E = (kMtau * kMtau + mVis * mVis) / (2.0 * kMtau);
-        float pm = sqrt(max(0.0, E * E - mVis * mVis));
-        vec3 d = randDir(rng);
-        vRest = vec4(d * pm, E);
-    } else {
-        mVis = kMpip;
-        float Emax = (kMtau * kMtau + mVis * mVis - kMpi0 * kMpi0) / (2.0 * kMtau);
-        float E = mVis + (Emax - mVis) * (0.25 + 0.5 * randU(rng));
-        float pm = sqrt(max(0.0, E * E - mVis * mVis));
-        vec3 d = randDir(rng);
-        vRest = vec4(d * pm, E);
+// 0.106.1: the events as the CPU reference makes them (collider/ee_sim.cpp generate and decayAll, kinematics.cpp, discovery.cpp pairMassEvent): every
+// unstable particle by its pdg.cpp modes and fractions (two bodies; three on a flat Dalitz plot; the leptons' V-A matrix element (P.p_nubar)(p_l.p_nu)
+// by accept-reject on it), its proper flight c tau (-ln u), decayed where that flight ends before the surface of the closed cylinder that stops it
+// (detector.h: kEcalIn for e and photons, kHcalIn for hadrons, kMuonOut otherwise; barrel or end cap). The pair mass of the two most energetic
+// visible particles. Until 0.106.0 a made-up tau and kaon shortcut stood here. Every loop has a fixed bound.
+const float kCm = 299792458.0;        // m/s (pdg.h kC)
+const int S_E = 0;                    // the lab's particles (charge signs do not change any number here)
+const int S_NU = 1;
+const int S_MU = 2;
+const int S_TAU = 3;
+const int S_G = 4;
+const int S_PI0 = 5;
+const int S_PI = 6;
+const int S_KL = 7;
+const int S_KS = 8;
+const int S_K = 9;
+const int kMaxP = 32;                 // the most particles one event of these channels can hold (K0S K0L: 2 + 13 + 16 = 31)
+
+float spMass(int s) {
+    if (s == S_E) return kMe;
+    if (s == S_MU) return kMmu;
+    if (s == S_TAU) return kMtau;
+    if (s == S_PI0) return kMpi0;
+    if (s == S_PI) return kMpip;
+    if (s == S_KL || s == S_KS) return kMk0;
+    if (s == S_K) return kMkp;
+    return 0.0;
+}
+float spCtau(int s) {                 // c x the mean life (pdg.cpp: mu.life, tau.life, pi0.life, pi.life, KL.life, KS.life, K.life), m
+    if (s == S_MU) return kCm * 2.1969811e-6;
+    if (s == S_TAU) return kCm * 290.3e-15;
+    if (s == S_PI0) return kCm * 8.43e-17;
+    if (s == S_PI) return kCm * 2.6033e-8;
+    if (s == S_KL) return kCm * 5.116e-8;
+    if (s == S_KS) return kCm * 0.8954e-10;
+    if (s == S_K) return kCm * 1.2380e-8;
+    return 0.0;
+}
+bool spCharged(int s) { return s == S_E || s == S_MU || s == S_TAU || s == S_PI || s == S_K; }
+vec2 spStop(int s) {                  // detector.h's cylinder (r, half length), m
+    if (s == S_E || s == S_G) return vec2(1.25, 3.00);
+    if (s == S_PI0 || s == S_PI || s == S_KL || s == S_KS || s == S_K) return vec2(1.60, 3.40);
+    return vec2(5.50, 7.00);
+}
+// the straight path from x0 along the unit d to the closed cylinder's surface (0 when x0 is not inside): discovery.cpp pathToSurface
+float pathToSurface(vec3 x0, vec3 d, vec2 cyl) {
+    float r2 = dot(x0.xy, x0.xy);
+    if (r2 >= cyl.x * cyl.x || abs(x0.z) >= cyl.y) return 0.0;
+    float t = 1.0e30;
+    float a = dot(d.xy, d.xy);
+    if (a > 0.0) {
+        float bh = dot(x0.xy, d.xy);
+        t = (-bh + sqrt(max(0.0, bh * bh + a * (cyl.x * cyl.x - r2)))) / a;
     }
-    return boostFromRest(vRest, pTau, kMtau);
+    if (d.z > 0.0) t = min(t, (cyl.y - x0.z) / d.z);
+    else if (d.z < 0.0) t = min(t, (-cyl.y - x0.z) / d.z);
+    return t;
+}
+float twoBodyP(float M, float m1, float m2) {
+    if (M < m1 + m2) return 0.0;
+    float a = M * M, b = m1 * m1, c = m2 * m2;
+    float l = a * a + b * b + c * c - 2.0 * a * b - 2.0 * a * c - 2.0 * b * c;
+    return l > 0.0 ? sqrt(l) / (2.0 * M) : 0.0;
+}
+void twoBody(float M, float m1, float m2, vec3 dir, out vec4 q1, out vec4 q2) {
+    float p = twoBodyP(M, m1, m2);
+    float E1 = (M * M + m1 * m1 - m2 * m2) / (2.0 * M);
+    q1 = vec4(dir * p, E1);
+    q2 = vec4(-dir * p, M - E1);
+}
+// a uniform random orientation of the three (kinematics.cpp rotateRandom: a random axis, then a random turn about it)
+void rotateRandom(inout vec4 q0, inout vec4 q1, inout vec4 q2, inout uint rng) {
+    vec3 a = randDir(rng);
+    vec3 t = abs(a.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 b = normalize(cross(a, t));
+    vec3 c = cross(a, b);
+    float ph = 2.0 * kPi * randU(rng);
+    float cp = cos(ph), sp = sin(ph);
+    vec3 b2 = b * cp + c * sp;
+    vec3 c2 = c * cp - b * sp;
+    q0.xyz = b2 * q0.x + c2 * q0.y + a * q0.z;
+    q1.xyz = b2 * q1.x + c2 * q1.y + a * q1.z;
+    q2.xyz = b2 * q2.x + c2 * q2.y + a * q2.z;
+}
+// one point of the flat Dalitz plot in the parent's rest frame (kinematics.cpp dalitzPoint): particle 2 along +z, 0 in the x-z plane
+bool dalitzPoint(float M, float m0, float m1, float m2, inout uint rng, out vec4 q0, out vec4 q1, out vec4 q2) {
+    q0 = vec4(0.0); q1 = vec4(0.0); q2 = vec4(0.0);
+    float M2 = M * M;
+    float a12 = (m0 + m1) * (m0 + m1), b12 = (M - m2) * (M - m2);
+    float a23 = (m1 + m2) * (m1 + m2), b23 = (M - m0) * (M - m0);
+    for (int it = 0; it < 256; it++) {
+        float s12 = a12 + (b12 - a12) * randU(rng);
+        float s23 = a23 + (b23 - a23) * randU(rng);
+        float E0 = (M2 + m0 * m0 - s23) / (2.0 * M);
+        float E2 = (M2 + m2 * m2 - s12) / (2.0 * M);
+        float E1 = M - E0 - E2;
+        if (E0 < m0 || E1 < m1 || E2 < m2) continue;
+        float p0 = sqrt(E0 * E0 - m0 * m0), p1 = sqrt(E1 * E1 - m1 * m1), p2 = sqrt(E2 * E2 - m2 * m2);
+        if (p0 <= 0.0 || p2 <= 0.0) continue;
+        float c02 = (p1 * p1 - p0 * p0 - p2 * p2) / (2.0 * p0 * p2);
+        if (c02 < -1.0 || c02 > 1.0) continue;
+        float s02 = sqrt(1.0 - c02 * c02);
+        q2 = vec4(0.0, 0.0, p2, E2);
+        q0 = vec4(p0 * s02, 0.0, p0 * c02, E0);
+        q1 = vec4(-q0.x, 0.0, -(q0.z + q2.z), E1);
+        return true;
+    }
+    return false;
+}
+bool threeBody(float M, float m0, float m1, float m2, inout uint rng, out vec4 q0, out vec4 q1, out vec4 q2) {
+    if (!dalitzPoint(M, m0, m1, m2, rng, q0, q1, q2)) return false;
+    rotateRandom(q0, q1, q2, rng);
+    return true;
+}
+// l -> l' nubar nu, unpolarised V-A (kinematics.cpp vaDecayAtRest): q0 the charged lepton, q1 its antineutrino, q2 the parent's neutrino;
+// |M|^2 ~ (P.q1)(q0.q2) <= (M^2 - m^2)^2 / 16
+bool vaDecay(float M, float m0, inout uint rng, out vec4 q0, out vec4 q1, out vec4 q2) {
+    q0 = vec4(0.0); q1 = vec4(0.0); q2 = vec4(0.0);
+    float wMax = (M * M - m0 * m0) * (M * M - m0 * m0) / 16.0;
+    for (int it = 0; it < 256; it++) {
+        if (!dalitzPoint(M, m0, 0.0, 0.0, rng, q0, q1, q2)) return false;
+        float w = (M * q1.w) * (q0.w * q2.w - dot(q0.xyz, q2.xyz));
+        if (w >= wMax * randU(rng)) { rotateRandom(q0, q1, q2, rng); return true; }
+    }
+    return false;
+}
+// a decay at rest of particle s: its mode by the pdg.cpp fractions (over the modes the lab makes); the daughters (n of them) or 0 when none is made
+int decayAtRest(int s, inout uint rng, out ivec3 d, out vec4 q0, out vec4 q1, out vec4 q2) {
+    d = ivec3(S_NU);
+    q0 = vec4(0.0); q1 = vec4(0.0); q2 = vec4(0.0);
+    float M = spMass(s);
+    if (s == S_MU) {                                                     // mu.br.enunu (1.0)
+        d = ivec3(S_E, S_NU, S_NU);
+        return vaDecay(M, kMe, rng, q0, q1, q2) ? 3 : 0;
+    }
+    if (s == S_TAU) {                                                    // tau.br.mununu, enunu, pinu, pipi0nu (sum 0.7153)
+        float u = randU(rng) * (0.1737 + 0.1785 + 0.1082 + 0.2549);
+        if (u < 0.1737) { d = ivec3(S_MU, S_NU, S_NU); return vaDecay(M, kMmu, rng, q0, q1, q2) ? 3 : 0; }
+        u -= 0.1737;
+        if (u < 0.1785) { d = ivec3(S_E, S_NU, S_NU); return vaDecay(M, kMe, rng, q0, q1, q2) ? 3 : 0; }
+        u -= 0.1785;
+        if (u < 0.1082) { d = ivec3(S_PI, S_NU, S_NU); twoBody(M, kMpip, 0.0, randDir(rng), q0, q1); return 2; }
+        d = ivec3(S_PI, S_PI0, S_NU);
+        return threeBody(M, kMpip, kMpi0, 0.0, rng, q0, q1, q2) ? 3 : 0;
+    }
+    if (s == S_PI0) { d = ivec3(S_G, S_G, S_NU); twoBody(M, 0.0, 0.0, randDir(rng), q0, q1); return 2; }   // pi0.br.gg
+    if (s == S_PI) { d = ivec3(S_MU, S_NU, S_NU); twoBody(M, kMmu, 0.0, randDir(rng), q0, q1); return 2; }   // pi.br.munu
+    if (s == S_KL) {                                                     // KL.br.pienu, pimunu, 3pi0, pipipi0 (sum 0.9965)
+        float u = randU(rng) * (0.4055 + 0.2704 + 0.1952 + 0.1254);
+        if (u < 0.4055) { d = ivec3(S_PI, S_E, S_NU); return threeBody(M, kMpip, kMe, 0.0, rng, q0, q1, q2) ? 3 : 0; }
+        u -= 0.4055;
+        if (u < 0.2704) { d = ivec3(S_PI, S_MU, S_NU); return threeBody(M, kMpip, kMmu, 0.0, rng, q0, q1, q2) ? 3 : 0; }
+        u -= 0.2704;
+        if (u < 0.1952) { d = ivec3(S_PI0, S_PI0, S_PI0); return threeBody(M, kMpi0, kMpi0, kMpi0, rng, q0, q1, q2) ? 3 : 0; }
+        d = ivec3(S_PI, S_PI, S_PI0);
+        return threeBody(M, kMpip, kMpip, kMpi0, rng, q0, q1, q2) ? 3 : 0;
+    }
+    if (s == S_KS) {                                                     // KS.br.pipi, KS.br.pi0pi0
+        float u = randU(rng) * (0.6920 + 0.3069);
+        if (u < 0.6920) { d = ivec3(S_PI, S_PI, S_NU); twoBody(M, kMpip, kMpip, randDir(rng), q0, q1); return 2; }
+        d = ivec3(S_PI0, S_PI0, S_NU); twoBody(M, kMpi0, kMpi0, randDir(rng), q0, q1); return 2;
+    }
+    if (s == S_K) {                                                      // K.br.munu, K.br.pipi0
+        float u = randU(rng) * (0.6356 + 0.2067);
+        if (u < 0.6356) { d = ivec3(S_MU, S_NU, S_NU); twoBody(M, kMmu, 0.0, randDir(rng), q0, q1); return 2; }
+        d = ivec3(S_PI, S_PI0, S_NU); twoBody(M, kMpip, kMpi0, randDir(rng), q0, q1); return 2;
+    }
+    return 0;
+}
+// the invariant mass of two on-shell particles from their momenta and masses, without the cancellation of E^2 - p^2 in single precision:
+// m^2 = ma^2 + mb^2 + 2 (Ea Eb - pa pb cos), Ea Eb - pa pb = (ma^2 Eb^2 + mb^2 Ea^2 - ma^2 mb^2) / (Ea Eb + pa pb), 1 - cos = |ua - ub|^2 / 2
+float pairMass(vec3 a, float ma, vec3 b, float mb) {
+    float pa = length(a), pb = length(b);
+    float Ea = sqrt(pa * pa + ma * ma), Eb = sqrt(pb * pb + mb * mb);
+    vec3 ua = pa > 0.0 ? a / pa : vec3(0.0);
+    vec3 ub = pb > 0.0 ? b / pb : vec3(0.0);
+    vec3 du = ua - ub;
+    float den = Ea * Eb + pa * pb;
+    float t = (den > 0.0 ? (ma * ma * Eb * Eb + mb * mb * Ea * Ea - ma * ma * mb * mb) / den : 0.0) + pa * pb * 0.5 * dot(du, du);
+    return sqrt(max(0.0, ma * ma + mb * mb + 2.0 * t));
+}
+// dsigma/dcos theta of channel ch up to a constant (ee_sim.cpp dsigmaDcos): the continuum mu, tau pairs by bornMassive (photon and Z, the threshold term);
+// gamma gamma by (51.8) within kGammaCosMax; the resonances' lepton pairs by (51.2)'s vector shape; the kaon pairs by sin^2
+float chMass(int ch) {
+    if (ch == 0 || ch == 4 || ch == 6) return kMmu;
+    if (ch == 1 || ch == 7) return kMtau;
+    if (ch == 3 || ch == 5) return kMe;
+    if (ch == 8) return kMkp;
+    if (ch == 9) return kMk0;
+    return 0.0;
+}
+float dsdc(int ch, float c) {
+    if (ch == 0 || ch == 1) return bornMassive(uSqrtS, uDeltaZ, c, chMass(ch));
+    if (ch == 2) return abs(c) > kGammaCosMax ? 0.0 : (1.0 + c * c) / (1.0 - c * c);
+    if (ch == 8 || ch == 9) return 1.0 - c * c;
+    float b = betaOf(uSqrtS, chMass(ch));
+    return 1.0 + c * c + (1.0 - b * b) * (1.0 - c * c);
+}
+float sampleCos(int ch, inout uint rng) {
+    float lim = ch == 2 ? kGammaCosMax : 1.0;
+    float fmax = 0.0;
+    if (ch == 2) fmax = dsdc(ch, lim);
+    else {                                                               // a quadratic A + B c + C c^2: its largest value on [-1, 1]
+        float fm = dsdc(ch, -1.0), f0 = dsdc(ch, 0.0), fp = dsdc(ch, 1.0);
+        float B = 0.5 * (fp - fm), C = 0.5 * (fp + fm) - f0;
+        fmax = max(fm, fp);
+        if (C < 0.0) { float cv = -B / (2.0 * C); if (cv > -1.0 && cv < 1.0) fmax = max(fmax, f0 + B * cv + C * cv * cv); }
+    }
+    float c = 0.0;
+    for (int it = 0; it < 512; it++) {
+        c = lim * (2.0 * randU(rng) - 1.0);
+        if (dsdc(ch, c) >= fmax * randU(rng)) break;
+    }
+    return c;
 }
 
 void main() {
@@ -4339,79 +4524,64 @@ void main() {
         ch = c;
     }
 
-    float cosT = 2.0 * randU(rng) - 1.0;
-    if (ch == 2) {
-        float fmax = (1.0 + kGammaCosMax * kGammaCosMax) / (1.0 - kGammaCosMax * kGammaCosMax);
-        for (int it = 0; it < 256; it++) {
-            float ct = kGammaCosMax * (2.0 * randU(rng) - 1.0);
-            float ft = (1.0 + ct * ct) / (1.0 - ct * ct);
-            if (ft >= fmax * randU(rng)) { cosT = ct; break; }
-        }
-    } else if (ch == 8 || ch == 9) {
-        for (int it = 0; it < 64; it++) {
-            float ct = 2.0 * randU(rng) - 1.0;
-            if ((1.0 - ct * ct) >= randU(rng)) { cosT = ct; break; }
-        }
-    } else {
-        for (int it = 0; it < 64; it++) {
-            float ct = 2.0 * randU(rng) - 1.0;
-            if (0.5 * (1.0 + ct * ct) >= randU(rng)) { cosT = ct; break; }
-        }
+    float cosT = sampleCos(ch, rng);
+    if (uMode == 2) {                                                    // 0.106.1 (tests: vk_compare gpuCollider): the first fermion's cos theta alone
+        fOut[idx] = cosT;
+        return;
     }
-
-    float mPair = uSqrtS;
-    if (ch == 1 || ch == 7) {
-        float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - kMtau * kMtau));
+    int sp[kMaxP];
+    vec4 mom[kMaxP];
+    vec3 vtx[kMaxP];
+    for (int i = 0; i < kMaxP; i++) { sp[i] = S_NU; mom[i] = vec4(0.0); vtx[i] = vec3(0.0); }
+    int sa = (ch == 0 || ch == 4 || ch == 6) ? S_MU : ((ch == 1 || ch == 7) ? S_TAU : ((ch == 3 || ch == 5) ? S_E : (ch == 8 ? S_K : (ch == 9 ? S_KS : S_G))));
+    int sb = ch == 9 ? S_KL : sa;
+    {
         float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
         float ph = 2.0 * kPi * randU(rng);
-        vec3 dir = vec3(sT * cos(ph), sT * sin(ph), cosT);
-        vec4 t1 = vec4(dir * p0, 0.5 * uSqrtS);
-        vec4 t2 = vec4(-dir * p0, 0.5 * uSqrtS);
-        float m1 = 0.0;
-        float m2 = 0.0;
-        bool q1 = true;
-        bool q2 = true;
-        vec4 v1 = smearVec4(sampleTauVisible(t1, rng, m1, q1), m1, q1, rng);
-        vec4 v2 = smearVec4(sampleTauVisible(t2, rng, m2, q2), m2, q2, rng);
-        vec4 sumV = v1 + v2;
-        float m2v = sumV.w * sumV.w - dot(sumV.xyz, sumV.xyz);
-        mPair = sqrt(max(0.0, m2v));
-    } else if (ch == 9) {
-        float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - kMk0 * kMk0));
-        float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
-        float ph = 2.0 * kPi * randU(rng);
-        vec3 dir = vec3(sT * cos(ph), sT * sin(ph), cosT);
-        vec4 pKL = smearVec4(vec4(-dir * p0, 0.5 * uSqrtS), kMk0, false, rng);
-        vec4 pKS = vec4(dir * p0, 0.5 * uSqrtS);
-        float pPi = sqrt(max(0.0, 0.25 * kMk0 * kMk0 - kMpip * kMpip));
-        vec3 dPi = randDir(rng);
-        vec4 pi1 = smearVec4(boostFromRest(vec4(dPi * pPi, 0.5 * kMk0), pKS, kMk0), kMpip, true, rng);
-        vec4 pi2 = smearVec4(boostFromRest(vec4(-dPi * pPi, 0.5 * kMk0), pKS, kMk0), kMpip, true, rng);
-        vec4 a = pKL;
-        vec4 b = pi1.w >= pi2.w ? pi1 : pi2;
-        vec4 sumV = a + b;
-        float m2v = sumV.w * sumV.w - dot(sumV.xyz, sumV.xyz);
-        mPair = sqrt(max(0.0, m2v));
-    } else if (uResMode == 1) {
-        float mf = (ch == 0 || ch == 4 || ch == 6) ? kMmu : ((ch == 3 || ch == 5) ? kMe : (ch == 8 ? kMkp : 0.0));
-        if (ch == 2) {
-            float E0 = 0.5 * uSqrtS;
-            float relSig = sqrt((uCalStoch * uCalStoch) / max(0.01, E0) + uCalConst * uCalConst);
-            float E1 = E0 * max(0.05, 1.0 + randGauss(rng) * relSig);
-            float E2 = E0 * max(0.05, 1.0 + randGauss(rng) * relSig);
-            mPair = 2.0 * sqrt(max(0.0, E1 * E2));
-        } else {
-            float p0 = sqrt(max(0.0, 0.25 * uSqrtS * uSqrtS - mf * mf));
-            float pt = p0 * sqrt(max(0.0, 1.0 - cosT * cosT));
-            float relSig = sqrt((uTrackA * pt) * (uTrackA * pt) + uTrackB * uTrackB);
-            float p1 = p0 * max(0.05, 1.0 + randGauss(rng) * relSig);
-            float p2 = p0 * max(0.05, 1.0 + randGauss(rng) * relSig);
-            float E1 = sqrt(p1 * p1 + mf * mf);
-            float E2 = sqrt(p2 * p2 + mf * mf);
-            float dp = p1 - p2;
-            mPair = sqrt(max(0.0, (E1 + E2) * (E1 + E2) - dp * dp));
-        }
+        vec4 q1 = vec4(0.0), q2 = vec4(0.0);
+        twoBody(uSqrtS, spMass(sa), spMass(sb), vec3(sT * cos(ph), sT * sin(ph), cosT), q1, q2);
+        sp[0] = sa; mom[0] = q1;
+        sp[1] = sb; mom[1] = q2;
     }
+    int np = 2;
+    float eA = -1.0, eB = -1.0, mAv = 0.0, mBv = 0.0;
+    vec3 pA = vec3(0.0), pB = vec3(0.0);
+    for (int i = 0; i < kMaxP; i++) {
+        if (i >= np) break;
+        int s = sp[i];
+        vec4 p = mom[i];
+        float m = spMass(s);
+        float pm = length(p.xyz);
+        float ct = spCtau(s);
+        if (ct > 0.0 && pm > 0.0 && m > 0.0 && np + 3 <= kMaxP) {
+            float flight = pm / m * ct * (-log(randOpen(rng)));
+            vec3 dir = p.xyz / pm;
+            if (flight < pathToSurface(vtx[i], dir, spStop(s))) {
+                ivec3 dd = ivec3(S_NU);
+                vec4 q0 = vec4(0.0), q1 = vec4(0.0), q2 = vec4(0.0);
+                int n = decayAtRest(s, rng, dd, q0, q1, q2);
+                if (n > 0) {
+                    vec4 P = vec4(p.xyz, sqrt(pm * pm + m * m));
+                    vec3 at = vtx[i] + dir * flight;
+                    for (int k = 0; k < 3; k++) {
+                        if (k >= n) break;
+                        vec4 q = k == 0 ? q0 : (k == 1 ? q1 : q2);
+                        int dk = k == 0 ? dd.x : (k == 1 ? dd.y : dd.z);
+                        vec4 L = boostFromRest(q, P, m);
+                        float mk = spMass(dk);
+                        sp[np] = dk; mom[np] = vec4(L.xyz, sqrt(dot(L.xyz, L.xyz) + mk * mk)); vtx[np] = at;
+                        np++;
+                    }
+                    continue;
+                }
+            }
+        }
+        if (s == S_NU) continue;
+        vec4 v = smearVec4(vec4(p.xyz, sqrt(pm * pm + m * m)), m, spCharged(s), rng);
+        if (v.w > eA) { eB = eA; pB = pA; mBv = mAv; eA = v.w; pA = v.xyz; mAv = m; }
+        else if (v.w > eB) { eB = v.w; pB = v.xyz; mBv = m; }
+    }
+    float mPair = eB >= 0.0 ? pairMass(pA, mAv, pB, mBv) : 0.0;
 
     fOut[idx] = mPair;
     uint nb = uint(uNBins);

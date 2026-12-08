@@ -103,7 +103,7 @@ std::vector<CoLearnSection> build() {
         p("<b>Lowest order.</b> No radiation from the final particles, no running of the coupling α, no Bhabha scattering, W pairs, Higgs bosons, quark jets or hadronisation. "
           "Resonances have a fixed width.") +
         p("<b>ISR</b> (energy scans only, when switched on): the leading-logarithm radiator to first order (Kuraev and Fadin 1985, as written by Benayoun "
-          "et al. 1999), with the photon taking at most 75 % of √s. No second-order terms, no radiated electron pairs, no beam-energy spread.") +
+          "et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). No second-order terms, no radiated electron pairs, no beam-energy spread.") +
         p("<b>An ideal detector.</b> No energy loss, scattering or showers, a uniform field, every calorimeter stopping its particles at its inner surface. "
           "Measured resolution in Discovery Mode is a simple Gaussian smearing model, not a full detector simulation.") +
         p("<b>Ideal Cherenkov rings.</b> One fixed refractive index per radiator (real ones change with the light's colour), a perfectly thin ring (no "

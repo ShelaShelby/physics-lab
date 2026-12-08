@@ -21,7 +21,8 @@
 // Its dominant wavelength (the line through the white) is kept, its saturation drops, and it reaches the white at L_white. So the shown luminance is
 // min(L_d, 1) for every colour: a brighter pixel is never shown darker, whatever its colour. (0.70.0 to 0.98.3 scaled the three channels down by the largest:
 // a hot Rayleigh-Jeans blue-white disc then stayed below half the white's luminance while cooler, dimmer parts reached the white.)
-// "Brighter or darker than automatic" (the manual exposure) multiplies a by 2^stops (photographic stops). (0.100.2: the Film look, which did not use the curve, is gone.)
+// "Brighter or darker than automatic" (the manual exposure) multiplies a by 2^stops (photographic stops); L_white stays the automatic one, a Ymax / Lbar (0.106.1: until 0.106.0
+// it was scaled by 2^stops too, so the brightest sample was white at any exposure). (0.100.2: the Film look, which did not use the curve, is gone.)
 #pragma once
 
 #include <array>
@@ -40,7 +41,7 @@ double toneCurve(double L, double Lwhite);
 
 // The exposure of one picture: L = k Y, the burn-out white Lw (in L), the log-average and the brightest Y it was made from
 struct ToneExposure { double k = 0, lw = 0, logAvg = 0, yMax = 0; bool ok = false; };
-// from eq. (1)'s log-average and the brightest sample: k = a 2^stops / logAvg, Lw = k yMax (ok false when either is not positive)
+// from eq. (1)'s log-average and the brightest sample: k = a 2^stops / logAvg, Lw = a yMax / logAvg (0.106.1: not scaled by the stops; ok false when either is not positive)
 ToneExposure toneExposure(double logAvg, double yMax, double stops);
 // the same from the samples themselves (delta = kToneDelta x their largest)
 ToneExposure toneFromSamples(const std::vector<double>& Y, double stops);

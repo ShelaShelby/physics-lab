@@ -16,7 +16,7 @@
 namespace render {
 
 struct ColliderJob {
-    int mode = 0;                                // 0: burst histogram, 1: energy scan
+    int mode = 0;                                // 0: burst histogram, 1: energy scan, 2 (0.106.1, tests only): the burst's first fermion cos theta per event in f32
     int count = 0;                               // events (mode 0) or energy points (mode 1)
     int process = 0;                             // collider::Process
     int resMode = 0;                             // 0: Ideal, 1: Measured

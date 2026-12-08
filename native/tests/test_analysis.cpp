@@ -21,6 +21,7 @@
 #include "atom/atom_core.h"
 #include "atom/zeeman.h"
 #include "molecule/morse.h"
+#include "molecule/rotation.h"
 #include "molecule/vibration.h"
 #include "orbit/kepler.h"
 #include "orbit/solar_data.h"
@@ -660,6 +661,30 @@ static void testTables() {
         const double hh = 10.593416 - 0.307181 / 2;   // Huber & Herzberg's Be - alpha_e / 2 (the saved WebBook page)
         check("HCl: the cubic fit's B0 is Huber & Herzberg's Be - alpha_e/2 within 1e-3", std::fabs(B0c / hh - 1) < 1e-3);
         check("HCl: r0 from the lines is longer than re (1.275 A, CCCBDB) by less than 1.5 %", rq > 1.275 && rc > 1.275 && rq < 1.275 * 1.015 && rc < 1.275 * 1.015);
+    }
+    // 0.106.1, WRITTEN BEFORE the code (fails on 0.106.0): the fit presets of a chosen isotope (H37Cl, D35Cl, D37Cl) state that isotope's own constants:
+    // its reduced mass muU (NIST masses), its B0 and the r0 = sqrt(h / (8 pi^2 c mu B0)) they give, worked out here from molecule::rot::rotor(iso). 0.106.0 wrote H35Cl's.
+    {
+        namespace rot = molecule::rot;
+        const rot::Rotor h = rot::rotor("HCl", rot::kH35Cl);
+        const auto f = [](const char* form, double v) { char b[64]; std::snprintf(b, sizeof b, form, v); return std::string(b); };
+        const auto r0Of = [](const rot::Rotor& r) { return std::sqrt(6.62607015e-34 / (8 * 3.141592653589793 * 3.141592653589793 * 299792458.0 * 100 * r.B[0]) / (r.muU * 1.66053906892e-27)) * 1e10; };
+        for (int iso : {int(rot::kH37Cl), int(rot::kD35Cl), int(rot::kD37Cl)}) {
+            c.lab = 2; c.molecule = "HCl"; c.rotIso = iso; c.T = 298.15;
+            const bool built = makeTable("rotlines", c, t) && t.presets.size() >= 2;
+            const rot::Rotor r = rot::rotor("HCl", iso);
+            const std::string name = rot::isoName(iso);
+            if (!built) { check("HCl lines with presets build (" + name + ")", false); continue; }
+            const std::string& p0 = t.presets[0].expect;
+            const std::string& p1 = t.presets[1].expect;
+            const bool mu = p0.find(f("%.6f", r.muU)) != std::string::npos && p0.find(f("%.6f", h.muU)) == std::string::npos && p0.find(name) != std::string::npos;
+            const bool b0 = p1.find(f("%.4f", r.B[0])) != std::string::npos && p1.find(f("%.4f", h.B[0])) == std::string::npos;
+            const bool rr = p0.find(f("%.4f", r0Of(r))) != std::string::npos && p1.find(f("%.4f", r0Of(r))) != std::string::npos;
+            std::printf("  %s presets: mu %.6f u, B0 %.4f cm^-1, r0 %.4f A (H35Cl: %.6f, %.4f, %.4f)\n", name.c_str(), r.muU, r.B[0], r0Of(r), h.muU, h.B[0], r0Of(h));
+            check("0.106.1 " + name + " fit preset: its own reduced mass (" + f("%.6f", r.muU) + " u), not H35Cl's", mu);
+            check("0.106.1 " + name + " cubic preset: its own B0 (" + f("%.4f", r.B[0]) + " cm^-1), not H35Cl's", b0);
+            check("0.106.1 " + name + " presets: r0 from its own B0 and mu (" + f("%.4f", r0Of(r)) + " A)", rr);
+        }
     }
     // Birge-Sponer: a quadratic in v+1 of ΔG(v+½) gives back ωe + ωeye/4, −2ωexe and 3ωeye exactly (when ωeze = 0)
     int ladders = 0;   // (0.53.1: the measured rows only; the Morse model's levels follow them)

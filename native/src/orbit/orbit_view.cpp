@@ -692,6 +692,11 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             else if (f.kind == "object") { R.ring(q.first, q.second, 6, 1, dim(hexColor(marks::kObject))); R.disc(q.first, q.second, 1.6, dim(hexColor(marks::kObject))); }
             else { const double bv = farBV(f.far->key); const std::array<int, 3> c = std::isnan(bv) ? std::array<int, 3>{255, 255, 255} : bvRGB(bv); R.disc(q.first, q.second, 2.8, dim(rgba(c[0], c[1], c[2]))); R.ring(q.first, q.second, 6, 1, dim(Color{1, 1, 1, 0.45f})); }
             if (on) hiRing(q.first, q.second, 11);
+            {   // 0.106.1: a name that would lie over a ball drawn in front (Earth close up) is left out; its marker stays (a picked thing keeps its name)
+                const std::string nm = f.kind == "bh" ? f.name + " (black hole)" : f.name + " · " + (probe || tno ? fmt::commas(f.au) + " AU" : fmtLyS(f.ly) + " light years");
+                const double hw = (T.width(nm, 11) + 4) / 2;   // (the name above the marker, its second line 19 px below it)
+                if (!on && farLabelBlocked(farOcc, q.first - hw, q.second - 11 - 0.95 * 11, q.first + hw, q.second + 19 + 0.3 * 11)) { hits_.push_back({s, q.first, q.second, 10}); continue; }
+            }
             if (f.kind == "bh") {
                 labels.push_back({"Galactic centre · " + fmtLyS(f.ly) + " light years", q.first, q.second - 11, on, false, true, true});
                 labels.push_back({f.name + " (black hole)", q.first, q.second + 19, on, false, true, true});

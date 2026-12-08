@@ -102,7 +102,7 @@ void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax)
 //   W(s, x) = Delta beta x^(beta - 1) - (beta / 2)(2 - x),  L = ln(s / m_e^2),  beta = (2 alpha / pi)(L - 1) (also Actis et al. 2010, Eq. (34)),
 //   Delta = 1 + (alpha / pi)(3 L / 2 + pi^2 / 3 - 2).
 // The terms of order alpha^2 (Benayoun's beta^2 and delta_2), pair emission, vacuum polarisation and the beam-energy spread are left out.
-// The photon may take at most kIsrXMax of the collision energy (sqrt(s') >= sqrt(s) / 2): the lab's event selection, said in the app.
+// The photon may take at most kIsrXMax of one beam's energy (37.5 % of sqrt(s), so sqrt(s') >= sqrt(s) / 2): the lab's event selection, said in the app.
 // Integration: u = x^beta turns beta x^(beta - 1) dx into du, so the endpoint singularity is gone. Midpoint rule with `nodes` points in
 // u in [0, xMax^beta]: integrand sigma_0(x(u)) [Delta - (1/2)(2 - x) x / u] (x^(1 - beta) = x / u). The GPU (shaders.h kColliderCS) does the
 // same sum in single precision with every resonance's energy kept as a shift from its mass (delta - sqrt(s) x / (1 + sqrt(1 - x))).

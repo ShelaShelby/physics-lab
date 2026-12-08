@@ -24,7 +24,7 @@ ToneExposure toneExposure(double logAvg, double yMax, double stops) {
     e.logAvg = logAvg; e.yMax = yMax;
     if (!(logAvg > 0) || !(yMax > 0)) return e;
     e.k = kToneKey * std::exp2(stops) / logAvg;
-    e.lw = e.k * yMax;
+    e.lw = kToneKey * yMax / logAvg;                                    // 0.106.1: the automatic L_white, whatever the stops (until 0.106.0 k yMax: the brightest sample always white)
     e.ok = true;
     return e;
 }

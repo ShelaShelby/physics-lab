@@ -5424,6 +5424,69 @@ static void testAsyncKeyed01030() {
     }
 }
 
+
+// 0.106.1, WRITTEN BEFORE the code (fails on 0.106.0).
+// (1) The manual exposure (tone.h): Reinhard et al. 2002 eq. (4) burns out at L_white. With stops from automatic the key a 2^stops scales the light (eq. (2)), but
+//     L_white stays the automatic one, a Ymax / Lbar: the brightest sample is white at 0 stops, and darker than white when the exposure is turned down.
+//     0.106.0 scaled L_white with the stops too (Lw = k Ymax), so the brightest sample was always exactly white, however far the exposure went down.
+//     Reference values by hand: eq. (4) with L = a 2^s Ymax / Lbar and Lw = a Ymax / Lbar.
+// (2) The spin-0 thick disc (disc.cpp discRayTable): a surface hit is kept only on the slab, R within [rIn x 0.999, rOut x 1.001] and |z| <= h(R) x 1.005 (the
+//     Kerr path's own test, kerr_closed.cpp). Seven views at spin 0 at 30 % of the Eddington rate (the thickest disc drawn), every 2nd pixel each way.
+static void testBlackHole01061() {
+    const std::vector<double> Y{0.5, 2, 30, 400, 0};
+    const double lb = logAverage(Y, 400 * kToneDelta), lwAuto = kToneKey * 400 / lb;
+    for (double st : {0.0, -1.0, -4.0, -10.0, 3.0}) {
+        const ToneExposure e = toneFromSamples(Y, st);
+        const double L = kToneKey * std::exp2(st) * 400 / lb, want = L * (1 + L / (lwAuto * lwAuto)) / (1 + L);
+        const double got = toneCurve(e.k * 400, e.lw);
+        check(e.ok && std::fabs(e.lw / lwAuto - 1) < 1e-14 && std::fabs(got - want) < 1e-12 * std::max(1.0, want),
+              "0.106.1 manual exposure " + f(st) + " stops: L_white stays a Ymax / Lbar (" + f(e.lw) + " / " + f(lwAuto) + "), the brightest sample shown at " + f(got) + " (by hand " + f(want) + ")");
+    }
+    {
+        // At 0 stops the brightest sample is white (L = L_white gives 1). At -10 stops L = L_white / 1024 and the curve gives about L / (1 + L), here 0.022
+        // (the exact value is the hand formula above). Until 0.106.0 L_white moved with the exposure, so the brightest sample stayed white
+        const ToneExposure e = toneFromSamples(Y, -10), e0 = toneFromSamples(Y, 0);
+        const double lo = toneCurve(e.k * 400, e.lw), hi = toneCurve(e0.k * 400, e0.lw);
+        check(std::fabs(hi - 1) < 1e-12 && lo < 0.05, "0.106.1 -10 stops: the brightest sample is no longer white (" + f(lo) + " against " + f(hi) + " at 0 stops)");
+    }
+    // (2)
+    long hits = 0, surf = 0, bad = 0;
+    struct Vw { double dist, above, fov; };
+    std::vector<Vw> views{Vw{8, 0, 90}, Vw{8, 1000, 90}, Vw{12, 0, 90}, Vw{15, 0, 90}, Vw{15, 1000, 90}, Vw{20, 5, 90}, Vw{50, 10, 45}};   // 8 M and 12 M grazing: where 0.106.0 put hits off the slab
+    if (std::getenv("PL_THICKSCAN")) { views.clear(); for (double d : {8.0, 12.0, 20.0, 35.0, 60.0, 100.0}) for (double a : {0.0, 1000.0, 1.0, 3.0, 8.0, 20.0, -3.0, -20.0, 60.0}) views.push_back(Vw{d, a, d > 50 ? 30.0 : 90.0}); }
+    for (const Vw& w : views) {
+        const double vw[3] = {w.dist, w.above, w.fov};
+        Settings s = settingsDefaults();
+        applyPreset(s, kFeedingKey);
+        setSpin(s, 0); setDistance(s, vw[0]); setFov(s, vw[2]);
+        setFeed(s, kThinMax); setMass(s, 1e11);
+        s.pitch = vw[1] == 0 ? camDiscPitch(s, vw[0], 1) : (vw[1] == 1000 ? camDiscPitch(s, vw[0], -1) : (90 - vw[1]) * kPi / 180);
+        const int W = 480, H = 300;
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        DiscGeom g;
+        g.rIn = discInner(s.spin); g.rOut = s.outer;
+        DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const HeightTable ht = heightTable(P);
+        g.height = &ht;
+        const DiscTable T(s.dist);
+        for (int j = 0; j < H; j += 2)
+            for (int i = 0; i < W; i += 2) {
+                const DiscPixel q = discPixelG(T, s, g, v, i + 0.5, j + 0.5, false);
+                if (q.hit.order < 0) continue;
+                hits++;
+                if (q.hit.z == 0) continue;
+                surf++;
+                const double R = q.hit.r, hz = ht.at(std::clamp(R, g.rIn, g.rOut));
+                if (!(R >= g.rIn * 0.999 && R <= g.rOut * 1.001 && std::fabs(q.hit.z) <= hz * 1.005)) {
+                    if (bad < 5) std::printf("  off the slab: view %g M %g deg, pixel %d %d: R %.6g, z %.6g, h %.6g\n", vw[0], vw[1], i, j, R, q.hit.z, hz);
+                    bad++;
+                }
+            }
+    }
+    std::printf("spin-0 thick disc 0.106.1: %ld disc pixels, %ld on the surface, %ld off the slab\n", hits, surf, bad);
+    check(surf > 1000 && bad == 0, "0.106.1 spin-0 thick disc: every surface hit lies on the slab (R in [rIn, rOut], |z| <= h(R)): " + f(static_cast<double>(bad)) + " of " + f(static_cast<double>(surf)) + " off it");
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5443,6 +5506,7 @@ int main() {
         if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
         if (!std::strcmp(only, "b0998")) testBlackHole0998();
         if (!std::strcmp(only, "b0999")) testBlackHole0999();
+        if (!std::strcmp(only, "b01061")) testBlackHole01061();
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -5523,6 +5587,7 @@ int main() {
     testReturning087();
     testEquationsPaper0101();
     testAsyncKeyed01030();
+    testBlackHole01061();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

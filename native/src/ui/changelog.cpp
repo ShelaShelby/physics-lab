@@ -19,6 +19,16 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.106.1", "Fixes across all five labs",
+     "Collider Lab: Discovery Mode's bursts on the graphics card now decay tau leptons and kaons the way the processor does (every decay mode with its "
+     "measured share, three-body decays spread as they really are, and particles that fly out of the detector before decaying), and the angles of the "
+     "pairs follow the full formula with the particles' masses. The radiative-tail text now says the photon takes at most 75 % of one beam's energy. "
+     "The detector-resolution switch is hidden in energy scans, where it does nothing. The cross-section axis label no longer sits on the top number, "
+     "and the Cherenkov ring diagram fits the card. Atom Lab: the deuteron's centre is no longer 40 times too dense, and deformed nuclei carry the "
+     "measured quadrupole moment (it was 2 to 7 % too large). Molecule Lab: the rotation table uses the chosen isotope. Black Hole Lab: manual "
+     "exposure keeps the white point, so darker really is darker. The thick disc at spin 0 no longer shows surface points off the disc. The card's "
+     "subtitle fits at 1280 x 800. Orbit Lab: no shading seam at the edge of the Moon's and Earth's lit side, and star names no longer sit on a planet in "
+     "close-ups. The key hint reads 1 2 3 4 5 switch lab."},
     {"0.106.0", "Collider Lab: a Learn guide, Cherenkov rings and the radiative tail",
      "Collider Lab: a new plain-words guide, What am I looking at? (Controls, the Learn tab and search), explains how the detector's layers tell "
      "particles apart, why tracks curve, relativity you can see in a decay length, how Discovery Mode finds hidden particles, and what the model "

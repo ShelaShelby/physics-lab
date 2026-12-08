@@ -727,9 +727,11 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
         const auto exact = [](double dl, const void* c) { const Ex& q = *static_cast<const Ex*>(c); double v; return q.t->lookup(q.x, q.pk - dl, v) ? v : 0.0; };
         double dl, rr;
         if (!surfaceHit(m, C, *d.height, d, exact, &ex, dl, rr)) return false;
-        const double s = C * std::sin(dl);
+        const double s = C * std::sin(dl), R = rr * std::sqrt(std::max(1 - s * s, 0.0));
+        // 0.106.1: kept only on the slab, R in [rIn, rOut] and |z| <= h(R) with the Kerr path's margins (kerr_closed.cpp); else the crossing stands (until 0.106.0 any root)
+        if (!(R >= d.rIn * 0.999 && R <= d.rOut * 1.001 && std::fabs(rr * s) <= d.height->at(std::clamp(R, d.rIn, d.rOut)) * 1.005)) return false;
         z = rr * s;
-        r = rr * std::sqrt(std::max(1 - s * s, 0.0));
+        r = std::clamp(R, d.rIn, d.rOut);
         psi = pk - dl;
         return true;
     };

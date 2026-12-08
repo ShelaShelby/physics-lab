@@ -1058,7 +1058,7 @@ static void gpuCollider(render::Renderer2D& R) {
         in.sqrtS = collider::mass(collider::kZ);
         in.count = 2000;
         in.resolution = collider::Resolution::Ideal;
-        in.nBins = 60;
+        in.nBins = 61;   // 0.106.1: odd, so sqrt(s) is a bin's centre (with 60 it is the edge between bins 29 and 30, which the card's single-precision pair mass may fall either side of)
         in.seed = 202;
         render::ColliderOut o;
         const bool ok = runJob(collider::gpuBurstJobOf(in), o);
@@ -1068,9 +1068,20 @@ static void gpuCollider(render::Renderer2D& R) {
             std::uint32_t sumBins = g.underflow + g.overflow;
             for (std::uint32_t c : g.bins) sumBins += c;
             const int expectBin = static_cast<int>((in.sqrtS - g.massMin) / (g.massMax - g.massMin) * g.nBins);
-            check("collider ideal burst: total == N and all events land in sqrt(s) bin",
-                  g.total == 2000u && sumBins == 2000u && expectBin >= 0 && expectBin < g.nBins &&
-                  g.bins[static_cast<std::size_t>(expectBin)] == 2000u && std::fabs(g.meanMass - in.sqrtS) < 1e-3);
+            // 0.106.1 (REPORT, References changed on purpose): a muon now decays in flight as on the CPU (beta gamma c tau = 284 km at 45.6 GeV, so about
+            // 2e-5 of the muons decay inside the 5.5 m detector); such an event's pair is the electron and the other muon, below sqrt(s). Every other event is at sqrt(s).
+            // 0.106.0 asked for all 2,000 in the sqrt(s) bin because the card never decayed a muon.
+            long atS = 0, below = 0, other = 0;
+            for (std::size_t i = 0; i < o.f32.size() && i < 2000; i++) {
+                const double m = o.f32[i];
+                if (std::fabs(m - in.sqrtS) < 1e-5 * in.sqrtS) atS++;
+                else if (m < in.sqrtS) below++;
+                else other++;
+            }
+            std::printf("collider ideal burst: %ld at sqrt(s) (bin %d holds %u), %ld below (a muon decayed in flight), %ld other\n", atS, expectBin, expectBin >= 0 && expectBin < g.nBins ? g.bins[std::size_t(expectBin)] : 0u, below, other);
+            check("collider ideal burst: total == N, every event at sqrt(s) within 1e-5 and in its bin, but for at most 3 with a muon decayed in flight",
+                  g.total == 2000u && sumBins == 2000u && expectBin >= 0 && expectBin < g.nBins && other == 0 && below <= 3 && atS + below == 2000 &&
+                  g.bins[static_cast<std::size_t>(expectBin)] == static_cast<std::uint32_t>(atS));
         }
     }
     // 3. Measured resolution burst: std dev matches configured Gaussian sigma
@@ -1094,6 +1105,100 @@ static void gpuCollider(render::Renderer2D& R) {
             check("collider measured burst: total == N and Gaussian std dev matches CPU reference",
                   g.total == 4000u && std::fabs(g.stdMass - wantSigma) <= 0.06 * wantSigma);
         }
+    }
+    // 4. 0.106.1, WRITTEN BEFORE the code (fails on 0.106.0): tau pairs and phi -> kaons on the card against the CPU reference event by event in law
+    //    (collider/ee_sim.cpp generate, discovery.cpp pairMassEvent: the exact decays of pdg.cpp, flat Dalitz plots, the massive V-A matrix element, the
+    //    flight against the barrel and end caps). Statistics: the means and the standard deviations within 5 standard errors (the CPU sample's own moments),
+    //    and the two histograms by the two-sample chi^2 (Press et al., Numerical Recipes, 14.3.2) under dof + 5 sqrt(2 dof).
+    //    0.106.0 made up the tau's visible energy and decayed every K0S to pi+ pi- and no K+-.
+    struct BC { collider::Process pr; double sqrtS; collider::Resolution res; const char* what; };
+    for (const BC& bc : {BC{collider::Process::TauTau, collider::mass(collider::kZ), collider::Resolution::Ideal, "tau pairs at the Z0"},
+                         BC{collider::Process::TauTau, 10.0, collider::Resolution::Ideal, "tau pairs at 10 GeV"},
+                         BC{collider::Process::TauTau, 10.0, collider::Resolution::Measured, "tau pairs at 10 GeV, measured resolution"},
+                         BC{collider::Process::PhiKaons, collider::mass(collider::kPhi), collider::Resolution::Ideal, "phi(1020) -> kaons"},
+                         BC{collider::Process::PhiKaons, collider::mass(collider::kPhi), collider::Resolution::Measured, "phi(1020) -> kaons, measured resolution"}}) {
+        collider::BurstInput in;
+        in.process = bc.pr;
+        in.sqrtS = bc.sqrtS;
+        in.count = 40000;
+        in.resolution = bc.res;
+        in.nBins = 61;   // (odd: sqrt(s) at a bin's centre, see 2.)
+        in.seed = 4040;
+        const collider::BurstResult ref = collider::runBurstCpu(in);
+        double m1 = 0;
+        long n = 0;
+        for (int i = 0; i < in.count; i++) {            // (runBurstCpu's own loop, keeping the masses for the higher moments)
+            const std::uint64_t evSeed = in.seed + static_cast<std::uint64_t>(i) * 0x9E3779B97F4A7C15ull + 1ull;
+            const collider::Event ev = collider::generate(in.process, in.sqrtS, evSeed);
+            if (!ev.ok) continue;
+            collider::Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
+            const double m = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng);
+            m1 += m; n++;
+        }
+        const double mean = n ? m1 / double(n) : 0;
+        double c2 = 0, c4 = 0;
+        for (int i = 0; i < in.count; i++) {
+            const std::uint64_t evSeed = in.seed + static_cast<std::uint64_t>(i) * 0x9E3779B97F4A7C15ull + 1ull;
+            const collider::Event ev = collider::generate(in.process, in.sqrtS, evSeed);
+            if (!ev.ok) continue;
+            collider::Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
+            const double d = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng) - mean;
+            c2 += d * d; c4 += d * d * d * d;
+        }
+        const double var = n ? c2 / double(n) : 0, mu4 = n ? c4 / double(n) : 0, sd = std::sqrt(var);
+        const double seMean = std::sqrt(2 * var / double(std::max(1L, n))), seSd = sd > 0 ? std::sqrt(2 * std::max(0.0, mu4 - var * var) / double(std::max(1L, n))) / (2 * sd) : 0;
+        render::ColliderOut o;
+        const bool ok = runJob(collider::gpuBurstJobOf(in), o);
+        check(std::string("collider ") + bc.what + ": batch finishes", ok);
+        if (!ok) continue;
+        const collider::BurstResult g = collider::burstOfCard(in, o);
+        std::vector<double> a, b;
+        for (int k = 0; k < g.nBins; k++) { a.push_back(double(ref.bins[std::size_t(k)])); b.push_back(double(g.bins[std::size_t(k)])); }
+        a.push_back(double(ref.underflow)); b.push_back(double(g.underflow)); a.push_back(double(ref.overflow)); b.push_back(double(g.overflow));
+        double sa = 0, sb = 0, chi2 = 0;
+        int dof = -1;
+        for (std::size_t k = 0; k < a.size(); k++) { sa += a[k]; sb += b[k]; }
+        for (std::size_t k = 0; k < a.size(); k++) {
+            if (a[k] + b[k] <= 0) continue;
+            const double d = std::sqrt(sb / sa) * a[k] - std::sqrt(sa / sb) * b[k];
+            chi2 += d * d / (a[k] + b[k]); dof++;
+        }
+        std::printf("collider %s: CPU mean %.5f std %.5f (n %ld, se %.2e %.2e), GPU mean %.5f std %.5f (n %u); chi2 %.1f for %d dof\n", bc.what, mean, sd, n, seMean, seSd, g.meanMass, g.stdMass, g.total, chi2, dof);
+        check(std::string("collider ") + bc.what + ": every event made on both (" + std::to_string(g.total) + " / " + std::to_string(ref.total) + ")", g.total == ref.total && long(ref.total) == n);
+        check(std::string("collider ") + bc.what + ": the GPU's mean pair mass = the CPU's within 5 standard errors", std::fabs(g.meanMass - mean) <= 5 * seMean);
+        check(std::string("collider ") + bc.what + ": the GPU's std = the CPU's within 5 standard errors", std::fabs(g.stdMass - sd) <= 5 * seSd);
+        check(std::string("collider ") + bc.what + ": the two histograms agree (chi^2 " + std::to_string(chi2) + " for " + std::to_string(dof) + " dof)", dof > 0 && chi2 <= dof + 5 * std::sqrt(2.0 * dof));
+    }
+    // 5. 0.106.1, WRITTEN BEFORE the code: the polar angle of mu+ mu- and tau+ tau- from dsigma/dcos (ee_sim.cpp bornMassive: the photon and the Z with the
+    //    forward-backward asymmetry, and the threshold term (1 - beta^2) sin^2 theta). The card's angle (job mode 2: cos theta of the first fermion per event)
+    //    against the CPU's generate(): <cos theta> and <cos^2 theta> within 5 standard errors. 0.106.0 drew 1 + cos^2 theta for all of them.
+    struct AC { collider::Process pr; double sqrtS; const char* what; };
+    for (const AC& ac : {AC{collider::Process::MuMu, collider::mass(collider::kZ), "mu pairs at the Z0"}, AC{collider::Process::TauTau, collider::mass(collider::kZ), "tau pairs at the Z0"},
+                         AC{collider::Process::TauTau, 4.0, "tau pairs at 4 GeV"}, AC{collider::Process::MuMu, 60.0, "mu pairs at 60 GeV"}}) {
+        collider::BurstInput in;
+        in.process = ac.pr; in.sqrtS = ac.sqrtS; in.count = 400000; in.seed = 5151;
+        double s1 = 0, s2 = 0, s4 = 0;
+        const int nC = 400000;
+        for (int i = 0; i < nC; i++) {
+            const collider::Event ev = collider::generate(ac.pr, ac.sqrtS, 77 + static_cast<std::uint64_t>(i));
+            const double c = ev.parts[0].p.pz / ev.parts[0].p.p();
+            s1 += c; s2 += c * c; s4 += c * c * c * c;
+        }
+        const double c1 = s1 / nC, cc = s2 / nC, se1 = std::sqrt((cc - c1 * c1) / nC), se2 = std::sqrt((s4 / nC - cc * cc) / nC);
+        render::ColliderJob j = collider::gpuBurstJobOf(in);
+        j.mode = 2;
+        render::ColliderOut o;
+        const bool ok = runJob(j, o);
+        check(std::string("collider angle, ") + ac.what + ": batch finishes", ok);
+        if (!ok) continue;
+        double g1 = 0, g2 = 0;
+        long ng = 0;
+        for (std::size_t i = 0; i < o.f32.size(); i++) { const double c = o.f32[i]; if (!(c >= -1.0 && c <= 1.0)) continue; g1 += c; g2 += c * c; ng++; }
+        g1 /= double(std::max(1L, ng)); g2 /= double(std::max(1L, ng));
+        std::printf("collider angle, %s: CPU <cos> %.5f <cos^2> %.5f (se %.1e %.1e), GPU <cos> %.5f <cos^2> %.5f (n %ld)\n", ac.what, c1, cc, se1, se2, g1, g2, ng);
+        check(std::string("collider angle, ") + ac.what + ": every event's angle made", ng == in.count);
+        check(std::string("collider angle, ") + ac.what + ": <cos theta> (the forward-backward asymmetry) on the GPU = the CPU's within 5 standard errors", std::fabs(g1 - c1) <= 5 * std::sqrt(2.0) * se1);
+        check(std::string("collider angle, ") + ac.what + ": <cos^2 theta> on the GPU = the CPU's within 5 standard errors", std::fabs(g2 - cc) <= 5 * std::sqrt(2.0) * se2);
     }
 }
 

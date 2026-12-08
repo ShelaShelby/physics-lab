@@ -56,8 +56,10 @@ inline double lambertLit(const double n[3], const double L[3]) { return std::max
 // a Lambert and a Lommel-Seeliger term weighted by the phase; the weight was fit to Galileo images of the Moon (McEwen 1991, Icarus 92, 298; McEwen 1996, LPSC 27, 841)
 // and the exponential is the approximation to McEwen's polynomial that the paper uses (its ref. [6], Gaskell et al. 2008). i incidence, e emission angle.
 // Returns the light factor that replaces cos i (0 where the Sun is below the horizon or the point faces away).
+// 0.106.1: at the limb (cos e = 0) the law's own limit (1 - g) cos i + 2 g, so it is continuous there (until 0.106.0 it dropped to 0 at cos e = 0); the
+// pictures take cos e as 0 on the anti-aliased edge past the outline (kPlanetFS, tests/planet_picture.cpp).
 inline double mcewenLunar(double cosI, double cosE, double phaseDeg) {
-    if (cosI <= 0 || cosE <= 0) return 0;
+    if (cosI <= 0 || cosE < 0) return 0;
     const double g = std::exp(-phaseDeg / 60.0);
     return (1 - g) * cosI + g * 2 * cosI / (cosI + cosE);
 }
@@ -140,8 +142,9 @@ inline double airTransmit(int c, double m) {
 // air, the air's glow beyond the edge of the disc (a few kilometres: under a pixel), twilight beyond the terminator, ozone, aerosols and clouds.
 // The GPU twin is kPlanetFS (render/shaders.h, uAir): its transmission comes from the table below, which stops at twice the horizon's air mass (beyond
 // it the shader holds the last row: only within a few degrees of the terminator; tests/check_orbit_ui.py planets compares the two pictures).
+// (0.106.1: continuous at mu = 0, the limb: X = airMass(0) is finite; the pictures take mu as 0 on the anti-aliased edge past the outline)
 inline double earthAirLight(int c, double rho, double mu0, double mu, double cosScat, double k = kEarthAirK) {
-    if (mu0 <= 0 || mu <= 0) return 0;
+    if (mu0 <= 0 || mu < 0) return 0;
     const double X0 = airMass(mu0, k), X = airMass(mu, k), T = airTransmit(c, X0 + X);
     const double ms = 1 / mu0 + X, Ts = airTransmit(c, ms);
     const double P = 0.75 * (1 + cosScat * cosScat);

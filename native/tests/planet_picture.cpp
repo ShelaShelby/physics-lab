@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
             double lit = render::lambertLit(hit.n, L);
             if (lunar) {
                 const double phi = std::acos(std::clamp(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2], -1.0, 1.0)) * 180 / 3.14159265358979323846;
-                lit = render::mcewenLunar(hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce, phi);
+                lit = render::mcewenLunar(hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], std::max(hit.ce, 0.0), phi);   // (0.106.1: cos e as 0 past the outline, as kPlanetFS)
             }
             if (giant.kind == 1) for (int q = 0; q < 3; q++) c[q] *= giantF.p[q];   // 0.96.0: kPlanetFS's uGiant step (the shader's float numbers)
             if (giant.kind == 2) lit = render::giantLit(giantF, 0, hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce);
@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
             }
             unsigned char* o = &out[4 * (std::size_t(j) * w + i)];
             if (air) {   // kPlanetFS's air branch: earthAirLight, times the ring shadow's factor (lit / mu0) and the eclipse's
-                const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = hit.ce;
+                const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = std::max(hit.ce, 0.0);
                 const double ringF = mu0 > 0 ? lit / mu0 : 0;
                 const double cs = -(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2]);
                 for (int q = 0; q < 3; q++)

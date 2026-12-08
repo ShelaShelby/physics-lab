@@ -36,8 +36,9 @@ static void testDensityProjection0541() {
         checkTrue("0.54.1 density " + std::to_string(u.Z) + "-" + std::to_string(u.N) + ": the volume integral (Cartesian sum) is Z within 1e-3", std::fabs(q / u.Z - 1) < 1e-3);
         if (u.Z + u.N > 1 && row) checkTrue("0.54.1 density " + std::to_string(u.Z) + "-" + std::to_string(u.N) + ": rms = the measured charge radius within 1e-3", std::fabs(rms / row->rms - 1) < 1e-3);
         if (d.beta != 0) {
-            const double want = shapeMomentRatio(d.beta), got = (3 * zz - r2) / r2;
-            checkTrue("0.54.1 density " + std::to_string(u.Z) + "-" + std::to_string(u.N) + ": <3z^2 - r^2>/<r^2> = the shape's ratio within 1e-3 (" + std::to_string(got) + " / " + std::to_string(want) + ")", std::fabs(got - want) < 1e-3);
+            // 0.106.1 reference: the quadrupole belongs to the protons' centres, so the charge's ratio is the shape's x pointProtonMs / <r^2>_charge (was the shape's ratio)
+            const double want = shapeMomentRatio(d.beta) * pointProtonMs(u.Z, u.N) / (row->rms * row->rms), got = (3 * zz - r2) / r2;
+            checkTrue("0.54.1 density " + std::to_string(u.Z) + "-" + std::to_string(u.N) + ": <3z^2 - r^2>/<r^2> = shape ratio x <r^2>_point / <r^2>_charge within 1e-3 (" + std::to_string(got) + " / " + std::to_string(want) + ")", std::fabs(got - want) < 1e-3);
         }
     }
     const double X[3] = {1, 0, 0}, Y[3] = {0, 1, 0}, Zv[3] = {0, 0, 1};
@@ -128,7 +129,8 @@ static void testDensityProjection0541() {
             const double f = rr / cell - (c0 - G / 2), v0 = along[(G / 2) * G + c0], v1 = along[(G / 2) * G + c0 + (f >= 0 ? 1 : -1)];
             ring = std::max(ring, std::fabs(along[row * G + col] - (v0 + std::fabs(f) * (v1 - v0))));
         }
-        const double q = shapeMomentRatio(d.beta), want = (1 + q) / (1 - q / 2);
+        const RadiusRow* ur = chargeRadius(92, 146);   // 0.106.1 reference: the charge's ratio is the shape's x pointProtonMs / <r^2>_charge
+        const double q = shapeMomentRatio(d.beta) * pointProtonMs(92, 146) / (ur->rms * ur->rms), want = (1 + q) / (1 - q / 2);
         std::printf("  U-238 (beta %.3f): along the axis <x^2> %.4f <y^2> %.4f, round to %.1e of the middle; across <axis^2>/<x^2> %.5f (want %.5f)\n", d.beta, ax1, ay1, ring / peak, ay2 / ax2, want);
         checkTrue("0.54.1 U-238 seen along its axis: round (<x^2> = <y^2> within 1e-4, the values at one radius within 3e-3 of the middle)", std::fabs(ax1 / ay1 - 1) < 1e-4 && ring < 3e-3 * peak);
         checkTrue("0.54.1 U-238 seen across its axis: <along^2>/<across^2> = (1 + q)/(1 - q/2) of the shape within 2e-3", std::fabs(ay2 / ax2 / want - 1) < 2e-3 && std::fabs(ax2 / ax1 - 1) < 2e-3);

@@ -1,25 +1,24 @@
-# Report: native 0.106.0
+# Report: native 0.106.1
 
 ## What changed
-- Fixed the 0.105.0 GitHub failure: `check_shell_state.py` is split into parts `a` and `b` (ui_orbit, TESTS.md). Every check is kept: 66 + 55 = 121 checks.
-- `discovery.cpp` `pairMassEvent`: a decay is inside when its flight is shorter than the straight path from its vertex to the stopping cylinder's barrel or end cap (`kEcalIn`, `kHcalIn`, `kMuonOut`), as `detector.cpp` stops tracks. It was the barrel radius alone.
-- New `collider/cherenkov.h/.cpp`: angle, threshold, relative yield and the e, mu, pi, K, p table (PDG 2025 Review 34). Radiators from Review 35: C5F12 gas 1.0017, C6F14 liquid 1.276, fused silica 1.474. The card shows the clicked (or fastest) charged particle's ring beside the five dashed reference rings. A radiator selector is in the card and Controls.
-- ISR for energy scans: first-order Kuraev-Fadin radiator (Benayoun et al. 1999 Eq. (8), beta also Actis et al. 2010 Eq. (34), convolution PDG Review 55 Eq. (55.1)), x <= 0.75. Substitution u = x^beta, 2,048 midpoint nodes, the same sum in `kColliderCS` with shifted energies and a Kahan sum. Discovery check box, readout and the Data panel table show it.
-- Collider Learn guide (`ui/collider_learn.cpp`, `app.coLearn`): Controls button, Learn tab card, Ctrl+K search, benchmark guide scroll. Every number in it is computed by the physics modules.
-- Benchmark: `collider.orbit` now draws the card's ring diagram and changes the radiator with each Collide. New wait `response.collider_isr_scan`. VERSION 0.106.0, changelog, About sources, ROADMAP, SOURCES.md, data/collider/README.txt.
+- Collider: `kColliderCS` bursts now decay tau and K± through the full pdg.cpp mode tables, as the CPU does. Three-body decays use a flat Dalitz plot, and muon and lepton modes use massive V-A by accept-reject. Decays in flight are checked against the barrel and the end caps, and KS→π0π0 is included. Angles come from the massive Born cos θ law. Every variable is initialised and there is no implicit int/float conversion.
+- Collider text: ISR says 75 % of one beam's energy (37.5 % of √s, √s′ ≥ √s/2). The resolution switch is hidden in Energy Scan. The σ y-label has its own row. The RICH caption is above the box, the box is 200 px, and the ring labels are clamped inside it.
+- Atom: the `deuteronFold` R = 0 node now has its `kStep` (the centre was 40x too high). The deformed charge density and dots carry Q0 = Z·shapeMomentRatio(β)·pointProtonMs: the ratio is scaled by pointProtonMs/⟨r²⟩_charge.
+- Black Hole: manual exposure keeps L_white at the automatic value (tone.cpp and the 4 shader copies of `cardExposure`). The spin-0 thick-disc surface hit must lie on the slab (CPU `discRayTable`, GPU `lensSurf`). The chip subtitle is shorter.
+- Orbit: `kPlanetFS` clamps ce and mu to 0 (no seam at the terminator). Star labels that would cover a planet are hidden. Molecule: `rotLines` uses the chosen isotope's rotor. The key hint reads "1 2 3 4 5 switch lab" in every lab.
 
 ## Tests run
-- Tests first: `collider_tests` failed on the old code (19 failed). Now 3575 checks, 0 failed. `app_tests` 202661 checks, 0 failed.
-- GPU vs CPU: `PL_VK_PART=gpuCollider vk_compare_tests` 34 checks, 0 failed. ISR worst rel err 4.49e-7 phi, 2.65e-7 J/psi, 4.26e-7 Upsilon(1S), 1.96e-7 Z0 (limit 1e-4). 0 Vulkan validation errors.
-- ISR numbers: Z peak 26.3 % lower (PDG Review 55 says about 25 %). 16x the nodes moves the tested points by at most 3e-6 (phi) and 3e-7 (the others). The closed-form integrals match to 7e-8.
-- UI by hand: `check_shell_state.py a` 66 checks, 0 failed, 68 s. `b` 55 checks, 0 failed, 63 s (both run side by side). `check_shell.py collider` 14 checks, 0 failed, 17 s.
-- `check.sh job`: quick 19/19 passed, ui_smoke 1/1 passed. A real-PC `pc_tests.ps1` run is recommended for `kColliderCS` with ISR on the Radeon and `response.collider_isr_scan`.
+- Tests first. On the old build: atom (deuteron 3.339 vs 0.0835, Q0 Ne-20 61.62 vs 57.36), analysis (8 failed), orbit, blackhole b01061 (18 surface hits off the slab, L_white) and vk gpuCollider all failed.
+- Now: analysis 785/0, atom 12518/0, orbit 3558/0, blackhole 1316/0, collider 3575/0, app 202674/0 (checks/failed).
+- `PL_VK_PART=gpuCollider vk_compare_tests`: 75 checks, 0 failed, 0 Vulkan validation errors. Tau Z0 χ² 45/51, tau 10 GeV 34/49, angles within 5√2 SE.
+- UI by hand: check_blackhole sky 27/0, skyfull 36/0, precisioncard 23/0. `check.sh job`: quick 19/19 passed, ui_smoke 1/1 passed.
+- Hardware: pc_tests.ps1 on the owner's PC is needed for `kColliderCS` and the tone change on the Radeon.
 
 ## Not done
-- Silica aerogel and C4F10: PDG 2025 Review 35 gives aerogel only as a range (1.003 to 1.26) and no C4F10 index. Both left out (ROADMAP, source needed).
-- No separate benchmark scene for the ring diagram: it is drawn in `collider.orbit`, which now cycles the radiators. A new Hard scene would need room in the 4.9-minute run.
-- The start-up check of the collider shader stays on the Born scan: the CPU reference of an ISR scan would stall a frame. vk_compare checks the ISR path. ISR is not applied to the histogram's generated events.
+- No new benchmark scene. Nothing new is drawn. The RICH diagram is already drawn in `collider.orbit`.
+- The RICH box and the BH chip at 1280x800 were checked by layout arithmetic, not by a screenshot.
 
 ## References changed on purpose
-- `tests/test_app.cpp`: `kBenchResponseActions` 44 -> 45 for `response.collider_isr_scan` (1 try; the planned run stays under 294 s).
-- `tests/check_shell.py` collider: the Discovery run is 66 frames (was 48) for the ISR re-scan and the guide.
+- vk_compare gpuCollider ideal burst: 61 bins (√s was on a bin edge with 60). Up to 3 of 2000 events may fall below √s, because a muon can decay in flight. The app's burst also uses 61 bins, and its start-up check allows the same 3 events.
+- test_atom0541.inc: the deformed ⟨3z²−r²⟩/⟨r²⟩ and the U-238 across-axis ratio now expect shapeMomentRatio·pointProtonMs/rms², not shapeMomentRatio.
+- shading.h `mcewenLunar`: cosE = 0 gives the limit value, not 0.

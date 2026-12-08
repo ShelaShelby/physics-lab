@@ -112,28 +112,33 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
         pStat(p, "Cherenkov angle θc", "none: below threshold");
         pStat(p, "Threshold", "p > " + energyText(thr) + "/c (v > c/n)");
     }
-    // the ring diagram
-    const float side = std::min(p.w, 230.0f);
+    // the ring diagram. 0.106.1: the caption has its own row above the box, the box is at most 200 px, and every
+    // ring label is kept inside the box (at 1280x800 the labels ran past the card's right edge and the caption crossed the outer circle).
+    const double thMax = collider::cherenkovMaxAngle(n);
+    pCaption(p, "Ring radius ∝ θc. Outer circle: θmax = " + sig(thMax * 1e3, 3) + " mrad.");
+    const float side = std::min(p.w, 200.0f);
     const ImVec2 o = here(p);
     const ImVec2 c(o.x + p.w * 0.5f, o.y + side * 0.5f);
-    const float R = side * 0.5f - 18.0f;
-    const double thMax = collider::cherenkovMaxAngle(n);
+    const float R = side * 0.5f - 10.0f;
     p.dl->AddRectFilled(ImVec2(o.x, o.y), ImVec2(o.x + p.w, o.y + side), cFace(0.35f), 6.0f);
     p.dl->AddCircle(c, R, cHair(), 96, 1.0f);
     p.dl->AddLine(ImVec2(c.x - 3, c.y), ImVec2(c.x + 3, c.y), cMuted());
     p.dl->AddLine(ImVec2(c.x, c.y - 3), ImVec2(c.x, c.y + 3), cMuted());
     const std::vector<collider::Hypothesis> hyp = collider::cherenkovHypotheses(pm, n);
     std::string dark;
+    const float lh = lineH(Type::Caption);
     for (std::size_t i = 0; i < hyp.size(); i++) {
         const collider::Hypothesis& h = hyp[i];
         if (!h.emits) { dark += (dark.empty() ? "" : ", ") + std::string(hypName(h.id)); continue; }
         const float r = static_cast<float>(h.theta / thMax) * R;
         dashedCircle(p.dl, c, r, cMuted(0.8f), 1.0f);
         const float a = -0.35f - 0.42f * static_cast<float>(i);                 // each label at its own angle, so close rings stay readable
-        text(p.dl, Type::Caption, false, ImVec2(c.x + std::cos(a) * r + 3.0f, c.y + std::sin(a) * r - lineH(Type::Caption) * 0.5f), cMuted(), hypName(h.id));
+        const float tw = width(Type::Caption, false, hypName(h.id));
+        const float lx = std::clamp(c.x + std::cos(a) * r + 3.0f, o.x + 4.0f, o.x + p.w - tw - 4.0f);
+        const float ly = std::clamp(c.y + std::sin(a) * r - lh * 0.5f, o.y + 2.0f, o.y + side - lh - 2.0f);
+        text(p.dl, Type::Caption, false, ImVec2(lx, ly), cMuted(), hypName(h.id));
     }
     if (th > 0) p.dl->AddCircle(c, static_cast<float>(th / thMax) * R, cAccent(0.95f), 128, 2.5f);
-    text(p.dl, Type::Caption, false, ImVec2(o.x + 6.0f, o.y + 4.0f), cMuted(), "ring radius ∝ θc; outer circle θmax = " + sig(thMax * 1e3, 3) + " mrad");
     p.y += side + 6.0f;
     pCaption(p, std::string("Solid: this particle's ring. Dashed: e, μ, π, K, p of the same momentum.") + (dark.empty() ? "" : " No light at this momentum: " + dark + ".") +
                 " Same track, different mass, different ring. Ideal ring: one fixed n (no dispersion), no scattering.");

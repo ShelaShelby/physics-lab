@@ -5,6 +5,7 @@
 // (a ball drawn wider than real at a far zoom hides what its drawn disc covers). tests/test_orbit.cpp checks it.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 #include "ring_bands.h"
@@ -33,6 +34,17 @@ inline double farSeen(const FarOccluders& o, double x, double y) {
             if (rho >= b.a0 && rho <= b.a1) { t *= 1.0 - ringBandValue(r.f, b, ringMu(r.f, q)).alpha; break; }
     }
     return t;
+}
+
+// 0.106.1: a far thing's name box (x0, y0)-(x1, y1) lies over a ball drawn in front (its outline's bounding circle plus 3 px): the name is left out there
+// (zoomed close to Earth, Alpha Centauri's and Proxima's names were written over the planet)
+inline bool farLabelBlocked(const FarOccluders& o, double x0, double y0, double x1, double y1) {
+    for (const FarBall& b : o.balls) {
+        if (b.r <= 0) continue;
+        const double cx = std::clamp(b.x, x0, x1), cy = std::clamp(b.y, y0, y1), rr = b.r * std::max(1.0, b.sz) + 3;
+        if ((cx - b.x) * (cx - b.x) + (cy - b.y) * (cy - b.y) <= rr * rr) return true;
+    }
+    return false;
 }
 
 }  // namespace orbit

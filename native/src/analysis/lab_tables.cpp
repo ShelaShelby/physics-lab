@@ -634,25 +634,26 @@ Table rotLines(const LabContext& c) {
     if (mix) t.group = 1;
     if (hcl) {
         const rot::Rotor h = rot::rotor("HCl", rot::kH35Cl);
-        const double kU = 1.66053906892e-27, kPi = 3.14159265358979323846, kHh = 6.62607015e-34, kCc = 299792458.0;
-        const double r0 = std::sqrt(kHh / (8 * kPi * kPi * kCc * 100 * h.B[0]) / (h.muU * kU)) * 1e10;
-        const double re = molecule::lengthValue(molecule::get(molecule::findId("HCl")), 0, 1) ? molecule::lengthValue(molecule::get(molecule::findId("HCl")), 0, 1)->value : kNaN;
         const bool own = c.rotIso == rot::kH35Cl || mix;
+        const rot::Rotor& ref = own ? h : r;   // 0.106.1: the chosen isotope's own constants (until 0.106.0 H35Cl's for every isotope)
+        const double kU = 1.66053906892e-27, kPi = 3.14159265358979323846, kHh = 6.62607015e-34, kCc = 299792458.0;
+        const double r0 = std::sqrt(kHh / (8 * kPi * kPi * kCc * 100 * ref.B[0]) / (ref.muU * kU)) * 1e10;
+        const double re = molecule::lengthValue(molecule::get(molecule::findId("HCl")), 0, 1) ? molecule::lengthValue(molecule::get(molecule::findId("HCl")), 0, 1)->value : kNaN;
         Preset p;
         p.label = "HCl's bond length from its spectrum";
         p.x = 2; p.y = own ? 5 : 3; p.model = Model::Quadratic;
         if (mix) p.group = rot::isoName(rot::kH35Cl);
-        p.expect = std::string("ν = ν₀ + (B₁ + B₀) m + (B₁ − B₀) m², so the fit's b and c give B₀ = (b − c) / 2, then r₀ = √(h / (8π² c μ B₀)) with μ = ") + fmt("%.6f", h.muU) + " u (H³⁵Cl, NIST masses). " +
+        p.expect = std::string("ν = ν₀ + (B₁ + B₀) m + (B₁ − B₀) m², so the fit's b and c give B₀ = (b − c) / 2, then r₀ = √(h / (8π² c μ B₀)) with μ = ") + fmt("%.6f", ref.muU) + " u (" + rot::isoName(own ? int(rot::kH35Cl) : c.rotIso) + ", NIST masses). " +
                    (own ? "On the measured lines (Rank et al. 1962) B₀ comes out near 10.37 cm⁻¹ and r₀ near 1.288 Å. " : "These are the lab's own lines of a scaled isotope: choose H³⁵Cl or the natural mix to fit the measured ones. ") +
                    "The lab's measured bond length (NIST CCCBDB) is re = " + fmt("%.3f", re) + " Å. r₀ comes out a little longer: B₀ belongs to the lowest vibrational level, whose zero-point motion averages 1/r² over a well that is "
-                   "softer outwards, so the average 1/r² is below 1/re² (B₀ = Be − αe/2 + γe/4 − …: r₀ = " + fmt("%.4f", r0) + " Å from Huber & Herzberg's constants). The quadratic also leaves out the centrifugal term −4D m³, "
+                   "softer outwards, so the average 1/r² is below 1/re² (B₀ = Be − αe/2 + γe/4 − …: r₀ = " + fmt("%.4f", r0) + " Å from Huber & Herzberg's constants" + (ref.scaled ? ", scaled to this isotope" : "") + "). The quadratic also leaves out the centrifugal term −4D m³, "
                    "which pulls its B₀ down a little more: the cubic fit below takes it in.";
         t.presets.push_back(p);
         Preset q = p;
         q.label = "The same with the centrifugal term (cubic)";
         q.model = Model::Cubic;
-        q.expect = "ν = ν₀ + (B₁ + B₀) m + (B₁ − B₀) m² − 4D m³ (D₁ ≈ D₀): B₀ = (b − c) / 2 again, now close to Huber & Herzberg's B₀ = " + fmt("%.4f", h.B[0]) + " cm⁻¹, so r₀ ≈ " + fmt("%.4f", r0) +
-                   " Å; −d/4 is D (D₀ = " + fmt("%.3g", h.D[0]) + " cm⁻¹ from the table's series).";
+        q.expect = "ν = ν₀ + (B₁ + B₀) m + (B₁ − B₀) m² − 4D m³ (D₁ ≈ D₀): B₀ = (b − c) / 2 again, now close to " + std::string(ref.scaled ? "the scaled " : "Huber & Herzberg's ") + "B₀ = " + fmt("%.4f", ref.B[0]) + " cm⁻¹, so r₀ ≈ " + fmt("%.4f", r0) +
+                   " Å; −d/4 is D (D₀ = " + fmt("%.3g", ref.D[0]) + " cm⁻¹ from the table's series" + (ref.scaled ? ", scaled" : "") + ").";
         t.presets.push_back(q);
     } else {
         Preset p;

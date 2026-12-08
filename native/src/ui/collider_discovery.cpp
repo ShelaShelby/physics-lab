@@ -56,7 +56,7 @@ collider::BurstInput makeBurstInput(const AppState& app, int count) {
     in.seed = colliderRunner().nextSeed();
     in.count = count;
     in.resolution = D.resIdx == 1 ? collider::Resolution::Measured : collider::Resolution::Ideal;
-    in.nBins = 60;
+    in.nBins = 61;   // 0.106.1: odd, so sqrt(s) (the middle of the default 0.85 to 1.15 sqrt(s) range) is a bin's centre, not an edge that rounding splits
     return in;
 }
 
@@ -89,7 +89,9 @@ void peakPair(collider::ScanWindow w, collider::Process pr, double& born, double
 
 void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel, const std::string& yLabel,
                  double xMin, double xMax, double yMin, double yMax, ImVec2& in0, ImVec2& in1) {
-    const float padL = 54.0f, padR = 12.0f, padT = 10.0f, padB = 34.0f;
+    // 0.106.1: the y-axis label sits in its own row above the top tick label (it overlapped it with padT = 10).
+    const float padL = 54.0f, padR = 12.0f, padB = 34.0f;
+    const float padT = std::max(10.0f, 1.5f * lineH(Type::Caption) + 6.0f);
     in0 = ImVec2(p0.x + padL, p0.y + padT);
     in1 = ImVec2(p1.x - padR, p1.y - padB);
     dl->AddRectFilled(p0, p1, cFace(0.35f), 6.0f);
@@ -294,11 +296,13 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
             if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the peak drops and gains a tail above the mass");
         }
 
-        // Detector resolution toggle
-        pHeading(p, "Detector resolution");
-        static const std::vector<std::string> resLabels = {"Ideal detector", "Measured resolution"};
-        static const std::vector<std::string> resNames = {"collider.disc.res.ideal", "collider.disc.res.measured"};
-        pSegmented(p, "collider.disc.res", resLabels, &D.resIdx, &resNames);
+        // Detector resolution toggle. 0.106.1: only for bursts. A scan is a cross section and has no detector in it.
+        if (D.mode == 0) {
+            pHeading(p, "Detector resolution");
+            static const std::vector<std::string> resLabels = {"Ideal detector", "Measured resolution"};
+            static const std::vector<std::string> resNames = {"collider.disc.res.ideal", "collider.disc.res.measured"};
+            pSegmented(p, "collider.disc.res", resLabels, &D.resIdx, &resNames);
+        }
 
         // Action buttons: Run burst / Run scan + Clear sample
         const float ch = static_cast<float>(m.control);
@@ -362,7 +366,7 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
         // Honest limits
         pHeading(p, "Model limits");
         pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths. Without ISR the peaks are symmetric Breit-Wigner curves.");
-        pCaption(p, "ISR (energy scans): the leading-log radiator to first order (Kuraev and Fadin 1985, as written by Benayoun et al. 1999), with the photon taking at most 75 % of √s. "
+        pCaption(p, "ISR (energy scans): the leading-log radiator to first order (Kuraev and Fadin 1985, as written by Benayoun et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). "
                     "No second-order terms, no pair emission, no vacuum polarisation and no beam-energy spread. The histogram's events are made without ISR.");
         pCaption(p, "Measured resolution uses a simple parametric Gaussian smearing model (σ(p)/p = √((0.0005 pT)² + 0.015²), σ(E)/E = √(0.05²/E + 0.01²)), not a Geant4 detector simulation.");
 

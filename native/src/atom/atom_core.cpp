@@ -930,7 +930,7 @@ static std::vector<Nucleon> buildNucleusImpl(int Z, int N, bool measured, bool n
 // rho(r) = rho0 / (1 + exp((r - c R(u)) / a)), the fit used for electron-scattering charge densities (e.g. arXiv:2104.12785; its 90 %-to-10 % surface is about 2.3 fm thick, t = 4 a ln 3),
 // with a = 0.54 fm, the measured CHARGE diffuseness (radii.h kWsDiffuseFm; the nucleon layout above samples point centres with 0.50 fm, kWsPointDiffuseFm, which the nucleons' size folds to 0.53-0.54 fm), R(u) the lab's volume-keeping shape (quadrupole.h) about the symmetry axis, and for light nuclei (A <= 16, no flat interior) a Gaussian.
 // The points are then scaled so that their rms radius is the measured rms CHARGE radius (IAEA table; else the lab's rule ball plus the proton's own size) and, for a deformed nucleus,
-// so that <3 z^2 - r^2> / <r^2> is the shape's own ratio, as for the snapshot above. A = 1: the proton's own charge, exponential, e^(-r / b) with rms = sqrt(12) b (0.46: none for a neutron).
+// so that <3 z^2 - r^2> / <r^2> is the shape's own ratio x pointProtonMs / <r^2>_charge (0.106.1), as for the snapshot above. A = 1: the proton's own charge, exponential, e^(-r / b) with rms = sqrt(12) b (0.46: none for a neutron).
 // 0.46.5: C-12 and O-16 from their measured HO charge densities (nucleusHoCharge: O-16 dips 8 % in the middle, C-12 is flat-topped), the deuteron from its wave function (CD-Bonn,
 // a dense core and a long halo; round, a dumbbell or a doughnut by its spin state); the other light nuclei stay Gaussians (no profile saved: ROADMAP).
 std::vector<double> nucleusChargeDots(int Z, int N, int count, double ax, double ay, double az, unsigned seed, int deuteronSpin) {
@@ -986,7 +986,9 @@ std::vector<double> nucleusChargeDots(int Z, int N, int count, double ax, double
         const double ms = rmsWant * rmsWant;
         double fx = std::sqrt(ms * n / (sxx + syy + szz)), fy = fx, fz = fx;
         if (beta != 0 && sxx > 0 && syy > 0 && szz > 0) {
-            const double ratio = shapeMomentRatio(beta), tx = ms * (1 - ratio / 2) / 3, tz = ms * (1 + ratio) / 3;
+            // 0.106.1: Q0 / Z = <3z^2 - r^2> belongs to the protons' centres (beta2 from Q0 / (Z pointProtonMs), quadrupole.h); the nucleons' own round sizes add to <r^2>
+            // but nothing to the quadrupole moment, so the charge's ratio is the shape's times pointProtonMs / <r^2>_charge (until 0.106.0 the shape's: Q0 too large by that)
+            const double ratio = shapeMomentRatio(beta) * pointProtonMs(Z, N) / ms, tx = ms * (1 - ratio / 2) / 3, tz = ms * (1 + ratio) / 3;
             fx = std::sqrt(tx * n / sxx); fy = std::sqrt(tx * n / syy); fz = std::sqrt(tz * n / szz);
         }
         for (std::size_t i = 0; i < n; i++) { d[3 * i] *= fx; d[3 * i + 1] *= fy; d[3 * i + 2] *= fz; }
@@ -1016,7 +1018,8 @@ std::vector<double> nucleusChargeDots(int Z, int N, int count, double ax, double
 //   C-12, O-16: (1 + alpha s^2/A^2) e^(-s^2/A^2) (nucleusHoCharge) and the other A <= 16: e^(-s^2/2), both with s = r / f(u) and a factor f(u)^-3 (the points' radius is stretched
 //     by f(u) = shapeRadiusFactor(beta, cos theta) in each direction, so each direction keeps its share);
 //   A > 16: 1 / (1 + e^((r - c f(u)) / a)) inside the sampling ball r < 1.6 c + 9 a + 1 (the points' own cut);
-//   then, as for the points, x and y scaled by fx and z by fz so that <r^2> is the measured rms^2 and, for a deformed nucleus, <3z^2 - r^2>/<r^2> the shape's own ratio; here the
+//   then, as for the points, x and y scaled by fx and z by fz so that <r^2> is the measured rms^2 and, for a deformed nucleus, Z <3z^2 - r^2> the shape's Q0 (0.106.1: its ratio times
+//   pointProtonMs / rms^2); here the
 //   moments come from the density itself (midpoint sums on 600 x 600 cells), not from a sample; and the z axis turned onto (ax, ay, az).
 namespace {
 struct DeuteronFold { static constexpr double kStep = 0.025, kMax = 22; std::vector<double> c0, c2; };
@@ -1038,7 +1041,7 @@ const DeuteronFold& deuteronFold() {
             double s0 = 0, s2 = 0;
             for (int i = 0; i < nx; i++) {
                 const double x = xs[i];
-                if (R == 0) { s0 += 4 * kPi * x * x * px0[i] * kn * std::exp(-x / bp); continue; }
+                if (R == 0) { s0 += 4 * kPi * x * x * px0[i] * kn * std::exp(-x / bp) * DeuteronFold::kStep; continue; }   // (0.106.1: times the step dx, as below; until 0.106.0 left out: 40 x too high)
                 // the shell of radius x around the point R: (2 pi / (R x)) times the integral over the distance d of K(d) P_L(t) d, t = (R^2 + x^2 - d^2) / (2 R x)
                 const double lo = std::fabs(R - x), hi = std::min(R + x, lo + 40 * bp), m = 0.5 * (lo + hi), hw = 0.5 * (hi - lo);
                 double i0 = 0, i2 = 0;
@@ -1117,7 +1120,7 @@ NucleusChargeDensity nucleusChargeDensity(int Z, int N, double ax, double ay, do
     if (d.kind >= 1 && n0 > 0) {
         const double ms = rmsWant * rmsWant, r2 = (mx + mz) / n0;
         if (d.beta != 0 && mx > 0 && mz > 0) {
-            const double ratio = shapeMomentRatio(d.beta), tx = ms * (1 - ratio / 2) / 3, tz = ms * (1 + ratio) / 3;
+            const double ratio = shapeMomentRatio(d.beta) * pointProtonMs(Z, N) / ms, tx = ms * (1 - ratio / 2) / 3, tz = ms * (1 + ratio) / 3;   // (0.106.1: as nucleusChargeDots)
             d.fx = std::sqrt(tx / (0.5 * mx / n0)); d.fz = std::sqrt(tz / (mz / n0));
         } else d.fx = d.fz = std::sqrt(ms / r2);
     }

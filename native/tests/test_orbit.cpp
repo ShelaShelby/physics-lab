@@ -759,6 +759,23 @@ static void testShading050() {
     { const double g = std::exp(-1.0), ci = 0.5, ce = 0.8; near(render::mcewenLunar(ci, ce, 60.0), (1 - g) * ci + g * 2 * ci / (ci + ce), 1.0, 1e-12, "phase 60 deg: McEwen's weight exp(-1)"); }
     check(render::mcewenLunar(-0.1, 0.5, 30) == 0 && render::mcewenLunar(0.5, -0.1, 30) == 0, "lunar law: 0 on the night side and on the far side");
     check(std::string(render::kPlanetFS).find("exp(-phi / 60.0)") != std::string::npos, "planet shader: the Moon uses McEwen's lunar function");
+    // 0.106.1, WRITTEN BEFORE the code (fails on 0.106.0): no dark hairline on a lit limb. The shader's anti-aliased edge reaches a hair past the outline, where
+    // cos e = n . v is a little below 0; it is taken as 0 there (the limb), and both laws are continuous at cos e = 0: McEwen's tends to (1 - g) cos i + 2 g, Earth's air
+    // to its value with the horizon's air mass sqrt(2k + 1) (airMass, finite). 0.106.0 dropped both to 0 at cos e = 0 (the colour of space on the outer edge).
+    for (double ph : {0.0, 30.0, 90.0}) {
+        const double ci = 0.6, g = std::exp(-ph / 60.0);
+        near(render::mcewenLunar(ci, 0.0, ph), (1 - g) * ci + 2 * g, 1.0, 1e-12, "lunar law at the limb (cos e = 0), phase " + std::to_string(int(ph)) + ": its limit (1 - g) cos i + 2 g");
+        near(render::mcewenLunar(ci, 0.0, ph), render::mcewenLunar(ci, 1e-9, ph), 1.0, 1e-6, "lunar law continuous at cos e = 0, phase " + std::to_string(int(ph)));
+    }
+    for (int c = 0; c < 3; c++) {
+        const double at0 = render::earthAirLight(c, 0.3, 0.5, 0.0, -0.2), at1 = render::earthAirLight(c, 0.3, 0.5, 1e-9, -0.2);
+        check(at0 > 0 && std::fabs(at0 - at1) <= 1e-6 * at1, "Earth's air continuous at the limb (mu = 0), channel " + std::to_string(c) + " (" + std::to_string(at0) + " / " + std::to_string(at1) + ")");
+    }
+    {
+        const std::string fs = render::kPlanetFS;
+        check(fs.find("ce = max(dot(n, vh), 0.0)") != std::string::npos && fs.find("mu = max(dot(n, vh), 0.0)") != std::string::npos && fs.find("ce > 0.0") == std::string::npos && fs.find("if (mu0 > 0.0 && mu > 0.0)") == std::string::npos,   // (the giant planets' Minnaert law keeps its mu > 0 guard: mu^(k - 1) has k < 1)
+              "planet shader: cos e taken as 0 past the limb for the Moon and Earth's air (no drop to the colour of space on the anti-aliased edge)");
+    }
     // 0.98.0 (28 Nov review), WRITTEN BEFORE the code: a star's disc (Alpha Centauri A, B, Proxima: kFragmentShader mode 3) by the grey atmosphere's limb
     // darkening in the Eddington approximation: the source function S(tau) = (3/4) F (tau + 2/3) gives I(0, mu) = int S exp(-tau / mu) dtau / mu = (3/4) F (mu + 2/3),
     // so I(mu) / I(1) = (2 + 3 mu) / 5: 1 at the centre, 0.4 at the edge, and the disc's mean int 2 mu I dmu = 4/5 (worked out again here). In linear light.
@@ -1359,6 +1376,16 @@ static void testFarOcclusion077() {
     double q[3]; for (int k = 0; k < 3; k++) q[k] = 3.0 * f.e1[k];
     double sx = 0, sy = 0; orbit::ringOnScreen(f, q, sx, sy);
     near(orbit::farSeen(occ, sx, sy), 1.0, 1.0, 1e-12, "far marker beside Saturn, beyond its rings: fully seen");
+    // 0.106.1, WRITTEN BEFORE the code: a far thing's name (Alpha Centauri, Proxima Centauri ...) is left out where its box would lie over a ball drawn in front
+    // (Earth close up: the names were written over the planet). The box against the ball's circle (its outline's bounding circle) plus a margin of 3 px.
+    {
+        orbit::FarOccluders o;
+        orbit::FarBall fb; fb.x = 400; fb.y = 300; fb.r = 200; o.balls.push_back(fb);
+        check(orbit::farLabelBlocked(o, 520, 290, 640, 302), "far name: a box over the ball's disc is blocked");
+        check(orbit::farLabelBlocked(o, 590, 250, 700, 262), "far name: a box crossing the ball's outline is blocked");
+        check(!orbit::farLabelBlocked(o, 610, 60, 720, 72), "far name: a box clear of the ball (past its circle and the margin) is drawn");
+        check(!orbit::farLabelBlocked(orbit::FarOccluders{}, 0, 0, 100, 12), "far name: no ball, nothing blocked");
+    }
 }
 
 // 0.88.0 Part B: Pluto's map bytes are LINEAR light. USGS's saved page (data/maps/usgs_pluto_new_horizons_lorri_mvic_global_mosaic_300m_2026-11-23.html): "The original 32bit

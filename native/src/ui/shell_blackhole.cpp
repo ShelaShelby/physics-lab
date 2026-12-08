@@ -142,8 +142,9 @@ ChipInfo blackholeChip(const AppState& app) {
     const std::string spin = v.spin > 0 ? "spin " + sig(v.spin, 3) : std::string("no spin");
     c.sub = "A calculated model: " + spin + ", no gas  ·  our sky, seen from Earth";   // the lab's one line of what kind of picture this is (the rest: the guide)
     if (v.disc && v.bend)
-        c.sub = r.realPreset ? std::string(kWhatIf) : "A calculated model: " + spin + "; the standard thin disc, real for quasars and small black holes feeding from a star; dimmed" +
-                (blackhole::allLightOn(v) ? ", all light (not an eye's picture)" : "") + (blackhole::glareOn(v) ? ", an average eye's glare" : "") + (blackhole::trueSkyOn(v) ? "  ·  the stars at their true brightness beside it" : "  ·  our sky, seen from Earth");
+        // 0.106.1: short enough for the top bar at 1280 x 800 (it was cut at the right edge); what the thin disc is and where it is real: the card (kRealCaption) and Controls
+        c.sub = r.realPreset ? std::string(kWhatIf) : "A calculated model: " + spin + ", thin disc" + (blackhole::allLightOn(v) ? ", all light" : "") +
+                (blackhole::glareOn(v) ? ", eye's glare" : "") + (blackhole::trueSkyOn(v) ? "  ·  true star brightness" : "  ·  our sky");
     c.play = false;
     auditNote("bhchip " + c.sub);
     return c;
@@ -449,7 +450,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             if (r.spin > 0) pCaption(p, "The horizon is at " + sig(r.horizonM, 3) + " GM/c² at this spin, the photon orbit going round with the spin in the disc's plane at " + sig(r.photonOrbitM, 3) + ". The closest here, " + sig(blackhole::kDistMin, 3) + ", is the closest the lab's light paths are tested at.");
             else pCaption(p, "The horizon is at " + sig(r.horizonM, 3) + " GM/c², the photon orbit at " + sig(r.photonOrbitM, 3) + " (inside it the shadow covers more than half the sky). The closest here, " +
                         sig(blackhole::kDistMin, 3) + ", is the closest the lab's light paths are tested at.");
-            pCaption(p, "Drag to go round the hole (it stays in the middle; the sky behind it changes); the wheel or + − move you closer or farther; R resets the view; 1 2 3 4 switch lab. You hover in place.");
+            pCaption(p, "Drag to go round the hole (it stays in the middle; the sky behind it changes); the wheel or + − move you closer or farther; R resets the view; 1 2 3 4 5 switch lab. You hover in place.");
         }
         pHeading(p, "Spin");
         {   pCaption(p, "How fast the hole turns, as a share of the largest spin possible.");
