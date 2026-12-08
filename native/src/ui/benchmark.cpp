@@ -57,6 +57,7 @@
 #include "ui/changelog.h"
 #include "ui/data_panel.h"
 #include "ui/celestial_panel.h"
+#include "collider/cherenkov.h"
 #include "ui/collider_discovery.h"
 #include "ui/collider_runner.h"
 #include "ui/porkchop_runner.h"
@@ -91,7 +92,7 @@ void commonSetup(AppState& app) {
     app.paused = false;
     app.vsync = false;
     app.pane = 0;
-    app.learn = 0; app.atomLearn = 0; app.molLearn = 0; app.bhLearn = 0; app.showSettings = app.showAbout = app.showHistory = false;
+    app.learn = 0; app.atomLearn = 0; app.molLearn = 0; app.bhLearn = 0; app.coLearn = 0; app.showSettings = app.showAbout = app.showHistory = false;
     if (app.journey.active) journeyStop(app);
     app.set.realPlanets = false; app.sys.setRealPlanets(false);   // Simple planet physics unless the scene says Real, so the numbers stay comparable
     if (dataOpen()) dataClose();
@@ -565,8 +566,8 @@ struct BenchState {
     // ---- the user's state, put back at the end (or when cancelled) ----
     int lab = 0, pane = 0, learnBack = -1;
     bool paused = false, vsync = true;
-    int learn = 0, atomLearn = 0, molLearn = 0, bhLearn = 0;
-    std::string learnJump, atomLearnJump, molLearnJump, bhLearnJump;
+    int learn = 0, atomLearn = 0, molLearn = 0, bhLearn = 0, coLearn = 0;
+    std::string learnJump, atomLearnJump, molLearnJump, bhLearnJump, coLearnJump;
     blackhole::Settings blackhole;
     bool showSettings = false, showAbout = false, showHistory = false;
     std::unique_ptr<orbit::SolarSystem> sys;
@@ -814,7 +815,7 @@ void setupScene(AppState& app, BenchState& b, int idx) {
             int lab = 0, g = 3;
             if (const char* s = SDL_getenv("PL_BENCH_GUIDE")) std::sscanf(s, "%d:%d", &lab, &g);
             app.lab = lab;
-            if (lab == 0) app.learn = g; else if (lab == 1) app.atomLearn = g; else if (lab == molecule::kLabIndex) app.molLearn = g; else app.bhLearn = g;
+            if (lab == 0) app.learn = g; else if (lab == 1) app.atomLearn = g; else if (lab == molecule::kLabIndex) app.molLearn = g; else if (lab == collider::kLabIndex) app.coLearn = g; else app.bhLearn = g;
             b.pickedGuide = std::to_string(lab) + ":" + std::to_string(g);
             break;
         }
@@ -953,7 +954,11 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
             s.yaw = 1.15 + 0.5 * u;
             s.pitch = 0.32 + 0.25 * std::sin(0.7 * u);
             s.B = std::round((2.25 + 1.75 * std::sin(1.3 * u)) * 20) / 20;
-            if (u >= b.nextPress) { b.nextPress += 0.4; collider::collide(s, app.colliderState); }
+            if (u >= b.nextPress) {
+                b.nextPress += 0.4;
+                collider::collide(s, app.colliderState);
+                s.radiator = (s.radiator + 1) % static_cast<int>(collider::radiators().size());   // 0.106.0: the card's Cherenkov ring in each radiator
+            }
             collider::refresh(s, app.colliderState);
             break;
         }
@@ -1195,6 +1200,7 @@ const std::vector<WaitDef>& waitDefs() {
                                                                      "from the disk on its worker and drawn", 1},
         {"response.porkchop_grid", "A new porkchop grid", "the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)", 1},
         {"response.collider_burst", "A Collider Discovery burst (10,000 events)", "the Collider Lab at the Z0 peak, Discovery Mode open: a 10,000-event burst fired into the invariant-mass histogram; until the burst finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},
+        {"response.collider_isr_scan", "A Collider energy scan with initial-state radiation", "the Collider Lab, Discovery Mode open: a 41-point Z0 energy scan with ISR (2,048 radiator points per energy); until the scan finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},   // 0.106.0
         {"response.orbit_date", "A jump to a far date in Real physics", "Planet physics Real: from today to 1850-06-01, 2095-01-01 and 1805-03-01; until the picture of that date is drawn"},
     };
     return v;
@@ -1285,7 +1291,7 @@ void waitPrepare(AppState& app, int w, int t) {
         app.paused = true;
         dataBenchOpenTool(app, "cm:transfer");
         celestialBenchPorkchop(app, 0);
-    } else if (id == "response.collider_burst") {                // 0.105.0: Collider Lab at Z0 with Discovery Mode open
+    } else if (id == "response.collider_burst" || id == "response.collider_isr_scan") {   // 0.105.0: Collider Lab at Z0 with Discovery Mode open (0.106.0: + the ISR scan)
         app.lab = collider::kLabIndex;
         app.collider = collider::settingsDefaults();
         collider::refresh(app.collider, app.colliderState);
@@ -1316,6 +1322,7 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "response.sun_photo.network" || id == "response.sun_photo.cache") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
     else if (id == "response.porkchop_grid") celestialBenchPorkchop(app, 40.0 / 900.0);   // the departure window 40 days on
     else if (id == "response.collider_burst") colliderDiscoveryBenchStart(app);          // 0.105.0: 10,000-event Z0 burst
+    else if (id == "response.collider_isr_scan") colliderDiscoveryBenchScanIsr(app);     // 0.106.0: Z0 energy scan with ISR
     else if (id == "response.orbit_date") {
         static const int64_t dates[3] = {-3773779200000LL, 3944678400000LL, -5201798400000LL};   // 1850-06-01, 2095-01-01, 1805-03-01 (00:00 UTC)
         jumpToDate(app, dates[t], true);   // (as the Go button: 0.67.0 walks a far date on a worker)
@@ -1370,8 +1377,8 @@ void restore(AppState& app, BenchState& b) {
     app.sys = *b.sys; app.view = *b.view; app.atom = *b.atom; app.atomView = *b.atomView; app.molecule = *b.molecule;
     app.set = b.set; app.journey = b.journey; app.tempK = b.tempK;
     app.lab = b.lab; app.pane = b.pane; app.learnBack = b.learnBack; app.paused = b.paused; app.vsync = b.vsync;
-    app.learn = b.learn; app.atomLearn = b.atomLearn; app.molLearn = b.molLearn; app.bhLearn = b.bhLearn;
-    app.learnJump = b.learnJump; app.atomLearnJump = b.atomLearnJump; app.molLearnJump = b.molLearnJump; app.bhLearnJump = b.bhLearnJump;
+    app.learn = b.learn; app.atomLearn = b.atomLearn; app.molLearn = b.molLearn; app.bhLearn = b.bhLearn; app.coLearn = b.coLearn;
+    app.learnJump = b.learnJump; app.atomLearnJump = b.atomLearnJump; app.molLearnJump = b.molLearnJump; app.bhLearnJump = b.bhLearnJump; app.coLearnJump = b.coLearnJump;
     app.blackhole = b.blackhole;
     app.showSettings = b.showSettings; app.showAbout = b.showAbout; app.showHistory = b.showHistory;
     app.prefs = *b.prefs;
@@ -1394,7 +1401,7 @@ std::string stateLine(AppState& app) {
     std::map<std::string, std::string> bh;
     blackhole::saveSettings(app.blackhole, bh);
     std::string t = "lab=" + std::to_string(app.lab) + " pane=" + std::to_string(app.pane) + " settings=" + std::to_string(app.showSettings) + " about=" + std::to_string(app.showAbout) +
-                    " learn=" + std::to_string(app.learn) + "," + std::to_string(app.atomLearn) + "," + std::to_string(app.molLearn) + "," + std::to_string(app.bhLearn) +
+                    " learn=" + std::to_string(app.learn) + "," + std::to_string(app.atomLearn) + "," + std::to_string(app.molLearn) + "," + std::to_string(app.bhLearn) + "," + std::to_string(app.coLearn) +
                     " data=" + std::to_string(dataOpen()) + " panels=" + app.prefs.shellPanels + " vsync=" + std::to_string(app.vsync) + " paused=" + std::to_string(app.paused) +
                     " mol=" + molecule::saveSettings(app.molecule.set) + " vib=" + std::to_string(app.molecule.vibMode) +
                     " atom=" + atom::benchShortText(app.atom) + "," + app.atom.p.elec + "," + app.atom.p.cdens + " journey=" + std::to_string(app.journey.active) +
@@ -1445,8 +1452,8 @@ void begin(AppState& app) {
     e.warmupS = b.warm; e.measureS = b.measure;
     // keep everything the user has
     b.lab = app.lab; b.pane = app.pane; b.learnBack = app.learnBack; b.paused = app.paused; b.vsync = app.vsync;
-    b.learn = app.learn; b.atomLearn = app.atomLearn; b.molLearn = app.molLearn; b.bhLearn = app.bhLearn;
-    b.learnJump = app.learnJump; b.atomLearnJump = app.atomLearnJump; b.molLearnJump = app.molLearnJump; b.bhLearnJump = app.bhLearnJump;
+    b.learn = app.learn; b.atomLearn = app.atomLearn; b.molLearn = app.molLearn; b.bhLearn = app.bhLearn; b.coLearn = app.coLearn;
+    b.learnJump = app.learnJump; b.atomLearnJump = app.atomLearnJump; b.molLearnJump = app.molLearnJump; b.bhLearnJump = app.bhLearnJump; b.coLearnJump = app.coLearnJump;
     b.blackhole = app.blackhole;
     b.showSettings = app.showSettings; b.showAbout = app.showAbout; b.showHistory = app.showHistory;
     b.sys = std::make_unique<orbit::SolarSystem>(app.sys);

@@ -16,6 +16,7 @@
 #include "ui/orbit_panel.h"
 #include "ui/shell_test.h"
 #include "ui/shell_widgets.h"
+#include "ui/style_draw.h"
 
 namespace ui {
 
@@ -36,6 +37,7 @@ struct DiscoveryUi {
     int windowIdx = 3;                                   // default Z0
     int resIdx = 0;                                      // 0: Ideal, 1: Measured
     bool showTheory = true;
+    bool isr = false;                                    // 0.106.0: energy scans with initial-state radiation (off: the Born curve)
 };
 DiscoveryUi D;
 
@@ -66,7 +68,23 @@ collider::ScanInput makeScanInput(const AppState& app) {
     in.nPoints = 41;
     in.targetPeakCounts = kScanPeakCounts[std::clamp(D.batchIdx, 0, 2)];
     in.resolution = D.resIdx == 1 ? collider::Resolution::Measured : collider::Resolution::Ideal;
+    in.isr = D.isr;
     return in;
+}
+
+// 0.106.0: the Born and ISR peak cross sections of a window (kept: the ISR sum is 2,048 Born evaluations)
+void peakPair(collider::ScanWindow w, collider::Process pr, double& born, double& isr) {
+    static int keyW = -1, keyP = -1;
+    static double b = 0, i = 0;
+    if (keyW != static_cast<int>(w) || keyP != static_cast<int>(pr)) {
+        int id = 0;
+        double M = 0, G = 0, e0 = 0, e1 = 0;
+        collider::windowRange(w, id, M, G, e0, e1);
+        b = collider::sigmaProcessNb(pr, M);
+        i = collider::sigmaProcessIsrNb(pr, M);
+        keyW = static_cast<int>(w); keyP = static_cast<int>(pr);
+    }
+    born = b; isr = i;
 }
 
 void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel, const std::string& yLabel,
@@ -217,12 +235,24 @@ void colliderDiscoveryBenchStart(AppState& app) {
     colliderRunner().startBurst(in, false);
 }
 
+void colliderDiscoveryBenchScanIsr(AppState& app) {
+    D.open = true;
+    D.mode = 1;
+    D.batchIdx = 1;
+    D.windowIdx = static_cast<int>(collider::ScanWindow::Z);
+    D.resIdx = 0;
+    D.isr = true;
+    collider::ScanInput in = makeScanInput(app);
+    in.process = collider::Process::Natural;
+    colliderRunner().startScan(in);
+}
+
 Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     ColliderRunner& R = colliderRunner();
     const auto logAudit = [&] {
         char b[240];
-        std::snprintf(b, sizeof b, "codisc open=%d mode=%d batch=%d win=%d res=%d theory=%d burst=%u scan=%u gpu=%d busy=%d",
-                      D.open ? 1 : 0, D.mode, kBatchSizes[D.batchIdx], D.windowIdx, D.resIdx, D.showTheory ? 1 : 0,
+        std::snprintf(b, sizeof b, "codisc open=%d mode=%d batch=%d win=%d res=%d theory=%d isr=%d scanisr=%d burst=%u scan=%u gpu=%d busy=%d",
+                      D.open ? 1 : 0, D.mode, kBatchSizes[D.batchIdx], D.windowIdx, D.resIdx, D.showTheory ? 1 : 0, D.isr ? 1 : 0, R.hasScan() && R.scan().in.isr ? 1 : 0,
                       R.hasBurst() ? R.burst().total : 0u, R.hasScan() ? R.scan().totalCounts : 0u,
                       R.lastWasGpu() ? 1 : 0, R.busy() ? 1 : 0);
         auditNote(b);
@@ -260,6 +290,8 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
             static const std::vector<std::string> winLabels = {"φ(1020)", "J/ψ", "Υ(1S)", "Z⁰"};
             static const std::vector<std::string> winNames = {"collider.disc.win.phi", "collider.disc.win.jpsi", "collider.disc.win.ups", "collider.disc.win.z"};
             pSegmented(p, "collider.disc.win", winLabels, &D.windowIdx, &winNames);
+            if (pCheck(p, "collider.disc.isr", "Initial-state radiation (ISR)", &D.isr) && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
+            if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the peak drops and gains a tail above the mass");
         }
 
         // Detector resolution toggle
@@ -317,6 +349,10 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                 pStat(p, "Events collected", std::to_string(s.totalCounts) + " across " + std::to_string(s.points.size()) + " energies");
                 pStat(p, "Peak energy", fmtNum(s.points[peakI].sqrtS, 5) + " GeV (" + std::to_string(s.points[peakI].counts) + " events)");
                 pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + fmtNum(s.pdgWidth, 4) + " GeV");
+                double born = 0, isr = 0;
+                peakPair(s.in.window, s.in.process, born, isr);
+                if (s.in.isr && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" + fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)");
+                else pStat(p, "Theory curve", "Born (lowest order, no ISR)");
             } else {
                 pStat(p, "Events collected", "0");
             }
@@ -325,7 +361,9 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
 
         // Honest limits
         pHeading(p, "Model limits");
-        pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths: no initial-state radiation (radiative return tail) yet, so the Z⁰ peak is symmetric.");
+        pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths. Without ISR the peaks are symmetric Breit-Wigner curves.");
+        pCaption(p, "ISR (energy scans): the leading-log radiator to first order (Kuraev and Fadin 1985, as written by Benayoun et al. 1999), with the photon taking at most 75 % of √s. "
+                    "No second-order terms, no pair emission, no vacuum polarisation and no beam-energy spread. The histogram's events are made without ISR.");
         pCaption(p, "Measured resolution uses a simple parametric Gaussian smearing model (σ(p)/p = √((0.0005 pT)² + 0.015²), σ(E)/E = √(0.05²/E + 0.01²)), not a Geant4 detector simulation.");
 
         endPanel(p);

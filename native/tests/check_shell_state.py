@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 # 0.15 stage 3, 0.16 stage 1b: the Orbit Lab's top-10 controls through the New UI give exactly the same lab state as through the OLD side panel (compare state, not pixels). The old panel is gone: its
 # states are the saved runs of the last build that had it (tests/reference/old_ui_runs.json; shell_lib.old_run).
-#   check_shell_state.py <PhysicsLab binary> <work folder>
+#   check_shell_state.py <PhysicsLab binary> <work folder> [a|b]
+# 0.106.0: two parts, so each stays well under run_group.py's 5-minute limit (the whole took 287-300 s on GitHub). No check was dropped or changed.
+#   a  the top-10 controls (one run of the app) and "slow time to watch it turn" (one run)
+#   b  "controls of stage 4" and "journey" (two runs)
+#   no part: both, as before
 # Both runs press the same things through the real input path (PL_SCRIPT = mouse clicks on the controls, found by their names), starting from the same paused lab:
 #   Play and Pause, Today, a jump to the date of Halley's 1986 closest approach, the Time speed slider, Moons / Famous comets / Belts and Oort cloud, Planet physics Real and
 #   General relativity, Sizes Easy to see, Trails Full orbit trails, the 3D view, pick Earth (last: Today and a date jump would let it go), and Save picture.
@@ -55,6 +59,10 @@ def bare(work, name, env):
 
 def main():
     binary, work = sys.argv[1], sys.argv[2]
+    part = sys.argv[3] if len(sys.argv) > 3 else ""
+    if part not in ("", "a", "b"):
+        print("unknown part", part); return 2
+    runA, runB = part in ("", "a"), part in ("", "b")
     os.makedirs(work, exist_ok=True)
     fails = checks = 0
     def check(ok, what):
@@ -68,7 +76,7 @@ def main():
         return {"0": "1", "1": "0"}[v] if k == "gr" else v
     shots = {}
     runs = {}
-    for name, newui, script in (("old", "off", OLD), ("new", "on", NEW)):
+    for name, newui, script in ((("old", "off", OLD), ("new", "on", NEW)) if runA else ()):
         shots[name] = os.path.abspath(os.path.join(work, "shots_" + name))
         os.makedirs(shots[name], exist_ok=True)
         for f in glob.glob(os.path.join(shots[name], "*")):
@@ -81,7 +89,7 @@ def main():
         check(len(runs[name].states) == 1, f"{name}: one state line was printed")
         if newui == "on":
             check(len(glob.glob(os.path.join(shots[name], "*.png"))) == 1, f"{name}: Save picture made one PNG ({glob.glob(os.path.join(shots[name], '*'))})")
-    if all(runs[n].states for n in runs):
+    if runs and all(runs[n].states for n in runs):
         o, n = parse(runs["old"].states[0]), parse(runs["new"].states[0])
         print("old:", runs["old"].states[0]); print("new:", runs["new"].states[0])
         n.pop("acen", None)   # (0.73.0, on purpose: the state line names the System switch, which the old panel's saved run never had; the Solar System here)
@@ -108,6 +116,8 @@ def main():
         check(o["sel"] != s["sel"], "a body was picked")
     # ---- the controls that moved in stage 4: old panel and new UI give the same state ----
     for what, old_script, new_script, env, skip in EXTRA:
+        if (what == "slow time to watch it turn" and not runA) or (what != "slow time to watch it turn" and not runB):
+            continue
         runs2 = {}
         for name, newui, script in (("old", "off", old_script), ("new", "on", new_script)):
             if newui == "off":

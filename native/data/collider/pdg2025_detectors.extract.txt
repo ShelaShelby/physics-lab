@@ -1,0 +1,21 @@
+# Extract for the Collider Lab (native 0.106.0): the lines of the original that src/collider/cherenkov.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-particle-detectors-accel.txt.gz
+# sha256 of the original: bf81f3dc3566e13785c54e20ef02cce059c631f93ef425603bfb0584f83222c3
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 35, Particle Detectors at Accelerators, Sec. 35.5 Cherenkov detectors (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-particle-detectors-accel.pdf
+# Date read: 2026-12-08
+# Place in the original: Sec. 35.5: the refractive indices of fused silica, C5F12 gas and C6F14 liquid; the silica aerogel range (no single value: not used)
+
+#--- begin rich.silica.c5f12
+given by the equation above. For example, for σ(θc ) =2 mrad, a fused silica radiator (n = 1.474), or
+a fluorocarbon gas radiator (C5 F12 , n = 1.0017), would separate π/K’s from the threshold region
+#--- end rich.silica.c5f12
+#--- begin rich.c6f14.c5f12
+cal examples of first generation RICH counters are those used in the DELPHI and SLD detectors
+at the LEP and SLC Z factory e+ e− colliders [115, 116]. They have both liquid (C6 F14 , n =
+1.276) and gas (C5 F12 , n = 1.0017) radiators, the former being proximity imaged with the lat-
+#--- end rich.c6f14.c5f12
+#--- begin rich.aerogel.range
+solid materials has been partially closed with transparent silica aerogels with indices that range
+between about 1.003 and 1.26. Due to the potential ability to tune the refractive index to the exact
+#--- end rich.aerogel.range

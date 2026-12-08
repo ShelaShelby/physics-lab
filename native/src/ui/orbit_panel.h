@@ -99,6 +99,8 @@ struct AppState {
     blackhole::GasClocks bhClocks;                                    // 0.102.1: accumulated proper-time clocks (far, clump, camera) in seconds
     int bhLearn = 0;                       // the open Black Hole Lab guide: 0 none, 1 What is real in this picture
     std::string bhLearnJump;
+    int coLearn = 0;                       // 0.106.0: the open Collider Lab guide: 0 none, 1 What am I looking at?
+    std::string coLearnJump;
     // ---- Collider Lab (0.104.0) ----
     collider::Settings collider = collider::settingsDefaults();
     collider::State colliderState;                                    // the event on screen and its detector picture (not saved: the seed is)

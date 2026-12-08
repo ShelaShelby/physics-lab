@@ -22,6 +22,7 @@ struct Settings {
     bool tracker = true, ecal = true, hcal = true, muon = true;   // which layers are drawn
     bool showNeutrinos = false;                  // 0.105.0: invisible neutrino paths (teaching aid; default off)
     bool showMet = true;                         // 0.105.0: missing transverse momentum arrow (default on)
+    int radiator = 0;                            // 0.106.0: the RICH radiator, an index into cherenkov.h radiators() (0: C5F12 gas)
     bool endOn = false;                          // the view along the beam
     double yaw = 1.15, pitch = 0.32, zoom = 1.0; // the 3D camera (radians) and the zoom (both views)
     std::uint64_t seed = 1;                      // the event on screen

@@ -1,0 +1,17 @@
+# Extract for the Collider Lab (native 0.106.0): the lines of the original that src/collider/discovery.cpp names, copied exactly.
+# Original: data/collider/isr/actis_2010_arxiv0912.0749.txt.gz
+# sha256 of the original: ad68944e17b49a28d92042f1470e278f973a3b44623467956287def9dbcc9ce3
+# Reference: S. Actis et al., Quest for precision in hadronic cross sections at low energy: Monte Carlo tools vs. experimental data, Eur. Phys. J. C 66, 585 (2010), arXiv:0912.0749v1 (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://arxiv.org/pdf/0912.0749
+# Date read: 2026-12-08
+# Place in the original: Sec. 2.4.1, Eq. (34): the large collinear factor beta = (2 alpha / pi)(ln(s/m_e^2) - 1) (two-column layout as pdftotext gives it)
+
+#--- begin isr.34
+                                                                      β is the large collinear factor
+                             Z s          Z 1    x                                                       
+                        α         dQ2 dz                                                    2α        s
+D(x, s) = δ(1 − x) +                2
+                                         P+ (z)D     , Q2 .                            β=        ln         −1 .         (34)
+                        2π    m2e Qx z             z                                         π        m2e
+                                                        (32)
+#--- end isr.34

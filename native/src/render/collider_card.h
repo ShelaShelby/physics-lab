@@ -28,6 +28,7 @@ struct ColliderJob {
     float massMin = 0.0f, massMax = 100.0f;
     float trackA = 0.0005f, trackB = 0.015f, calStoch = 0.05f, calConst = 0.01f;
     float lumiNbInv = 1.0f;                      // integrated luminosity per point, nb^-1 (mode 1)
+    int isr = 0;                                 // 0.106.0: mode 1 with initial-state radiation (collider/discovery.h isrConvolve)
     std::vector<float> deltas;                   // mode 1: double(E_i - M_res) per energy point
 };
 

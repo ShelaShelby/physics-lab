@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "collider/cherenkov.h"
 #include "collider/pdg.h"
 
 namespace collider {
@@ -44,6 +45,7 @@ void clampSettings(Settings& s) {
     if (!std::isfinite(s.B)) s.B = 2.0;
     s.B = std::max(0.0, std::min(kBMax, s.B));
     if (!std::isfinite(s.zoom)) s.zoom = 1;
+    if (s.radiator < 0 || s.radiator >= static_cast<int>(radiators().size())) s.radiator = 0;   // 0.106.0
     s.zoom = std::max(kZoomMin, std::min(kZoomMax, s.zoom));
     if (!std::isfinite(s.yaw)) s.yaw = 1.15;
     s.yaw = std::remainder(s.yaw, 2 * kPi);
@@ -64,6 +66,7 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["muon"] = s.muon ? "1" : "0";
     out["neutrinos"] = s.showNeutrinos ? "1" : "0";
     out["met"] = s.showMet ? "1" : "0";
+    out["rich"] = radiators()[static_cast<std::size_t>(std::clamp(s.radiator, 0, static_cast<int>(radiators().size()) - 1))].key;
     out["view"] = s.endOn ? "endon" : "3d";
     out["yaw"] = num(s.yaw);
     out["pitch"] = num(s.pitch);
@@ -79,6 +82,8 @@ Settings loadSettings(const std::map<std::string, std::string>& in) {
         for (int i = 0; i < static_cast<int>(Process::Count); i++) if (it->second == kProcessKeys[i]) s.process = static_cast<Process>(i);
     flag(in, "tracker", s.tracker); flag(in, "ecal", s.ecal); flag(in, "hcal", s.hcal); flag(in, "muon", s.muon);
     flag(in, "neutrinos", s.showNeutrinos); flag(in, "met", s.showMet);
+    if (const auto it = in.find("rich"); it != in.end())
+        for (std::size_t i = 0; i < radiators().size(); i++) if (it->second == radiators()[i].key) s.radiator = static_cast<int>(i);
     if (const auto it = in.find("view"); it != in.end()) s.endOn = it->second == "endon";
     number(in, "yaw", s.yaw);
     number(in, "pitch", s.pitch);

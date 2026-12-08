@@ -11,6 +11,14 @@
 //  - the V-A muon decay: the mean electron energy fraction 7/10 and <x^2> = 8/15 of the Michel spectrum x^2 (3 - 2x) (PDG Review 57, (57.3),
 //    rho = 3/4, eta = 0);
 //  - the detector's signatures for e, photon, mu, neutrino.
+// 0.106.0 (written before the code):
+//  - Cherenkov light (PDG 2025 Review 34, Eq. (34.41)): the radiators' indices against the saved Review 35 lines; no light below
+//    p_thr = m / sqrt(n^2 - 1); light just above it; cos theta_c -> 1/n for p >> m; theta_c = acos(1/(n beta)) computed here directly;
+//    theta(pi) > theta(K) > theta(p) at one momentum; the relative yield sin^2 theta_c / (1 - 1/n^2) (Eq. (34.43));
+//  - initial-state radiation: the integral of the radiator (Benayoun et al. 1999, Eq. (8), first order) against its closed form for a flat and
+//    a linear sigma_0; the peak lowered and the tail above the mass (Z, J/psi); alpha -> 0 and ISR off give the Born curve; the quadrature
+//    converged (16 times the nodes); the Z peak lowered by about the "~25 %" of PDG 2025 Review 55;
+//  - Discovery's decay-or-stop test: a steep particle uses the end cap's distance (h / |cos theta|), not the barrel's radius.
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "collider/cherenkov.h"
 #include "collider/detector.h"
 #include "collider/discovery.h"
 #include "collider/ee_sim.h"
@@ -472,6 +481,16 @@ static void testLab() {
 static void testVisibilitySettings() {
     const Settings d = settingsDefaults();
     check(!d.showNeutrinos && d.showMet, "visibility defaults: neutrinos off, missing pT on");
+    {   // 0.106.0: the RICH radiator is kept by its key
+        check(d.radiator == 0, "the RICH radiator's default is the first (C5F12 gas)");
+        Settings r = d;
+        r.radiator = 2;
+        std::map<std::string, std::string> mm;
+        saveSettings(r, mm);
+        check(mm["rich"] == "silica" && loadSettings(mm).radiator == 2, "the RICH radiator is saved and loaded by its key");
+        mm["rich"] = "nonsense";
+        check(loadSettings(mm).radiator == 0, "an unknown radiator key loads the default");
+    }
     Settings s = d;
     s.showNeutrinos = true;
     s.showMet = false;
@@ -573,6 +592,173 @@ static void testDiscovery() {
     }
 }
 
+// ---- 0.106.0: Cherenkov light ----
+static double numberAfter(const std::string& text, const std::string& key, bool& ok) {
+    ok = false;
+    const std::size_t at = text.find(key);
+    if (at == std::string::npos) return 0;
+    const char* c = text.c_str() + at + key.size();
+    char* end = nullptr;
+    const double v = std::strtod(c, &end);
+    ok = end != c;
+    return v;
+}
+static void testCherenkov() {
+    // 1. the radiators' indices are the saved PDG 2025 Review 35 lines
+    const auto ex = readExtract("pdg2025_detectors.extract.txt");
+    std::string all;
+    for (const auto& kv : ex) for (const std::string& l : kv.second) all += l + " ";
+    bool ok1 = false, ok2 = false, ok3 = false;
+    const double nSilica = numberAfter(all, "fused silica radiator (n = ", ok1);
+    const double nC5 = numberAfter(all, "C5 F12 , n = ", ok2);
+    const double nC6 = numberAfter(all, "C6 F14 , n = ", ok3);
+    check(ok1 && ok2 && ok3, "the three indices are in the saved Review 35 lines");
+    const std::map<std::string, double> want = {{"silica", nSilica}, {"c5f12", nC5}, {"c6f14", nC6}};
+    check(radiators().size() == want.size(), "three radiators (aerogel has only a range in the source: left out)");
+    for (const Radiator& r : radiators()) {
+        const auto it = want.find(r.key);
+        check(it != want.end() && rel(r.n, it->second, 1e-15), std::string("radiator ") + r.key + ": n = " + f(r.n) + " is the saved line's");
+    }
+    const double mPi = mass(kPiPlus), mK = mass(kKPlus), mP = mass(kProton);
+    // 2. threshold: no light below p_thr = m / sqrt(n^2 - 1), light just above
+    for (const Radiator& r : radiators()) {
+        for (int id : {kElectron, kMuon, kPiPlus, kKPlus, kProton}) {
+            const double m = mass(id);
+            const double pt = cherenkovThreshold(m, r.n);
+            check(rel(pt, m / std::sqrt(r.n * r.n - 1.0), 1e-12), std::string("threshold formula ") + r.key + " " + std::to_string(id));
+            check(near(r.n * pt / std::sqrt(pt * pt + m * m), 1.0, 1e-12), std::string("n beta = 1 at threshold ") + r.key + " " + std::to_string(id));
+            const double below = pt * (1.0 - 1e-6), above = pt * (1.0 + 1e-6);
+            check(cherenkovAngle(below, m, r.n) == 0.0 && !cherenkovEmits(below, m, r.n) && cherenkovYieldRel(below, m, r.n) == 0.0,
+                  std::string("no light below threshold ") + r.key + " " + std::to_string(id));
+            check(cherenkovAngle(above, m, r.n) > 0.0 && cherenkovEmits(above, m, r.n) && cherenkovYieldRel(above, m, r.n) > 0.0,
+                  std::string("light just above threshold ") + r.key + " " + std::to_string(id));
+        }
+    }
+    // 3. p >> m: cos theta_c -> 1/n
+    for (const Radiator& r : radiators()) {
+        const double c = std::cos(cherenkovAngle(1e6, mPi, r.n));
+        check(near(c, 1.0 / r.n, 1e-10), std::string("cos theta_c -> 1/n for p >> m, ") + r.key + " (" + f(c - 1.0 / r.n) + ")");
+        check(near(cherenkovAngle(1e6, mPi, r.n), cherenkovMaxAngle(r.n), 1e-10) && near(cherenkovMaxAngle(r.n), std::acos(1.0 / r.n), 1e-15),
+              std::string("the largest angle acos(1/n), ") + r.key);
+    }
+    // 4. theta_c = acos(1/(n beta)) (Eq. (34.41)) away from the threshold, and the relative yield sin^2 theta_c / (1 - 1/n^2) (Eq. (34.43))
+    double worst = 0;
+    for (const Radiator& r : radiators())
+        for (int id : {kElectron, kMuon, kPiPlus, kKPlus, kProton})
+            for (double k : {1.5, 3.0, 10.0, 100.0}) {
+                const double m = mass(id), p = k * cherenkovThreshold(m, r.n);
+                const double beta = p / std::sqrt(p * p + m * m);
+                const double th = std::acos(1.0 / (r.n * beta));
+                worst = std::max(worst, std::fabs(cherenkovAngle(p, m, r.n) - th));
+                const double s2 = std::sin(th);
+                check(rel(cherenkovYieldRel(p, m, r.n), s2 * s2 / (1.0 - 1.0 / (r.n * r.n)), 1e-8), std::string("relative yield ") + r.key + " " + std::to_string(id) + " " + f(k));
+            }
+    check(worst < 1e-9, "theta_c = acos(1/(n beta)) within 1e-9 rad (" + f(worst) + ")");
+    // 5. one momentum, three masses: the lighter particle has the wider ring
+    const double nC5F12 = nC5, nC6F14 = nC6;
+    const double a20pi = cherenkovAngle(20, mPi, nC5F12), a20K = cherenkovAngle(20, mK, nC5F12), a20p = cherenkovAngle(20, mP, nC5F12);
+    check(a20pi > a20K && a20K > a20p && a20p > 0, "C5F12 at 20 GeV/c: theta(pi) > theta(K) > theta(p) > 0 (" + f(a20pi) + ", " + f(a20K) + ", " + f(a20p) + ")");
+    const double a10K = cherenkovAngle(10, mK, nC5F12), a10p = cherenkovAngle(10, mP, nC5F12);
+    check(a10K > 0 && a10p == 0, "C5F12 at 10 GeV/c: the kaon shines, the proton is below its threshold");
+    const double a3pi = cherenkovAngle(3, mPi, nC6F14), a3K = cherenkovAngle(3, mK, nC6F14), a3p = cherenkovAngle(3, mP, nC6F14);
+    check(a3pi > a3K && a3K > a3p && a3p > 0, "C6F14 at 3 GeV/c: theta(pi) > theta(K) > theta(p) > 0");
+    // 6. the five hypotheses
+    const std::vector<Hypothesis> h = cherenkovHypotheses(20, nC5F12);
+    const int ids[5] = {kElectron, kMuon, kPiPlus, kKPlus, kProton};
+    check(h.size() == 5, "five hypotheses: e, mu, pi, K, p");
+    for (std::size_t i = 0; i < h.size() && i < 5; i++)
+        check(h[i].id == ids[i] && h[i].mass == mass(ids[i]) && h[i].theta == cherenkovAngle(20, mass(ids[i]), nC5F12) && h[i].emits == (h[i].theta > 0),
+              "hypothesis " + std::to_string(ids[i]));
+}
+
+// ---- 0.106.0: initial-state radiation ----
+static void testIsr() {
+    // 1. the integral of the radiator against its closed form (Benayoun et al. 1999, Eq. (8), first order)
+    for (double rs : {1.019461, 3.0969, 9.4603, 91.188}) {
+        const double s = rs * rs, b = isrBeta(s), d = isrDelta(s), xm = kIsrXMax;
+        const double L = std::log(s / (kMe * kMe));
+        check(rel(isrL(s), L, 1e-14) && rel(b, 2 * kAlpha / kPi * (L - 1), 1e-14) && rel(d, 1 + kAlpha / kPi * (1.5 * L + kPi * kPi / 3 - 2), 1e-14),
+              "beta, Delta and L at " + f(rs) + " GeV");
+        const double flat = d * std::pow(xm, b) - b / 2 * (2 * xm - xm * xm / 2);
+        const double lin = d * (std::pow(xm, b) - b * std::pow(xm, b + 1) / (b + 1)) - b / 2 * (2 * xm - 1.5 * xm * xm + xm * xm * xm / 3);
+        const double gFlat = isrConvolve(rs, [](double) { return 1.0; });
+        const double gLin = isrConvolve(rs, [rs](double r) { return (r / rs) * (r / rs); });
+        check(rel(gFlat, flat, 1e-6), "ISR of a flat sigma_0 at " + f(rs) + " GeV: " + f(gFlat) + " vs closed form " + f(flat));
+        check(rel(gLin, lin, 1e-6), "ISR of sigma_0 = s'/s at " + f(rs) + " GeV: " + f(gLin) + " vs closed form " + f(lin));
+    }
+    // 2. Z and J/psi: the peak is lowered, the tail is above the mass, alpha -> 0 and ISR off are the Born curve
+    for (ScanWindow w : {ScanWindow::Z, ScanWindow::Jpsi, ScanWindow::Upsilon, ScanWindow::Phi}) {
+        int id = 0;
+        double M = 0, G = 0, e0 = 0, e1 = 0;
+        windowRange(w, id, M, G, e0, e1);
+        const std::string n = scanWindowName(w);
+        const double born = sigmaProcessNb(Process::Natural, M), isr = sigmaProcessIsrNb(Process::Natural, M);
+        check(isr < born, n + ": the ISR peak is lower than the Born peak (" + f(isr) + " vs " + f(born) + " nb)");
+        const double up = sigmaProcessIsrNb(Process::Natural, M + 2 * G), dn = sigmaProcessIsrNb(Process::Natural, M - 2 * G);
+        check(up > dn, n + ": radiative tail, sigma(M + 2 Gamma) > sigma(M - 2 Gamma) (" + f(up) + " vs " + f(dn) + " nb)");
+        for (double e : {M - 2 * G, M, M + 2 * G}) {
+            const double b0 = sigmaProcessNb(Process::Natural, e), a0 = sigmaProcessIsrNb(Process::Natural, e, 1e-9);
+            check(rel(a0, b0, 1e-6), n + ": alpha -> 0 gives the Born cross section at " + f(e) + " (" + f(a0) + " vs " + f(b0) + ")");
+            const double fine = sigmaProcessIsrNb(Process::Natural, e, kAlpha, 16 * kIsrNodes), ours = sigmaProcessIsrNb(Process::Natural, e);
+            check(rel(ours, fine, 2e-5), n + ": the quadrature has converged at " + f(e) + " (" + f(ours) + " vs " + f(fine) + " with 16x the nodes)");
+        }
+        ScanInput in;
+        in.window = w;
+        in.nPoints = 21;
+        in.seed = 9;
+        const ScanResult off = runScanCpu(in);
+        in.isr = true;
+        const ScanResult on = runScanCpu(in);
+        bool same = true, isrCurve = true;
+        for (std::size_t i = 0; i < off.points.size(); i++) {
+            same = same && off.points[i].sigmaTheoryNb == sigmaProcessNb(Process::Natural, off.points[i].sqrtS);
+            isrCurve = isrCurve && on.points[i].sigmaTheoryNb == sigmaProcessIsrNb(Process::Natural, on.points[i].sqrtS);
+        }
+        check(same, n + ": ISR off: the scan's theory is the Born cross section");
+        check(isrCurve && on.lumiNbInv == off.lumiNbInv, n + ": ISR on: the scan's theory is the ISR cross section, the same luminosity");
+    }
+    // 3. PDG 2025 Review 55: ISR effects at the Z are "large (~25 %)": the peak lowered by 20-30 % here
+    const double mz = mass(kZ);
+    const double drop = 1.0 - sigmaProcessIsrNb(Process::MuMu, mz) / sigmaProcessNb(Process::MuMu, mz);
+    check(drop > 0.20 && drop < 0.30, "Z peak lowered by about 25 % (" + f(100 * drop) + " %)");
+}
+
+// ---- 0.106.0: Discovery's decay-or-stop test with the barrel and the end caps ----
+static Event kshortAlong(double cosT, double flight) {
+    // one K0S with |p| = 1 GeV/c at polar angle theta, decaying to pi+ pi- after a lab flight `flight` (m)
+    Event e;
+    e.ok = true;
+    const double mk = mass(kKS), mpi = mass(kPiPlus), p = 1.0, sinT = std::sqrt(1 - cosT * cosT);
+    GenParticle k;
+    k.id = kKS;
+    k.p = {std::sqrt(p * p + mk * mk), p * sinT, 0, p * cosT};
+    k.nKids = 2;
+    k.kids[0] = 1; k.kids[1] = 2;
+    k.properLength = flight * mk / p;
+    const double q = std::sqrt(mk * mk / 4 - mpi * mpi);
+    GenParticle a, b;
+    a.id = kPiPlus; a.parent = 0; a.p = {mk / 2, 0, q, 0};
+    b.id = -kPiPlus; b.parent = 0; b.p = {mk / 2, 0, -q, 0};
+    e.parts = {k, a, b};
+    return e;
+}
+static void testStopGeometry() {
+    Rng r(1);
+    const ResolutionParams rp;
+    // flight 2.5 m: across the beam the K0S reaches the hadron calorimeter (r = 1.60 m) first; at cos theta = 0.98 the end cap
+    // (h = 3.40 m: 3.40 / 0.98 = 3.47 m away) is beyond 2.5 m, so it decays inside and its two pions make the K0S mass
+    const double across = pairMassEvent(kshortAlong(0.0, 2.5), Resolution::Ideal, rp, r);
+    const double steep = pairMassEvent(kshortAlong(0.98, 2.5), Resolution::Ideal, rp, r);
+    check(across == 0.0, "K0S across the beam, 2.5 m flight: stopped in the barrel calorimeter (1.60 m), no pair");
+    check(near(steep, mass(kKS), 1e-9), "K0S at cos theta = 0.98, 2.5 m flight: the end cap is 3.47 m away, it decays inside (" + f(steep) + ")");
+    // flight 3.6 m at cos theta = 0.98: beyond the end cap (3.47 m), stopped
+    check(pairMassEvent(kshortAlong(0.98, 3.6), Resolution::Ideal, rp, r) == 0.0, "K0S at cos theta = 0.98, 3.6 m flight: stopped by the end cap");
+    // at 45 degrees: barrel 1.60 / 0.7071 = 2.263 m, end cap 3.40 / 0.7071 = 4.81 m: the barrel decides
+    const double c45 = std::sqrt(0.5);
+    check(near(pairMassEvent(kshortAlong(c45, 2.2), Resolution::Ideal, rp, r), mass(kKS), 1e-9) && pairMassEvent(kshortAlong(c45, 2.3), Resolution::Ideal, rp, r) == 0.0,
+          "K0S at 45 degrees: decays at 2.2 m, stopped at 2.3 m (barrel 2.263 m)");
+}
+
 int main() {
     testQuotes();
     testCodata();
@@ -586,6 +772,9 @@ int main() {
     testLab();
     testVisibilitySettings();
     testDiscovery();
+    testCherenkov();
+    testIsr();
+    testStopGeometry();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

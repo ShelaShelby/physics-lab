@@ -1019,9 +1019,12 @@ static void gpuCollider(render::Renderer2D& R) {
         }
         return st == render::JobState::Done;
     };
-    // 1. Energy scans across all 4 PDG 2025 resonances
-    for (int wi = 0; wi < static_cast<int>(collider::ScanWindow::Count); wi++) {
+    // 1. Energy scans across all 4 PDG 2025 resonances, Born and (0.106.0) with initial-state radiation
+    for (int k = 0; k < 2 * static_cast<int>(collider::ScanWindow::Count); k++) {
+        const int wi = k % static_cast<int>(collider::ScanWindow::Count);
+        const bool isr = k >= static_cast<int>(collider::ScanWindow::Count);
         collider::ScanInput in;
+        in.isr = isr;
         in.window = static_cast<collider::ScanWindow>(wi);
         in.process = collider::Process::Natural;
         in.nPoints = 41;
@@ -1042,10 +1045,10 @@ static void gpuCollider(render::Renderer2D& R) {
             worstRel = std::max(worstRel, err);
             expSum += rV * lumi;
         }
-        std::printf("collider scan %s: worst rel err %.3e, GPU total=%u (expected %.1f)\n",
-                    collider::scanWindowName(in.window), worstRel, g.totalCounts, expSum);
-        check(std::string("collider scan ") + collider::scanWindowName(in.window) + ": GPU theory matches CPU double (< 1e-4)", worstRel < 1e-4);
-        check(std::string("collider scan ") + collider::scanWindowName(in.window) + ": GPU Poisson total within 5 sigma of theory",
+        const std::string what = std::string("collider scan ") + collider::scanWindowName(in.window) + (isr ? " with ISR" : "");
+        std::printf("%s: worst rel err %.3e, GPU total=%u (expected %.1f)\n", what.c_str(), worstRel, g.totalCounts, expSum);
+        check(what + ": GPU theory matches CPU double (< 1e-4)", worstRel < 1e-4);
+        check(what + ": GPU Poisson total within 5 sigma of theory",
               std::fabs(static_cast<double>(g.totalCounts) - expSum) <= 5.0 * std::sqrt(std::max(1.0, expSum)));
     }
     // 2. Ideal Z0 -> mu+mu- burst: 100% in the bin containing sqrt(s)

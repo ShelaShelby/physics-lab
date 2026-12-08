@@ -1,0 +1,35 @@
+# Extract for the Collider Lab (native 0.106.0): the lines of the original that src/collider/discovery.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/isr/benayoun_1999_arxiv_hep-ph9910523v1.txt.gz
+# sha256 of the original: 7e35d956b75b31521a3921d72ed291a63172c86ce6af31667923d3d999ffbbe2
+# Reference: M. Benayoun, S. I. Eidelman, V. N. Ivanchenko, Z. K. Silagadze, Spectroscopy at B-factories using hard photon emission, Mod. Phys. Lett. A 14, 2605 (1999), arXiv:hep-ph/9910523v1 (text of the PDF made with pdftotext -layout, gzip -9 -n). Its radiator (8) cites E. A. Kuraev and V. S. Fadin, Sov. J. Nucl. Phys. 41, 466 (1985) and its refs. 24, 25
+# URL: https://arxiv.org/pdf/hep-ph/9910523v1
+# Date read: 2026-12-08
+# Place in the original: Eqs. (3), (4) (the convolution and L = 2 ln(sqrt(s)/m_e), x = E_gamma/E) and Eq. (8) (the radiator W(s,x), Delta, beta)
+
+#--- begin isr.3.4
+obtained:
+                         dσ(s, x)
+                                   = W (s, x) · σ0 (s(1 − x)),             (3)
+                           dx
+where W (s, x) is the probability function of the photon emission which can be
+written:                                                        √
+                          2α                         x2          s
+              W (s, x) =       · (L − 1) · (1 − x + ), L = 2 ln    .       (4)
+                         π·x                          2         me
+#--- end isr.3.4
+#--- begin isr.8.W
+Up to order α2 , the radiator looks like 24,25
+                                   β
+      W (s, x)   =   ∆ · βxβ−1 − (2 − x) +
+                                   2
+#--- end isr.8.W
+#--- begin isr.8.delta
+                          α 3        1               α  2
+            ∆ =      1+         L + π2 − 2 +              δ2 ,
+                          π 2        3               π
+#--- end isr.8.delta
+#--- begin isr.8.beta
+                     2α
+            β    =       (L − 1), ζ2 = 1.64493407, ζ3 = 1.2020569.                 (8)
+                      π
+#--- end isr.8.beta

@@ -90,6 +90,7 @@ inline render::ColliderJob gpuScanJobOf(const ScanInput& in, double& outLumiNbIn
     const int target = std::max(10, in.targetPeakCounts);
     outLumiNbInv = peakSig > 0.0 ? static_cast<double>(target) / peakSig : 1.0;
     j.lumiNbInv = static_cast<float>(outLumiNbInv);
+    j.isr = in.isr ? 1 : 0;
     j.sqrtS = static_cast<float>(M);
     j.deltas.resize(static_cast<std::size_t>(nPts));
     for (int i = 0; i < nPts; i++) {

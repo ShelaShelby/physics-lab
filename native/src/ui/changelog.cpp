@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.106.0", "Collider Lab: a Learn guide, Cherenkov rings and the radiative tail",
+     "Collider Lab: a new plain-words guide, What am I looking at? (Controls, the Learn tab and search), explains how the detector's layers tell "
+     "particles apart, why tracks curve, relativity you can see in a decay length, how Discovery Mode finds hidden particles, and what the model "
+     "leaves out. The card now shows the Cherenkov light of the clicked charged particle (or the fastest one) in a ring-imaging detector: its "
+     "angle, whether it is below threshold, how much light it gives, and a ring diagram with the rings an electron, muon, pion, kaon and proton of "
+     "the same momentum would make, in a gas, liquid or fused-silica radiator (PDG 2025's refractive indices). Discovery Mode's energy scans can "
+     "switch on initial-state radiation: the beams may shine off a photon first, so the peak drops and gains a tail above the mass (worked out on "
+     "the graphics card and checked against the processor). Also: Discovery's decay-or-stop test now uses the detector's end caps for steep particles."},
     {"0.105.0", "Collider Lab Discovery Mode: GPU bursts, energy scans and Data panel tables",
      "Collider Lab: new Burst and Discovery buttons on the bottom bar open Discovery Mode beside the detector. Collect thousands of simulated "
      "collisions into a live invariant-mass histogram or sweep the beam energy across the φ(1020), J/ψ, Υ(1S) and Z⁰ resonances with Poisson "

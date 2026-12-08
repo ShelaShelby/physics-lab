@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.105.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.106.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -222,6 +222,7 @@ add_library(collider_core STATIC
   src/collider/ee_sim.cpp
   src/collider/detector.cpp
   src/collider/discovery.cpp
+  src/collider/cherenkov.cpp
   src/collider/lab.cpp
 )
 target_include_directories(collider_core PUBLIC src)
@@ -595,6 +596,7 @@ if(PL_BUILD_APP)
     src/ui/collider_runner.cpp
     src/ui/collider_discovery.cpp
     src/ui/blackhole_learn.cpp
+    src/ui/collider_learn.cpp
     src/ui/orbit_panel.cpp
     src/ui/orbit_actions.cpp
     src/ui/shell.cpp
@@ -671,7 +673,7 @@ if(PL_BUILD_APP)
       set_tests_properties(ui_screens PROPERTIES TIMEOUT 900 COST 112)
       # ui_orbit: the Orbit Lab's controls against the old panel's states, its card, keys, orbit paths, Most realistic, the fact line
       add_test(NAME ui_orbit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit
-               check_shell_state.py check_cards.py:orbit check_022.py:keys check_023.py:orbits check_025.py:orbit check_022.py:facts check_022.py:factsrc)
+               check_shell_state.py:a check_shell_state.py:b check_cards.py:orbit check_022.py:keys check_023.py:orbits check_025.py:orbit check_022.py:facts check_022.py:factsrc)
       set_tests_properties(ui_orbit PROPERTIES TIMEOUT 900 COST 312)
       # ui_orbit_card: the Orbit Lab on the card against the processor (Saturn's rings, the fly-by, the lines) and against the formulas (the rings' slant, the air's edge, the night side)
       add_test(NAME ui_orbit_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit_card

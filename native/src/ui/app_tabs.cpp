@@ -197,6 +197,7 @@ void learnPane(AppState& app) {
             if (lab == 1) { app.atomLearn = refs[k]->guide; app.atomLearnJump = "top"; }
             else if (lab == molecule::kLabIndex) { app.molLearn = refs[k]->guide; app.molLearnJump = "top"; }
             else if (lab == blackhole::kLabIndex) { app.bhLearn = refs[k]->guide; app.bhLearnJump = "top"; }
+            else if (lab == collider::kLabIndex) { app.coLearn = refs[k]->guide; app.coLearnJump = "top"; }   // 0.106.0
             else { app.learn = refs[k]->guide; app.learnJump = "top"; }
         }
         ImGui::Dummy(ImVec2(0, 8 * S() * T()));
@@ -252,7 +253,7 @@ void paneWindow(AppState& app, float top) {
 // Every frame: the guide that goes back to its lab
 void appTabsFrame(AppState& app) {
     // a guide opened from the Learn tab in another lab: when it closes, that lab goes away again
-    if (app.learnBack >= 0 && (app.lab == 0 ? app.learn : app.lab == molecule::kLabIndex ? app.molLearn : app.lab == blackhole::kLabIndex ? app.bhLearn : app.lab == collider::kLabIndex ? 0 : app.atomLearn) == 0) { app.lab = app.learnBack; app.learnBack = -1; }   // (0.25: only this lab's guide: one left open in another lab kept you here)
+    if (app.learnBack >= 0 && (app.lab == 0 ? app.learn : app.lab == molecule::kLabIndex ? app.molLearn : app.lab == blackhole::kLabIndex ? app.bhLearn : app.lab == collider::kLabIndex ? app.coLearn : app.atomLearn) == 0) { app.lab = app.learnBack; app.learnBack = -1; }   // (0.25: only this lab's guide: one left open in another lab kept you here)
 }
 
 }  // namespace ui

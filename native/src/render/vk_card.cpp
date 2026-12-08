@@ -1606,6 +1606,7 @@ public:
         u.f("uTrackA", &s.trackA, 1); u.f("uTrackB", &s.trackB, 1);
         u.f("uCalStoch", &s.calStoch, 1); u.f("uCalConst", &s.calConst, 1);
         u.f("uLumiNbInv", &s.lumiNbInv, 1);
+        u.i("uIsr", &s.isr, 1);
         if (!c_.dispatch(k_, {&j.outU32, &j.outF32, &j.inF32}, static_cast<std::uint32_t>((s.count + 63) / 64))) { drop(j); return 0; }
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToHost);
         j.ticket = c_.flush(false);

@@ -222,13 +222,20 @@ def part_collider(binary, work):
     # 0.105.0: Discovery Mode (burst + energy scan) and neutrino visibility toggle
     d = run_app(binary, work, "co_disc", {
         "PL_COLLIDER": "1",
-        "PL_SCRIPT": "6:click=collider.show.neutrinos;10:click=collider.bar.discovery;14:click=collider.disc.batch.500;16:click=collider.disc.run;28:click=collider.disc.mode.scan;32:click=collider.disc.run"
-    }, frames=48)
+        "PL_SCRIPT": "6:click=collider.show.neutrinos;10:click=collider.bar.discovery;14:click=collider.disc.batch.500;16:click=collider.disc.run;28:click=collider.disc.mode.scan;32:click=collider.disc.run;"
+                     "44:click=collider.disc.isr;58:click=collider.guide"
+    }, frames=66)
     check(not d.scripted_missing(), f"collider discovery: controls were there to click ({d.scripted_missing()})")
     sd, cd = _co(d, "collider"), _co(d, "codisc")
     check(sd is not None and sd.get("neutrinos") == "1" and sd.get("met") == "1", f"collider discovery: neutrino toggle switched on, missing pT on ({sd})")
     check(cd is not None and cd.get("open") == "1" and int(cd.get("burst", "0")) >= 500 and int(cd.get("scan", "0")) > 0,
           f"collider discovery: Discovery Mode opened, burst and scan completed ({cd})")
+    # 0.106.0: the ISR check box runs the same scan again with initial-state radiation; the guide opens from the Controls panel; the card shows a Cherenkov ring
+    check(cd is not None and cd.get("isr") == "1" and cd.get("scanisr") == "1", f"collider discovery: ISR switched on and the scan made again with it ({cd})")
+    gl = _co(d, "colearn")
+    check(gl is not None and gl.get("open") == "1" and int(gl.get("sections", "0")) == 7, f"collider: What am I looking at? opens the Collider Lab guide, its seven sections ({gl})")
+    rc = _co(d, "corich")
+    check(rc is not None and rc.get("rad") == "c5f12" and float(rc.get("n", "0")) == 1.0017, f"collider: the card shows the Cherenkov readout in the default radiator ({rc})")
 
 def main():
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]

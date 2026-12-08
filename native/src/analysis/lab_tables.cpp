@@ -771,12 +771,14 @@ Table colliderScanTable(const LabContext& c) {
     t.title = "Collider: energy scan";
     t.about = std::string("Simulated e⁺e⁻ energy scan across ") + collider::scanWindowName(src->in.window) +
               " (PDG 2025: M = " + fmt("%.6g", src->pdgMass) + " GeV, Γ = " + fmt("%.4g", src->pdgWidth) +
-              " GeV). Lowest-order cross section (no initial-state radiation tail yet).";
-    t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update (Review 51, mass_width_2025.txt)",
+              " GeV). " + (src->in.isr ? "Lowest-order cross section with initial-state radiation (first-order Kuraev-Fadin radiator, the photon taking at most 75 % of √s): "
+                                           "the peak is lower and has a tail above the mass." : "Lowest-order (Born) cross section, without initial-state radiation.");
+    t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update (Review 51, mass_width_2025.txt; Review 55, Eq. (55.1))",
                  "this app's Discovery Mode simulation (lowest-order e⁺e⁻ cross sections with Poisson counts)"};
+    if (src->in.isr) t.sources.push_back("M. Benayoun et al., Mod. Phys. Lett. A 14, 2605 (1999), Eq. (8) (after E. A. Kuraev and V. S. Fadin, Sov. J. Nucl. Phys. 41, 466 (1985))");
     Column e = num("√s", "GeV", "beam centre-of-mass energy");
     Column sm = num("σ measured", "nb", "simulated counts / integrated luminosity (Poisson uncertainty)");
-    Column st = num("σ theory", "nb", "exact lowest-order cross section (PDG 2025)");
+    Column st = num(src->in.isr ? "σ theory (ISR)" : "σ theory", "nb", src->in.isr ? "lowest-order cross section convolved with the initial-state radiator" : "exact lowest-order cross section (PDG 2025)");
     Column cnt = num("N", "", "simulated events at this energy");
     for (const collider::ScanPoint& pt : src->points) {
         e.v.push_back(pt.sqrtS);
@@ -789,7 +791,8 @@ Table colliderScanTable(const LabContext& c) {
     Preset p;
     p.label = "Breit-Wigner fit: σ measured against √s";
     p.x = 0; p.y = 1; p.model = Model::Lorentzian; p.useSigma = true;
-    p.expect = "Peak centre x₀ ≈ " + fmt("%.6g", src->pdgMass) + " GeV and full width Γ ≈ " + fmt("%.4g", src->pdgWidth) + " GeV (PDG 2025).";
+    p.expect = "Peak centre x₀ ≈ " + fmt("%.6g", src->pdgMass) + " GeV and full width Γ ≈ " + fmt("%.4g", src->pdgWidth) + " GeV (PDG 2025)." +
+               (src->in.isr ? std::string(" With ISR the peak is lower and lopsided, so a symmetric Lorentzian fits it only roughly.") : std::string());
     t.presets.push_back(p);
     return t;
 }

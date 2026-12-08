@@ -51,6 +51,7 @@
 #include "ui/atom_learn.h"
 #include "ui/molecule_learn.h"
 #include "ui/blackhole_learn.h"
+#include "ui/collider_learn.h"
 #include "blackhole/blackhole_view.h"
 #include "blackhole/gas.h"
 #include "ui/power.h"
@@ -578,6 +579,7 @@ int main(int argc, char** argv) {
             app.blackhole = blackhole::loadSettings(m);
         }
     }
+    if (const char* l = SDL_getenv("PL_CO_LEARN")) app.coLearn = std::atoi(l);   // 0.106.0: open the Collider Lab guide (1)
     if (const char* l = SDL_getenv("PL_BH_LEARN")) app.bhLearn = std::atoi(l);   // 0.55.0: open the Black Hole Lab guide (1)
     if (const char* a = SDL_getenv("PL_ATOM_SET")) {
         std::string list = a;
@@ -1025,7 +1027,7 @@ int main(int argc, char** argv) {
         if (app.lab == 1) ui::atomLearnWindow(app);
         else if (app.lab == molecule::kLabIndex) ui::moleculeLearnWindow(app);
         else if (app.lab == blackhole::kLabIndex) ui::blackholeLearnWindow(app);
-        else if (app.lab == collider::kLabIndex) {}     // 0.104.0: no guide yet (part 3)
+        else if (app.lab == collider::kLabIndex) ui::colliderLearnWindow(app);   // 0.106.0
         else ui::learnWindow(app);
         ui::settingsWindow(app);
         ui::benchmarkWindow(app);                       // the benchmark: what it will do, the progress, the result

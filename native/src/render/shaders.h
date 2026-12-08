@@ -4048,6 +4048,7 @@ uniform float uTrackB;
 uniform float uCalStoch;
 uniform float uCalConst;
 uniform float uLumiNbInv;
+uniform int uIsr;                  // 0.106.0: 1 = energy scan with initial-state radiation (collider/discovery.h isrConvolve)
 
 const float kPi = 3.14159265359;
 const float kAlpha = 7.2973525643e-3;
@@ -4055,6 +4056,8 @@ const float kGF = 1.1663785e-5;
 const float kSin2Eff = 0.23154;
 const float kGeV2nb = 389379.3721;
 const float kGammaCosMax = 0.95;
+const float kIsrXMax = 0.75;          // 0.106.0: collider/discovery.h kIsrXMax
+const int kIsrNodes = 2048;           // 0.106.0: collider/discovery.h kIsrNodes
 
 const float kMe = 0.00051099895;
 const float kMmu = 0.1056583755;
@@ -4188,6 +4191,19 @@ float sigmaCh(int ch, float sqrtS, float dPhi, float dJpsi, float dUps, float dZ
     return 0.0;
 }
 
+// the chosen process's cross section (GeV^-2) at sqrtS with each resonance's shift
+float sigmaProc(float sqrtS, float dPhi, float dJpsi, float dUps, float dZ) {
+    float sum = 0.0;
+    if (uProcess == 1) sum = sigmaCh(0, sqrtS, dPhi, dJpsi, dUps, dZ);
+    else if (uProcess == 2) sum = sigmaCh(1, sqrtS, dPhi, dJpsi, dUps, dZ);
+    else if (uProcess == 3) sum = sigmaCh(2, sqrtS, dPhi, dJpsi, dUps, dZ);
+    else if (uProcess == 4) sum = sigmaCh(8, sqrtS, dPhi, dJpsi, dUps, dZ) + sigmaCh(9, sqrtS, dPhi, dJpsi, dUps, dZ);
+    else {
+        for (int c = 0; c < 10; c++) sum += sigmaCh(c, sqrtS, dPhi, dJpsi, dUps, dZ);
+    }
+    return sum;
+}
+
 vec4 boostFromRest(vec4 v, vec4 P, float M) {
     float pp = dot(P.xyz, v.xyz);
     float k = pp / (M * (P.w + M)) + v.w / M;
@@ -4268,12 +4284,30 @@ void main() {
         float dUps = uScanRes == 2 ? delta : (E - kMups);
         float dZ = uScanRes == 3 ? delta : (E - kMZ);
         float sum = 0.0;
-        if (uProcess == 1) sum = sigmaCh(0, E, dPhi, dJpsi, dUps, dZ);
-        else if (uProcess == 2) sum = sigmaCh(1, E, dPhi, dJpsi, dUps, dZ);
-        else if (uProcess == 3) sum = sigmaCh(2, E, dPhi, dJpsi, dUps, dZ);
-        else if (uProcess == 4) sum = sigmaCh(8, E, dPhi, dJpsi, dUps, dZ) + sigmaCh(9, E, dPhi, dJpsi, dUps, dZ);
-        else {
-            for (int c = 0; c < 10; c++) sum += sigmaCh(c, E, dPhi, dJpsi, dUps, dZ);
+        if (uIsr == 1) {
+            // 0.106.0: sigma(s) = integral W(s,x) sigma_0(s (1 - x)) dx, W = Delta beta x^(beta-1) - (beta/2)(2 - x) (Benayoun et al. 1999,
+            // Eq. (8), first order), x <= kIsrXMax. u = x^beta: midpoint rule in u, integrand sigma_0 [Delta - (1/2)(2 - x) x / u].
+            // Every resonance's energy stays a shift from its mass: delta' = delta - E x / (1 + sqrt(1 - x)). Compensated (Kahan) sum.
+            float L = 2.0 * log(E / kMe);
+            float b = 2.0 * kAlpha / kPi * (L - 1.0);
+            float d = 1.0 + kAlpha / kPi * (1.5 * L + kPi * kPi / 3.0 - 2.0);
+            float h = pow(kIsrXMax, b) / float(kIsrNodes);
+            float invB = 1.0 / b;
+            precise float acc = 0.0;
+            precise float comp = 0.0;
+            for (int k = 0; k < kIsrNodes; k++) {
+                float u = (float(k) + 0.5) * h;
+                float x = pow(u, invB);
+                float w = d - 0.5 * (2.0 - x) * (x / u);
+                float dE = -E * x / (1.0 + sqrt(1.0 - x));
+                precise float term = w * sigmaProc(E + dE, dPhi + dE, dJpsi + dE, dUps + dE, dZ + dE) - comp;
+                precise float next = acc + term;
+                comp = (next - acc) - term;
+                acc = next;
+            }
+            sum = acc * h;
+        } else {
+            sum = sigmaProc(E, dPhi, dJpsi, dUps, dZ);
         }
         float sigNb = sum * kGeV2nb;
         fOut[idx] = sigNb;

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "collider/detector.h"
 #include "collider/pdg.h"
 
 namespace collider {
@@ -109,18 +110,59 @@ void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax)
     }
 }
 
+double isrL(double s) { return std::log(s / (kMe * kMe)); }
+double isrBeta(double s, double alpha) { return 2.0 * alpha / kPi * (isrL(s) - 1.0); }
+double isrDelta(double s, double alpha) { return 1.0 + alpha / kPi * (1.5 * isrL(s) + kPi * kPi / 3.0 - 2.0); }
+
+double isrConvolve(double sqrtS, const std::function<double(double)>& sigma0, double alpha, int nodes) {
+    const double s = sqrtS * sqrtS;
+    const double b = isrBeta(s, alpha), d = isrDelta(s, alpha);
+    if (!(b > 0.0) || nodes < 1) return sigma0(sqrtS);
+    const double uMax = std::pow(kIsrXMax, b), h = uMax / nodes, invB = 1.0 / b;
+    double sum = 0.0;
+    for (int k = 0; k < nodes; k++) {
+        const double u = (k + 0.5) * h;
+        const double x = std::pow(u, invB);
+        const double w = d - 0.5 * (2.0 - x) * (x / u);          // W(s,x) dx = [Delta - (1/2)(2 - x) x^(1 - beta)] du, x^(1 - beta) = x / u
+        sum += w * sigma0(sqrtS - sqrtS * x / (1.0 + std::sqrt(1.0 - x)));   // sqrt(s (1 - x)), written as a shift as the GPU does
+    }
+    return sum * h;
+}
+
+double sigmaProcessIsrNb(Process p, double sqrtS, double alpha, int nodes) {
+    return isrConvolve(sqrtS, [p](double e) { return sigmaProcessNb(p, e); }, alpha, nodes);
+}
+
+namespace {
+// the straight path (m) from x0 along the unit direction d to the surface of the closed cylinder c (0 if x0 is not inside)
+double pathToSurface(const V3& x0, const V3& d, const Cyl& c) {
+    const double r2 = x0.x * x0.x + x0.y * x0.y;
+    if (r2 >= c.r * c.r || std::fabs(x0.z) >= c.h) return 0.0;
+    double t = 1e30;
+    const double a = d.x * d.x + d.y * d.y;
+    if (a > 0.0) {                                               // the barrel: |x0_T + t d_T| = r
+        const double bh = x0.x * d.x + x0.y * d.y;
+        t = (-bh + std::sqrt(std::max(0.0, bh * bh + a * (c.r * c.r - r2)))) / a;
+    }
+    if (d.z > 0.0) t = std::min(t, (c.h - x0.z) / d.z);         // the end caps
+    else if (d.z < 0.0) t = std::min(t, (-c.h - x0.z) / d.z);
+    return t;
+}
+}  // namespace
+
 double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r) {
     if (!e.ok || e.parts.empty()) return 0.0;
-    const auto stopR = [](int id) -> double {
+    const auto stopCyl = [](int id) -> const Cyl& {              // as detector.cpp's stopOf
         switch (kind(id)) {
         case Kind::Electron:
-        case Kind::Photon: return 1.25;          // kEcalIn.r
+        case Kind::Photon: return kEcalIn;
         case Kind::ChargedHadron:
-        case Kind::NeutralHadron: return 1.60;   // kHcalIn.r
-        default: return 5.50;                    // kMuonOut.r
+        case Kind::NeutralHadron: return kHcalIn;
+        default: return kMuonOut;
         }
     };
     std::vector<P4> labP(e.parts.size());
+    std::vector<V3> vertex(e.parts.size(), V3{0, 0, 0});
     std::vector<bool> decayed(e.parts.size(), false);
     std::vector<std::pair<int, P4>> vis;
     vis.reserve(e.parts.size());
@@ -133,10 +175,17 @@ double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp,
             if (!decayed[par]) continue;
             const double pm = mass(e.parts[par].id);
             labP[i] = pm > 0.0 ? boostFromRest(g.p, labP[par], pm) : g.p;
+            const GenParticle& gp = e.parts[par];
+            const double pp = labP[par].p();
+            const double parLen = pm > 0.0 ? pp / pm * gp.properLength : 0.0;
+            if (pp > 0.0) vertex[i] = {vertex[par].x + labP[par].px / pp * parLen, vertex[par].y + labP[par].py / pp * parLen, vertex[par].z + labP[par].pz / pp * parLen};
+            else vertex[i] = vertex[par];
         }
         const double m = mass(g.id);
         const double dLen = (g.nKids > 0 && g.properLength > 0.0 && m > 0.0) ? (labP[i].p() / m * g.properLength) : 1e30;
-        if (g.nKids > 0 && dLen < stopR(g.id)) {
+        const double pAbs = labP[i].p();
+        const double stop = pAbs > 0.0 ? pathToSurface(vertex[i], V3{labP[i].px / pAbs, labP[i].py / pAbs, labP[i].pz / pAbs}, stopCyl(g.id)) : 0.0;
+        if (g.nKids > 0 && dLen < stop) {
             decayed[i] = true;
             continue;
         }
@@ -229,7 +278,7 @@ ScanResult runScanCpu(const ScanInput& in) {
     for (int i = 0; i < nPts; i++) {
         const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
         const double E = eMin + (eMax - eMin) * f;
-        const double sig = sigmaProcessNb(in.process, E);
+        const double sig = in.isr ? sigmaProcessIsrNb(in.process, E) : sigmaProcessNb(in.process, E);
         const double mu = sig * out.lumiNbInv;
         const std::uint32_t k = samplePoisson(mu, r);
         ScanPoint pt;

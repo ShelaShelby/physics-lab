@@ -81,7 +81,8 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         // curling at the top field; the 3D view with every layer, turned as a drag does, the field dragged and a new event often (the tracking redone each time)
         add(true, "collider.orbit", BenchKind::ColliderOrbit, -1, "Collider Lab, tau pairs at 10 GeV, the detector turning, the field dragged",
             "e+e- -> tau+ tau- at 10 GeV in the 3D view with every layer shown, zoom 1, the camera turning 0.5 rad a second and tilting, the field dragged "
-            "between 0.5 and 4 T (0.05 T steps, the event curved again each step) and Collide pressed every 0.4 s.");
+            "between 0.5 and 4 T (0.05 T steps, the event curved again each step) and Collide pressed every 0.4 s. 0.106.0: the card draws the Cherenkov "
+            "ring diagram of the fastest charged particle (six rings), the radiator changed with each Collide.");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz

@@ -30,3 +30,20 @@ Kept here (a US government dataset, NIST):
   codata2022_allascii.txt          https://physics.nist.gov/cuu/Constants/Table/allascii.txt (read 2026-12-08, 40,801 bytes,
       sha256 77fb90e66c40db3e6eb16630bc9c88e4c7c8beddbe5e71be406f2f26e3f67e67)
       The 2022 CODATA values: c, e, hbar in eV s, alpha, m_e and m_p in MeV. tests/test_collider.cpp reads them from this file.
+
+Added in native 0.106.0 (read 8 Dec 2026; the originals are in the private repo, native/data/SOURCES.md lists each):
+  pdg2025_detectors.extract.txt    https://pdg.lbl.gov/2025/reviews/rpp2025-rev-particle-detectors-accel.pdf
+      Review 35, Sec. 35.5: refractive indices of the RICH radiators the lab offers: C5F12 gas n = 1.0017, C6F14 liquid n = 1.276,
+      fused silica n = 1.474. Silica aerogel is given only as a range (about 1.003 to 1.26): the lab leaves it out. C4F10's index is not
+      given in this review: the lab leaves it out too.
+  pdg2025_passage.extract.txt      https://pdg.lbl.gov/2025/reviews/rpp2025-rev-passage-particles-matter.pdf
+      Review 34, Sec. 34.7.1: Eq. (34.41) cos theta_c = 1/(n beta), threshold beta_t = 1/n; Eq. (34.43) photons per length and energy
+      proportional to sin^2 theta_c (src/collider/cherenkov.cpp).
+  pdg2025_zboson.extract.txt       https://pdg.lbl.gov/2025/reviews/rpp2025-rev-z-boson.pdf
+      Review 55, Eq. (55.1): initial-state radiation as the Born cross section convolved with a radiator function.
+  benayoun1999_isr.extract.txt     https://arxiv.org/pdf/hep-ph/9910523v1 (Mod. Phys. Lett. A 14, 2605 (1999))
+      Eqs. (3), (4), (8): sigma(s) = integral W(s,x) sigma_0(s(1-x)) dx with x = E_gamma / E_beam, L = ln(s/m_e^2),
+      W = Delta beta x^(beta-1) - (beta/2)(2 - x) + O(beta^2), Delta = 1 + (alpha/pi)(3L/2 + pi^2/3 - 2) + O(alpha^2),
+      beta = (2 alpha/pi)(L - 1) (after Kuraev and Fadin, Sov. J. Nucl. Phys. 41, 466 (1985)). The lab keeps the first-order terms.
+  actis2010_isr.extract.txt        https://arxiv.org/pdf/0912.0749 (Eur. Phys. J. C 66, 585 (2010))
+      Eq. (34): the same beta, a second source for it.

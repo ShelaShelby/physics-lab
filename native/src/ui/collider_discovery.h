@@ -12,6 +12,7 @@ void colliderDiscoverySetOpen(bool on);
 void colliderDiscoveryToggle();
 void colliderDiscoveryFireBurst(AppState& app);          // Bottom bar "Burst": fires a batch into the live sample
 void colliderDiscoveryBenchStart(AppState& app);         // Benchmark wait response.collider_burst: starts a 10,000-event Z0 burst
+void colliderDiscoveryBenchScanIsr(AppState& app);   // 0.106.0: the benchmark's wait: a Z0 energy scan with initial-state radiation (Discovery Mode open)
 app::shell::Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);
 
 }  // namespace ui

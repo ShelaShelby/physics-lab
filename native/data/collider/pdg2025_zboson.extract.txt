@@ -1,0 +1,17 @@
+# Extract for the Collider Lab (native 0.106.0): the lines of the original that src/collider/discovery.cpp names, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-z-boson.txt.gz
+# sha256 of the original: 8abc7b315401f9a7b65eb1606d30645e6c122b547dc6525427d0471a04570f31
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 55 (The Z Boson), Sec. 55.2: the radiator-function convolution of the Born cross section, Eq. (55.1) (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-z-boson.pdf
+# Date read: 2026-12-08
+# Place in the original: Eq. (55.1) and the sentence before it (initial-state radiation, about 25 % at the Z)
+
+#--- begin isr.55.1
+the parameters, and fitting the calculated cross sections to the measured ones by varying these
+parameters, taking properly into account all the errors. Single-photon exchange (σγ0 ) and γ-Z
+                0 ) are included, and the large (∼25 %) initial-state radiation (ISR) effects are taken
+interference (σγZ
+into account by convoluting the analytic expressions over a ‘Radiator Function’ [1–5] H(s, s0 ). Thus
+for the process e+ e− → f f :
+                              Z
+#--- end isr.55.1

@@ -1,0 +1,31 @@
+# Extract for the Collider Lab (native 0.106.0): the lines of the original that src/collider/cherenkov.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-passage-particles-matter.txt.gz
+# sha256 of the original: b7f912ae22fbfcacf87353420d18155828557f65edd6bd442794b6b70493e3d0
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 34, Passage of Particles Through Matter, Sec. 34.7.1 Optical Cherenkov radiation (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-passage-particles-matter.pdf
+# Date read: 2026-12-08
+# Place in the original: Sec. 34.7.1: Eq. (34.41) the Cherenkov angle and threshold, Eq. (34.43) the photon yield proportional to sin^2 theta_c
+
+#--- begin cherenkov.34.41
+34.7.1 Optical Cherenkov radiation
+    The angle θc of Cherenkov radiation, relative to the particle’s direction, for a particle with speed
+βc in a medium with index of refraction n is
+
+                              cos θc = (1/nβ)
+                                         q
+                         or   tan θc =       β 2 n2 − 1
+                                  q
+                              ≈       2(1 − 1/nβ)         for small θc , e.g. in gases.         (34.41)
+
+The threshold speed βt is 1/n, and γt = 1/(1 − βt2 )1/2 . Therefore, βt γt = 1/(2δ + δ 2 )1/2 , where
+#--- end cherenkov.34.41
+#--- begin cherenkov.34.43
+    The number of photons produced per unit path length of a particle with charge ze and per unit
+energy interval of the photons is
+
+                           d2 N   αz 2             α2 z 2       1
+                                                                              
+                                =      sin2 θc =          1− 2 2
+                          dEdx     ~c            re me c2   β n (E)
+                                ≈ 370 sin2 θc (E) eV−1 cm−1   (z = 1) ,                       (34.43)
+#--- end cherenkov.34.43

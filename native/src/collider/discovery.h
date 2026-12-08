@@ -4,7 +4,7 @@
 //
 // Physics and limits (stated in the app):
 //   - Lowest-order e+e- cross sections from ee_sim.h and PDG 2025 masses/widths/branching ratios (pdg.h).
-//   - No initial-state radiation (ISR) or radiative return tail yet, so the Z0 peak is symmetric.
+//   - 0.106.0: optional initial-state radiation (ISR) for the energy scans (ScanInput::isr), below. Off: the Born curve.
 //   - Measured-resolution mode applies a simple parametric Gaussian smearing model (not a Geant4 simulation):
 //       charged tracks:  sigma(p)/p = sqrt((trackA * p_T)^2 + trackB^2)
 //       calorimeters:    sigma(E)/E = sqrt(calStoch^2 / E + calConst^2)
@@ -13,7 +13,10 @@
 #include <cstdint>
 #include <vector>
 
+#include <functional>
+
 #include "collider/ee_sim.h"
+#include "collider/pdg.h"
 
 namespace collider {
 
@@ -62,9 +65,10 @@ struct ScanInput {
     Process process = Process::Natural;
     std::uint64_t seed = 1;
     int nPoints = 41;
-    int targetPeakCounts = 400;                  // sets integrated luminosity per energy point
+    int targetPeakCounts = 400;                  // sets integrated luminosity per energy point (from the Born peak, ISR or not)
     Resolution resolution = Resolution::Ideal;
     ResolutionParams resParams;
+    bool isr = false;                            // 0.106.0: the theory and the sampled counts with initial-state radiation
 };
 
 struct ScanPoint {
@@ -92,8 +96,30 @@ double sigmaProcessNb(Process p, double sqrtS);
 // Default invariant-mass histogram range (GeV/c^2) for a process and collision energy.
 void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax);
 
+// ---- 0.106.0: initial-state radiation (ISR) ----
+// sigma(s) = integral_0^xMax W(s, x) sigma_0(s (1 - x)) dx (PDG 2025 Review 55, Eq. (55.1); Benayoun et al., Mod. Phys. Lett. A 14, 2605 (1999),
+// Eqs. (3), (4), (8), after Kuraev and Fadin, Sov. J. Nucl. Phys. 41, 466 (1985)), x = E_gamma / E_beam, the radiator to first order:
+//   W(s, x) = Delta beta x^(beta - 1) - (beta / 2)(2 - x),  L = ln(s / m_e^2),  beta = (2 alpha / pi)(L - 1) (also Actis et al. 2010, Eq. (34)),
+//   Delta = 1 + (alpha / pi)(3 L / 2 + pi^2 / 3 - 2).
+// The terms of order alpha^2 (Benayoun's beta^2 and delta_2), pair emission, vacuum polarisation and the beam-energy spread are left out.
+// The photon may take at most kIsrXMax of the collision energy (sqrt(s') >= sqrt(s) / 2): the lab's event selection, said in the app.
+// Integration: u = x^beta turns beta x^(beta - 1) dx into du, so the endpoint singularity is gone. Midpoint rule with `nodes` points in
+// u in [0, xMax^beta]: integrand sigma_0(x(u)) [Delta - (1/2)(2 - x) x / u] (x^(1 - beta) = x / u). The GPU (shaders.h kColliderCS) does the
+// same sum in single precision with every resonance's energy kept as a shift from its mass (delta - sqrt(s) x / (1 + sqrt(1 - x))).
+constexpr double kIsrXMax = 0.75;
+constexpr int kIsrNodes = 2048;
+double isrL(double s);                                   // ln(s / m_e^2), s in GeV^2
+double isrBeta(double s, double alpha = kAlpha);
+double isrDelta(double s, double alpha = kAlpha);
+// sigma0(sqrtSPrime) in any unit; the result in the same unit
+double isrConvolve(double sqrtS, const std::function<double(double)>& sigma0, double alpha = kAlpha, int nodes = kIsrNodes);
+double sigmaProcessIsrNb(Process p, double sqrtS, double alpha = kAlpha, int nodes = kIsrNodes);
+
 // Reconstructed invariant mass of the two most energetic visible final particles of one event (GeV/c^2).
 // Returns 0 if fewer than two visible final particles exist.
+// 0.106.0: an unstable particle decays inside when its lab flight is shorter than the straight path from its vertex to the surface of the
+// closed cylinder that would stop it (detector.h: kEcalIn for e and photons, kHcalIn for hadrons, kMuonOut otherwise): barrel or end cap,
+// whichever it meets first (r / sin theta or h / |cos theta| from the collision point). The helix's longer path in the field is left out.
 double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r);
 
 // CPU double-precision reference implementations (also the fallback when GPU compute is unavailable).

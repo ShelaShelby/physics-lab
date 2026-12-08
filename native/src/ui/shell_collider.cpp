@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "collider/cherenkov.h"
 #include "collider/detector.h"
 #include "collider/ee_sim.h"
 #include "collider/lab.h"
@@ -67,6 +68,81 @@ double sliderToEnergy(float t) { return collider::kSqrtSMin * std::pow(collider:
 
 void stateUpToDate(AppState& app) { collider::refresh(app.collider, app.colliderState); }
 
+// 0.106.0: a dashed circle (the reference rings of the RICH diagram)
+void dashedCircle(ImDrawList* dl, ImVec2 c, float r, ImU32 col, float thick) {
+    const int n = std::max(24, static_cast<int>(r * 0.6f)) & ~1;
+    for (int i = 0; i < n; i += 2) {
+        const float a0 = 6.2831853f * static_cast<float>(i) / static_cast<float>(n), a1 = 6.2831853f * static_cast<float>(i + 1) / static_cast<float>(n);
+        dl->PathArcTo(c, r, a0, a1, 6);
+        dl->PathStroke(col, 0, thick);
+    }
+}
+
+const char* hypName(int id) {
+    switch (std::abs(id)) {
+    case collider::kElectron: return "e";
+    case collider::kMuon: return "μ";
+    case collider::kPiPlus: return "π";
+    case collider::kKPlus: return "K";
+    case collider::kProton: return "p";
+    default: return "?";
+    }
+}
+
+// 0.106.0: the Cherenkov light of a charged track in the chosen RICH radiator, with its ring beside the rings of e, mu, pi, K, p of the same
+// momentum (collider/cherenkov.h; PDG 2025 Reviews 34 and 35). The ring's radius is drawn in proportion to the angle theta_c (a focusing
+// mirror images a cone of angle theta as a ring of radius f theta); the faint outer circle is the largest angle, acos(1/n).
+void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked) {
+    collider::Settings& s = app.collider;
+    const std::vector<collider::Radiator>& rads = collider::radiators();
+    pHeading(p, "Cherenkov light (RICH)");
+    std::vector<std::string> labels, names;
+    for (const collider::Radiator& rd : rads) { labels.push_back(rd.name); names.push_back(std::string("collider.rich.") + rd.key); }
+    int cur = std::clamp(s.radiator, 0, static_cast<int>(rads.size()) - 1);
+    if (pSegmented(p, "collider.rich", labels, &cur, &names)) s.radiator = cur;
+    const collider::Radiator& rd = rads[static_cast<std::size_t>(cur)];
+    const double n = rd.n, pm = t.p0.p(), m = collider::mass(t.id);
+    pStat(p, "Radiator", std::string(rd.name) + ", n = " + sig(n, 5) + " (PDG 2025)");
+    pStat(p, clicked ? "Clicked particle" : "Fastest charged particle", particleText(t.id) + " at " + energyText(pm) + "/c");
+    const double th = collider::cherenkovAngle(pm, m, n), thr = collider::cherenkovThreshold(m, n);
+    if (th > 0) {
+        pStat(p, "Cherenkov angle θc", sig(th * 1e3, 4) + " mrad  ·  " + sig(th * 180.0 / collider::kPi, 4) + "°  (cos θc = 1/(nβ))");
+        pStat(p, "Light", sig(100.0 * collider::cherenkovYieldRel(pm, m, n), 3) + " % of the most it can give (sin²θc / sin²θmax)");
+    } else {
+        pStat(p, "Cherenkov angle θc", "none: below threshold");
+        pStat(p, "Threshold", "p > " + energyText(thr) + "/c (v > c/n)");
+    }
+    // the ring diagram
+    const float side = std::min(p.w, 230.0f);
+    const ImVec2 o = here(p);
+    const ImVec2 c(o.x + p.w * 0.5f, o.y + side * 0.5f);
+    const float R = side * 0.5f - 18.0f;
+    const double thMax = collider::cherenkovMaxAngle(n);
+    p.dl->AddRectFilled(ImVec2(o.x, o.y), ImVec2(o.x + p.w, o.y + side), cFace(0.35f), 6.0f);
+    p.dl->AddCircle(c, R, cHair(), 96, 1.0f);
+    p.dl->AddLine(ImVec2(c.x - 3, c.y), ImVec2(c.x + 3, c.y), cMuted());
+    p.dl->AddLine(ImVec2(c.x, c.y - 3), ImVec2(c.x, c.y + 3), cMuted());
+    const std::vector<collider::Hypothesis> hyp = collider::cherenkovHypotheses(pm, n);
+    std::string dark;
+    for (std::size_t i = 0; i < hyp.size(); i++) {
+        const collider::Hypothesis& h = hyp[i];
+        if (!h.emits) { dark += (dark.empty() ? "" : ", ") + std::string(hypName(h.id)); continue; }
+        const float r = static_cast<float>(h.theta / thMax) * R;
+        dashedCircle(p.dl, c, r, cMuted(0.8f), 1.0f);
+        const float a = -0.35f - 0.42f * static_cast<float>(i);                 // each label at its own angle, so close rings stay readable
+        text(p.dl, Type::Caption, false, ImVec2(c.x + std::cos(a) * r + 3.0f, c.y + std::sin(a) * r - lineH(Type::Caption) * 0.5f), cMuted(), hypName(h.id));
+    }
+    if (th > 0) p.dl->AddCircle(c, static_cast<float>(th / thMax) * R, cAccent(0.95f), 128, 2.5f);
+    text(p.dl, Type::Caption, false, ImVec2(o.x + 6.0f, o.y + 4.0f), cMuted(), "ring radius ∝ θc; outer circle θmax = " + sig(thMax * 1e3, 3) + " mrad");
+    p.y += side + 6.0f;
+    pCaption(p, std::string("Solid: this particle's ring. Dashed: e, μ, π, K, p of the same momentum.") + (dark.empty() ? "" : " No light at this momentum: " + dark + ".") +
+                " Same track, different mass, different ring. Ideal ring: one fixed n (no dispersion), no scattering.");
+    char b[260];
+    std::snprintf(b, sizeof b, "corich track=%d clicked=%d id=%d rad=%s n=%.9g p=%.12g theta=%.12g yield=%.9g thr=%.12g", t.gen, clicked ? 1 : 0, t.id, rd.key, n, pm, th,
+                  collider::cherenkovYieldRel(pm, m, n), thr);
+    auditNote(b);
+}
+
 }  // namespace
 
 ChipInfo colliderChip(const AppState& app) {
@@ -116,6 +192,8 @@ void colliderCard(AppState& app, Panel& p) {
             pStat(p, "This one flew", lengthText(t.decayLength) + (t.end_ == collider::End::Decay ? std::string(" and decayed") : std::string(" (it left the detector first)")));
         }
         pStat(p, "Ended", collider::endName(t.end_));
+        if (t.charge != 0) richSection(app, p, t, true);
+        else pCaption(p, "Neutral: no Cherenkov light (only charged particles make it).");
     } else if (st.selDeposit >= 0 && st.selDeposit < static_cast<int>(r.deposits.size())) {
         const collider::Deposit& d = r.deposits[static_cast<std::size_t>(st.selDeposit)];
         pHeading(p, "Clicked deposit");
@@ -123,6 +201,12 @@ void colliderCard(AppState& app, Panel& p) {
         pStat(p, "Energy", energyText(d.E));
         if (d.track >= 0) pStat(p, "From", particleText(r.tracks[static_cast<std::size_t>(d.track)].id));
     } else pCaption(p, "Click a track or a deposit to read its numbers.");
+    if (sel < 0 || sel >= static_cast<int>(r.tracks.size())) {                // nothing clicked: the ring of the fastest charged track
+        int best = -1;
+        for (int i = 0; i < static_cast<int>(r.tracks.size()); i++)
+            if (r.tracks[static_cast<std::size_t>(i)].charge != 0 && r.tracks[static_cast<std::size_t>(i)].final_ && (best < 0 || r.tracks[static_cast<std::size_t>(i)].p0.p() > r.tracks[static_cast<std::size_t>(best)].p0.p())) best = i;
+        if (best >= 0) richSection(app, p, r.tracks[static_cast<std::size_t>(best)], false);
+    }
     char b[300];
     std::snprintf(b, sizeof b, "coevent ok=1 channel=%d tracks=%zu deposits=%zu vis=%.9g met=%.9g pair=%.9g sel=%d dep=%d r0=%.12g px0=%.12g", static_cast<int>(st.event.channel), r.tracks.size(), r.deposits.size(),
                   r.visibleE, r.met, r.pairMass, st.selTrack, st.selDeposit, r.tracks.empty() ? 0.0 : r.tracks[0].radius, r.tracks.empty() ? 0.0 : r.tracks[0].p0.px);
@@ -172,6 +256,7 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
 
 void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
     collider::Settings& s = app.collider;
+    if (pButton(p, "collider.guide", "What am I looking at?")) { app.coLearn = 1; app.coLearnJump = "top"; }   // 0.106.0: the guide
     if (section("beams", "Beams", true)) {
         pStat(p, "Collision energy √s", energyText(s.sqrtS) + "  ·  each beam " + energyText(s.sqrtS / 2));
         float t = energyToSlider(s.sqrtS);
@@ -225,8 +310,17 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
                     "Solid lines: charged particles. Dashed: neutral ones. Bars: energy left in a calorimeter. Pink arrow: missing pT.");
         pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point.");
     }
+    if (section("rich", "Cherenkov radiator (RICH)", false)) {                   // 0.106.0
+        for (int i = 0; i < static_cast<int>(collider::radiators().size()); i++) {
+            const collider::Radiator& rd = collider::radiators()[static_cast<std::size_t>(i)];
+            const std::string id = std::string("collider.radiator.") + rd.key;
+            if (pRow(p, id.c_str(), std::string(rd.name) + "  ·  n = " + sig(rd.n, 5), s.radiator == i)) s.radiator = i;
+        }
+        pCaption(p, "The card shows the Cherenkov ring of the clicked charged track (or the fastest one) in this radiator. Refractive indices: PDG 2025, Review 35. "
+                    "Silica aerogel is left out: the review gives only its range (about 1.003 to 1.26).");
+    }
     if (section("limits", "Model limits", false)) {
-        pCaption(p, "Lowest order only: no radiation from the beams or the products, no running of α. Electron-positron pairs come only from the J/ψ and Υ; "
+        pCaption(p, "Lowest order only: no radiation from the products, no running of α. Radiation from the beams (ISR) only in Discovery Mode's energy scans, when switched on. Electron-positron pairs come only from the J/ψ and Υ; "
                     "Bhabha scattering, W pairs, the Higgs and quark jets are not made.", false);
         pCaption(p, "The Z, the photon and their interference are exact at this order, with PDG 2025's mass and width, G_F and sin²θ_eff (Review 51). "
                     "Resonances follow a Breit-Wigner of fixed width.", false);
@@ -234,6 +328,7 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
                     "Lifetimes are exact and every vertex conserves energy and momentum.", false);
         pCaption(p, "The detector is idealised: no energy loss, no scattering, no showers, a uniform field, perfect measurements. "
                     "Discovery Mode's Measured resolution option adds a simple parametric Gaussian smearing model, not a Geant4 simulation.", false);
+        pCaption(p, "Cherenkov rings are ideal: one fixed refractive index per radiator (no chromatic dispersion), no multiple scattering, no photon counting.", false);
     }
 }
 
@@ -241,6 +336,7 @@ void colliderSearch(AppState& app, const SearchAdd& add) {
     add("Collider", "Collide (a new event)", "cocollide", [&app] { collider::collide(app.collider, app.colliderState); });
     add("Collider", "Discovery Mode (histogram & energy scan)", "codiscovery", [] { ui::colliderDiscoveryToggle(); });
     add("Collider", "Fire collision burst", "coburst", [&app] { ui::colliderDiscoveryFireBurst(app); });
+    add("Guides", "What am I looking at? (Collider Lab)", "coguide:1", [&app] { app.coLearn = 1; app.coLearnJump = "top"; });   // 0.106.0
     int n = 0;
     const collider::EnergyPreset* ps = collider::energyPresets(n);
     for (int i = 0; i < n; i++) { const double e = ps[i].sqrtS; add("Beam energy", std::string(ps[i].name), std::string("coenergy:") + ps[i].key, [&app, e] { app.collider.sqrtS = e; if (app.collider.process == collider::Process::PhiKaons) app.collider.process = collider::Process::Natural; }); }
