@@ -2763,10 +2763,11 @@ SkyRay traceRay(vec3 look) {
     // 0.99.7 (disc.h THE SURFACE'S ROOT): per search c its model (sA, sB: kSurfRootPart), its Mino time base (sT: the crossing's, or tau_v of THE LAST
     // STRETCH: sLast), the exact r at its root (rq1); sl0 crossing 0's du/dphi; sMv: the second stage moved the root (else no second exact value)
     // amS, tS: the radial amplitude and the Mino time at the exact point taken (the moving gas's radial part, below)
-    float phiS[2]; bool sOn[2]; float rS[4]; vec4 sA[2]; vec4 sB[2]; float sT[2]; float rq1[2]; bool sLast[2]; float amS[2]; float tS[2];
+    // 0.106.3: sDp, sPi: the polar D and Pi(u+) at the surface's phi (the hit's polar amplitude is j pi - phi): the moving gas's G_t and G_phi at the hit (traceClosed)
+    float phiS[2]; bool sOn[2]; float rS[4]; vec4 sA[2]; vec4 sB[2]; float sT[2]; float rq1[2]; bool sLast[2]; float amS[2]; float tS[2]; float sDp[2]; float sPi[2];
     float dtS = 0.0, sl0 = 0.0;
     bool sMv = false;
-    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = 0.0; rS[c + 2] = 0.0; sA[c] = vec4(0.0); sB[c] = vec4(0.0); sT[c] = 0.0; rq1[c] = 0.0; sLast[c] = false; amS[c] = 0.0; tS[c] = 0.0; }
+    for (int c = 0; c < 2; c++) { phiS[c] = 0.0; sOn[c] = false; rS[c] = 0.0; rS[c + 2] = 0.0; sA[c] = vec4(0.0); sB[c] = vec4(0.0); sT[c] = 0.0; rq1[c] = 0.0; sLast[c] = false; amS[c] = 0.0; tS[c] = 0.0; sDp[c] = 0.0; sPi[c] = 0.0; }
     bool surfOn = uHgtR.w > 0.5 && !eq0 && !vort && up > 0.0;
     float Cs = sqrt(max(up, 0.0));                    // (u+^(1/2))
     // 0.95.0, THE INTEGRALS BY AMPLITUDE (Part A of 0.95.0): each iteration takes one SET, the integrals of one amplitude, by ONE call of ellFP (one Carlson
@@ -2848,6 +2849,7 @@ SkyRay traceRay(vec3 look) {
                 if (sMv) phiS[sc] = d2;
             }
             run = sOn[sc] && (sst == 0 || sMv); ek = pk; es = sin(phiS[sc]); ec = cos(phiS[sc]);
+            if (uTimeR.y > uTimeR.x) { nJ = noG ? 1 : 2; eD.x = true; en.y = pn; enc.y = pnc; }   // 0.106.3: D and Pi(u+) at phi (the moving gas's polar part at the hit)
         } else if (it <= 14) {
             run = tUse; ek = pk; es = it == 13 ? ps0 : 1.0; ec = it == 13 ? pc0 : 0.0;
             nJ = 1; eD.x = true;
@@ -2870,7 +2872,7 @@ SkyRay traceRay(vec3 look) {
         else if (it == 3) { Fc = F; Pc = P.xy; }
         else if (it == 4) Fe = F;
         else if (it == 5) Gend = P.x;
-        else if (it <= 12 && it >= 9 && run) dtS = F / sq;   // (0.99.7: the root lies between the ends: never behind the camera, no fall back to the plane)
+        else if (it <= 12 && it >= 9 && run) { dtS = F / sq; sDp[sc] = P.x; sPi[sc] = noG ? 0.0 : P.y; }   // (0.99.7: the root lies between the ends: never behind the camera, no fall back to the plane)
         else if (it == 13) { D0 = P.x; if (!sky && !noG) G0 = P.y; }
         else if (it == 14) { Dh = P.x; if (!sky && !noG) PiFull = P.y; }
         if (it == 4) {
@@ -2961,6 +2963,12 @@ SkyRay traceRay(vec3 look) {
                 float p2 = sqrt((1.0 + l2) / (rk + l2));
                 R = (Fu + l2 * Pv - l * p2 * 0.5 * log(max(abs((1.0 + p2 * d) * (1.0 + p2 * d)) / max((1.0 + p2) * (1.0 + p2) * abs((1.0 + l2) * s * s - 1.0), 1e-30), 1e-30))) / (1.0 + l2);
                 if (u > 0) { ipm[u - 1] = g0 / (a2 * (1.0 - g0 * x)) * Fr - pref * (1.0 + g0 * g0) / (a2 * (1.0 - g0 * x) * (g0 + x)) * R; continue; }
+                if (g0 == 0.0) {                            // 0.106.3: g0 rounded to 0 (Radial::timeInts): r = a2 tan(phi) - b1, dtau = pref dphi / d; the antiderivatives
+                    float rq = sqrt(rk), cc = max(abs(c), 1e-30), L = log((rq + d) / cc), pa = pref * a2;   //   pa / rq ln((rq + d) / c) and pa a2 (tan(phi) d - E) / rk
+                    i1 = pa / rq * L - b1 * Fr;
+                    i2 = pa * a2 * (s * d / (abs(c) > 1e-30 ? c : 1e-30) - E) / rk - 2.0 * b1 * pa / rq * L + b1 * b1 * Fr;
+                    continue;
+                }
                 float Qq = a2 / g0 - b1, Pq = a2 * (1.0 + g0 * g0) / g0, P1 = pref * Pq * R;
                 float S2 = -((1.0 - jm) * Fu + l2 * E + l2 * d * (l * c - s) / (c + l * s) - l2 * l) / ((1.0 + l2) * (1.0 - jm + l2)) + (1.0 / (1.0 + l2) + (1.0 - jm) / (1.0 - jm + l2)) * R;
                 i1 = Qq * Fr - P1;
@@ -2983,15 +2991,18 @@ SkyRay traceRay(vec3 look) {
         float sgn = sub != 4 && amp < 0.0 ? -1.0 : 1.0;
         i1 *= sgn; i2 *= sgn; ipm[0] *= sgn; ipm[1] *= sgn;
         if (ia == 0) { ca1 = i1; ca2 = i2; cap = ipm[0]; cam = ipm[1]; continue; }
-        // the crossing (kerr_closed.cpp phiTimeAt): GLa (11), (12), (B2), (B3); the polar parts at the crossing's half turn j: Psi = j pi
+        // the crossing (kerr_closed.cpp phiTimeAt): GLa (11), (12), (B2), (B3); the polar parts at the crossing's half turn j: Psi = j pi.
+        // 0.106.3: a surface hit's at its own polar amplitude Psi = j pi - phi (D and Pi odd in Psi: 2 j D(pi/2) - D(phi)), as traceClosed (0.99.7 to 0.106.2: at j pi)
         float sg4 = sub == 4 ? nuR : 1.0, I1 = sg4 * (i1 - ca1), I2 = sg4 * (i2 - ca2), Ip = sg4 * (ipm[0] - cap), Im = sg4 * (ipm[1] - cam);
         float wp = rp - a * lam * 0.5, wm = rm - a * lam * 0.5, tc = taus[ia - 1], fj = float(jh[ia - 1]);
+        bool hitP = ia <= 2 && sOn[ia - 1];
+        float hPi = hitP ? sPi[ia - 1] : 0.0, hD = hitP ? sDp[ia - 1] : 0.0;
         float Iphi = 2.0 * a / (rp - rm) * (wp * Ip - wm * Im);
         float It = 4.0 / (rp - rm) * (rp * wp * Ip - rm * wm * Im) + 4.0 * tc + 2.0 * I1 + I2;
-        float Gc = noG ? 0.0 : (2.0 * fj * PiFull - G0) * gscale;
+        float Gc = noG ? 0.0 : (2.0 * fj * PiFull - hPi - G0) * gscale;
         float npc = noG ? floor(fj - 0.5) - floor((ph0 - 0.5 * PI) / PI) : 0.0;
         o.ph[ia - 1] = -Iphi - lam * Gc + PI * npc;
-        o.tt[ia - 1] = It + a * a * up / sq * (2.0 * fj * Dh - D0);
+        o.tt[ia - 1] = It + a * a * up / sq * (2.0 * fj * Dh - hD - D0);
         if (isnan(o.ph[ia - 1] + o.tt[ia - 1]) || isinf(o.ph[ia - 1] + o.tt[ia - 1])) o.tt[ia - 1] = -1.0;   // (none: the still disc's light there)
     }   // SKY_SETS_END
     if (bad) return o;
@@ -4007,6 +4018,10 @@ void main() {
         x = xn;
         if (step < 2.0e-6 * (1.0 + abs(x))) break;
     }
+    // 0.106.3: a cell only where the steps met the time of flight, as orbit/lambert.cpp (0.97.3: |T(x) - T| <= 1e-10 T in double). In single precision the
+    // converged cells of ten check grids (tests/vk_compare.cpp, llvmpipe) end within 4.7e-4 T (median 7e-8 T: Eq. (18) and the series near x = 1 in floats),
+    // so the limit is 1e-3 T. Until 0.106.2 any finite end of the 24 steps was kept.
+    if (!(abs(tofT(lam, x) - T) <= 1.0e-3 * T)) return;
     float y = sqrt(max(0.0, 1.0 - lam * lam * (1.0 - x * x)));
     float gam = sqrt(s * 0.5);
     float rho = (n1 - n2) / c;

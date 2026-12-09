@@ -266,6 +266,11 @@ def precision_sky(binary, work):
     gz = [dict(kv.split("=") for kv in ln.split()[1:]) for ln in r.out.splitlines() if ln.startswith("PLBHSKYGRAZE ")]
     check(bool(gz) and int(gz[0]["graze"]) > 0 and gz[0]["miss"] == "0" and gz[0]["nan"] == "0",
           f"the grazing thick disc at spin: every grazing first image gets the moving gas on the card, no NaN ({gz[:1]})")
+    # 0.106.3: the moving gas's polar timing on the spinning thick disc is taken at the surface hit (sky_card.cpp PLBHSKYGRAZE hits/tover):
+    # every timed first image away from an image edge matches traceClosed's phi and t (limits kSkyTLimit, kSkyPhiLimit), at most 1 in 10000 over
+    # as in the other moving-gas check (one pixel at a fold of the surface root). 0.106.2 had 45,515 of 51,686 over.
+    check(bool(gz) and int(gz[0]["hits"]) > 1000 and int(gz[0]["tover"]) * 10000 <= int(gz[0]["hits"]),
+          f"the spinning thick disc: the moving gas's phi and t at the surface hit match the CPU ({gz[:1]})")
     c = [ln for ln in r.out.splitlines() if ln.startswith("PLBHSKYCHECK ")]
     check(bool(c) and " ok=1 " in c[0], f"the sky's start-up check passes on this renderer ({c[:1]})")
     # 0.58.0: the start-up check's light, both Light modes (sky_card.h skyLightCompare: each pixel within its limit derived from the shader's operations)

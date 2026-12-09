@@ -7,6 +7,8 @@
 # p. 455: liquid H2's self conversion -d[o-H2]/dt = k1 [o-H2]^2 - k2 [o-H2][p-H2], k1 = 0.0114 per hour (mole fractions); k2/k1 = [o-H2]/[p-H2] at equilibrium.
 eq218 60.8483 -3.06635 0.068361 -0.0065 -0.046435 0.0014904 -0.000063648 4.93203e-5 0.02800e-5 -6.7217e-8
 k1 0.0114
+# 0.106.3: c2 = hc/k as the paper used it (p. 380, cm deg), typed from the page image
+c2w 1.4384
 10 99.9999
 20 99.821
 20.39 99.789

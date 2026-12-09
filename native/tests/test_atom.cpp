@@ -97,7 +97,9 @@ constexpr double hcEVnm = h * c / e * 1e9;      // eV nm, from the three exact v
 }
 // 0.10.6 stage 6 (finding 5): the lab's nuclear mass is now Z m_p + N m_n - B/c^2 (B from the lab's binding table, which is AME2020) instead of A u - Z m_e. Written here again from the NIST masses typed above; a
 // nuclide the table does not hold keeps the old form.
+// 0.106.3 (REPORT, References changed on purpose): B from the unrounded AME2020 table (ame.h) where it has the nuclide, as the lab now does; the rounded table otherwise.
 static double nuclearMassNew(int Z, int N) {
+    if (const AmeRow* r = ame(Z, N)) return Z * nist::mpOverMe + N * (nist::mnU / nist::meInU) - r->bindPerA * (Z + N) * 1e3 / nist::mecEV;
     const Binding b = massBinding(Z, N);
     if (!b.real) return (Z + N) / nist::meInU - Z;
     return Z * nist::mpOverMe + N * (nist::mnU / nist::meInU) - b.B * 1e6 / nist::mecEV;
@@ -4358,6 +4360,7 @@ static void testQuadrupole(double guardMinSepDeformed) {
 #include "test_audit028.inc"   // 0.28: the 0.26 audit's small items
 #include "test_hfs.inc"        // 0.31: hyperfine structure
 #include "test_atom01062.inc"   // 0.106.2: Q below the grid, Dirac labels, hyperfine for l > 0
+#include "test_atom01063.inc"   // 0.106.3: nuclearMassMe from the unrounded AME2020 binding
 #include "test_gpu_colours.inc"   // 0.13 stage 1: phase colours on the GPU
 #include "test_gpu_compute.inc"   // 0.13 stage 2: the superposition and the jump on the GPU (the physics check; the GPU comparison is tests/vk_compare.cpp)
 #include "test_outline_norm.inc"   // 0.13 stage 3: the exact normalisation (part B) and the 90 % outline
@@ -4657,6 +4660,7 @@ static void testGraspLazyBound01022() {
 
 int main() {
     testAtom01062();
+    testAtom01063();
     testGraspLazyBound01022();
     testPhotonPattern078();
     testSuperheavyFamilies();

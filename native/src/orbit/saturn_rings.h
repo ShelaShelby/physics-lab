@@ -15,12 +15,17 @@ namespace orbit::rings {
 
 constexpr double kSaturnEqRadiusKm = 60268;
 
-struct Ring { const char* name; double innerKm, outerKm, tauLo, tauHi, albedoLo, albedoHi; };
+// tauLo, tauHi: the fact sheet's optical depth range (kept for comparison). tau (0.106.3): the mean normal optical depth of the region in Cassini's measured
+// profile (saturn_profile.h: the UVIS occultation of beta Centauri, 18 Aug 2008, NASA PDS COUVIS_8001, data/rings/; method Colwell et al. 2010, Icarus 205, 1),
+// the mean of its 10 km bins between the sheet's edges, to 3 digits. The fact sheet's B ring (0.4-2.5) and Cassini Division (0.0-0.1) are below Cassini's 3.27 and
+// 0.148; its C and A ranges hold Cassini's 0.104 and 0.704. The B ring's mean is a slight lower bound: 2 of its 2,553 bins are at the highest detectable depth.
+// Until 0.106.2 the bands took the middle of the sheet's range.
+struct Ring { const char* name; double innerKm, outerKm, tauLo, tauHi, albedoLo, albedoHi, tau; };
 constexpr Ring kRings[] = {
-    {"C ring", 74658, 91975, 0.05, 0.35, 0.12, 0.30},
-    {"B ring", 91975, 117507, 0.4, 2.5, 0.4, 0.6},
-    {"Cassini Division", 117507, 122340, 0.0, 0.1, 0.2, 0.4},
-    {"A ring", 122340, 136780, 0.4, 1.0, 0.4, 0.6},
+    {"C ring", 74658, 91975, 0.05, 0.35, 0.12, 0.30, 0.104},
+    {"B ring", 91975, 117507, 0.4, 2.5, 0.4, 0.6, 3.27},
+    {"Cassini Division", 117507, 122340, 0.0, 0.1, 0.2, 0.4, 0.148},
+    {"A ring", 122340, 136780, 0.4, 1.0, 0.4, 0.6, 0.704},
 };
 constexpr double kFRingKm = 139826, kFRingTau = 0.1, kFRingAlbedo = 0.6;
 

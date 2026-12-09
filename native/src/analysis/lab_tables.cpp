@@ -588,6 +588,8 @@ Table rotLevels(const LabContext& c) {
     t.title = "Rotational levels of " + r.label + (c.molecule == "HCl" && c.rotIso == rot::kNatural ? " (the main isotope of the natural mix)" : "");
     t.about = std::string("F(") + q + ") = B " + q + "(" + q + "+1)" + (r.D[0] > 0 ? " − D [" + std::string(q) + "(" + q + "+1)]²" : "") + " in the ground vibrational level, B = " + fmt("%.6g", r.B[0]) +
               (r.D[0] > 0 ? " cm⁻¹, D = " + fmt("%.4g", r.D[0]) + " cm⁻¹" : " cm⁻¹ (rigid: no centrifugal term)") + (c.molecule == "HCl" ? " (B and D of v = 0 from Huber & Herzberg's series in v + ½, γe and D's change with v included)" : "") +
+              (r.F[0] != 0 ? " + F [" + std::string(q) + "(" + q + "+1)]³ + H [" + q + "(" + q + "+1)]⁴ and a geometric tail, F = " + fmt("%.6g", r.F[0]) + " cm⁻¹, H = " + fmt("%.5g", r.H[0]) +
+                             " cm⁻¹ (Woolley, Scott & Brickwedde 1948, eq. 2.17-2.18; valid up to 25,000 cm⁻¹)" : "") +   // 0.106.3: H2
               (r.scaled ? " (scaled from H³⁵Cl by the Born-Oppenheimer mass rules, not measured)" : "") +
               (kept ? ". Ortho and para kept as when warm (no catalyst): even " + std::string(q) + " hold " + fmt("%.4g", rot::formShare(r, 0)) + " and odd " + q + " " + fmt("%.4g", rot::formShare(r, 1)) +
                       " of the molecules at every temperature; the share at " + tempText(c.T) + " is that fraction times g (2" + q + "+1) e^(−hcF/kT) over the sum of the same form's levels. g is the nuclear-spin weight."

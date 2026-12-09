@@ -2,13 +2,18 @@
 // card), so tests/test_rotation.cpp checks it without a window.
 //
 // The physics (every constant from a saved page; the sources are named next to each value in rotation.cpp):
-//   - Levels. Diatomics H2, N2, O2, HCl: F_v(J) = B_v J(J+1) - D_v [J(J+1)]^2, B_v = Be - alpha_e (v + 1/2), D_v = D, with Be, alpha_e and D from Huber & Herzberg (1979)
-//     via the NIST Chemistry WebBook (data/molecules/vib/webbook_diatomic/). O2's table gives B0 and D0 themselves (in brackets), so O2's B_v = B0 - alpha_e v.
+//   - Levels. Diatomics N2, O2, HCl: F_v(J) = B_v J(J+1) - D_v [J(J+1)]^2, B_v = Be - alpha_e (v + 1/2), D_v = D, with Be, alpha_e and D from Huber & Herzberg (1979)
+//     via the NIST Chemistry WebBook (data/molecules/vib/webbook_diatomic/).
+//     H2 (0.106.3): Woolley, Scott & Brickwedde, J. Res. NBS 41, 379 (1948), eq. 2.17 and 2.18 (p. 383, read on the page image): with y = J(J+1),
+//     F_v(J) = B_v y - D_v y^2 + F_v y^3 + H_v y^4 + (H_v y^4)^2 / (F_v y^3 - H_v y^4), B_v = 60.8483 - 3.06635 x + 0.068361 x^2 - 0.0065 x^3,
+//     D_v = 0.046435 - 0.0014904 x + 0.000063648 x^2 (the paper's D_v is the negative of this), F_v = 4.93203e-5 + 0.02800e-5 x, H_v = -6.7217e-8, x = v + 1/2.
+//     The paper says the formula holds up to 25,000 cm^-1 above v = 0, J = 0 (the levels above it are not summed: Rotor::topJ). F_0(1) = 118.4804 cm^-1 against the
+//     measured para-ortho difference of D0, 118.4868 (Hoelsch et al. 2019). Until 0.106.2 H&H's Be, alpha_e, De alone gave 118.4554. O2's table gives B0 and D0 themselves (in brackets), so O2's B_v = B0 - alpha_e v.
 //     HCl (0.54.1) also has the table's higher terms (footnotes 29 and 30): B_v = Be - alpha_e x + 0.0017724 x^2 - 0.0001201 x^3 and D_v = De - 7.510E-6 x + 4.00E-7 x^2,
 //     x = v + 1/2 (the x^2 term of B_v is what the table calls gamma_e; D_v's x term its beta_e). HCN, CO2, C2H2: the
 //     measured ground-state B the lab already has (NIST CCCBDB), a rigid rotor (no centrifugal term). The eight non-linear molecules: not shown yet.
 //   - Populations at temperature T: N_J / N = g(J) (2J+1) exp(-hc F(J) / kT) / Q, Q the sum over J until a term is below 1e-12 of the sum. The one-term centrifugal
-//     formula stops rising once (J+1)^2 passes B / 2D (H2: after J = 25; HCl: J = 99); the sum stops there too, and `Partition::cut` says when the levels above would still hold a millionth or more (H2 above about 1,800 K).
+//     formula stops rising once (J+1)^2 passes B / 2D (HCl: J = 99; H2 (0.106.3): its formula's range ends after J = 24); the sum stops there too, and `Partition::cut` says when the levels above would still hold a millionth or more (H2 above about 1,800 K).
 //   - Nuclear-spin weights g(J): worked out from the nuclear spins (NUBASE2020, data/nubase) and the symmetry of the ground electronic state, by the rule for two
 //     identical nuclei of spin I (G. Herzberg, Molecular Spectra and Molecular Structure I: Spectra of Diatomic Molecules, 2nd ed. (1950), chapter III, the influence
 //     of nuclear spin; the book was not opened in this session): of the (2I+1)^2 spin states, (I+1)(2I+1) are symmetric and I(2I+1) antisymmetric under the exchange
@@ -64,8 +69,11 @@ struct Measured {
     const char* note;  // what the table says about the values
     // HCl only (0.54.1, Huber & Herzberg's footnotes 29 and 30); 0 for the others: B_v = Be - alphaE x + bv2 x^2 + bv3 x^3, D_v = De + dv1 x + dv2 x^2, x = v + 1/2
     double bv2 = 0, bv3 = 0, dv1 = 0, dv2 = 0;
+    // H2 only (0.106.3, Woolley et al. 1948 eq. 2.18; the B_v and D_v series above hold that paper's numbers): F_v = fv0 + fv1 x, H_v = hv; validTo: the
+    // formula's stated range, cm^-1 above v = 0, J = 0 (0: none stated)
+    double fv0 = 0, fv1 = 0, hv = 0, validTo = 0;
 };
-const Measured* measured(const std::string& id);   // H2, N2, O2, HCl; nullptr otherwise
+const Measured* measured(const std::string& id);   // H2 (Woolley et al. 1948), N2, O2, HCl (Huber & Herzberg 1979); nullptr otherwise
 
 // The nuclear-spin weight rule: two identical nuclei of spin twoI / 2 exchanged by a rotation of 180 degrees; sigmaMinus: the electronic state is Sigma_g- (the
 // even levels are then antisymmetric). Gives the weights of the even and the odd levels.
@@ -79,7 +87,10 @@ struct Rotor {
     int iso = 0;               // the isotope (HCl only; else 0)
     std::string label;         // "H³⁵Cl", "H₂"
     double B[2] = {0, 0};      // B_v for v = 0 and v = 1 (cm^-1); B[1] = 0: no v = 1 constants
-    double D[2] = {0, 0};      // the centrifugal constant D_v for v = 0 and v = 1 (cm^-1); 0: rigid (only HCl's changes with v)
+    double D[2] = {0, 0};      // the centrifugal constant D_v for v = 0 and v = 1 (cm^-1); 0: rigid (HCl's and H2's change with v)
+    double F[2] = {0, 0};      // 0.106.3: H2's y^3 term F_v (Woolley et al. 1948); 0 for the others
+    double H[2] = {0, 0};      // 0.106.3: H2's y^4 term H_v; with F_v != 0 the geometric tail (H_v y^4)^2 / (F_v y^3 - H_v y^4) is added (eq. 2.17)
+    int topJ[2] = {0, 0};      // 0.106.3: the highest J inside the formula's stated range for v = 0 and 1 (H2: 25,000 cm^-1); 0: no range stated
     double nu0 = 0;            // the band origin G(1) - G(0), cm^-1 (0: not shown)
     int gEven = 1, gOdd = 1;   // nuclear-spin weights
     bool nLevels = false;      // O2: the levels are N, each split in three (not shown)
@@ -97,7 +108,7 @@ Rotor rotor(const std::string& id, int iso = kH35Cl);   // iso kNatural gives H3
 double term(const Rotor& r, int v, int J);         // F_v(J), cm^-1
 double termG(const Rotor& r, int v);               // G(v) - G(0), cm^-1: 0 for v = 0, the band origin nu0 for v = 1 (HCl's, this isotope, from vib::anharmonic); NaN for other v
 int weight(const Rotor& r, int J);                 // g(J)
-int risingTop(const Rotor& r, int v = 0);          // the highest J at which F_v(J) still rises (rigid: a large number)
+int risingTop(const Rotor& r, int v = 0);          // the highest J at which F_v(J) still rises and is inside topJ (rigid: a large number)
 struct Partition { double Q = 0; int top = 0; bool cut = false; double lastRel = 0; };   // top: the last J summed; lastRel: its term over the sum when the sum stopped at risingTop (else 0); cut: lastRel >= 1e-6 (the levels beyond would still show)
 Partition partition(const Rotor& r, double T);     // T in K, energies from F(0) = 0 (the textbook's); T <= 0: Q = 0 (only the lowest allowed level is held)
 double share(const Rotor& r, int J, double T);     // N_J / N

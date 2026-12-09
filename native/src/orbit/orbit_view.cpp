@@ -327,9 +327,7 @@ void OrbitView::tick(double dt, const ViewSettings& set) {
     if (pressed_) {                                       // the drag's speed, smoothed over a few frames (a held, still pointer brings it to 0)
         momentumFollow(spinYaw_, spinPitch_, turnYaw_, turnPitch_, dt);
     } else if (spinYaw_ != 0 || spinPitch_ != 0) {        // a released turn coasts, fading; it ends exactly (0 below kMomentumStop)
-        yaw += spinYaw_ * dt;
-        pitch = std::clamp(pitch + spinPitch_ * dt, acScene ? -3.1 : -kPitchMax, acScene ? 3.1 : kPitchMax);
-        momentumFade(spinYaw_, spinPitch_, dt);
+        momentumCoast(yaw, pitch, spinYaw_, spinPitch_, dt, acScene ? -3.1 : -kPitchMax, acScene ? 3.1 : kPitchMax);   // 0.106.3: the exact step (orbit/camera_motion.h), as the Black Hole Lab
     }
     turnYaw_ = turnPitch_ = 0; turned_ = false;
     if (set.view3D && spin) yaw += 0.15 * dt;             // ⟳ Spin: the 3D view turns slowly
@@ -914,7 +912,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (const BodyShape* sh = bodyShape(name.c_str())) rs.name = sh->name;
         if (name == "Saturn") {
             rs.eqKm = rings::kSaturnEqRadiusKm;
-            for (const auto& g : rings::kRings) rs.bands.push_back({g.innerKm, g.outerKm, 0.5 * (g.tauLo + g.tauHi), 0.5 * (g.albedoLo + g.albedoHi)});
+            for (const auto& g : rings::kRings) rs.bands.push_back({g.innerKm, g.outerKm, g.tau, 0.5 * (g.albedoLo + g.albedoHi)});   // 0.106.3: Cassini's mean depth (was the sheet's middle)
             rs.bands.push_back({rings::kFRingKm, rings::kFRingKm, rings::kFRingTau, rings::kFRingAlbedo});   // the F ring: narrower than 1,000 km, a hairline
             rs.profile = true;   // 0.51.2: drawn from Cassini's measured profile (orbit/saturn_profile.h); the bands above stay for the cards and the tests
         } else { const rings::GiantRings g = rings::giantRings(name); rs.eqKm = g.eqRadiusKm; rs.bands = g.bands; }

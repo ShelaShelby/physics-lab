@@ -381,9 +381,13 @@ struct Radial {
             // 0.99.1: g0 = 0 (B = 0, Radial::init: R = ((r + b1)^2 + a2^2)^2, k = 0): Q = a2 / g0 divided by 0. Here r = a2 tan(phi) - b1 (rOf) and
             // dr / sqrt R = dphi / a2, so (derived here) I1 = Int (a2 tan phi - b1) dphi / a2 = -ln cos phi - b1 F and
             // I2 = Int (a2 tan phi - b1)^2 dphi / a2 = a2 (tan phi - phi) + 2 b1 ln cos phi + b1^2 F (F = phi / a2; |phi| < pi/2 on the path: cos phi > 0)
-            const double lc = std::log(std::fabs(c));
-            i1 = -lc - b1 * F;
-            i2 = a2 * (s / c - Fu) + 2 * b1 * lc + b1 * b1 * F;
+            // 0.106.3: for any k (g0 is also 0 for b1 = b2 with a1 > a2, where kc2 = (a2 / a1)^2; the shader's g0 rounds to 0 near there): dtau = pref dphi / d,
+            // d = (c^2 + kc2 s^2)^(1/2). With u = cos phi, Int tan phi / d dphi = kc2^(-1/2) ln((kc2^(1/2) + d) / c), and d/dphi (tan phi d) = kc2 sec^2 phi / d + d
+            // - kc2 / d gives Int tan^2 phi / d dphi = (tan phi d - E) / kc2 (derived here). At kc2 = 1 these are the forms above plus constants (ln 2), which
+            // cancel: only differences are used (phiTimeAt). Checked against quadrature in tests/test_blackhole.cpp (0.106.3).
+            const double rq = std::sqrt(kc2), L = std::log((rq + d) / std::fabs(c)), pa = pref * a2;
+            i1 = pa / rq * L - b1 * F;
+            i2 = pa * a2 * (s / c * d - ellEang(s, c, kc2)) / kc2 - 2 * b1 * pa / rq * L + b1 * b1 * F;
         } else {
             const double Q = a2 / g0 - b1, P = a2 * (1 + g0 * g0) / g0, p1 = pref * P * S1(g0, s, c);
             i1 = Q * F - p1;

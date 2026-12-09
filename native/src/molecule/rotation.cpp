@@ -18,6 +18,7 @@ const double kHcOverK = atom::kPlanckJs * atom::kC * 100 / atom::kBoltzmann;   /
 // Huber & Herzberg (1979), "Constants of Diatomic Molecules", via the NIST Chemistry WebBook (SRD 69), the X state's row, pages saved in
 // data/molecules/vib/webbook_diatomic/ (read 6 Nov 2026; the DCl page 14 Nov 2026). A subscript digit in the table is its extra, uncertain digit, kept here.
 //   H2  (C1333740)  Be 60.853_0, alpha_e 3.062_2, De 0.0471 (footnote 120: alpha_v has higher terms, Foltz, Rank et al. 1966; footnote 121: D_v changes with v)
+//                   (0.106.3: the levels no longer use these. H2 takes Woolley et al. 1948 eq. 2.18, below, which has those higher terms.)
 //   N2  (C7727379)  Be 1.99824_1, alpha_e 0.017318 (footnote 110: from B0 and B1 of Bendtsen 1974), D [5.76E-6] (in brackets: D0)
 //   O2  (C7782447)  [1.4376766] (in brackets: B0, footnote 70, Johns & Lepard 1975), alpha_e 0.0159_3, D [4.839E-6] (D0)
 //   HCl (C7647010)  Be 10.59341_6, alpha_e 0.30718_1, De 5.3194E-4. Footnote 29 (to alpha_e): "+0.001772_4(v+1/2)^2 - 0.0001201(v+1/2)^3"; footnote 30 (to De):
@@ -27,7 +28,9 @@ const double kHcOverK = atom::kPlanckJs * atom::kC * 100 / atom::kBoltzmann;   /
 //                   B_v = Be - alpha_e x + 0.0017724 x^2 - 0.0001201 x^3, D_v = De - 7.510E-6 x + 4.00E-7 x^2, x = v + 1/2. (The page itself does not write the
 //                   series out; the reading is checked by Rank et al. 1962's lines and by the DCl page's own measured gamma_e, 0.0004589 > 0, in tests/test_rotation.cpp.)
 const Measured kMeasured[] = {
-    {"H2", 60.8530, 3.0622, 0.0471, false, "Be, alpha_e, De (Huber & Herzberg 1979)"},
+    // 0.106.3: H2 from Woolley, Scott & Brickwedde 1948 eq. 2.18 (data/molecules/rotation/wsb1948.extract.txt), read on the page image (p. 383). Until 0.106.2: H&H's
+    // Be 60.853, alpha_e 3.0622, De 0.0471 alone, which put F_0(1) 0.031 cm^-1 under the measured para-ortho difference (Hoelsch et al. 2019).
+    {"H2", 60.8483, 3.06635, 0.046435, false, "B_v, D_v, F_v, H_v (Woolley, Scott & Brickwedde 1948, eq. 2.17-2.18)", 0.068361, -0.0065, -0.0014904, 0.000063648, 4.93203e-5, 0.02800e-5, -6.7217e-8, 25000},
     {"N2", 1.998241, 0.017318, 5.76e-6, false, "Be, alpha_e, D0 (Huber & Herzberg 1979)"},
     {"O2", 1.4376766, 0.01593, 4.839e-6, true, "B0, alpha_e, D0 (Huber & Herzberg 1979; Johns & Lepard 1975)"},
     {"HCl", 10.593416, 0.307181, 5.3194e-4, false, "Be, alpha_e, De of H35Cl and the higher terms of B_v and D_v (Huber & Herzberg 1979, footnotes 29, 30; Rank, Rao et al. 1965)", 0.0017724, -0.0001201, -7.510e-6, 4.00e-7},
@@ -131,6 +134,19 @@ Rotor rotor(const std::string& id, int iso) {
             const double x = v + 0.5;
             r.B[v] = m->b0 ? Be - al * v : Be - al * x + g2 * x * x + g3 * x * x * x;
             r.D[v] = De + d1 * x + d2 * x * x;
+            r.F[v] = m->fv0 + m->fv1 * x;
+            r.H[v] = m->hv;
+        }
+        if (m->validTo > 0) {
+            // 0.106.3: the highest J whose term, counted from v = 0, J = 0, is inside the stated range. H2's G_v - G_0 from the same paper's eq. 2.18:
+            // G_v = 4405.3 x - 125.325 x^2 + 1.9473 x^3 - 0.11265 x^4 (only H2 states a range)
+            const auto G = [](double x) { return 4405.3 * x - 125.325 * x * x + 1.9473 * x * x * x - 0.11265 * x * x * x * x; };
+            for (int v = 0; v < 2; v++) {
+                const double g = G(v + 0.5) - G(0.5);
+                int J = 0;
+                while (J < 1000 && g + term(r, v, J + 1) <= m->validTo) J++;
+                r.topJ[v] = J;
+            }
         }
         r.source = m->note;
     } else {
@@ -151,7 +167,14 @@ Rotor rotor(const std::string& id, int iso) {
 double term(const Rotor& r, int v, int J) {
     const double x = static_cast<double>(J) * (J + 1);
     const int i = v == 1 ? 1 : 0;
-    return r.B[i] * x - r.D[i] * x * x;
+    double t = r.B[i] * x - r.D[i] * x * x;
+    if (r.F[i] != 0 || r.H[i] != 0) {   // 0.106.3: H2's higher terms and the geometric tail of Woolley et al. 1948 eq. 2.17
+        const double x3 = x * x * x, x4 = x3 * x;
+        t += r.F[i] * x3 + r.H[i] * x4;
+        const double den = r.F[i] * x3 - r.H[i] * x4;
+        if (den != 0) t += (r.H[i] * x4) * (r.H[i] * x4) / den;
+    }
+    return t;
 }
 double termG(const Rotor& r, int v) {
     // 0.99.5: G(v) - G(0), held for v = 0 and v = 1 only (the band origin nu0). Until 0.99.4 every v != 0 gave nu0 and rotation.h said G(v).
@@ -169,9 +192,10 @@ double liquidOrthoHalfHours(double x0) { return x0 > 0 ? (2 / x0 - 1 / x0) / kLi
 static bool kept(const Rotor& r) { return r.mix == SpinMix::Kept && hasSpinForms(r); }
 
 int risingTop(const Rotor& r, int v) {
-    if (r.D[v == 1 ? 1 : 0] <= 0) return 100000;
+    const int i = v == 1 ? 1 : 0;
+    if (r.D[i] <= 0) return 100000;
     int J = 0;
-    while (term(r, v, J + 1) > term(r, v, J)) J++;
+    while (term(r, v, J + 1) > term(r, v, J) && (r.topJ[i] == 0 || J < r.topJ[i])) J++;   // 0.106.3: and inside the formula's stated range (H2)
     return J;
 }
 

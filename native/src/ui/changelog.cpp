@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.106.3", "Exact masses, Cassini rings, H2's higher terms",
+     "Atom Lab: nuclear masses use the full AME2020 binding energies, not ones rounded to a whole keV (the deuteron was 0.57 keV heavy). "
+     "Orbit Lab: the graphics card's porkchop map leaves a cell empty when its transfer does not reach the asked flight time, as the processor's "
+     "map does. Saturn's ring cards give Cassini's measured mean optical depths (B ring 3.27, Cassini Division 0.148). A released turn coasts the "
+     "same distance at any frame rate and never past its stated most. Molecule Lab: H2's rotational levels add the higher terms of Woolley, Scott "
+     "and Brickwedde (1948), so F(1) is 118.480 cm-1 against the measured 118.487. Black Hole Lab: on a spinning thick disc the moving gas's "
+     "position and time are taken where the light meets the disc's surface, and rays that start in the disc's plane keep the moving gas."},
     {"0.106.2", "Small corrections in every lab",
      "Black Hole Lab: seen edge-on from inside a thick disc, the processor's check picture and the graphics card's now agree (a surface point could "
      "land behind the camera). The colours of gas hotter than a billion kelvin keep growing in brightness as a real black body does. The readout's "

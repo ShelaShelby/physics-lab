@@ -39,8 +39,16 @@ inline void momentumFade(double& vYaw, double& vPitch, double dt) {
 }
 
 // 0.82.0, the Black Hole Lab: the turn a fading speed v makes over a step dt is v times this, the exact integral (1 - e^(-k dt)) / k, so a flick coasts at most
-// kMomentumMax / kMomentumFade at any frame rate. (The Orbit Lab steps v dt before the fade, as in 0.74.0: its flick coasts up to x / (1 - e^-x) times that,
-// x = kMomentumFade dt: 1.5 % more at 255 frames a second, 6 % at 60. Kept: REPORT 0.82.0.)
+// kMomentumMax / kMomentumFade at any frame rate. 0.106.3: the Orbit Lab too (momentumCoast below). Until 0.106.2 it stepped v dt before the fade, as in 0.74.0,
+// so its flick coasted up to x / (1 - e^-x) times that, x = kMomentumFade dt: 1.5 % more at 255 frames a second, 6 % at 60.
 inline double momentumCoastSeconds(double dt) { return (1 - std::exp(-kMomentumFade * dt)) / kMomentumFade; }
+
+// 0.106.3: the Orbit Lab's coasting step (OrbitView::tick): the yaw and pitch turn by the exact integral of the fading speed over dt (pitch held in lo..hi), then the speed fades
+inline void momentumCoast(double& yaw, double& pitch, double& vYaw, double& vPitch, double dt, double pitchLo, double pitchHi) {
+    const double s = momentumCoastSeconds(dt);
+    yaw += vYaw * s;
+    pitch = std::clamp(pitch + vPitch * s, pitchLo, pitchHi);
+    momentumFade(vYaw, vPitch, dt);
+}
 
 }  // namespace orbit

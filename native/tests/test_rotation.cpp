@@ -124,7 +124,7 @@ static int twoSpin(const std::string& key) {
 
 static void testConstants() {
     struct P { const char* id; const char* file; };
-    for (const P& p : {P{"H2", "h2"}, P{"N2", "n2"}, P{"O2", "o2"}, P{"HCl", "hcl"}}) {
+    for (const P& p : {P{"N2", "n2"}, P{"O2", "o2"}, P{"HCl", "hcl"}}) {   // 0.106.3: H2 takes Woolley et al. 1948 (below), no longer H&H's row
         const std::vector<double> x = xRow(std::string("molecules/vib/webbook_diatomic/nist_webbook_") + p.file + "_constants.extract.txt");
         const rot::Measured* m = rot::measured(p.id);
         check(x.size() >= 10 && m, std::string(p.id) + ": the X row read (" + std::to_string(x.size()) + " cells)");
@@ -143,7 +143,36 @@ static void testConstants() {
               "HCl: B_v's (v+1/2)^2 and ^3 terms equal footnote 29's (" + (n29.size() == 2 ? f(n29[0].second) + ", " + f(n29[1].second) : std::string("not read")) + ")");
         check(n30.size() == 2 && n30[0].first == 1 && n30[1].first == 2 && h->dv1 == n30[0].second && h->dv2 == n30[1].second,
               "HCl: D_v's (v+1/2) and (v+1/2)^2 terms equal footnote 30's (" + (n30.size() == 2 ? f(n30[0].second) + ", " + f(n30[1].second) : std::string("not read")) + ")");
-        for (const char* id : {"H2", "N2", "O2"}) { const rot::Measured* o = rot::measured(id); check(o->bv2 == 0 && o->bv3 == 0 && o->dv1 == 0 && o->dv2 == 0, std::string(id) + ": no higher terms used"); }
+        for (const char* id : {"N2", "O2"}) { const rot::Measured* o = rot::measured(id); check(o->bv2 == 0 && o->bv3 == 0 && o->dv1 == 0 && o->dv2 == 0, std::string(id) + ": no higher terms used"); }
+    }
+    // 0.106.3: H2's constants are Woolley, Scott & Brickwedde 1948 eq. 2.18 (p. 383). Typed from the page image; each must be in the extract's OCR of that equation (spaces removed).
+    // The paper's D_v is negative (F = ... + D_v y^2); the lab keeps D_v as the positive constant of - D_v y^2, so its De, dv1, dv2 are the paper's with the sign turned.
+    {
+        std::string e = readFile("molecules/rotation/wsb1948.extract.txt");
+        const std::size_t a = e.find("#--- begin eq. 2.18"), b = e.find("#--- end", a);
+        e = a == std::string::npos || b == std::string::npos ? std::string() : e.substr(a, b - a);
+        e.erase(std::remove(e.begin(), e.end(), ' '), e.end());
+        const rot::Measured* h = rot::measured("H2");
+        struct T { const char* text; double lab, sign; };
+        const T typed[] = {{"60.8483", h->Be, 1}, {"-3.06635", h->alphaE, -1}, {"+0.068361", h->bv2, 1}, {"-0.0065", h->bv3, 1}, {"=-0.046435", h->De, -1}, {"+0.0014904", h->dv1, -1},
+                           {"-0.000063648", h->dv2, -1}, {"4.93203", h->fv0 * 1e5, 1}, {"+0.02800", h->fv1 * 1e5, 1}, {"-6.7217", h->hv * 1e8, 1}};
+        for (const T& t : typed) {
+            const double want = std::atof(t.text[0] == '=' ? t.text + 1 : t.text);
+            check(e.find(t.text) != std::string::npos && std::fabs(t.lab - t.sign * want) <= 1e-12 * std::fabs(want), std::string("H2 (Woolley 1948 eq. 2.18): ") + t.text + " is in the extract and is the lab's " + f(t.lab));
+        }
+        check(h->validTo == 25000 && e.size() > 0, "H2: the formula's stated range, 25,000 cm^-1 (p. 383, read on the page image)");
+        // F_v(J) by hand from eq. 2.17 at v = 0 and 1, J = 1, 3, 10
+        bool ok = true;
+        const rot::Rotor r = rot::rotor("H2");
+        for (int v = 0; v < 2; v++)
+            for (int J : {1, 3, 10}) {
+                const double x = v + 0.5, y = double(J) * (J + 1);
+                const double B = 60.8483 - 3.06635 * x + 0.068361 * x * x - 0.0065 * x * x * x, D = -0.046435 + 0.0014904 * x - 0.000063648 * x * x;
+                const double Fv = 4.93203e-5 + 0.02800e-5 * x, Hv = -6.7217e-8;
+                const double want = B * y + D * y * y + Fv * y * y * y + Hv * std::pow(y, 4) + std::pow(Hv * std::pow(y, 4), 2) / (Fv * y * y * y - Hv * std::pow(y, 4));
+                ok = ok && std::fabs(rot::term(r, v, J) - want) < 1e-9 * want;
+            }
+        check(ok, "H2: F_v(J) is Woolley et al. 1948 eq. 2.17 with eq. 2.18's constants (v = 0, 1; J = 1, 3, 10; 1e-9)");
     }
     // the masses and abundances (NIST compositions pages)
     double m1, a1, m2, a2, m35, a35, m37, a37;
@@ -243,7 +272,7 @@ static void testPopulations() {
     struct C { const char* id; double T; };
     for (const C& c : {C{"HCl", 1000}, C{"HCl", 3000}, C{"CO2", 300}, C{"N2", 300}, C{"H2", 3000}, C{"C2H2", 300}, C{"HCN", 300}, C{"O2", 300}}) {
         rot::Rotor q = rot::rotor(c.id);
-        q.D[0] = q.D[1] = 0;
+        q.D[0] = q.D[1] = 0; q.F[0] = q.F[1] = q.H[0] = q.H[1] = 0;   // (0.106.3: H2's higher terms off too: a rigid rotor)
         const double x = kHcK * q.B[0] / c.T, sig = (q.gEven + q.gOdd) == 1 ? 2 : 1;   // only one parity allowed: sigma = 2, weights 1
         const double gAvg = (q.gEven + q.gOdd) == 1 ? 1 : (q.gEven + q.gOdd) / 2.0;   // the weights' mean (H2, N2, C2H2: each parity holds half the levels)
         const double Q = rot::partition(q, c.T).Q / gAvg, want = 1 / (sig * x) * (1 + x / 3);
@@ -258,7 +287,7 @@ static void testPopulations() {
     }
     // hydrogen: ortho : para -> 3 : 1 when hot, all para when cold
     const rot::Rotor h2 = rot::rotor("H2");
-    rot::Rotor h2r = h2; h2r.D[0] = h2r.D[1] = 0;
+    rot::Rotor h2r = h2; h2r.D[0] = h2r.D[1] = 0; h2r.F[0] = h2r.F[1] = h2r.H[0] = h2r.H[1] = 0;
     const auto orthoPara = [](const rot::Rotor& q, double T) { double o = 0, p = 0; for (int J = 0; J <= rot::partition(q, T).top; J++) (J % 2 ? o : p) += rot::share(q, J, T); return o / p; };
     check(std::fabs(orthoPara(h2r, 3000) - 3) < 0.01, "H2 (rigid) at 3000 K: ortho : para = 3 within 0.01 (" + f(orthoPara(h2r, 3000)) + ")");
     check(std::fabs(orthoPara(h2, 1000) - 3) < 0.03, "H2 at 1000 K: ortho : para = 3 within 1 % (" + f(orthoPara(h2, 1000)) + ")");
@@ -272,9 +301,11 @@ static void testPopulations() {
         check(zero, "16O2 even N and CO2 odd J: exactly zero at " + f(T) + " K");
     }
     check(rot::share(rot::rotor("O2"), 1, 0) == 1, "O2 at 0 K: all in N = 1");
-    // the one-term centrifugal formula's end: H2's sum stops at J = 25 when hot, and says so
-    check(rot::risingTop(h2) == 25, "H2: F rises up to J = 25, where (J+1)^2 passes B0 / 2D = 630 (" + std::to_string(rot::risingTop(h2)) + ")");
-    check(rot::partition(h2, 3000).cut, "H2 at 3000 K: the sum is cut at J = 25, and says so (" + f(rot::partition(h2, 3000).lastRel) + ")");
+    // the formula's end: H2's sum stops at J = 23 when hot, and says so. 0.106.3 (REPORT, References changed on purpose): Woolley et al. 1948 state eq. 2.17 up to 25,000 cm^-1;
+    // F_0(23) = 23,577 and F_0(24) = 25,030 cm^-1 by hand from eq. 2.17. Until 0.106.2 the one-term formula (H&H) stopped rising after J = 25, where (J+1)^2 passed B0 / 2D = 630.
+    check(rot::risingTop(h2) == 23 && rot::risingTop(h2, 1) == 21, "H2: the levels used end at J = 23 (v = 0) and J = 21 (v = 1), the last under 25,000 cm^-1 (" + std::to_string(rot::risingTop(h2)) + ", " + std::to_string(rot::risingTop(h2, 1)) + ")");
+    check(rot::term(h2, 0, 23) < 25000 && rot::term(h2, 0, 24) > 25000, "H2: F_0(23) < 25,000 < F_0(24) (" + f(rot::term(h2, 0, 23)) + ", " + f(rot::term(h2, 0, 24)) + ")");
+    check(rot::partition(h2, 3000).cut, "H2 at 3000 K: the sum is cut at J = 23, and says so (" + f(rot::partition(h2, 3000).lastRel) + ")");
     check(!rot::partition(h2, 500).cut && !rot::partition(rot::rotor("HCl"), 3000).cut, "H2 at 500 K and HCl at 3000 K: not cut (" + f(rot::partition(h2, 500).lastRel) + ", " + f(rot::partition(rot::rotor("HCl"), 3000).lastRel) + ")");
 }
 
@@ -560,6 +591,10 @@ static void testMorseMeasured() {
         on = on.substr(on.find_first_of("0123456789")); on = on.substr(0, on.find('(')); on.erase(std::remove(on.begin(), on.end(), ' '), on.end());
         std::printf("  H2: para D0 %.5f - ortho D0 %s = %.5f cm^-1, the lab's F(J = 1) %.5f\n", h2, on.c_str(), h2 - std::atof(on.c_str()), rot::term(rot::rotor("H2"), 0, 1));
         check(std::atof(on.c_str()) == 35999.582834, "H2: Hoelsch's ortho D0 read (" + on + ")");
+        // 0.106.3: F_0(1) against the measured para-ortho difference 118.486786 cm^-1. Woolley et al. 1948's formula gives 118.48038 (0.0064 under); until 0.106.2 H&H's Be, alpha_e, De
+        // alone gave 118.4554 (0.031 under). The bound is the measured gap + 1 % (the repository's guard rule): what remains is the 1948 fit's own error.
+        const double gap = (h2 - std::atof(on.c_str())) - rot::term(rot::rotor("H2"), 0, 1);
+        check(std::fabs(gap) <= 0.00648, "H2: F(1) within 0.00648 cm^-1 of Hoelsch et al. 2019's para-ortho difference (" + f(gap) + ")");
     }
     const double kJ = 1000 / (6.02214076e23 * kH * kC * 100);
     check(rel(morse::kKJmolToCm, kJ, 1e-15) && std::fabs(kJ - 83.5935) < 1e-4, "1 kJ/mol = " + f(kJ) + " cm^-1");
@@ -762,7 +797,7 @@ static void testOrthoPara() {
     std::istringstream in(readFile("molecules/rotation/wsb1948_table12.txt"));
     std::string ex = readFile("molecules/rotation/wsb1948.extract.txt");
     ex.erase(std::remove(ex.begin(), ex.end(), ' '), ex.end());
-    double c[10] = {0}, k1 = 0;
+    double c[10] = {0}, k1 = 0, c2w = 0;
     std::vector<std::pair<double, double>> rows;
     std::string line;
     while (std::getline(in, line)) {
@@ -771,19 +806,27 @@ static void testOrthoPara() {
         std::string a; ls >> a;
         if (a == "eq218") { for (double& x : c) ls >> x; continue; }
         if (a == "k1") { ls >> k1; check(ex.find("0.0114perhour") != std::string::npos, "k1 0.0114 per hour is in the extract"); continue; }
+        if (a == "c2w") { ls >> c2w; check(ex.find("=l.4384em") != std::string::npos, "c2 1.4384 cm deg is in the extract (OCR: l.4384)"); continue; }
         double p = 0; ls >> p; rows.push_back({std::atof(a.c_str()), p});
         std::string pv; { std::istringstream l2(line); l2 >> pv >> pv; }
         check(ex.find(pv) != std::string::npos, "Table 12: " + pv + " is in the extract");
     }
-    check(rows.size() == 21 && k1 == 0.0114 && c[0] == 60.8483, "Table 12: 21 rows, eq. 2.18 and k1 read");
+    check(rows.size() == 21 && k1 == 0.0114 && c[0] == 60.8483 && c2w == 1.4384, "Table 12: 21 rows, eq. 2.18, k1 and c2 read");
     const double x = 0.5, Bw = c[0] + c[1] * x + c[2] * x * x + c[3] * x * x * x, Dw = c[4] + c[5] * x + c[6] * x * x, Fw = c[7] + c[8] * x, Hw = c[9];
-    const double c2 = kH * kC * 100 / kK;
+    // 0.106.3 (REPORT, References changed on purpose): the paper's formula with the paper's own c2 = 1.4384 cm K (p. 380), not today's 1.438777: that is how its
+    // Table 12 was made. Until 0.106.2 today's c2 was used here with a 0.001-point allowance; the formula with today's c2 is up to 0.017 points off the table, and
+    // the check passed only because the lab's older levels (H&H) were off the formula the other way. With its own c2 the formula meets the table within 0.00191
+    // points (at 40 K; measured), so the table's allowance is that + 1 % (the repository's guard rule): kTab.
+    const double c2 = c2w, c2now = kH * kC * 100 / kK, kTab = 0.00193;
     const auto FW = [&](int J) { if (J == 0) return 0.0; const double y = double(J) * (J + 1), h = Hw * y * y * y * y; return Bw * y + Dw * y * y + Fw * y * y * y + h + h * h / (Fw * y * y * y - h); };
-    const auto paraW = [&](double T) { double e = 0, o = 0; for (int J = 0; J <= 25; J++) (J % 2 ? o : e) += (J % 2 ? 3 : 1) * (2 * J + 1) * std::exp(-c2 * FW(J) / T); return 100 * e / (e + o); };
+    const auto paraC = [&](double T, double cc) { double e = 0, o = 0; for (int J = 0; J <= 25; J++) (J % 2 ? o : e) += (J % 2 ? 3 : 1) * (2 * J + 1) * std::exp(-cc * FW(J) / T); return 100 * e / (e + o); };
+    const auto paraW = [&](double T) { return paraC(T, c2); };
     const rot::Rotor h2 = rot::rotor("H2");
     double worst = 0, worstT = 0;
     for (const auto& rw : rows) {
-        const double T = rw.first, model = 100 * (1 - oddShare(h2, T)), lim = 0.001 + std::fabs(model - paraW(T));
+        const double T = rw.first, model = 100 * (1 - oddShare(h2, T)), lim = kTab + std::fabs(model - paraW(T));
+        check(std::fabs(paraW(T) - rw.second) <= kTab, "Table 12 at " + f(T) + " K against the paper's own eq. 2.17 and c2: " + f(paraW(T)) + " within " + f(kTab));
+        check(std::fabs(model - paraC(T, c2now)) <= 1e-6, "H2 in balance at " + f(T) + " K: the lab's para share is eq. 2.17's with today's c2 (1e-6 points)");
         check(std::fabs(model - rw.second) <= lim, "H2 in balance at " + f(T) + " K: para " + f(model) + " % against Table 12's " + f(rw.second) + " within " + f(lim));
         if (std::fabs(model - rw.second) > worst) { worst = std::fabs(model - rw.second); worstT = T; }
     }

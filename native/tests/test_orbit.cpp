@@ -22,6 +22,7 @@
 #include "orbit/alphacen.h"
 #include "orbit/pick_list.h"
 #include "orbit/belts.h"
+#include "orbit/camera_motion.h"
 #include "orbit/card_text.h"
 #include "orbit/date_text.h"
 #include "orbit/format.h"
@@ -2091,7 +2092,39 @@ static void testOrbit01062() {
     check(fs.find("if (a <= 0.0 || b <= 0.0 || th >= a + b) return vec3(0.0);") != std::string::npos, "0.106.2 planet shader: sunCoveredLimb returns 0 for a or b = 0, as render/sun_limb.h");
 }
 
+// 0.106.3, WRITTEN BEFORE the code (fails on 0.106.2: momentumCoast and Ring::tau do not exist there).
+// (1) The Orbit Lab's released turn (OrbitView::tick's coasting step, orbit/camera_motion.h momentumCoast) turns by the exact integral of the fading speed:
+//     a flick released at kMomentumMax coasts at most kMomentumMax / kMomentumFade = 2.5 / 7.5 rad at 60 and 255 frames a second (0.106.2: 6 % and 1.5 % more).
+//     Reference: the integral of v0 e^(-k t) from 0 to the stop, v0 / k (1 - e^(-k T)), below v0 / k.
+// (2) Saturn's ring bands take Cassini's mean normal optical depth of each region: the mean of the saved UVIS profile's 10 km bins (data/rings, saturn_profile.inc)
+//     between the fact sheet's edges, to the 3 digits typed (half a unit of the third digit). The B ring and the Cassini Division are above the sheet's ranges.
+static void testOrbit01063() {
+    for (const double fdt : {1.0 / 60, 1.0 / 255}) {
+        double yaw = 0, pitch = 1.0, vy = orbit::kMomentumMax, vp = 0, total = 0, T = 0;
+        int frames = 0;
+        while ((vy != 0 || vp != 0) && frames < 100000) { const double y0 = yaw; orbit::momentumCoast(yaw, pitch, vy, vp, fdt, -1.5, 1.5); total += yaw - y0; T += fdt; frames++; }
+        const double want = orbit::kMomentumMax / orbit::kMomentumFade * (1 - std::exp(-orbit::kMomentumFade * T));
+        std::printf("orbit 0.106.3: a flick at %.0f Hz coasts %.9f rad in %d frames (exact integral %.9f, most %.9f)\n", 1 / fdt, total, frames, want, orbit::kMomentumMax / orbit::kMomentumFade);
+        check(total <= orbit::kMomentumMax / orbit::kMomentumFade && std::fabs(total - want) < 1e-12 && pitch == 1.0,
+              "0.106.3 Orbit Lab: a flick at " + std::to_string(int(std::lround(1 / fdt))) + " Hz coasts the exact integral, at most kMomentumMax / kMomentumFade (" + std::to_string(total) + " rad)");
+    }
+    {   // the pitch is held in its range while coasting
+        double yaw = 0, pitch = 1.4, vy = 0, vp = orbit::kMomentumMax;
+        for (int k = 0; k < 200; k++) orbit::momentumCoast(yaw, pitch, vy, vp, 1.0 / 60, -1.5, 1.5);
+        check(pitch == 1.5 && vp == 0, "0.106.3 Orbit Lab: a coasting tilt stops at the pitch limit and the speed ends");
+    }
+    namespace rg = orbit::rings;
+    const auto meanTau = [&](double a, double b) { double s = 0; int n = 0; for (int i = 0; i < rg::saturnProfileCount(); i++) if (rg::saturnProfileKm(i) >= a && rg::saturnProfileKm(i) < b) { s += rg::saturnProfileTau(i); n++; } return s / std::max(n, 1); };
+    for (const rg::Ring& g : rg::kRings) {
+        const double m = meanTau(g.innerKm, g.outerKm), half = 0.5 * std::pow(10.0, std::floor(std::log10(m)) - 2);
+        std::printf("orbit 0.106.3: %s Cassini mean tau %.5f, the lab's %.4g (fact sheet %.2g-%.2g)\n", g.name, m, g.tau, g.tauLo, g.tauHi);
+        check(std::fabs(g.tau - m) <= half * (1 + 1e-9), std::string("0.106.3 Saturn: the ") + g.name + "'s optical depth is Cassini's mean " + std::to_string(m) + " (3 digits)");
+    }
+    check(rg::kRings[1].tau > rg::kRings[1].tauHi && rg::kRings[2].tau > rg::kRings[2].tauHi, "0.106.3 Saturn: Cassini's B ring and Cassini Division are above the fact sheet's ranges");
+}
+
 int main() {
+    testOrbit01063();
     testOrbit01062();
     testFix01015();
     testPerspective0993();

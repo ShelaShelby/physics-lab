@@ -431,6 +431,11 @@ void skyCompareHook(render::Renderer2D& R) {
         std::vector<float> probe;
         R.skyProbe(L, c.w, c.h, false, &probe);
         long graze = 0, miss = 0, nan = 0;
+        // 0.106.3: every timed first image with a surface hit (not only the grazing ones), 2 pixels or more from its edge: the card's phi and t (uMode 5) against traceClosed's at the hit
+        // (both its radial and its polar part there; the card took the polar part at the plane's crossing until 0.106.2). hits: such pixels, worst: the
+        // largest relative t and absolute phi differences, tOver: those over the moving gas's limits of 0.72.0 (sky_card.h kSkyTLimit, kSkyPhiLimit)
+        long hits = 0, tOver = 0;
+        double worstT = 0, worstPhi = 0;
         for (float v : probe) if (!std::isfinite(v)) nan++;
         const int w = c.w, h = c.h;
         const double lo = L.timeR[0], hi = L.timeR[1], cx = std::round(w / 2.0), cy = h - std::round(h / 2.0);
@@ -448,12 +453,22 @@ void skyCompareHook(render::Renderer2D& R) {
                     const double R = gasTimedRadius(e, ro), rx = 1 / e.u[ro];
                     const float* p2 = &probe[(static_cast<std::size_t>(j) * 4 * w + w + i) * 4];
                     const float* p5 = &probe[(static_cast<std::size_t>(h + j) * 4 * w + 3 * w + i) * 4];
-                    if (!inside(R, c.rIn, c.rOut) || !inside(R, lo, hi) || (rx >= lo && rx <= hi)) continue;
+                    if (!inside(R, c.rIn, c.rOut) || !inside(R, lo, hi)) continue;
                     if (std::lround(p2[0]) != ro || std::fabs(p2[1] / R - 1) > 1e-3) continue;   // (the same image at the same place on the card)
+                    bool inner = i >= 2 && j >= 2 && i + 2 < w && j + 2 < h;   // (2 pixels or more from the image's edge on the card, as the 0.72.0 limits)
+                    for (int dj = -2; inner && dj <= 2; dj++)
+                        for (int di = -2; inner && di <= 2; di++) inner = std::lround(probe[(static_cast<std::size_t>(j + dj) * 4 * w + w + i + di) * 4]) == ro;
+                    if (p5[1] >= 0 && e.timed && inner) {
+                        const double dT = std::fabs(p5[1] / e.t[ro] - 1), dP = std::fabs(std::remainder(p5[0] - e.phi[ro], 2 * kPi));
+                        hits++; worstT = std::max(worstT, dT); worstPhi = std::max(worstPhi, dP);
+                        if (dT > kSkyTLimit || dP > kSkyPhiLimit) tOver++;
+                    }
+                    if (rx >= lo && rx <= hi) continue;
                     graze++;
                     if (!(p5[1] >= 0)) miss++;
                 }
-        std::printf("PLBHSKYGRAZE case=%s a=%g dist=%g graze=%ld miss=%ld nan=%ld px=%zu\n", c.name, c.a, c.r, graze, miss, nan, probe.size() / 4);
+        std::printf("PLBHSKYGRAZE case=%s a=%g dist=%g graze=%ld miss=%ld nan=%ld px=%zu hits=%ld worstt=%.4g worstphi=%.4g tover=%ld\n", c.name, c.a, c.r, graze, miss, nan,
+                    probe.size() / 4, hits, worstT, worstPhi, tOver);
     }
     {   std::vector<float> a, b;
         R.skyProbe(skyProbeLens(skyCheckCase(0)), kSkyCheckW, kSkyCheckH, false, &a);

@@ -33,6 +33,7 @@
 #include "render/vk_draw2d.h"
 #include "render/outline_compute.h"
 #include "render/renderer2d.h"
+#include "render/shaders.h"
 #include "orbit/belt_layer.h"
 #include "orbit/tail_layer.h"
 #include "orbit/solar_data.h"
@@ -973,6 +974,10 @@ static bool want(const char* name) {
 
 // 0.92.0: the porkchop grid on the card (kPorkchopCS) against the processor's double-precision solver (orbit/lambert.h): the same cells, each C3 and v_inf within the bound
 static void gpuPorkchop(render::Renderer2D& R) {
+    // 0.106.3 (fails on 0.106.2): the shader keeps a cell only where its steps met the time of flight to 1e-3 T, as lambert.cpp keeps one only at 1e-10 T.
+    // No cell of the check grids misses it on llvmpipe (REPORT 0.106.3), so the rule itself is checked in the program's text; the grids below check the cells.
+    check("porkchop 0.106.3: the shader rejects a cell whose time of flight is not met (|T(x) - T| <= 1e-3 T)",
+          std::string(render::kPorkchopCS).find("if (!(abs(tofT(lam, x) - T) <= 1.0e-3 * T)) return;") != std::string::npos);
     render::PorkchopCard& C = R.porkchopCard();
     std::string why;
     check("porkchop: the program is made (" + why + ")", C.build(nullptr, why));

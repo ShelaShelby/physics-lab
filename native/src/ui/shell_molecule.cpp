@@ -628,6 +628,8 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
     if (r.D[0] > 0 && mo.id == "HCl")
         about = std::string("Levels from the measured Be, αe, γe, De and D's change with v (Huber & Herzberg 1979, NIST WebBook, footnotes 29 and 30): F = B_v ") + q + "(" + q + "+1) − D_v[" + q + "(" + q + "+1)]², "
                 "B_v and D_v as series in v + ½." + (r.scaled ? " This isotope's constants are all scaled from H³⁵Cl by the Born–Oppenheimer mass rules (none measured here)." : "");
+    else if (r.F[0] != 0) about = std::string("Levels from Woolley, Scott & Brickwedde (1948), eq. 2.17 and 2.18: with y = ") + q + "(" + q + "+1), F = B_v y − D_v y² + F_v y³ + H_v y⁴ "
+                "+ (H_v y⁴)² / (F_v y³ − H_v y⁴), each constant a series in v + ½ fitted to the measured spectra. The paper gives it up to 25,000 cm⁻¹; the levels above are not used.";   // 0.106.3: H2
     else if (r.D[0] > 0) about = std::string("Levels from the measured Be, αe and D (Huber & Herzberg 1979, NIST WebBook): F = B") + q + "(" + q + "+1) − D[" + q + "(" + q + "+1)]².";
     else about = "Levels of a rigid rotor from the measured ground-state B (NIST CCCBDB): no centrifugal term.";
     if (r.gEven != r.gOdd) {

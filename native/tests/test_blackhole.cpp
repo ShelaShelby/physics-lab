@@ -5595,6 +5595,42 @@ static void testBlackHole01062() {
     }
 }
 
+// 0.106.3, WRITTEN BEFORE the code (the shader checks fail on 0.106.2).
+// (1) Case (4)'s time integrals where g0 = 0 (kerr_closed.cpp Radial::timeInts; kKerrSkyTracePart, where g0 rounds to 0 in single precision and a2 / g0 divided
+//     by 0): r = a2 tan(phi) - b1 and dtau = pref dphi / d, d = (cos^2 phi + kc2 sin^2 phi)^(1/2). The closed forms used, I1 = pref a2 kc2^(-1/2)
+//     ln((kc2^(1/2) + d) / cos phi) - b1 pref F and I2 = pref a2^2 (tan phi d - E) / kc2 - 2 b1 pref a2 kc2^(-1/2) ln(...) + b1^2 pref F, against Simpson's rule on
+//     Int r dtau and Int r^2 dtau (independent: the integrands themselves), between phi = -0.4 and 1.2, for kc2 = 1, 0.3 and 0.05. (F, E by the same quadrature.)
+// (2) The moving gas's polar part at a thick disc's surface hit: the shader takes D and Pi(u+) at the hit's own amplitude j pi - phi (2 j D(pi/2) - D(phi)),
+//     as traceClosed (0.106.2: at the plane's crossing j pi). The card against traceClosed: check_blackhole.py sky (PLBHSKYGRAZE hits, tover).
+static void testBlackHole01063() {
+    double worst = 0;
+    for (const double kc2 : {1.0, 0.3, 0.05}) {
+        const double pref = 0.37, a2 = 1.9, b1 = 0.6, p0 = -0.4, p1 = 1.2;
+        const auto dOf = [&](double p) { return std::sqrt(std::cos(p) * std::cos(p) + kc2 * std::sin(p) * std::sin(p)); };
+        const int n = 20000;
+        double q1 = 0, q2 = 0, qF = 0, qE = 0;
+        for (int i = 0; i <= n; i++) {
+            const double p = p0 + (p1 - p0) * i / n, w = (i == 0 || i == n) ? 1 : (i % 2 ? 4 : 2), d = dOf(p), r = a2 * std::tan(p) - b1;
+            q1 += w * pref * r / d; q2 += w * pref * r * r / d; qF += w / d; qE += w * d;
+        }
+        const double hh = (p1 - p0) / n / 3;
+        q1 *= hh; q2 *= hh; qF *= hh; qE *= hh;
+        const auto L = [&](double p) { return std::log((std::sqrt(kc2) + dOf(p)) / std::cos(p)); };
+        const auto T = [&](double p) { return std::tan(p) * dOf(p); };
+        const double pa = pref * a2, rq = std::sqrt(kc2);
+        const double c1 = pa / rq * (L(p1) - L(p0)) - b1 * pref * qF;
+        const double c2 = pa * a2 * (T(p1) - T(p0) - qE) / kc2 - 2 * b1 * pa / rq * (L(p1) - L(p0)) + b1 * b1 * pref * qF;
+        worst = std::max({worst, std::fabs(c1 / q1 - 1), std::fabs(c2 / q2 - 1)});
+    }
+    std::printf("b01063: g0 = 0 time integrals against quadrature, worst relative %.3e\n", worst);
+    check(worst < 1e-9, "0.106.3 case (4), g0 = 0: the closed forms of I1 and I2 equal Simpson's rule on their integrands (kc2 = 1, 0.3, 0.05; 1e-9)");
+    const std::string sky = render::kKerrSkyTracePart;
+    check(sky.find("if (g0 == 0.0) {") != std::string::npos && sky.find("i1 = pa / rq * L - b1 * Fr;") != std::string::npos,
+          "0.106.3 kKerrSkyTracePart: case (4) has the g0 = 0 form of the time integrals (no a2 / g0)");
+    check(sky.find("(2.0 * fj * PiFull - hPi - G0) * gscale") != std::string::npos && sky.find("(2.0 * fj * Dh - hD - D0)") != std::string::npos,
+          "0.106.3 kKerrSkyTracePart: a surface hit's moving gas takes the polar G_phi and G_t at the hit's own amplitude (traceClosed)");
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5616,6 +5652,7 @@ int main() {
         if (!std::strcmp(only, "b0999")) testBlackHole0999();
         if (!std::strcmp(only, "b01061")) testBlackHole01061();
         if (!std::strcmp(only, "b01062")) testBlackHole01062();
+        if (!std::strcmp(only, "b01063")) testBlackHole01063();
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -5698,6 +5735,7 @@ int main() {
     testAsyncKeyed01030();
     testBlackHole01061();
     testBlackHole01062();
+    testBlackHole01063();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

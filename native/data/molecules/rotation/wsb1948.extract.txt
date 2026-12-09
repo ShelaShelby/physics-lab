@@ -4,10 +4,13 @@
 # URL: https://nvlpubs.nist.gov/nistpubs/jres/041/jresv41n5p379_A1b.pdf
 # Date read: 2026-11-28
 # sha256 of the original: 15fdcc33ef6ec547f2c817a7965732a4cfe255ef15c3bded56443dc50e5505f1
-# Place in the original: eq. 2.18 for H2 (p. 383, PDF page 5); Table 12 "Ortho-para composition at equilibrium" (p. 395, PDF page 17; the OCR breaks the columns, the row for 100 K is above its label); the self conversion of liquid H2 (p. 455, PDF page 78)
-# Used by: native/tests/test_rotation.cpp testOrthoPara (each number of wsb1948_table12.txt must be found here, spaces of the OCR removed); code comments: src/molecule/rotation.h
+# Place in the original: c2 (p. 380, PDF page 2); eq. 2.18 for H2 (p. 383, PDF page 5); Table 12 "Ortho-para composition at equilibrium" (p. 395, PDF page 17; the OCR breaks the columns, the row for 100 K is above its label); the self conversion of liquid H2 (p. 455, PDF page 78)
+# Used by: native/tests/test_rotation.cpp testOrthoPara and testConstants (0.106.3: H2's levels) (each number of wsb1948_table12.txt must be found here, spaces of the OCR removed); code comments: src/molecule/rotation.h
 # Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
 # native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin c2, p. 380 (0.106.3: the radiation constant the paper's tables were made with; read on the page image: c2 = hc/k = N0hc/R = 1.4384 cm deg)
+Nj, number of molecules in a given quantum level.        C2 (ra d latlOn constant = JC = ----:zr- = l.4384   em
+#--- end
 #--- begin eq. 2.18, H2
     For H z:
           Gv = 4405.3 (v+;0 - 125.325(v+ %)2 + 1.9473 (v+ 72)3_ 0.11265(1)+ }2)4

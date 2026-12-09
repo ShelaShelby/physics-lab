@@ -1,4 +1,5 @@
 #include "atom_core.h"
+#include "ame.h"
 #include "decay_chain.h"
 #include "outline.h"
 #include "radii.h"
@@ -510,9 +511,12 @@ bool dipoleOK(int a, int b) {
 //  m_p and m_n: the CODATA 2022 masses in atom_core.h. B: the lab's binding table (massBinding), the total nuclear binding energy from the measured ATOMIC masses, in whole keV per nucleon (AME2020: all 3,557
 //  nuclides of the lab's table agree with the AME2020 atomic masses, https://www-nds.iaea.org/amdc/ame2020/mass.mas20.txt, read 2026-10-04: M within 5.4e-7 of AME's in the worst case, 2.6e-7 typically; 1,008 of
 //  them are AME's own extrapolated values, marked # there, which are as sourced as the rest). B comes from atomic masses, so it includes the electrons' binding energies, which are not taken out here:
-//  that and the rounding to 1 keV per nucleon are the 5e-7 (and the Rydberg energy moves by that over M, below 1e-9). A nuclide the table does not hold (the neutron slider reaches 3 beyond the known
+//  that and (until 0.106.2) the rounding to 1 keV per nucleon are the 5e-7 (and the Rydberg energy moves by that over M, below 1e-9). A nuclide the table does not hold (the neutron slider reaches 3 beyond the known
 //  ones) keeps the old form A u - Z m_e, because no mass is known for it: the error of that form is the 1e-3-ish above for light nuclei, 1e-6 or less for the Rydberg energy.
+// 0.106.3: B from the unrounded AME2020 table (ame.h: B/A in keV as mass.mas20.txt prints it, to 3 or 4 decimals), B = (B/A) A. Until 0.106.2 it took kBeaLines
+// (whole keV per nucleon): the deuteron was 0.57 keV (1.1e-3 m_e) heavy, 1112 against AME2020's 1112.2831 keV. kBeaLines stays the fallback for a nuclide ame.h lacks.
 double nuclearMassMe(int Z, int N) {
+    if (const AmeRow* a = ame(Z, N)) return Z * kMpOverMe + N * (kMnU / kMeInU) - a->bindPerA * (Z + N) * 1e3 / kMecEV;   // keV -> eV
     const Binding b = massBinding(Z, N);
     if (!b.real) return (Z + N) * kMeU - Z;
     return Z * kMpOverMe + N * (kMnU / kMeInU) - b.B * 1e6 / kMecEV;       // B in MeV -> eV; m_n in electron masses from the neutron mass in u and the electron mass in u

@@ -1,23 +1,22 @@
-# Report: native 0.106.2
+# Report: native 0.106.3
 
 ## What changed
-- Black Hole edgeon (0.106.1 full-test failure): the camera sat inside the thick slab, and the secant in `rootPiece` (CPU) and `sfPiece` (GPU) extrapolated past the far end. The step is now clamped to the bracket.
-- Black Hole: kKerrSkyTracePart takes Ψ₀ from atanS. The Kerr sub 1 I± average across r = r₋ (q2 = 0) on the CPU and GPU, and a finite r now gives I± (it gave 0). Rayleigh–Jeans scaling above the colour table's top is used on the CPU and at 3 shader sites. hotVsSun = visibleVsSun(f·T)/f⁴. The pole shadow scan uses a golden-section search on the top and bisection on the ends.
-- Collider: a daughter born in the ECAL or HCAL stops there. Undecayed particles say how far they flew and why they stopped.
-- Atom: partDensity uses lq. Dirac labels work for 2j ≥ 10 and l ≥ h. Molecule: DCl turns about its own centre of mass. The single swing uses the shown wavenumber's size.
-- Analysis: modesOf sums each degenerate set's components. The quantumDefects σ uses u_E only, and u_I has its own column. fitCurve and fitLinear refuse a negative σx. A small last step counts as convergence. Trilinear sampling skips NaN corners (CPU Grid::sample and samplePot). Orbit: the sunspot switch is at midnightFrom − 0.25, and the shader's sunCoveredLimb has the a, b ≤ 0 guard.
+- Atom: nuclearMassMe takes the unrounded AME2020 B/A from ame.h. The deuteron is no longer 0.57 keV heavy.
+- Orbit: kPorkchopCS drops a cell whose time of flight misses by more than 1e-3 relative. Converged cells reach 4.7e-4 at most on llvmpipe. Saturn's ring cards give the Cassini UVIS means (PDS COUVIS_8001, Colwell et al. 2010): B 3.27, Cassini Division 0.148. A released turn coasts with momentumCoastSeconds, the exact integral.
+- Molecule: H2 uses Woolley, Scott & Brickwedde 1948 eq. 2.17-2.18 (B, D, F, H, tail). F(1) is 118.480 cm-1 against Hoelsch 2019's 118.487 (was 118.455). The rising-top limit comes from the paper's own G_v.
+- Black Hole: kKerrSkyTracePart has the g0 = 0 form of case (4)'s time integrals (also rewritten in Radial::timeInts). The moving gas's polar G_phi and G_t are taken at the thick-disc surface hit, not at the plane crossing.
 
 ## Tests run
-- New tests in test_blackhole (b01062), test_collider, test_atom01062.inc, test_molecule, test_analysis, test_density, test_orbit. On 0.106.1 with the new tests copied in, all failed: blackhole b01062 6/12 failed (36,646 hits behind the camera), analysis 8, atom 4, collider 3, density 2, orbit 2. molecule did not compile (rot::turned, vib::shownScale). The exception is the orbitAngMom sign pin, which already passed.
-- Now: blackhole 1328 checks/0 failed (full run), analysis 796/0, atom 12527/0, collider 3579/0, molecule 686/0, density 388/0, orbit 3560/0.
-- `check_blackhole.py edgeon` by hand: 33 checks, 0 failed (0.106.1 full run: 2,246 of 1,024,000 pixels differed).
-- `check.sh job`: quick 19/19 passed, ui_smoke 1/1 passed.
+- New tests on 0.106.2 with the new tests copied in: orbit and rotation did not compile (momentumCoast, Ring::tau, Measured::fv0). atom 4 of 12,529 failed (the 2 new checks and the 2 Dirac hybrid checks). blackhole 2 of 1,331 failed (the g0 = 0 form and the polar timing). vk_compare's porkchop source check and check_blackhole sky's moving-gas probe fail on 0.106.2 (45,515 of 51,686 timed pixels over the limits).
+- Now: atom 0 failed, orbit 3568/0, rotation 722/0, blackhole b01063 0 failed (g0 = 0 closed forms against Simpson: 1.5e-14), vk_compare 27/0 with 0 validation errors.
+- check_blackhole.py sky by hand: 28 checks, 0 failed. The probe has 1 pixel over in 49,164 (a fold of the surface root), within the 1-in-10000 rule of the other moving-gas check.
+- check_sources.py: ok. check.sh job: quick 19/19 passed, ui_smoke 1/1 passed.
 
 ## Not done
-- Item 8 (orbitAngMom, a < 0): this is not a bug. The signed-a Page–Thorne convention gives L > 0 for gas moving in +φ. A test now pins L = u_φ.
-- Saturn profile: needs a μ0-dependent table remade for each Sun height. This is an architectural change. The size of the error is measured in saturn_profile.h and listed in ROADMAP.
-- hfs l > 0 keeps the documented formula (no a_e, no Dirac p/d factors). It is now tested against that formula and listed in ROADMAP. Only 1s is shown.
-- Hardware: pc_tests.ps1 on the owner's PC is needed for the shader changes (sfPiece, RJ, samplePot).
+- No GPU view reaches a g0 = 0 ray or an unconverged porkchop cell (none in 10 grids on llvmpipe). Those two fixes are tested by CPU quadrature and by source checks.
+- Hardware: pc_tests.ps1 on the owner's PC is needed for the shader changes (kPorkchopCS, kKerrSkyTracePart).
 
 ## References changed on purpose
-- test_analysis 0.101.3 "modes": the calculated IR of a degenerate set is now the sum of its components, not degeneracy × the first one. A band's intensity is the sum over its states.
+- test_atom nuclearMassNew: the reference now uses the unrounded ame() row. The old rounded one made 2 Dirac hybrid checks fail at 1.2e-11.
+- test_rotation: risingTop(H2) is 23, not 25 (Woolley's G_v and his validity limit of 25,000 cm-1). H2 left the Huber & Herzberg constants loop.
+- test_rotation testOrthoPara: Table 12 is checked against its own c2 = 1.4384 cm K (p. 380). The lab uses today's c2. The limit 0.00193 is the measured 0.00191 plus 1 %.
