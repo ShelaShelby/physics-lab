@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "collider/discovery.h"
@@ -87,6 +88,24 @@ void peakPair(collider::ScanWindow w, collider::Process pr, double& born, double
     born = b; isr = i;
 }
 
+// 0.107.1: the bound on the left-out resonance-background interference at the J/psi and Upsilon(1S) peaks, mu+ mu- (the lab's own cross sections,
+// ee_sim.h interferenceBound), as a share of the resonance's own peak
+std::string interferenceNote() {
+    static std::string note;
+    if (note.empty()) {
+        std::string out;
+        for (const auto& [res, ch, name] : {std::tuple<int, collider::Channel, const char*>{collider::kJpsi, collider::Channel::JpsiMuMu, "J/ψ"},
+                                            std::tuple<int, collider::Channel, const char*>{collider::kUpsilon, collider::Channel::UpsMuMu, "Υ(1S)"}}) {
+            const double M = collider::mass(res), r = collider::sigma(ch, M);
+            if (!(r > 0)) continue;
+            if (!out.empty()) out += ", ";
+            out += "at the " + std::string(name) + " peak (μ⁺μ⁻) " + fmtNum(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) + " % of the peak";
+        }
+        note = out;
+    }
+    return note;
+}
+
 void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel, const std::string& yLabel,
                  double xMin, double xMax, double yMin, double yMax, ImVec2& in0, ImVec2& in1) {
     // 0.106.1: the y-axis label sits in its own row above the top tick label (it overlapped it with padT = 10).
@@ -107,12 +126,13 @@ void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel
         const float tw = width(Type::Caption, false, yl);
         text(dl, Type::Caption, false, ImVec2(in0.x - tw - 6.0f, y - lineH(Type::Caption) * 0.5f), txtC, yl);
     }
+    // 0.107.1: as many decimals as the step needs (the J/psi window is 0.74 MeV wide: 4 significant figures printed "3.097" five times)
+    const std::vector<std::string> xTicks = collider::axisTickLabels(xMin, xMax, 4);
     for (int i = 0; i <= 4; i++) {
         const float f = static_cast<float>(i) / 4.0f;
         const float x = in0.x + f * (in1.x - in0.x);
         dl->AddLine(ImVec2(x, in0.y), ImVec2(x, in1.y), gridC, 1.0f);
-        const double xv = xMin + (xMax - xMin) * static_cast<double>(f);
-        const std::string xl = fmtNum(xv, 4);
+        const std::string& xl = xTicks[static_cast<std::size_t>(i)];
         const float tw = width(Type::Caption, false, xl);
         text(dl, Type::Caption, false, ImVec2(std::clamp(x - tw * 0.5f, p0.x + 2.0f, p1.x - tw - 2.0f), in1.y + 3.0f), txtC, xl);
     }
@@ -352,7 +372,7 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                     if (s.points[i].counts > s.points[peakI].counts) peakI = i;
                 pStat(p, "Events collected", std::to_string(s.totalCounts) + " across " + std::to_string(s.points.size()) + " energies");
                 pStat(p, "Peak energy", fmtNum(s.points[peakI].sqrtS, 5) + " GeV (" + std::to_string(s.points[peakI].counts) + " events)");
-                pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + fmtNum(s.pdgWidth, 4) + " GeV");
+                pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + collider::energyText(s.pdgWidth));   // 0.107.1: keV or MeV for the narrow ones
                 double born = 0, isr = 0;
                 peakPair(s.in.window, s.in.process, born, isr);
                 if (s.in.isr && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" + fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)");
@@ -368,7 +388,10 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
         pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths. Without ISR the peaks are symmetric Breit-Wigner curves.");
         pCaption(p, "ISR (energy scans): the leading-log radiator to first order (Kuraev and Fadin 1985, as written by Benayoun et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). "
                     "No second-order terms, no pair emission, no vacuum polarisation and no beam-energy spread. The histogram's events are made without ISR.");
-        pCaption(p, "Measured resolution uses a simple parametric Gaussian smearing model (σ(p)/p = √((0.0005 pT)² + 0.015²), σ(E)/E = √(0.05²/E + 0.01²)), not a Geant4 detector simulation.");
+        pCaption(p, "φ(1020), J/ψ and Υ(1S) are added to the γ/Z background without their interference with it. Whatever its phase, that left-out term is at most 2√(σ_background σ_resonance): " + interferenceNote() + ".");
+        pCaption(p, "Natural mix: only the lab's own processes, in proportion to their cross sections. Quark jets, hadrons other than φ → kaons, and Bhabha scattering (e⁺e⁻ → e⁺e⁻) are not made, so away from a resonance γγ takes a large share. τ decays are unpolarised and τ⁺ and τ⁻ decay independently (no spin correlations).");
+        pCaption(p, "Measured resolution is an illustrative model with the lab's own numbers, not measured data and not a Geant4 detector simulation: σ(p)/p = √((0.0005 pT)² + 0.015²), σ(E)/E = √(0.05²/E + 0.01²) (pT and E in GeV). "
+                    "Real detectors differ: PDG 2025 Review 35 lists each experiment's own resolution.");
 
         endPanel(p);
     }

@@ -8,9 +8,13 @@
 //   - Measured-resolution mode applies a simple parametric Gaussian smearing model (not a Geant4 simulation):
 //       charged tracks:  sigma(p)/p = sqrt((trackA * p_T)^2 + trackB^2)
 //       calorimeters:    sigma(E)/E = sqrt(calStoch^2 / E + calConst^2)
+//     0.107.1: the four numbers are the lab's illustrative choice, not measured data. PDG 2025 Review 35 (saved: data/collider/pdg2025/
+//     rpp2025-rev-particle-detectors-accel.txt.gz) gives no single typical pair: its Table 35.13 lists each experiment's own calorimeter resolution,
+//     and a tracker's momentum resolution depends on its layout (Sec. 35.12). So no value here is cited as measured.
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <functional>
@@ -27,7 +31,7 @@ enum class DiscoveryMode { Histogram, EnergyScan };
 const char* scanWindowName(ScanWindow w);        // "φ(1020)", "J/ψ", "Υ(1S)", "Z⁰"
 const char* resolutionName(Resolution r);        // "Ideal detector", "Measured resolution"
 
-// Parametric Gaussian detector resolution (simple model, documented in Discovery panel)
+// Parametric Gaussian detector resolution: an illustrative model, the lab's own choice of numbers (not measured; said in Discovery Mode and the guide)
 struct ResolutionParams {
     double trackA = 0.0005;                      // GeV^-1: magnetic curvature term
     double trackB = 0.015;                       // 1.5 % multiple-scattering floor
@@ -94,7 +98,14 @@ void windowRange(ScanWindow w, int& pdgId, double& M, double& G, double& eMin, d
 // Total cross section in nb for the chosen process at sqrt(s) (GeV).
 double sigmaProcessNb(Process p, double sqrtS);
 // Default invariant-mass histogram range (GeV/c^2) for a process and collision energy.
+// 0 to 1.15 sqrt(s) where decays spread the pair mass down to 0: tau pairs, phi -> kaons, and the natural mix above the tau threshold or at the
+// phi(1020) (sqrt(s) up to the top of its scan window, M + 4 Gamma). Otherwise 0.85 to 1.15 sqrt(s).
 void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax);
+
+// 0.107.1: text for the Discovery panel (here so the tests can check it)
+std::string energyText(double gev);                       // 4 significant figures in GeV, MeV or keV: "92.6 keV"
+// n + 1 equally spaced tick labels from lo to hi, fixed-point with the fewest decimals that keep each label within 1/20 of a step of its value
+std::vector<std::string> axisTickLabels(double lo, double hi, int n);
 
 // ---- 0.106.0: initial-state radiation (ISR) ----
 // sigma(s) = integral_0^xMax W(s, x) sigma_0(s (1 - x)) dx (PDG 2025 Review 55, Eq. (55.1); Benayoun et al., Mod. Phys. Lett. A 14, 2605 (1999),

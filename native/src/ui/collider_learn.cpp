@@ -24,6 +24,11 @@ std::string muted(const std::string& s) { return "<p class=\"lrnP lrnMuted\">" +
 std::string num(double v, int digits) { return fmt::precision(v, digits); }
 std::string m(double metres) { return num(metres, 3) + " m"; }
 std::string mrad(double rad) { return num(rad * 1e3, 3) + " mrad"; }
+// 0.107.1: the bound on the left-out interference at a resonance's peak, in % of the resonance (ee_sim.h interferenceBound)
+std::string interf(int res, collider::Channel ch) {
+    const double M = collider::mass(res), r = collider::sigma(ch, M);
+    return r > 0 ? num(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) : std::string("?");
+}
 
 std::vector<CoLearnSection> build() {
     using namespace collider;
@@ -32,9 +37,12 @@ std::vector<CoLearnSection> build() {
         p("One collision of an electron and a positron, worked out by the laws of particle physics at lowest order, inside a model detector drawn to scale. "
           "The two beams meet head on in the middle, so their whole energy (√s, set in Controls › Beams) is free to turn into new particles. Each line is one "
           "particle leaving the collision point; the bars are energy it left in a calorimeter.") +
-        p("Every number the lab uses is measured: the masses, lifetimes and decay fractions of PDG 2025 (the Particle Data Group's Review of Particle Physics), "
-          "and the constants of CODATA 2022. Click a line to read its particle's numbers on the card.")});
-    v.push_back({"layers", "🧅 How the detector's layers tell particles apart",
+        p("The physics numbers are measured: the particles' masses, widths, mean lives and decay fractions from PDG 2025 (the Particle Data Group's Review of "
+          "Particle Physics), the radiators' refractive indices from its detector review, and the constants α (CODATA 2022), G_F and sin²θ_eff (PDG 2025). "
+          "The rest are the lab's own model choices: the sizes of the detector's layers, the γγ angle cut (|cos θ| < " + num(kGammaCosMax, 2) + "), the ISR cut-off "
+          "(the photon takes at most " + num(100 * kIsrXMax, 2) + " % of one beam's energy) and the numbers of Discovery Mode's Measured resolution. "
+          "Click a line to read its particle's numbers on the card.")});
+    v.push_back({"layers", "◎ How the detector's layers tell particles apart",
         p("A real detector is built like an onion, and each kind of particle stops in its own layer. The lab's layers are cylinders round the beam:") +
         p("<b>Tracker</b> (silicon, out to " + m(kTracker.r) + "): charged particles leave a dotted trail of hits, so their paths are seen. Neutral particles leave nothing here.") +
         p("<b>Electromagnetic calorimeter</b> (from " + m(kEcalIn.r) + "): electrons, positrons and photons stop here and give up all their energy. "
@@ -47,7 +55,7 @@ std::vector<CoLearnSection> build() {
           "carried off by neutrinos. Turn on Invisible neutrino paths to see where they went (a teaching aid: no detector can see them).")});
     const double mu = mass(kMuon);
     const double pt = 1.0, B = 2.0;
-    v.push_back({"curve", "🧲 Why the tracks curve",
+    v.push_back({"curve", "↻ Why the tracks curve",
         p("The detector sits in a magnetic field along the beam (Controls › Magnetic field). A moving charge in a magnetic field is pushed sideways, so its "
           "path bends into a circle seen along the beam (a helix in 3D). The radius is R = pT / (0.2998 |q| B): R in metres, pT (the momentum across the beam) "
           "in GeV/c, B in tesla. A particle with pT = " + num(pt, 2) + " GeV/c in " + num(B, 2) + " T circles with R = " + m(helixRadius(pt, 1, B)) + ".") +
@@ -77,7 +85,7 @@ std::vector<CoLearnSection> build() {
           "bar √N. <b>Invariant-mass histogram</b> does the opposite: it keeps √s fixed and works out the mass of the two most energetic particles seen in "
           "each event, so the decay products of a particle pile up at its mass.") +
         p("<b>Why real detectors broaden narrow peaks.</b> No detector measures energy perfectly. Measured resolution smears every particle's momentum or "
-          "energy by a few per cent, so a peak narrower than the detector's resolution (the J/ψ is " + num(find(kJpsi)->width * 1e6, 3) + " keV wide) comes out "
+          "energy by a few per cent (an illustrative model: the numbers are the lab's choice, not a real detector's), so a peak narrower than the detector's resolution (the J/ψ is " + num(find(kJpsi)->width * 1e6, 3) + " keV wide) comes out "
           "as wide as the resolution, never as narrow as nature made it.") +
         p("<b>The radiative tail (initial-state radiation, ISR).</b> Before they collide, the electron or positron may shine off a photon, so they meet with "
           "less energy than the beams have. Above the mass, they can fall back onto the peak (\"radiative return\"), which gives the curve a tail on the "
@@ -91,7 +99,7 @@ std::vector<CoLearnSection> build() {
         cher = p("<b>An example</b> in " + std::string(rads.front().name) + " (n = " + num(n, 5) + ") at " + num(pp, 2) + " GeV/c: a pion shines at " + mrad(tPi) +
                  ", a kaon at " + mrad(tK) + ", and a proton (threshold " + num(cherenkovThreshold(mass(kProton), n), 3) + " GeV/c) not at all.");
     }
-    v.push_back({"cherenkov", "💍 Cherenkov rings: telling particles of the same momentum apart",
+    v.push_back({"cherenkov", "💍 Cherenkov rings: telling particles apart",
         p("Two particles with the same charge and momentum curve exactly the same way in the field, so the tracker cannot tell a pion from a kaon. Their "
           "speeds differ, though: the heavier one is slower. In a clear material light travels slower than c (c/n, n the refractive index), and a charged "
           "particle faster than that emits <b>Cherenkov light</b>, a cone at the angle cos θ = 1/(nβ) (PDG 2025, Review 34). A ring-imaging Cherenkov "
@@ -101,11 +109,16 @@ std::vector<CoLearnSection> build() {
           "radiator can be changed (gas, liquid or fused silica, with the refractive indices given in PDG 2025, Review 35).") + cher});
     v.push_back({"limits", "⚠️ What this model leaves out",
         p("<b>Lowest order.</b> No radiation from the final particles, no running of the coupling α, no Bhabha scattering, W pairs, Higgs bosons, quark jets or hadronisation. "
-          "Resonances have a fixed width.") +
+          "Resonances have a fixed width, so far from a peak (more than " + num(100 * kFarOffPeak, 2) + " % of the mass away) their cross section is not listed.") +
+        p("<b>No resonance-background interference.</b> φ(1020), J/ψ and Υ(1S) are added to the γ/Z background as separate rates. In nature the two amplitudes "
+          "add first, which tilts the line shape near the peak. Whatever the phase, the left-out term is at most 2√(σ_background σ_resonance): at the J/ψ "
+          "peak in μ⁺μ⁻ that is " + interf(kJpsi, Channel::JpsiMuMu) + " % of the resonance, at the Υ(1S) peak " + interf(kUpsilon, Channel::UpsMuMu) + " %.") +
+        p("<b>Natural mix</b> means the lab's own processes only, in proportion to their cross sections. Without quark jets and Bhabha scattering, γγ takes a "
+          "large share away from a resonance. <b>τ pairs</b> decay unpolarised, and the τ⁺ and τ⁻ independently: no spin correlations.") +
         p("<b>ISR</b> (energy scans only, when switched on): the leading-logarithm radiator to first order (Kuraev and Fadin 1985, as written by Benayoun "
           "et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). No second-order terms, no radiated electron pairs, no beam-energy spread.") +
         p("<b>An ideal detector.</b> No energy loss, scattering or showers, a uniform field, every calorimeter stopping its particles at its inner surface. "
-          "Measured resolution in Discovery Mode is a simple Gaussian smearing model, not a full detector simulation.") +
+          "Measured resolution in Discovery Mode is a Gaussian smearing model with illustrative numbers chosen by the lab, not measured data and not a full detector simulation.") +
         p("<b>Ideal Cherenkov rings.</b> One fixed refractive index per radiator (real ones change with the light's colour), a perfectly thin ring (no "
           "scattering of the particle, no counting of single photons), the particle's ring drawn at its exact angle.") +
         muted("The sources are listed with their addresses in About › Where the facts come from.")});

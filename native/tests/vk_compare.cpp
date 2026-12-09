@@ -1173,6 +1173,10 @@ static void gpuCollider(render::Renderer2D& R) {
         check(std::string("collider ") + bc.what + ": the GPU's mean pair mass = the CPU's within 5 standard errors", std::fabs(g.meanMass - mean) <= 5 * seMean);
         check(std::string("collider ") + bc.what + ": the GPU's std = the CPU's within 5 standard errors", std::fabs(g.stdMass - sd) <= 5 * seSd);
         check(std::string("collider ") + bc.what + ": the two histograms agree (chi^2 " + std::to_string(chi2) + " for " + std::to_string(dof) + " dof)", dof > 0 && chi2 <= dof + 5 * std::sqrt(2.0 * dof));
+        // 0.107.1, WRITTEN BEFORE the code (fails on 0.107.0, where 98 % of the phi -> kaons events fell below 0.85 sqrt(s) and the test had 1 dof):
+        // the kaons' decay spectrum lies inside the histogram, so the chi^2 compares at least 10 bins.
+        if (bc.pr == collider::Process::PhiKaons)
+            check(std::string("collider ") + bc.what + ": the chi^2 has at least 10 dof (" + std::to_string(dof) + ")", dof >= 10);
     }
     // 5. 0.106.1, WRITTEN BEFORE the code: the polar angle of mu+ mu- and tau+ tau- from dsigma/dcos (ee_sim.cpp bornMassive: the photon and the Z with the
     //    forward-backward asymmetry, and the threshold term (1 - beta^2) sin^2 theta). The card's angle (job mode 2: cos theta of the first fermion per event)

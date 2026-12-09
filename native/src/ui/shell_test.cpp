@@ -274,7 +274,7 @@ void runScript(AppState& app, int frame, SDL_Window* window) {
             std::printf("PLSCROLL %d %.1f %.1f |%s\n", frame, y, mx, readingAnchorsNow().c_str());
         } else if (verb == "astate") {
             std::printf("PLASTATE %s\n", atomSettingsLine(app).c_str());
-            { const atom::MarksDrawn& d = atom::marksDrawn(); std::printf("PLATOMBOX info=%g,%g,%g,%g ring=%g,%g,%g,%g centre=%g,%g label=%g,%g,%g,%g infopx=%g free=%g,%g scale=%g,%g,%g,%g\n", d.info[0], d.info[1], d.info[2], d.info[3], d.ring[0], d.ring[1], d.ring[2], d.ring[3], d.centre[0], d.centre[1], d.label[0], d.label[1], d.label[2], d.label[3], d.infoPx, app.atom.freeX, app.atom.freeW, d.scale[0], d.scale[1], d.scale[2], d.scale[3]);
+            { const atom::MarksDrawn& d = atom::marksDrawn(); std::printf("PLATOMBOX info=%g,%g,%g,%g ring=%g,%g,%g,%g centre=%g,%g label=%g,%g,%g,%g infopx=%g free=%g,%g scale=%g,%g,%g,%g decaylog=%g,%g,%g,%g\n", d.info[0], d.info[1], d.info[2], d.info[3], d.ring[0], d.ring[1], d.ring[2], d.ring[3], d.centre[0], d.centre[1], d.label[0], d.label[1], d.label[2], d.label[3], d.infoPx, app.atom.freeX, app.atom.freeW, d.scale[0], d.scale[1], d.scale[2], d.scale[3], d.decayLog[0], d.decayLog[1], d.decayLog[2], d.decayLog[3]);
               std::printf("PLATOMNUC x=%g y=%g r=%g foldable=%d folded=%d open=%d\n", d.nucleus[0], d.nucleus[1], d.nucleus[2], d.infoFoldable ? 1 : 0, d.infoFolded, app.atom.infoOpen ? 1 : 0); }   // (0.20: the nucleus and the folded info text)   // (stage 5g: where the picture put its info text and phase ring, in points)
         } else if (verb == "state") {
             std::printf("PLSTATE %s\n", (app.lab == 1 ? atomStateLine(app) : orbitStateLine(app)).c_str());

@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.107.1", "Collider Lab: honest limits, a full kaon histogram, readable narrow scans",
+     "Collider Lab: the φ → kaons histogram now runs from 0, so the kaons' decay products are counted (before, almost all fell below the plot). "
+     "The energy scans of the J/ψ and Υ(1S) show different numbers on each tick of the energy axis, and narrow widths read in keV or MeV. "
+     "The limits now say that φ, J/ψ and Υ(1S) are added to the background without their interference (with the most it could be), that the natural mix "
+     "holds only the lab's own processes, that τ decays are unpolarised, and that Measured resolution uses illustrative numbers, not a real detector's. "
+     "The guide says which numbers are measured and which are the lab's choices. Resonances far from their peak are no longer listed under Cross sections here. "
+     "The Did you know line hides while a guide is open, the Atom Lab's decay lines keep off the nucleus's name, the Orbit Lab's distance-ring labels "
+     "keep off planet names, and True sunlight says \"about the same sunlight\" instead of \"1.0 times more\"."},
     {"0.107.0", "The calculator's answer at the top",
      "The calculator's answer is now at the top, in a box that keeps its size while you type, so the keys never move. Under it, a row of buttons "
      "shows the same answer in other units (an energy also in cm-1, THz, K and nm); a tap puts \"to\" and that unit in the line, in place of any "

@@ -1251,7 +1251,11 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     // ---- the fact line (Settings → Facts) ----
     double bottomLeftTop = fr.toolbar.y;                  // (stage 5d) the top of what the new UI puts at the picture's bottom left: the toolbar row and the fact line
     Rect factR{0, 0, 0, 0};                                // 0.22 stage 6: the fact line's place, for the Orbit picture's labels
-    if (!pane && app.prefs.facts == "on" && !app.journey.active && S.ui.open != PanelId::Facts) {   // (stage 5d: the Atom Lab too; its scale bar and decay lines now sit above the toolbar row and this line)
+    // 0.107.1: also left out while this lab's guide window is open (main.cpp draws it after the shell, so it half covered the line)
+    const bool guideOpen = app.lab == 1 ? app.atomLearn > 0 : app.lab == molecule::kLabIndex ? app.molLearn > 0
+                         : app.lab == blackhole::kLabIndex ? app.bhLearn > 0 : app.lab == collider::kLabIndex ? app.coLearn > 0 : app.learn > 0;
+    auditNote(std::string("guideopen ") + (guideOpen ? "1" : "0"));
+    if (!pane && !guideOpen && app.prefs.facts == "on" && !app.journey.active && S.ui.open != PanelId::Facts) {   // (stage 5d: the Atom Lab too; its scale bar and decay lines now sit above the toolbar row and this line)
         const Rect fl = factLine(app, fr, m, occ, dpi, dt);
         if (fl.w > 0) { factR = fl; occ.push_back(fl); auditRect("factline", static_cast<float>(fl.x), static_cast<float>(fl.y), static_cast<float>(fl.w), static_cast<float>(fl.h)); bottomLeftTop = std::min(bottomLeftTop, fl.y); }
     }

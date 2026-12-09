@@ -783,6 +783,62 @@ static void testDaughterOutsideEcal0106() {
     }
 }
 
+// 0.107.1, WRITTEN BEFORE the code (fails on 0.107.0; second PhD audit):
+//  1. phi -> kaons: the default histogram runs from 0 to 1.15 sqrt(s) (as tau pairs), so the kaons' decay products are counted. 0.107.0 started at
+//     0.85 sqrt(s) and about 98 % of the events fell below it. Also the natural mix at the phi(1020), where the kaon channels dominate.
+//  2. The energy scan's axis: the tick labels of the J/psi and Upsilon(1S) windows (M +- 4 Gamma, Gamma below 0.1 MeV) are all different, and each is
+//     within a tenth of a tick step of its true value. 0.107.0 printed 4 significant figures: "3.097" five times.
+//  3. Narrow widths in keV or MeV: the J/psi's Gamma = 9.26e-5 GeV (PDG 2025 mc.443) is "92.6 keV"; the phi's 4.249e-3 GeV (mc.333) is "4.249 MeV".
+//  4. A resonance's channel far from its peak (more than kFarOffPeak of its mass) is marked: there the fixed-width Breit-Wigner tail is not physics.
+static void testAudit01071() {
+    using namespace collider;
+    const double Mphi = mass(kPhi);
+    double lo = -1, hi = -1;
+    defaultMassRange(Process::PhiKaons, Mphi, lo, hi);
+    check(lo == 0.0 && rel(hi, 1.15 * Mphi, 1e-12), "0.107.1 phi -> kaons: the default mass range is 0 to 1.15 sqrt(s) (" + f(lo) + " to " + f(hi) + ")");
+    defaultMassRange(Process::Natural, Mphi, lo, hi);
+    check(lo == 0.0, "0.107.1 natural mix at the phi(1020): the default mass range starts at 0 (" + f(lo) + ")");
+    defaultMassRange(Process::MuMu, Mphi, lo, hi);
+    check(rel(lo, 0.85 * Mphi, 1e-12), "0.107.1 mu pairs keep 0.85 to 1.15 sqrt(s)");
+    BurstInput in;
+    in.process = Process::PhiKaons;
+    in.sqrtS = Mphi;
+    in.count = 4000;
+    in.nBins = 61;
+    in.seed = 4040;
+    const BurstResult b = runBurstCpu(in);
+    int filled = 0;
+    for (std::uint32_t c : b.bins) if (c) filled++;
+    const double outside = b.total ? double(b.underflow + b.overflow) / double(b.total) : 1.0;
+    check(b.total == 4000u && outside < 0.01 && filled >= 10, "0.107.1 phi -> kaons burst: " + f(100 * outside) + " % outside the histogram (under 1 %), " +
+          std::to_string(filled) + " bins filled (at least 10)");
+
+    for (ScanWindow w : {ScanWindow::Jpsi, ScanWindow::Upsilon, ScanWindow::Phi, ScanWindow::Z}) {
+        int id = 0;
+        double M = 0, G = 0, e0 = 0, e1 = 0;
+        windowRange(w, id, M, G, e0, e1);
+        const std::vector<std::string> t = axisTickLabels(e0, e1, 4);
+        bool distinct = t.size() == 5, close = t.size() == 5;
+        std::string all;
+        for (std::size_t i = 0; i < t.size(); i++) {
+            all += t[i] + " ";
+            for (std::size_t j = 0; j < i; j++) if (t[i] == t[j]) distinct = false;
+            const double want = e0 + (e1 - e0) * double(i) / 4.0;
+            if (!(std::fabs(std::atof(t[i].c_str()) - want) <= 0.1 * (e1 - e0) / 4.0)) close = false;
+        }
+        check(distinct && close, std::string("0.107.1 energy scan ticks of ") + scanWindowName(w) + ": all different and within a tenth of a step (" + all + ")");
+    }
+    check(energyText(find(kJpsi)->width) == "92.6 keV", "0.107.1 the J/psi width reads 92.6 keV (" + energyText(find(kJpsi)->width) + ")");
+    check(energyText(find(kPhi)->width) == "4.249 MeV", "0.107.1 the phi width reads 4.249 MeV (" + energyText(find(kPhi)->width) + ")");
+    check(energyText(91.1880) == "91.19 GeV", "0.107.1 91.188 GeV reads 91.19 GeV (" + energyText(91.1880) + ")");
+
+    check(farOffPeak(Channel::JpsiMuMu, mass(kZ)) && farOffPeak(Channel::UpsEE, 3.0969) && farOffPeak(Channel::PhiKK, 3.0969),
+          "0.107.1 resonance channels several GeV from their peak are marked far off peak");
+    check(!farOffPeak(Channel::JpsiMuMu, mass(kJpsi)) && !farOffPeak(Channel::UpsTauTau, mass(kUpsilon) + 0.5) && !farOffPeak(Channel::PhiKK, Mphi + 0.05) &&
+          !farOffPeak(Channel::MuMu, 3.0) && !farOffPeak(Channel::GammaGamma, 200.0),
+          "0.107.1 on or near a peak, and every continuum channel, are not marked");
+}
+
 int main() {
     testQuotes();
     testCodata();
@@ -800,6 +856,7 @@ int main() {
     testIsr();
     testStopGeometry();
     testDaughterOutsideEcal0106();
+    testAudit01071();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

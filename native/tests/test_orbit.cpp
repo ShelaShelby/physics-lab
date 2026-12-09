@@ -2123,6 +2123,21 @@ static void testOrbit01063() {
     check(rg::kRings[1].tau > rg::kRings[1].tauHi && rg::kRings[2].tau > rg::kRings[2].tauHi, "0.106.3 Saturn: Cassini's B ring and Cassini Division are above the fact sheet's ranges");
 }
 
+// 0.107.1, WRITTEN BEFORE the code (fails on 0.107.0): True sunlight's readout for a ratio that rounds to 1.0. 0.107.0 wrote "gets 1.0 times more sunlight".
+// The ratio is the inverse-square law s(d) = (1 au / d)^2: a body at d = 1 / sqrt(r) au gets r times the light at 1 au.
+static void testSunlightWording01071() {
+    using orbit::exposureReadout;
+    for (double r : {0.99, 1.01, 0.96, 1.04}) {
+        const std::string t = exposureReadout("Earth", 1.0, "Body", 1.0 / std::sqrt(r));
+        check(t.find("1.0 times") == std::string::npos && t.find("gets about the same sunlight.") != std::string::npos,
+              "true light: a sunlight ratio of " + std::to_string(r) + " reads \"about the same\" (" + t + ")");
+    }
+    const std::string more = exposureReadout("Earth", 1.0, "Body", 1.0 / std::sqrt(1.06));
+    check(more.find("gets 1.1 times more sunlight.") != std::string::npos, "true light: a ratio of 1.06 still reads 1.1 times more (" + more + ")");
+    const std::string less = exposureReadout("Earth", 1.0, "Body", std::sqrt(2.0));
+    check(less.find("gets 2.0 times less sunlight.") != std::string::npos, "true light: half the light reads 2.0 times less (" + less + ")");
+}
+
 int main() {
     testOrbit01063();
     testOrbit01062();
@@ -2743,6 +2758,7 @@ int main() {
         }
     }
 
+    testSunlightWording01071();
     std::printf("%d checks, %d failed.\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

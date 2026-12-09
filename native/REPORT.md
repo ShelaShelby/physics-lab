@@ -1,22 +1,23 @@
-# Report: native 0.107.0
+# Report: native 0.107.1
 
 ## What changed
-- Calculator (ui/calc_panel.cpp): the answer is at the top, in a box of fixed height. The height is the taller of a 4x4 grid (kron(sigmax, sigmaz) at the grid's digits for the width) and 3 lines of error text. It is 146 px at 1280 x 800. The keys do not move between a number, a 4x4 matrix and an error.
-- Feasibility: at 880 x 560 the panel is about 360 px tall, so no box leaves the keypad on screen. 0.106.3 also cut the last key row there. The box then takes its least height (102 px, the 3 error lines). A matrix scrolls inside it and the panel scrolls to the keys.
-- Unit chips: calc::conversionChips (app/calc.cpp) offers up to 4 units: the "also" units and, for an energy, cm^-1, THz, K and nm. Each value is calc::evaluate of "<line> to <unit>", with the "also" range rule (0.01 to 10^6). calc::lineInUnit finds the old "to" with the tokenizer's TT::To and replaces it.
-- The notes stay under the chips. Show working (open at first) has Read as, the constants with sources, "also", ans and the variables. Examples, Formulas, History, Constants and units, How to write things are folded rows. Keep is the primary button.
-- After Enter or Keep the line stays, all selected (a new box id and an input callback). Typing or a key replaces it. A key or chip tap puts the cursor at the end with nothing selected.
+- Collider, phi -> kaons: discovery.cpp defaultMassRange runs from 0 to 1.15 sqrt(s) for PhiKaons and for the natural mix up to the phi window's top (M + 4 Gamma). 0.107.0 put 98.6 % of the events below 0.85 sqrt(s) (1 bin filled). Now 0 % outside, 38 bins filled.
+- Collider text: axisTickLabels (fewest decimals that keep each tick within 1/20 of a step) and energyText (J/psi Gamma "92.6 keV"). Channels more than 10 % of their resonance's mass off peak (ee_sim.h farOffPeak, the lab's choice) are not listed under Cross sections here.
+- Feasibility M1: the saved Review 51 lines give no phase convention for gamma + V, so option (a). Controls, Discovery Mode and the guide say phi, J/psi and Upsilon(1S) are added incoherently. They give the convention-free bound 2 sqrt(sigma_bg sigma_res) (Cauchy-Schwarz) from the lab's own sigma: 8.2 % of the J/psi peak, 20 % of the Upsilon(1S) peak (mu+ mu-).
+- Feasibility M3: Review 35 (saved copy) has only per-experiment tables (Table 35.13, Sec. 35.12). ResolutionParams stays and is labelled an illustrative model in discovery.h, Discovery Mode and the guide. No new source, so About and SOURCES.md are unchanged.
+- Guide: the "every number is measured" line now separates measured values (PDG 2025, CODATA 2022) from the lab's choices. It also covers the natural mix and unpolarised, independent tau decays. Icons: layers ◎, curve ↻ (both in the font chain). The Cherenkov title is shorter.
+- UI: the fact line hides while the lab's guide is open. Atom decay lines wrap short of the nuclide label, or move above it. Orbit ring labels are drawn after body labels and skip one that touches a placed label. True sunlight says "about the same sunlight" for a ratio that rounds to 1.0.
 
 ## Tests run
-- New checks on 0.106.3: check_5k.py calc failed 6 of 18 (no answer box, no chips, typing 2 after Enter gave "hP c / 500 nm2"). calc_tests did not compile (no conversionChips).
-- Now: calc_logic 1045 checks, 0 failed. The chips match the SI's exact h, c, e, k: 2.4796839687 eV, 28775.54 K, 20000 cm^-1, 599.584916 THz.
-- check_5k.py calc by hand: 22 checks, 0 failed, 31 s.
-- check.sh job: quick 19/19 passed, ui_smoke 1/1 passed.
+- On 0.107.0 (worktree with the new tests): orbit_tests 4 of 3574 failed ("1.0 times less/more"). vk_compare gpuCollider failed "phi -> kaons: at least 10 dof (1)". collider_tests did not compile (no axisTickLabels, energyText, farOffPeak). The old library gave 98.6 % outside.
+- Now: collider_tests 3592 checks, 0 failed. orbit_tests 3574 checks, 0 failed. PL_VK_PART=gpuCollider vk_compare_tests: 77 checks, 0 failed, phi -> kaons chi2 45.8 for 42 dof and 49.7 for 48 dof, 0 validation errors.
+- check.sh job: quick 19/19 passed (font_coverage included), ui_smoke 1/1 passed. check_shell.py collider by hand: 14 checks, 0 failed.
+- By hand, headless 1280 x 800: the Atom Lab fact line is shown with the guide closed and left out with it open ("guideopen 1").
 
 ## Not done
-- No new Hard benchmark scene. The panel is Dear ImGui widgets and adds no GPU drawing.
-- Lines with notes push the keys down by the notes' height, because the notes sit above the line (the agreed order). In ROADMAP as owner decides.
-- Hardware: none needed. The owner can check the look on the PC.
+- The decay-log placement could not be reproduced headless. No decay fired for Be-8 or Po-212 in 150 frames. The nuclide label was at (242, 641, 163, 18) points at 1280 x 800 and (42, 396, 163, 18) at 880 x 560. The log block is now logged as PLATOMBOX decaylog=. In ROADMAP.
+- Orbit ring labels against planet labels have no automatic check (the body labels are not logged). No new UI check: the owner's PC can confirm.
+- The Atom guide still uses 🧲 (not in this job's files). Coherent interference and tau spin correlations are in ROADMAP. No new GPU drawing, so no new benchmark scene.
 
 ## References changed on purpose
-- check_5k.py calc: the taps on a formula and on the history now scroll the panel first (wheel at 400,600 before each). They are below the answer, the keypad and Show working. The run is 84 frames (was 80). No check dropped.
+- None. vk_compare gpuCollider gained a dof >= 10 check for phi -> kaons. No expected value changed.

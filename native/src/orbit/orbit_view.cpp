@@ -753,6 +753,9 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             T.text("habitable zone (Kopparapu 2014)", q.first, q.second - 3, 10, hexColor("#3d9a5c", 0.85f), 0.5, true);
     }
 
+    // 0.107.1: the rings' labels are drawn after the bodies' labels (below), so one that would sit on a planet's or the Sun's name is left out
+    struct RingLabel { std::string text; double x, y; LabelBox box; int k; };
+    std::vector<RingLabel> ringLabels;
     {   // distance rings, labelled in AU
         static const double steps[] = {0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000,
                                        1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9, 2e9, 5e9, 1e10};
@@ -784,10 +787,12 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                 bool underBox = false;                             // 0.22 stage 6: nor under the readout or another floating box
                 for (const auto& b : set.blocked) if (lb.x1 > b[0] && lb.x0 < b[0] + b[2] && lb.y1 > b[1] && lb.y0 < b[1] + b[3]) underBox = true;
                 const bool clear = labelClear(lb, W, H, {set.insetTop, set.reserveBottom, set.insetRight}) && !onAxes && !underBox;
-                ui::auditRect(std::string(clear ? "ringlabel." : "ringskip.") + std::to_string(k), static_cast<float>(originX + lb.x0 * uiScale), static_cast<float>(originY + lb.y0 * uiScale), static_cast<float>((lb.x1 - lb.x0) * uiScale), static_cast<float>((lb.y1 - lb.y0) * uiScale));
-                if (!clear) continue;
+                if (!clear) {
+                    ui::auditRect(std::string("ringskip.") + std::to_string(k), static_cast<float>(originX + lb.x0 * uiScale), static_cast<float>(originY + lb.y0 * uiScale), static_cast<float>((lb.x1 - lb.x0) * uiScale), static_cast<float>((lb.y1 - lb.y0) * uiScale));
+                    continue;
+                }
             }
-            T.text(label, q.first, q.second + 3, 10, kMuted.withAlpha(0.75f));
+            ringLabels.push_back({label, q.first, q.second + 3, labelBox(q.first, q.second + 3, T.width(label, 10), 10, 0.5), k});
         }
         if (ringsOk && !ringsCard.runs.empty() && !R.lines(ringsCard)) for (int k = 1; k * stepAU * kAU * px <= diag && k < 60; k++) { ringPointsXYZ(k * stepAU * kAU, ringXYZ); drawRingCpu(R, lcam, ringXYZ, kMuted.withAlpha(0.22f)); }
     }
@@ -1567,6 +1572,14 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         // 0.22 stage 6: labels of bodies drawn right next to the Sun (zoomed out) are left out, with one hint instead of a pile of names on top of each other
         for (const Label& l : labels) if (!(l.selected || l.prio <= 1)) putBody(l);
         if (nearSun >= 2) put("inner planets: zoom in", star.first, star.second + srd + 30, 10, kMuted, false);
+        for (const RingLabel& rl : ringLabels) {               // 0.107.1: not on a drawn label (each taken as tall as 12-point text, 1 point spare)
+            const LabelBox& lb = rl.box;
+            bool onLabel = false;
+            for (const auto& o : placed)
+                if (lb.x1 > o[0] - o[2] / 2 && lb.x0 < o[0] + o[2] / 2 && lb.y1 > o[1] - 0.95 * 12 - 1 && lb.y0 < o[1] + 0.3 * 12 + 1) onLabel = true;
+            if (set.shell) ui::auditRect(std::string(onLabel ? "ringskip." : "ringlabel.") + std::to_string(rl.k), static_cast<float>(originX + lb.x0 * uiScale), static_cast<float>(originY + lb.y0 * uiScale), static_cast<float>((lb.x1 - lb.x0) * uiScale), static_cast<float>((lb.y1 - lb.y0) * uiScale));
+            if (!onLabel) T.text(rl.text, rl.x, rl.y, 10, kMuted.withAlpha(0.75f));
+        }
     }
 
     // ---- info card, bottom right (the first click closes it) ----

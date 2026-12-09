@@ -127,6 +127,15 @@ double sigma(Channel ch, double sqrtS) {
     return 3 * kPi / k2 * beeOf(P.res) * P.bout * bwShape(s, R->mass, R->width);   // (51.1): (2J+1)/((2S1+1)(2S2+1)) 4 pi / k^2 = 3 pi / k^2
 }
 
+bool farOffPeak(Channel ch, double sqrtS) {
+    const int res = pairOf(ch).res;
+    if (!res) return false;
+    const double M = mass(res);
+    return std::fabs(sqrtS - M) > kFarOffPeak * M;
+}
+
+double interferenceBound(Channel cont, Channel res, double sqrtS) { return 2 * std::sqrt(std::max(0.0, sigma(cont, sqrtS)) * std::max(0.0, sigma(res, sqrtS))); }
+
 Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok) {
     ok = true;
     switch (p) {

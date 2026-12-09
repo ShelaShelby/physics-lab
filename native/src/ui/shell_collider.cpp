@@ -35,6 +35,11 @@ std::string energyText(double gev) {                                   // GeV, M
     if (a >= 1e-3) return sig(gev * 1e3, 4) + " MeV";
     return sig(gev * 1e6, 4) + " keV";
 }
+// 0.107.1: the left-out resonance-background interference at a resonance's peak, at most 2 sqrt(sigma_cont sigma_res), in % of the resonance (ee_sim.h)
+std::string interferencePercent(int res, collider::Channel ch) {
+    const double M = collider::mass(res), r = collider::sigma(ch, M);
+    return r > 0 ? sig(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) : std::string("?");
+}
 std::string lengthText(double m) {
     const double a = std::fabs(m);
     if (a >= 1000) return sig(m / 1000, 4) + " km";
@@ -296,14 +301,18 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (s.process == collider::Process::PhiKaons) pCaption(p, "At the φ(1020)'s mass. The K⁰S flies a few centimetres before it decays: its two pions start away from the collision point.");
         // the cross sections at this energy (the natural mix picks among them in proportion)
         pHeading(p, "Cross sections here");
-        int shown = 0;
+        int shown = 0, far = 0;
         for (int i = 0; i < static_cast<int>(collider::Channel::Count); i++) {
             const double x = collider::sigma(static_cast<collider::Channel>(i), s.sqrtS);
             if (x <= 0 || x * collider::kGeV2mb * 1e12 < 1e-3) continue;      // below 0.001 fb: not listed
+            if (collider::farOffPeak(static_cast<collider::Channel>(i), s.sqrtS)) { far++; continue; }   // 0.107.1: a fixed-width tail this far out is not physics
             pStat(p, collider::channelName(static_cast<collider::Channel>(i)), xsText(x));
             shown++;
         }
         if (!shown) pCaption(p, "None of the lab's processes is open at this energy.");
+        if (far) pCaption(p, "Resonances more than 10 % of their mass away from this energy are not listed: so far from the peak a fixed-width Breit-Wigner is no longer a real cross section.");
+        if (s.process == collider::Process::Natural)
+            pCaption(p, "Natural mix: only these modelled processes, in proportion. Quark jets and Bhabha scattering are not made, so away from a resonance γγ takes a large share.");
         pCaption(p, "e⁺e⁻ → γγ is counted for photons more than 18° from the beams (|cos θ| < 0.95).");
     }
     if (section("layers", "Detector layers & visibility", true)) {
@@ -331,10 +340,14 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
                     "Bhabha scattering, W pairs, the Higgs and quark jets are not made.", false);
         pCaption(p, "The Z, the photon and their interference are exact at this order, with PDG 2025's mass and width, G_F and sin²θ_eff (Review 51). "
                     "Resonances follow a Breit-Wigner of fixed width.", false);
+        pCaption(p, "φ(1020), J/ψ and Υ(1S) are added to the γ/Z background incoherently: their interference with it is left out. "
+                    "Whatever its phase it is at most 2√(σ_background σ_resonance), at the J/ψ peak (μ⁺μ⁻) " + interferencePercent(collider::kJpsi, collider::Channel::JpsiMuMu) +
+                    " % of the resonance.", false);
+        pCaption(p, "τ decays are unpolarised, and the τ⁺ and τ⁻ decay independently: no spin correlations between them.", false);
         pCaption(p, "Decays use measured branching fractions, only those listed; τ and μ decays follow the V-A law, others even phase space. "
                     "Lifetimes are exact and every vertex conserves energy and momentum.", false);
         pCaption(p, "The detector is idealised: no energy loss, no scattering, no showers, a uniform field, perfect measurements. "
-                    "Discovery Mode's Measured resolution option adds a simple parametric Gaussian smearing model, not a Geant4 simulation.", false);
+                    "Discovery Mode's Measured resolution option adds a Gaussian smearing model with illustrative numbers chosen by the lab (not measured data, not a Geant4 simulation).", false);
         pCaption(p, "Cherenkov rings are ideal: one fixed refractive index per radiator (no chromatic dispersion), no multiple scattering, no photon counting.", false);
     }
 }

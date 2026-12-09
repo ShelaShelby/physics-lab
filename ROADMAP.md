@@ -31,6 +31,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Labels drawn in depth order (needs a renderer change).
 - Benchmark: atom.bfield_drag was dropped in 0.83.0. The field slider remakes nothing heavy (only the readout, the spectrum's lines and the Zeeman tables).
 
+- The Atom Lab decay lines' new placement (0.107.1: off the nuclide label) has no automatic check: no decay fires in a headless run (the decay clock did not start for Be-8 or Po-212 in 150 frames). Find why, then add the check to check_atom_chip.py.
+
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.
 - The Density surface is drawn in two passes since 0.98.3 (far side, then cloud and nuclei, then near side). A fold whose far side lies in front of a nucleus is still drawn behind it: sorting dots, nuclei and triangles together would fix it.
@@ -122,6 +124,9 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Single-event helix stepping in detector.cpp runs on the CPU (about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
 - New processes: W+W- pair production and 4-fermion events, QCD corrections to quark pairs, hadronisation into jets.
 - ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events, the beam-energy spread.
+- **source needed**: coherent resonance-background interference for phi(1020), J/psi and Upsilon(1S) on the CPU and the GPU (kColliderCS). The saved PDG Review 51 lines give no phase convention or hadronic vacuum polarisation for the gamma + V amplitude. Until then the app states the omission and its bound 2 sqrt(sigma_bg sigma_res).
+- tau pairs: tau polarisation and the spin correlations between tau+ and tau- (now unpolarised and independent, said in the app).
+- Measured resolution: named detector numbers (one experiment's tracker and calorimeter, from its own paper) in place of the illustrative ones. PDG 2025 Review 35 gives only per-experiment tables.
 - **source needed**: a single refractive index for silica aerogel and for C4F10 (PDG 2025 Review 35 gives aerogel only as a range and no C4F10 value). Chromatic dispersion and photon counting in the RICH view.
 
 ## Whole app

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "collider/detector.h"
 #include "collider/pdg.h"
@@ -101,13 +102,44 @@ double sigmaProcessNb(Process p, double sqrtS) {
 void defaultMassRange(Process p, double sqrtS, double& massMin, double& massMax) {
     const double s = std::max(0.1, sqrtS);
     const bool hasTau = (p == Process::TauTau) || (p == Process::Natural && s > 2.0 * mass(kTau));
-    if (hasTau) {
+    // 0.107.1: the kaons decay (K0S -> pi pi, K+- -> mu nu, ...), so the two most energetic visible particles have a mass well below sqrt(s).
+    // From 0.85 sqrt(s), about 98 % of phi -> kaons events fell below the histogram.
+    int id = 0;
+    double M = 0, G = 0, e0 = 0, e1 = 0;
+    windowRange(ScanWindow::Phi, id, M, G, e0, e1);
+    const bool hasKaons = (p == Process::PhiKaons) || (p == Process::Natural && s <= e1);
+    if (hasTau || hasKaons) {
         massMin = 0.0;
         massMax = 1.15 * s;
     } else {
         massMin = 0.85 * s;
         massMax = 1.15 * s;
     }
+}
+
+std::string energyText(double gev) {
+    const double a = std::fabs(gev);
+    double v = gev;
+    const char* unit = " GeV";
+    if (a > 0 && a < 1e-3) { v = gev * 1e6; unit = " keV"; }
+    else if (a > 0 && a < 1) { v = gev * 1e3; unit = " MeV"; }
+    char b[64];
+    std::snprintf(b, sizeof b, "%.4g", v);
+    return std::string(b) + unit;
+}
+
+std::vector<std::string> axisTickLabels(double lo, double hi, int n) {
+    std::vector<std::string> out;
+    if (n < 1) n = 1;
+    const double step = (hi - lo) / n;
+    int d = 0;
+    while (d < 9 && 0.5 * std::pow(10.0, -d) > std::fabs(step) / 20.0) d++;     // the rounding error at most a twentieth of a step
+    char b[64];
+    for (int i = 0; i <= n; i++) {
+        std::snprintf(b, sizeof b, "%.*f", d, lo + (hi - lo) * i / n);
+        out.push_back(b);
+    }
+    return out;
 }
 
 double isrL(double s) { return std::log(s / (kMe * kMe)); }

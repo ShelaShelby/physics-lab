@@ -36,6 +36,13 @@ double bwShape(double s, double M, double G);  // M^2 G^2 / ((s - M^2)^2 + M^2 G
 double dsigmaDcos(Channel c, double sqrtS, double cosTheta);   // dsigma / dcos(theta), theta the angle of the fermion (photon 1) from the e- beam
 double sigma(Channel c, double sqrtS);         // integrated over the angles the channel is made in
 double sigmaBorn(double sqrtS, double mf, double Qf, double T3f, bool photon, bool z);   // e+e- -> f fbar over all angles, either part alone (tests)
+// 0.107.1: a resonance's channel more than kFarOffPeak of the resonance's mass from its peak. There the fixed-width Breit-Wigner tail is a formula, not
+// physics (the real width changes with energy, other states and the continuum take over), so the app does not list it. The lab's choice. Continuum: false.
+constexpr double kFarOffPeak = 0.10;
+bool farOffPeak(Channel c, double sqrtS);
+// 0.107.1: the narrow resonances are added to the photon and Z continuum incoherently: their interference is left out. Whatever the phases, the omitted
+// term of channel `res` with the continuum channel `cont` (the same final state) is at most 2 sqrt(sigma_cont sigma_res) (Cauchy-Schwarz). GeV^-2.
+double interferenceBound(Channel cont, Channel res, double sqrtS);
 
 // One generated event. Its particles' momenta do not depend on the magnetic field: a primary's is its lab momentum at the collision point; a
 // daughter's is its momentum in its parent's rest frame (lab axes), boosted into the lab at the parent's decay point by detector.h, so a changed

@@ -60,7 +60,9 @@ inline std::string exposureReadout(const std::string& exposureName, double dExpo
     std::string s = b;
     if (!otherName.empty() && dOtherAU > 0 && otherName != exposureName) {
         const double r = sunlightAt(dOtherAU) / sunlightAt(dExposureAU);
-        s += " " + otherName + " gets " + timesText(r >= 1 ? r : 1 / r) + (r >= 1 ? " times more sunlight." : " times less sunlight.");
+        const std::string t = timesText(r >= 1 ? r : 1 / r);
+        if (t == "1.0") s += " " + otherName + " gets about the same sunlight.";   // 0.107.1: was "1.0 times more" / "1.0 times less" (a ratio under 1.05)
+        else s += " " + otherName + " gets " + t + (r >= 1 ? " times more sunlight." : " times less sunlight.");
     }
     return s;
 }

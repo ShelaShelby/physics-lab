@@ -1296,12 +1296,38 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         for (const LogLine& L : s.decLog) if (nowMs - L.t < 14000) log.push_back(&L);
         if (!log.empty()) {
             std::vector<std::pair<std::string, double>> lines;
-            for (std::size_t i = log.size() > 3 ? log.size() - 3 : 0; i < log.size(); i++)
-                for (const std::string& t : wrap(T, log[i]->txt, w - 24, 12)) lines.push_back({t, log[i]->t});
+            const auto wrapAll = [&](double maxW) {
+                lines.clear();
+                for (std::size_t i = log.size() > 3 ? log.size() - 3 : 0; i < log.size(); i++)
+                    for (const std::string& t : wrap(T, log[i]->txt, maxW, 12)) lines.push_back({t, log[i]->t});
+            };
+            wrapAll(w - 24);
+            double base = h - 84 - lab.insetBottomLeft;                    // the last line: above the ⓘ button and the scale bar (and, new UI, above the toolbar row and the fact line)
+            // 0.107.1: the lines (each from y - 14 to y + 4, as the nuclide label's mark) stay off the nuclide label under the nucleus. First they wrap
+            // short of the label's left edge; when that leaves under 160 points, the block moves up above the label instead.
+            const double* L = g_marks.label;
+            const auto blockHits = [&]() {
+                const std::size_t nn = std::min<std::size_t>(lines.size(), 6);
+                if (L[2] <= 0 || nn == 0) return false;
+                double wMax = 0;
+                for (std::size_t i = lines.size() - nn; i < lines.size(); i++) wMax = std::max(wMax, T.width(lines[i].first, 12));
+                const double top = base - double(nn - 1) * 16 - 14, bot = base + 4;
+                return top < L[1] + L[3] && bot > L[1] && 12 < L[0] + L[2] && 12 + wMax > L[0];
+            };
+            if (blockHits()) {
+                const double room = L[0] - 8 - 12;
+                if (room >= 160) wrapAll(room);
+                if (blockHits()) { wrapAll(w - 24); base = std::min(base, L[1] - 8 - 4); }
+            }
             const std::size_t first = lines.size() > 6 ? lines.size() - 6 : 0, n = lines.size() - first;
             for (std::size_t i = 0; i < n; i++) {
-                const double y = h - 84 - lab.insetBottomLeft - double(n - 1 - i) * 16;   // above the ⓘ button and the scale bar (and, new UI, above the toolbar row and the fact line)
+                const double y = base - double(n - 1 - i) * 16;
                 T.draw(lines[first + i].first, 12, y, 12, withA(css.fg, std::min(1.0, (14000 - (nowMs - lines[first + i].second)) / 2000)), 0, &css.card);
+            }
+            if (n) {   // (for the automatic checks: the block, in points)
+                double wMax = 0;
+                for (std::size_t i = first; i < lines.size(); i++) wMax = std::max(wMax, T.width(lines[i].first, 12));
+                g_marks.decayLog[0] = 12; g_marks.decayLog[1] = base - double(n - 1) * 16 - 14; g_marks.decayLog[2] = wMax; g_marks.decayLog[3] = double(n - 1) * 16 + 18;
             }
         }
     }
