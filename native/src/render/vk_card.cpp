@@ -1320,9 +1320,9 @@ public:
         jumpEpoch_ = 0; jumpN_ = 0; fenceTicket_ = 0;
         sliceReady_ = jumpReady_ = sliceUsed_ = false;
     }
-    // (0.91.0: up to 16 batches at once, was 8: the start-up check runs the Slice's 7 planes and its Dirac program's 6 together)
+    // (0.91.0: up to 16 batches at once, was 8. 0.107.4: kMaxAtomJobs = 32. The start-up check runs 17 together: the Slice's 7 planes, its Dirac program's 6 and the Stark cloud's 4.)
     int beginSlice(const SliceDotsJob& s) override {
-        if (!built(kSlice) || !c_.ok() || s.tries <= 0 || s.tries > (1 << 20) || s.nh <= 0 || s.nh > 16 || s.stride < 3 || s.stride > 4 || s.first < 0 || s.first > s.stride - 3 || jobs_.size() >= 16) return 0;
+        if (!built(kSlice) || !c_.ok() || s.tries <= 0 || s.tries > (1 << 20) || s.nh <= 0 || s.nh > 16 || s.stride < 3 || s.stride > 4 || s.first < 0 || s.first > s.stride - 3 || jobs_.size() >= kMaxAtomJobs) return 0;
         firstBatch();
         Job j;
         j.id = nextId_++;
@@ -1352,7 +1352,7 @@ public:
     // 0.91.0: a Dirac state's Slice attempts (shaders.h kDiracSliceCS): its table in a host-visible buffer of the job, the same 4 floats an attempt as beginSlice
     int beginDirac(const DiracSliceJob& s) override {
         if (!built(kDirac) || !c_.ok() || s.tries <= 0 || s.tries > (1 << 20) || s.n < 2 || int(s.tab.size()) != 4 * s.n || s.L < 0 || s.L > 8 ||
-            (s.stride != 2 && s.stride != 3) || (s.keep && s.stride != 3) || jobs_.size() >= 16) return 0;
+            (s.stride != 2 && s.stride != 3) || (s.keep && s.stride != 3) || jobs_.size() >= kMaxAtomJobs) return 0;
         firstBatch();
         Job j;
         j.id = nextId_++;
@@ -1373,7 +1373,7 @@ public:
     }
     // 0.93.0: a parabolic state's cloud (shaders.h kStarkCS): everything in the uniforms, the same 4 floats a point as beginSlice
     int beginStark(const StarkJob& s) override {
-        if (!built(kStark) || !c_.ok() || s.tries <= 0 || s.tries > (1 << 20) || jobs_.size() >= 16) return 0;
+        if (!built(kStark) || !c_.ok() || s.tries <= 0 || s.tries > (1 << 20) || jobs_.size() >= kMaxAtomJobs) return 0;
         for (int w = 0; w < 4; w++) if (s.nq[w] < 1 || s.nq[w] > 16 || !(s.xmax[w] > 0)) return 0;
         firstBatch();
         Job j;
@@ -1412,7 +1412,7 @@ public:
     unsigned jumpGroupsBuffer() const override { return out_.b ? 1u : 0u; }
     VkBuffer vkJump() const { return out_.b; }
     int beginJumpRead(const unsigned char* fixedGroups, long jn, std::uint64_t t0, std::uint64_t t1) override {
-        if (!built(kJump) || !c_.ok() || jn <= 0 || !fixedGroups || jobs_.size() >= 16) return 0;
+        if (!built(kJump) || !c_.ok() || jn <= 0 || !fixedGroups || jobs_.size() >= kMaxAtomJobs) return 0;
         const long bytes = (2 * jn + 3) / 4 * 4;
         std::vector<unsigned char> padded(fixedGroups, fixedGroups + 2 * jn);
         padded.resize(static_cast<std::size_t>(bytes), 255);
@@ -1461,6 +1461,8 @@ private:
         return c_.dispatch(k_[kJump], {&fixedBuf, &outBuf}, static_cast<std::uint32_t>((words + 63) / 64));
     }
     VkCards& c_;
+    // Batches at once. Descriptor pools grow on demand and VkCards waits on the oldest of its 8 slots, so nothing else is sized to this.
+    static constexpr std::size_t kMaxAtomJobs = 32;
     VkCards::Kernel k_[4];
     std::vector<Job> jobs_;
     int nextId_ = 1;

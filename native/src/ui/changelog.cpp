@@ -19,6 +19,9 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.107.4", "The Atom Lab's graphics card check runs again",
+     "Atom Lab: since 0.107.3 the start-up check of the Slice, Dirac and Stark cloud programs failed, so those clouds were made on the processor. "
+     "The check runs 17 batches at once and the card took at most 16. It now takes up to 32, and the clouds are made on the graphics card again."},
     {"0.107.3", "More corrections from the third outside review",
      "Atom Lab: a parabolic (Stark) cloud no longer shows the field-free 90 % outline, and no longer offers jumps from its field-free level (the field "
      "mixes 2s and 2p). The radial graph says it is the field-free orbital's and its area is 1. With Dirac clouds the phase ring is hidden, and fine-structure "
