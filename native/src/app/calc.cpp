@@ -303,6 +303,13 @@ Table makeTable() {
         unit("gauss", 1e-4, tesla, "gauss = 10⁻⁴ T (the CGS unit of magnetic field)");
         unit("erg", 1e-7, energy, "erg = 10⁻⁷ J");
         unit("barn", 1e-28, dimOf(0, 2, 0), "barn = 10⁻²⁸ m²");
+        // 0.107.2: the barn's parts the Collider's tables use (SI Brochure, 9th ed., Table 8: 1 b = 100 fm² = 10⁻²⁸ m²; SI prefixes)
+        unit("mb", 1e-31, dimOf(0, 2, 0), "millibarn = 10⁻³¹ m²");
+        unit("μb", 1e-34, dimOf(0, 2, 0), "microbarn = 10⁻³⁴ m²");
+        unit("ub", 1e-34, dimOf(0, 2, 0), "microbarn = 10⁻³⁴ m²", "", false);
+        unit("nb", 1e-37, dimOf(0, 2, 0), "nanobarn = 10⁻³⁷ m²");
+        unit("pb", 1e-40, dimOf(0, 2, 0), "picobarn = 10⁻⁴⁰ m²");
+        unit("fb", 1e-43, dimOf(0, 2, 0), "femtobarn = 10⁻⁴³ m²");
     }
     constant("Rsun", ::units::kSunRadius, L, "nominal radius of the Sun", "IAU 2015 Resolution B3 (695 700 km)", "6.957 × 10^8");
     return t;
@@ -757,6 +764,7 @@ std::string sizeText(const Matrix& m) { return std::to_string(m.rows) + "x" + st
 // a part below 1e-15 of the whole entry is rounding (as for a complex number: exp(iπ) = -1)
 cplx cleanParts(cplx z) {
     const double mag = std::abs(z);
+    if (!std::isfinite(mag)) return z;                                  // 0.107.2: an overflow is not rounding (inf <= 1e-15 inf zeroed both parts)
     return {std::fabs(z.real()) <= 1e-15 * mag ? 0 : z.real(), std::fabs(z.imag()) <= 1e-15 * mag ? 0 : z.imag()};
 }
 Matrix matProduct(const Matrix& a, const Matrix& b) {
@@ -767,8 +775,8 @@ Matrix matProduct(const Matrix& a, const Matrix& b) {
             double size = 0;
             for (int k = 0; k < a.cols; k++) { const cplx t = a.at(i, k) * b.at(k, j); sum += t; size += std::abs(t); }
             double re = sum.real(), im = sum.imag();
-            if (std::fabs(re) <= kSumNoise * size) re = 0;                    // terms that cancel (σx σy + σy σx)
-            if (std::fabs(im) <= kSumNoise * size) im = 0;
+            if (std::isfinite(size) && std::fabs(re) <= kSumNoise * size) re = 0;   // terms that cancel (σx σy + σy σx); 0.107.2: never an overflow
+            if (std::isfinite(size) && std::fabs(im) <= kSumNoise * size) im = 0;
             m.at(i, j) = cleanParts({re, im});
         }
     return m;
@@ -871,8 +879,10 @@ struct Eval {
     Quantity complexOut(std::complex<double> z, const Dim& d, const Node& n, double hb = 0, double hp = 0) {
         const double mag = std::abs(z);
         double re = z.real(), im = z.imag();
-        if (std::fabs(im) <= 1e-15 * mag) im = 0;
-        if (std::fabs(re) <= 1e-15 * mag) re = 0;
+        if (std::isfinite(mag)) {                                       // 0.107.2: a part past 10^308 is refused by checked(), never zeroed as rounding
+            if (std::fabs(im) <= 1e-15 * mag) im = 0;
+            if (std::fabs(re) <= 1e-15 * mag) re = 0;
+        }
         Quantity q{checked(re, n), d, hb, hp, checked(im, n)};
         return q;
     }
@@ -1233,7 +1243,11 @@ Quantity Eval::special(const Node& n, const std::vector<Quantity>& a) {
             for (int ll = am + 1; ll < l; ll++) { const double next = ((2 * ll + 1) * x * cur - (ll + am) * prev) / (ll - am + 1); prev = cur; cur = next; }
             p = cur;
         }
-        if (m < 0) p *= ((am % 2) ? -1.0 : 1.0) * factorial(l - am) / factorial(l + am);
+        // 0.107.2 (3rd PhD audit M14): past 170! the factorials overflow (l + |m| >= 171: 1 / inf gave 0). There the ratio and |P_l^m| go through their logs
+        // (lgamma), and only the result is formed: (l - |m|)! / (l + |m|)! itself can be below the smallest double (1 / 200! = 1.3e-375).
+        if (m < 0 && l + am <= 170) p *= ((am % 2) ? -1.0 : 1.0) * factorial(l - am) / factorial(l + am);
+        else if (m < 0 && p != 0)
+            p = ((am % 2) ? -1.0 : 1.0) * (p < 0 ? -1.0 : 1.0) * std::exp(std::log(std::fabs(p)) + std::lgamma(l - am + 1.0) - std::lgamma(l + am + 1.0));
         v = p;
         if (assoc) note("assoclegendre includes the Condon-Shortley phase (-1)^m (as DLMF 14.7.10 and most QM texts; C++'s std::assoc_legendre leaves it out): "
                         "P_1^1(x) = -√(1 - x²).");

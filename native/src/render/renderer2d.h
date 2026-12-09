@@ -343,6 +343,7 @@ public:
         float discAxis[3] = {0, 0, 1};      // the disc's axis on the view frame (right, up, towards the camera)
         double rO = 20, rIn = 6, rOut = 30, tScale = 0, white = 1, colLog0 = 0, colDlog = 1;
         float lp[4] = {0, 0, 0, 0};          // 0.58.0: the light check's pass (kKerrSkyFS uMode 11: corner x, y, width, pixels; set by skyProbe)
+        double toneDecades = 7;              // 0.107.2 (tests): the probe's camera-curve strip (uMode 12) spans 10^-3 to 10^(toneDecades - 3) times its colour
         double allInvTsun = 0;              // 0.58.0, All light (blackhole/lab.h allLightOn): 1 / T_sun; 0: the eye's light (the shaders' uAll)
         // 0.87.0 (blackhole/disc.h, THE DISC'S REAL LIGHT): the shaders' uDL (render/shaders.h kDiscLightPart): the colour correction's lowest temperature
         // (3e4 K; 1e30: off), unused, the gas's own temperature over tScale F^(1/4) (spin 0: 1 / the camera's own shift; else 1), unused

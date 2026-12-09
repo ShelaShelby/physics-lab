@@ -400,6 +400,26 @@ int main() {
               calc::conversionChips("5 km + 3 s", ev("5 km + 3 s"), nullptr, nullptr).empty());
     }
     mt::run();                                                   // 0.54.2: small matrices (test_calc_matrix.inc)
+    // ---------------------------------------------------------------- 0.107.2 (3rd PhD audit M13, M14, M15)
+    // M13: a complex number or a matrix entry past 10^308 is refused, never shown as 0 (inf <= 1e-15 inf made both parts "rounding")
+    bad("exp(800 + i)", "too big");
+    bad("[[1e200, 0], [0, 1]]^2", "too big");
+    bad("[[1e200, 1], [1, 1]] * [[1e200, 1], [1, 1]]", "too big");
+    // M14: P_l^-m for l + |m| past 170 (171! overflows): P_l^-l(x) = (1 - x^2)^(l/2) / (2^l l!) (DLMF 14.7.10 with (14.9.3); the Condon-Shortley phase cancels)
+    {
+        const calc::Result r = ev("assoclegendre(100, -100, 0.5)");
+        const double want = std::exp(50 * std::log(0.75) - 100 * std::log(2.0) - std::lgamma(101.0));
+        check("assoclegendre(100, -100, 0.5) = (3/4)^50 / (2^100 100!) = " + calc::formatNumber(want) + (r.ok ? " (got " + calc::formatNumber(r.q.v, 17) + ")" : " (error: " + r.error + ")"),
+              r.ok && r.q.v > 0 && rel(r.q.v, want, 1e-11));
+        const calc::Result s = ev("assoclegendre(120, -60, 0.3)");
+        check("assoclegendre(120, -60, 0.3) is finite and not 0 (" + (s.ok ? calc::formatNumber(s.q.v, 17) : s.error) + ")", s.ok && s.q.v != 0 && std::isfinite(s.q.v));
+    }
+    // M15: the barn's sub-units (1 b = 10^-28 m^2 exactly; SI Brochure 9th ed., Table 8)
+    shown("3.5 nb to pb", 3500, 1e-14);
+    shown("1 mb to barn", 1e-3, 1e-14);
+    ok("1 fb", 1e-43, "m²", 1e-14); ok("1 pb", 1e-40, "m²", 1e-14); ok("1 nb", 1e-37, "m²", 1e-14); ok("1 μb", 1e-34, "m²", 1e-14); ok("1 ub", 1e-34, "m²", 1e-14); ok("1 mb", 1e-31, "m²", 1e-14);
+    shown("2 μb to nb", 2000, 1e-14);
+
     std::printf("calc_logic: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

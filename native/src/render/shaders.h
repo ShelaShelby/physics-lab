@@ -858,13 +858,18 @@ uniform float uEV;                                    // its chromaticity kept; 
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
+// 0.107.2 (3rd PhD audit C2): inv is the card's scale alone and gEvF the manual exposure's 2^stops, applied after it ((raw inv) gEvF, as tone.cpp's k
+// is formed in double). a0 2^50 overflowed single precision on a faint disc (a0 = 0.18 / Lbar, Lbar below about 1e-23 at +50 stops): inf times the light
+// gave NaN in toneRGB, a black disc.
+float gEvF = 1.0;
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
-    else if (e.r > 0.0) inv = exp2(uEV) / e.r;
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0; gEvF = exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
+    else if (e.r > 0.0) { inv = 1.0 / e.r; gEvF = exp2(uEV); }
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
+    if (isinf(y) || (lw > 0.0 && y >= lw)) return vec3(1.0);   // 0.107.2: at or past L_white the white, as tone.cpp (inf: was NaN, a black pixel)
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
@@ -991,7 +996,7 @@ vec3 discColourRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the 
     float qc = min(q, float(uDN.z - 1) - 0.001);         // 0.106.2: past the table's top the Rayleigh-Jeans limit, light times T / T(node) (disc.cpp lightAt)
     vec3 c = bbAt(qc) * (gInv * exp2((q - qc) * uDT.w * 3.3219281));
     if (uAll > 0.0) c = allLight(c, gInv, T);
-    return c * (limbOf(mu) / (fc * fc * fc * fc));
+    return (c * (limbOf(mu) / (fc * fc * fc * fc))) * gEvF;   // (0.107.2: the stops last, cardExposure)
 }
 // 0.87.0 R10 (disc.h emissionCos): spin 0, the ray's Carter constant on the equator q = b^2 - Lz^2 = b^2 (1 - (Lz/b)^2), mu = g q^(1/2) / r
 float emitCos0(float g, float b, float LzB, float r) { return clamp(g * abs(b) * sqrt(max(1.0 - LzB * LzB, 0.0)) / r, 0.0, 1.0); }
@@ -1282,13 +1287,18 @@ uniform float uEV;                                    // its chromaticity kept; 
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
+// 0.107.2 (3rd PhD audit C2): inv is the card's scale alone and gEvF the manual exposure's 2^stops, applied after it ((raw inv) gEvF, as tone.cpp's k
+// is formed in double). a0 2^50 overflowed single precision on a faint disc (a0 = 0.18 / Lbar, Lbar below about 1e-23 at +50 stops): inf times the light
+// gave NaN in toneRGB, a black disc.
+float gEvF = 1.0;
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
-    else if (e.r > 0.0) inv = exp2(uEV) / e.r;
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0; gEvF = exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
+    else if (e.r > 0.0) { inv = 1.0 / e.r; gEvF = exp2(uEV); }
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
+    if (isinf(y) || (lw > 0.0 && y >= lw)) return vec3(1.0);   // 0.107.2: at or past L_white the white, as tone.cpp (inf: was NaN, a black pixel)
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
@@ -1406,13 +1416,18 @@ uniform float uEV;                                    // its chromaticity kept; 
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
+// 0.107.2 (3rd PhD audit C2): inv is the card's scale alone and gEvF the manual exposure's 2^stops, applied after it ((raw inv) gEvF, as tone.cpp's k
+// is formed in double). a0 2^50 overflowed single precision on a faint disc (a0 = 0.18 / Lbar, Lbar below about 1e-23 at +50 stops): inf times the light
+// gave NaN in toneRGB, a black disc.
+float gEvF = 1.0;
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
-    else if (e.r > 0.0) inv = exp2(uEV) / e.r;
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0; gEvF = exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
+    else if (e.r > 0.0) { inv = 1.0 / e.r; gEvF = exp2(uEV); }
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
+    if (isinf(y) || (lw > 0.0 && y >= lw)) return vec3(1.0);   // 0.107.2: at or past L_white the white, as tone.cpp (inf: was NaN, a black pixel)
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
@@ -3000,7 +3015,10 @@ SkyRay traceRay(vec3 look) {
         float Iphi = 2.0 * a / (rp - rm) * (wp * Ip - wm * Im);
         float It = 4.0 / (rp - rm) * (rp * wp * Ip - rm * wm * Im) + 4.0 * tc + 2.0 * I1 + I2;
         float Gc = noG ? 0.0 : (2.0 * fj * PiFull - hPi - G0) * gscale;
-        float npc = noG ? floor(fj - 0.5) - floor((ph0 - 0.5 * PI) / PI) : 0.0;
+        // 0.107.2 (3rd PhD audit M11): the passages over the pole up to a surface hit counted at the hit's own amplitude j pi - phi (kerr_closed.cpp
+        // Polar::poles at the hit's Mino time); until 0.107.1 at j pi, one passage too many where phi > pi / 2
+        float psiHit = fj - (hitP ? phiS[ia - 1] / PI : 0.0);
+        float npc = noG ? floor(psiHit - 0.5) - floor((ph0 - 0.5 * PI) / PI) : 0.0;
         o.ph[ia - 1] = -Iphi - lam * Gc + PI * npc;
         o.tt[ia - 1] = It + a * a * up / sq * (2.0 * fj * Dh - hD - D0);
         if (isnan(o.ph[ia - 1] + o.tt[ia - 1]) || isinf(o.ph[ia - 1] + o.tt[ia - 1])) o.tt[ia - 1] = -1.0;   // (none: the still disc's light there)
@@ -3176,13 +3194,18 @@ uniform float uEV;                                    // its chromaticity kept; 
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
 uniform float uLw;
 // the card's exposure texel e = (brightest channel, brightest Y, sum of ln(delta Ymax + Y), samples) into the light's scale inv (L = inv Y) and Lw
+// 0.107.2 (3rd PhD audit C2): inv is the card's scale alone and gEvF the manual exposure's 2^stops, applied after it ((raw inv) gEvF, as tone.cpp's k
+// is formed in double). a0 2^50 overflowed single precision on a faint disc (a0 = 0.18 / Lbar, Lbar below about 1e-23 at +50 stops): inf times the light
+// gave NaN in toneRGB, a black disc.
+float gEvF = 1.0;
 void cardExposure(vec4 e, inout float inv, inout float lw) {
-    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0 * exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
-    else if (e.r > 0.0) inv = exp2(uEV) / e.r;
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0; gEvF = exp2(uEV); lw = a0 * e.g; } }   // (0.106.1: L_white at automatic, tone.h)
+    else if (e.r > 0.0) { inv = 1.0 / e.r; gEvF = exp2(uEV); }
 }
 vec3 toneRGB(vec3 c, float lw) {                      // eq. (4) on Y, each channel scaled alike; past the gamut towards D65 white at that Y (0.99.0, tone.h toneScaled)
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     if (!(y > 0.0)) return vec3(0.0);
+    if (isinf(y) || (lw > 0.0 && y >= lw)) return vec3(1.0);   // 0.107.2: at or past L_white the white, as tone.cpp (inf: was NaN, a black pixel)
     float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
     vec3 o = c * (d / y);
     float m = max(o.r, max(o.g, o.b));
@@ -3315,7 +3338,7 @@ void main() {
         vec3 raw = discLightRaw(rc, g * fc, gf, g * sqrt(max(R.q, 0.0)) / rc);   // 0.87.0 R10: mu = g q^(1/2) / r (disc.h emissionCos; limbOf holds it to [0, 1])
         if (uMode == 2) { fragColor = vec4(float(k), rk[k], g, xpx); return; }
         if (uMode == 10) { float y = dot(raw, vec3(0.2126, 0.7152, 0.0722)); fragColor = vec4(max(raw.r, max(raw.g, raw.b)), y, y, 1.0); return; }   // (0.70.0: Y again, kExpSumFS)
-        vec3 cr = raw * inv;
+        vec3 cr = (raw * inv) * gEvF;                    // (0.107.2: the stops last, cardExposure)
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
         if (uSky == 2) dInk += tr * cov * papDisc(uTex, rc, R.ph[k] + uGasCam, R.tt[k], vec2(pdx[k], pdy[k]), vec2(lrx[k], lry[k]));

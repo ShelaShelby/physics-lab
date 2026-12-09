@@ -40,6 +40,7 @@ double lumaSrgb(const std::array<double, 3>& c) { return 0.2126 * c[0] + 0.7152 
 std::array<double, 3> toneScaled(const std::array<double, 3>& c, double lw) {
     const double y = lumaSrgb(c);
     if (!(y > 0)) return {0, 0, 0};
+    if (std::isinf(y) || (lw > 0 && y >= lw)) return {1, 1, 1};       // 0.107.2: at or past L_white the white (the same as below for finite y; inf gave NaN)
     const double f = toneCurve(y, lw) / y;
     std::array<double, 3> o{c[0] * f, c[1] * f, c[2] * f};
     const double m = std::max({o[0], o[1], o[2]}), d = y * f;

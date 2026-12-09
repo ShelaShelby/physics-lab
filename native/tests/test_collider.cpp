@@ -839,6 +839,41 @@ static void testAudit01071() {
           "0.107.1 on or near a peak, and every continuum channel, are not marked");
 }
 
+// 0.107.2 (3rd PhD audit C1): the field turns a charged parent before it decays. Its daughters start along the turned momentum p1, not p0.
+// The magnet takes the impulse p1 - p0, so minus the visible p_T sum is not the neutrinos' p_T. Missing p_T must be the neutrinos' p_T at any field
+// (momentum conservation: the beams carry no p_T, the decays conserve four-momentum, the magnet's impulse is not missing).
+static void testAudit01072() {
+    using namespace collider;
+    int curved = 0, noNu = 0;
+    double worst = 0, worstNoNu = 0;
+    for (std::uint64_t seed = 1; seed <= 400; seed++) {
+        const Event e = generate(Channel::PhiKK, 1.019460, seed);
+        if (!e.ok) continue;
+        const Reco r = reconstruct(e, 2.0);
+        bool decayCharged = false;
+        for (const Track& t : r.tracks) if (t.end_ == End::Decay && t.charge != 0) decayCharged = true;
+        if (!decayCharged) continue;
+        curved++;
+        worst = std::max(worst, std::fabs(r.met - r.invisible.pt()));
+        worst = std::max(worst, std::hypot(r.metX - r.invisible.px, r.metY - r.invisible.py));
+        if (r.invisible.E == 0) { noNu++; worstNoNu = std::max(worstNoNu, r.met); }
+    }
+    check(curved >= 20, "0.107.2 phi -> K+ K- at 2 T: charged kaons decay inside the detector (" + std::to_string(curved) + " events)");
+    check(noNu >= 3, "0.107.2 phi -> K+ K- at 2 T: some of them have no neutrino (" + std::to_string(noNu) + " events)");
+    check(worst < 1e-10, "0.107.2 phi -> K+ K- at 2 T: missing p_T is the neutrinos' p_T (worst " + f(worst) + " GeV)");
+    check(worstNoNu < 1e-12, "0.107.2 phi -> K+ K- at 2 T without neutrinos: missing p_T is 0 (worst " + f(worstNoNu) + " GeV)");
+    // multi-step chains: tau -> pi/mu -> e, at 2 and 4 T
+    double worstTau = 0;
+    for (double B : {2.0, 4.0})
+        for (std::uint64_t seed = 1; seed <= 100; seed++) {
+            const Event e = generate(Channel::TauTau, 10.0, seed);
+            if (!e.ok) continue;
+            const Reco r = reconstruct(e, B);
+            worstTau = std::max(worstTau, std::hypot(r.metX - r.invisible.px, r.metY - r.invisible.py));
+        }
+    check(worstTau < 1e-10, "0.107.2 tau pairs at 2 and 4 T: missing p_T is the neutrinos' p_T (worst " + f(worstTau) + " GeV)");
+}
+
 int main() {
     testQuotes();
     testCodata();
@@ -857,6 +892,7 @@ int main() {
     testStopGeometry();
     testDaughterOutsideEcal0106();
     testAudit01071();
+    testAudit01072();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

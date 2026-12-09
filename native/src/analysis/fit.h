@@ -42,6 +42,7 @@ struct FitResult {
     bool weighted = false, xErrors = false;
     int iterations = 0;
     std::vector<double> resid;           // y - f(x) for every row used, in the order given
+    std::vector<double> sigmaEff;        // 0.107.2: each row's sigma in chi^2 (weighted fits): sigma_y, or with x errors Orear's sqrt(sigma_y^2 + (f' sigma_x)^2) at the answer; empty unweighted
 };
 
 // The exact partial derivatives df/dp_j at x, into g (one per parameter). False: they cannot be worked out there.

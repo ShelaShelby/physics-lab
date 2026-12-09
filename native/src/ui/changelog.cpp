@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.107.2", "Corrections from a third outside review",
+     "Collider Lab: Missing pT is now only what the neutrinos carry. The magnet's turn of a charged kaon, pion, muon or tau before it decays "
+     "was counted as missing too, so φ → K⁺K⁻ showed missing pT with no neutrino. Black Hole Lab: at +50 stops on a faint disc the picture "
+     "turns white instead of black, on the graphics card as on the processor. The processor's exact light paths no longer fail for one rare kind "
+     "of ray round a spinning hole. Orbit Lab: outside 1800 to 2100 the Moon keeps the face it shows Earth (its rotation model is used only where its exact "
+     "place is). In Simple physics far from today an orbit's eccentricity stays between 0 and 1. Calculator: a complex number or a matrix past "
+     "10³⁰⁸ says it is too big instead of showing 0, assoclegendre(l, m, x) with m < 0 stays right past l + |m| = 170, and mb, μb, nb, pb and fb "
+     "are known. Data panel: with x uncertainties the residual plot divides by the same effective σ as χ², so its points square to the χ² shown."},
     {"0.107.1", "Collider Lab: honest limits, a full kaon histogram, readable narrow scans",
      "Collider Lab: the φ → kaons histogram now runs from 0, so the kaons' decay products are counted (before, almost all fell below the plot). "
      "The energy scans of the J/ψ and Υ(1S) show different numbers on each tick of the energy axis, and narrow widths read in keV or MeV. "

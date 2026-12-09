@@ -165,7 +165,14 @@ Reco reconstruct(const Event& e, double B) {
         if (a < 0 || t.p0.E > r.tracks[static_cast<std::size_t>(a)].p0.E) { b = a; a = i; }
         else if (b < 0 || t.p0.E > r.tracks[static_cast<std::size_t>(b)].p0.E) b = i;
     }
-    r.metX = -r.visible.px; r.metY = -r.visible.py; r.met = std::hypot(r.metX, r.metY);
+    // 0.107.2 (3rd PhD audit C1): the field turns a charged parent before it decays (its p1 differs from its p0), and its daughters start along p1. The
+    // magnet takes that impulse p1 - p0; it is not carried off by anything unseen. So minus the visible p_T sum, less every decaying charged parent's
+    // impulse, is the missing p_T: by momentum conservation (beams with no p_T, each decay conserving four-momentum) it is the neutrinos' p_T sum.
+    // Until 0.107.1 the impulse counted as missing p_T: at 2 T a phi -> K+ K- event with no neutrino showed some.
+    double impX = 0, impY = 0;
+    for (const Track& t : r.tracks)
+        if (t.end_ == End::Decay && t.charge != 0) { impX += t.p1.px - t.p0.px; impY += t.p1.py - t.p0.py; }
+    r.metX = -(r.visible.px - impX); r.metY = -(r.visible.py - impY); r.met = std::hypot(r.metX, r.metY);
     if (a >= 0 && b >= 0) { r.pairA = a; r.pairB = b; r.pairMass = (r.tracks[static_cast<std::size_t>(a)].p0 + r.tracks[static_cast<std::size_t>(b)].p0).m(); }
     return r;
 }

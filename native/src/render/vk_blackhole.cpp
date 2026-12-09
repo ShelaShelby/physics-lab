@@ -1540,7 +1540,8 @@ void VkBlackHole::probe(const LensSky& L, int w, int h, bool queue, std::vector<
         }
     }
     {   LensSky Lt = L;                                                 // 0.70.0: the camera curve at L.toneLw (blackhole/sky_card.h skyToneCompare), beside the light
-        Lt.lp[0] = static_cast<float>(2 * w); Lt.lp[1] = static_cast<float>(h); Lt.lp[2] = static_cast<float>(w); Lt.lp[3] = static_cast<float>(w * h);
+        Lt.lp[0] = static_cast<float>(2 * w); Lt.lp[1] = static_cast<float>(h); Lt.lp[2] = static_cast<float>(w);
+        Lt.lp[3] = static_cast<float>(w * h * 7.0 / L.toneDecades);     // (0.107.2: 7 decades in the app; the tests reach past float's largest, the white)
         skyPass(cb, Lt, w, h, 2 * w, h, 1, 12, false, 1, 2 * w, h, w, h); }
     if (L.gas) skyPass(cb, L, w, h, 3 * w, h, 1, 5, false, 1, 3 * w, h, w, h);   // 0.72.0: the moving gas at the first disc image (uMode 5)
     end(cb);

@@ -1420,7 +1420,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                     A = A - P * dot(A, P);
                     A = A * (1 / std::max(length(A), 1e-12));
                     Vec3 axes[3] = {A, cross(P, A), P};
-                    if (realM) moonBodyAxes(sys.julianDayTDB(), axes);
+                    moonDrawnAxes(sys.julianDayTDB(), realM && sys.realMoon(), axes);   // 0.107.2: the IAU model only where the ELP place is used
                     const Vec3 V[3] = {VX, VY, VZ};
                     float K[9];
                     for (int r2 = 0; r2 < 3; r2++) for (int c2 = 0; c2 < 3; c2++) K[3 * r2 + c2] = static_cast<float>(dot(V[c2], axes[r2]));

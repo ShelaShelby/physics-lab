@@ -369,12 +369,15 @@ void drawPlot(sh::Panel& p, const AppState& app) {
     const std::vector<Tick> yt = ticks(y0, y1, D.logY, 5, ye), xt = ticks(x0, x1, D.logX, 6, xe);
     // the residuals' scale (worked out here: its label sets the room at the left too, so it is never cut off)
     const bool showRes = fitted && D.fit.resid.size() == n;
-    const bool norm = D.fit.weighted && D.weightedY;
+    // 0.107.2 (3rd PhD audit M16): divided by the sigma chi^2 used (with x errors Orear's effective sigma, analysis/fit.h sigmaEff), so the plotted
+    // residual / sigma squares and sums to the chi^2 shown. Until 0.107.1 by sigma_y alone.
+    const bool effOk = D.fit.sigmaEff.size() == n;
+    const bool norm = D.fit.weighted && (D.weightedY || effOk);
     std::vector<double> rs(n, NAN);
     double ra = 0;
     std::string rLab;
     if (showRes) {
-        for (std::size_t i = 0; i < n; i++) rs[i] = norm ? D.fit.resid[i] / D.SY[i] : D.fit.resid[i];
+        for (std::size_t i = 0; i < n; i++) rs[i] = norm ? D.fit.resid[i] / (effOk ? D.fit.sigmaEff[i] : D.SY[i]) : D.fit.resid[i];
         for (double v : rs) if (std::isfinite(v)) ra = std::max(ra, std::fabs(v));
         if (!(ra > 0)) ra = 1;
         rLab = calc::formatNumber(ra, 2);

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <limits>
 #include <numeric>
@@ -366,6 +367,7 @@ FitResult fitCurve(const CurveFn& f, const GradFn& grad, std::vector<double> p, 
     r.p = p;
     r.resid.resize(m);
     for (std::size_t i = 0; i < m; i++) r.resid[i] = y[i] - f(p.data(), x[i]);
+    if (r.weighted) { std::vector<double> we; if (weights(p, we)) r.sigmaEff = we; }   // 0.107.2: the sigmas chi^2 used (the residual plot divides by them)
     finish(r, S, cov0, np);
     if (wx) r.notes.push_back("x uncertainties are carried by the effective variance σ² = σy² + (f′(x) σx)² (Orear 1982): exact for a straight line, a first-order approximation for a curve.");
     return r;
@@ -410,6 +412,7 @@ FitResult fitLinear(const BasisFn& basis, int np, const std::vector<double>& x, 
         const double w = wy ? sigmaY[i] : 1;
         S += (r.resid[i] / w) * (r.resid[i] / w);
     }
+    if (wy) r.sigmaEff.assign(sigmaY.begin(), sigmaY.begin() + static_cast<std::ptrdiff_t>(m));   // 0.107.2
     r.iterations = 1;
     finish(r, S, cov0, np);
     return r;

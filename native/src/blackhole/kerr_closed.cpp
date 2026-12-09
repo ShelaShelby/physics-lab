@@ -296,6 +296,7 @@ struct Radial {
         const double f2 = p2 / 2 * std::log(std::fabs((1 + p2 * d) * (1 + p2 * d) / ((1 + p2) * (1 + p2) * ((1 + al2) * s * s - 1))));
         return (ellFang(s, c, kc2) + al2 * ellPiang(1 + al2, s, c, kc2) - al * f2) / (1 + al2);
     }
+    static constexpr double kNearR4 = 2e-6;   // 0.107.2: |r+- - r4| below this times r43 (at least 1e-3): the r4 = r+- limit (Ipm)
     // the antiderivatives of 1 / ((r - r+-) sqrt R) at the amplitude (s, c) and the matching r (needed by (4) only through x4(r+-))
     void Ipm(double s, double c, double& ip, double& im) const {
         const double F = I0(s, c);
@@ -305,7 +306,16 @@ struct Radial {
             if (two()) {
                 const double r3_ = rr - r3, r4_ = rr - r4, r31 = r3 - r1, r41 = r4 - r1, r43 = r4 - r3;
                 const double n = r3_ * r41 / (r4_ * r31);
-                if (n < 1) {
+                if (std::fabs(r4_) < kNearR4 * std::max(r43, 1e-3)) {
+                    // 0.107.2 (3rd PhD audit M10): r4 = r+- (lambda = 2 r+- / a with r+- the largest root, e.g. eta = 0, lambda = 2 r- / a in case (2)):
+                    // n = r3_ r41 / (r4_ r31) is infinite and (B39), (B43) divide by r4_ = 0. There r - r4 = r43 n2 s^2 / (1 - n2 s^2), n2 = r41 / r31, so
+                    // 1 / (r - r4) = (1 - n2 s^2) / (r43 n2 s^2) and Int dphi / (s^2 d) = -c d / s + F - E (derived here; d/dphi (-c d / s) = 1 / (s^2 d) - k s^2 / d).
+                    // v = pref (r31 / (r43 r41) (-c d / s + F - E) - F / r43), F and E of the amplitude (unscaled). kKerrSkyTracePart's rE has the same.
+                    // For r4_ != 0 its relative error grows as about 0.06 r4_ / r43 (measured against quadrature at spins 0.5 to 0.99). The formula it replaces
+                    // loses about 1e-13 r43 / r4_ to rounding. They meet near kNearR4 = 2e-6 r43, both about 1e-7 there (the card's rE uses 1e-3: float).
+                    const double d = std::sqrt(c * c + kc2 * s * s), Fu = ellFang(s, c, kc2), Eu = ellEang(s, c, kc2);
+                    v = pref * (r31 / (r43 * r41) * (-c * d / s + Fu - Eu) - Fu / r43);
+                } else if (n < 1) {
                     // 0.56.2: (B39), (B43) rewritten without the division by r_+-3: where r3 = r+- (lambda = 2 r+- / a: R(r+-) = 0) both terms grow as 1 / r_+-3
                     // and cancel. With Pi = F + n D, D = (Pi - F) / n = s^3 / 3 R_J(c^2, d^2, 1, 1 - n s^2) (and its reflection past pi/2), and
                     // r43 / r4_ + 1 = r3_ / r4_: v = -(pref / r4_) (F / pref + r43 r41 / (r4_ r31) D). Exact; the single-precision card needs it (0.56.2)

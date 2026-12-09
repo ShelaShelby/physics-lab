@@ -5631,6 +5631,96 @@ static void testBlackHole01063() {
           "0.106.3 kKerrSkyTracePart: a surface hit's moving gas takes the polar G_phi and G_t at the hit's own amplitude (traceClosed)");
 }
 
+// 0.107.2 (3rd PhD audit C2): the camera curve at or past L_white is the white (Reinhard et al. 2002 eq. (4): L_white "the smallest luminance that will be
+// mapped to pure white"), an infinite light too (0.107.1: NaN), and at +50 stops on a faint disc the exposure stays finite in double. The four shader copies of
+// cardExposure and toneRGB (kLensFS, kKerrFS, kGlareAddFS, kKerrSkyFS) are one text, so vk_compare's check of kKerrSkyFS's covers them all.
+static void testTone01072() {
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::array<double, 3> a = toneScaled({inf, inf, inf}, 30), b = toneScaled({0.6 * inf, 0.9 * inf, 1.3 * inf}, 0), c = toneScaled({30, 30, 30}, 30);
+    check(a == std::array<double, 3>{1, 1, 1} && b == std::array<double, 3>{1, 1, 1} && c == std::array<double, 3>{1, 1, 1},
+          "0.107.2 toneScaled: infinite light and light at L_white are the white (" + f(a[0]) + ", " + f(b[0]) + ", " + f(c[0]) + ")");
+    const ToneExposure e = toneExposure(1e-25, 1e-23, kEvMax);           // a faint disc: Lbar 1e-25, the brightest 100 times it, +50 stops
+    const std::array<double, 3> o = toneRGB({1e-23, 0.9e-23, 0.7e-23}, e), q = toneRGB({1e-40, 1e-40, 1e-40}, e);
+    check(e.ok && std::isfinite(e.k) && e.k > 3.4e38 && o == std::array<double, 3>{1, 1, 1} && q[0] > 0 && q[0] < 1,
+          "0.107.2 +50 stops on a faint disc: k = " + f(e.k) + " (past float's largest) gives the white at the brightest and grey below (" + f(q[0]) + ")");
+    const auto part = [](const char* src) {
+        const std::string t(src);
+        const std::size_t i = t.find("float gEvF = 1.0;"), j = t.find("return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;", i);
+        return i == std::string::npos || j == std::string::npos ? std::string() : t.substr(i, j - i);
+    };
+    const std::string l = part(render::kLensHeadPart), k = part(render::kKerrMainPart), g = part(render::kGlareAddFS), sk = part(render::kKerrSkyMainPart);
+    check(!l.empty() && l == k && l == g && l == sk && l.find("isinf(y) || (lw > 0.0 && y >= lw)") != std::string::npos && l.find("inv = a0;") != std::string::npos,
+          "0.107.2 the four shader copies of cardExposure and toneRGB are one text, with the white past L_white and the stops applied last");
+}
+
+// 0.107.2 (3rd PhD audit M10): Radial::Ipm where r4 = r+- (lambda = 2 r+- / a with r+- the largest root of R: eta = 0, lambda = 2 r- / a in case (2)).
+// (B39), (B43) divide by r4_ = r+- - r4 = 0 there (0.107.1: NaN or a number far off). Reference: the integrals by quadrature (Gauss 5 points, 4000 panels)
+// and the ray's phi and t by RK4 on mino.h's equations from the same state (the 0.101.4 check's integrator).
+static void testRadialR4_01072() {
+    int cases = 0, singular = 0;
+    double worst = 0;
+    for (const double a : {0.5, 0.9, 0.99}) {
+        const double rp = horizon(a), rm = 2 - rp;
+        for (const double dl : {0.0, 1e-12, -1e-12, 1e-9, -1e-9, 1e-6, -1e-6, 1e-4}) {
+            const double lam = 2 * rm / a + dl, eta = 0;
+            const auto Rof = [&](double r) { const double P = r * r + a * a - a * lam, D = r * r - 2 * r + a * a; return P * P - D * (eta + (lam - a) * (lam - a)); };
+            const ClosedRadial c = closedRoots(a, lam, eta);
+            if (c.sub != 5 || std::fabs(c.r4 - rm) > 1e-5) continue;
+            const double rs = 10, r = rp + 0.5;
+            double I0 = 0, Ip = 0, Im = 0;
+            const bool ok = closedRadialIntegrals(a, lam, eta, rs, r, I0, Ip, Im);
+            double q[3];
+            for (int j = 0; j < 3; j++) q[j] = gauss5([&](double x) { const double g0 = 1 / std::sqrt(Rof(x)); return j == 0 ? g0 : g0 / (x - (j == 1 ? rp : rm)); }, r, rs, 4000);
+            const double sg = I0 * q[0] < 0 ? -1 : 1;
+            const double e = std::max({std::fabs(sg * I0 / q[0] - 1), std::fabs(sg * Ip / q[1] - 1), std::fabs(sg * Im / q[2] - 1)});
+            cases++;
+            if (std::fabs(c.r4 - rm) < 1e-12) singular++;
+            worst = std::max(worst, ok && std::isfinite(I0 + Ip + Im) ? e : 1.0);
+        }
+    }
+    check(cases == 24 && singular >= 15 && worst < 2e-7, "0.107.2 r4 = r- (eta 0, lambda = 2 r- / a, case (2)): I0, I+, I- against quadrature, " + f(cases) + " rays (" + f(singular) +
+          " with |r4 - r-| < 1e-12): worst " + f(worst));
+    // the ray's phi and t there (they use I+-), inward into its past from 10 M in the equator, against RK4
+    const auto rk4 = [](double a, double rc, double b, double pr, double tau, double* y, int n) {
+        const double u0 = 1 / rc, D = rc * rc - 2 * rc + a * a;
+        y[0] = u0; y[1] = u0 * u0 * D * pr; y[2] = 0; y[3] = 0; y[4] = 0; y[5] = 0;
+        const auto fn = [&](const double* s, double* d) {
+            minoRhs(a, b, 0.0, s, d);
+            const double r = 1 / s[0], m2 = s[2] * s[2], Dl = r * r - 2 * r + a * a, P = r * r + a * a - a * b;
+            d[5] = (r * r + a * a) * P / Dl + a * (b - a * (1 - m2));
+        };
+        const double hs = tau / n;
+        for (int i = 0; i < n; i++) {
+            double k1[6], k2[6], k3[6], k4[6], t[6];
+            fn(y, k1);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k1[j];
+            fn(t, k2);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + 0.5 * hs * k2[j];
+            fn(t, k3);
+            for (int j = 0; j < 6; j++) t[j] = y[j] + hs * k3[j];
+            fn(t, k4);
+            for (int j = 0; j < 6; j++) y[j] += hs / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]);
+        }
+    };
+    int states = 0, bad = 0;
+    double worstS = 0;
+    for (const double a : {0.5, 0.9, 0.99}) {
+        const double rm = 2 - horizon(a), lam = 2 * rm / a, rc = 10, D = rc * rc - 2 * rc + a * a;
+        const double pr = std::sqrt(radialR(a, lam, 0.0, rc)) / D;    // (nu_r = -1: inward into its past)
+        for (const double tau : {0.1, 0.25, 0.35}) {
+            ClosedState st;
+            const bool ok = closedStateOf(a, rc, kPi / 2, 0.0, lam, 0.0, 0.0, -1.0, 1.0, tau, st);
+            double y[6];
+            rk4(a, rc, lam, pr, tau, y, 20000);
+            const double err = ok ? std::max({std::fabs(st.r * y[0] - 1), std::fabs(std::remainder(st.phi - y[4], 2 * kPi)), std::fabs(st.t - y[5]) / std::max(1.0, std::fabs(y[5]))}) : 1e9;
+            states++;
+            worstS = std::max(worstS, err);
+            if (!(err < 1e-7)) { bad++; std::printf("  a %g tau %g: ok %d r %g / %g phi %g / %g t %g / %g\n", a, tau, ok ? 1 : 0, st.r, 1 / y[0], st.phi, y[4], st.t, y[5]); }
+        }
+    }
+    check(states == 9 && bad == 0, "0.107.2 r4 = r-: the ray's r, phi and t (closed forms) against RK4, " + f(states) + " states: worst " + f(worstS));
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5642,6 +5732,7 @@ int main() {
         if (!std::strcmp(only, "fix0991")) testKerrFixes0991();
         if (!std::strcmp(only, "fix01014")) testKerrFixes01014();
         if (!std::strcmp(only, "fix01021")) testKerrTurningPoint01021();
+        if (!std::strcmp(only, "audit01072")) { testRadialR4_01072(); testTone01072(); }   // 0.107.2
         if (!std::strcmp(only, "async01030")) testAsyncKeyed01030();
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
@@ -5736,6 +5827,8 @@ int main() {
     testBlackHole01061();
     testBlackHole01062();
     testBlackHole01063();
+    testRadialR4_01072();
+    testTone01072();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

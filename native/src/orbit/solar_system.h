@@ -51,6 +51,8 @@ struct Body {
 
 // A planet's position and velocity from its JPL elements on a Julian day (m, m/s, Sun at the origin; planet number 0 = Mercury ... 7 = Neptune).
 State planetStateAt(std::size_t i, double jd);
+// 0.107.2: the a (AU) and e planetStateAt uses: JPL's linear rates, e held to [0, 0.999999] and a to 1e-6 AU or more (Simple physics far from J2000)
+void planetElementsAt(std::size_t i, double jd, double& aAU, double& e);
 
 // 0.75.2: the GM the heliocentric two-body formulas of a body belong with: G(M_sun + m) (solar_system.cpp).
 double heliocentricGM(const Body& b);

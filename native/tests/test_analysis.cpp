@@ -1116,8 +1116,36 @@ static void testAnalysis01062() {
     }
 }
 
+// 0.107.2 (3rd PhD audit M16): the residual plot's "residual / sigma" with x uncertainties. chi^2 divides each residual by Orear's effective sigma
+// sqrt(sigma_y^2 + (f'(x) sigma_x)^2) (J. Orear, Am. J. Phys. 50, 912 (1982)). The fit gives it per row (sigmaEff), so sum (resid / sigmaEff)^2 is chi^2.
+static void testAnalysis01072() {
+    const std::vector<double> x = {0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0};
+    const double dy[8] = {0.12, -0.08, 0.05, -0.11, 0.07, 0.02, -0.06, 0.09};
+    std::vector<double> y, sy(8, 0.1), sx(8, 0.08);
+    for (std::size_t i = 0; i < x.size(); i++) y.push_back(10 * std::exp(-x[i] / 1.5) + dy[i]);
+    const FitResult r = fitModel(Model::ExpDecay, x, y, sy, sx);
+    double sum = 0, sumY = 0;
+    bool wider = r.sigmaEff.size() == x.size();
+    for (std::size_t i = 0; i < r.sigmaEff.size() && i < r.resid.size(); i++) {
+        sum += (r.resid[i] / r.sigmaEff[i]) * (r.resid[i] / r.sigmaEff[i]);
+        sumY += (r.resid[i] / sy[i]) * (r.resid[i] / sy[i]);
+        wider = wider && r.sigmaEff[i] > sy[i];
+    }
+    check("0.107.2 fit with sigma_x and sigma_y: sum (resid / sigmaEff)^2 = chi^2 (" + std::to_string(sum) + " vs " + std::to_string(r.chi2) + ")",
+          r.ok && r.weighted && r.sigmaEff.size() == x.size() && std::fabs(sum - r.chi2) < 1e-10 * r.chi2);
+    check("0.107.2 the effective sigma is wider than sigma_y on every row, and resid / sigma_y alone does not give chi^2 (" + std::to_string(sumY) + ")",
+          wider && std::fabs(sumY - r.chi2) > 0.1 * r.chi2);
+    const FitResult l = fitModel(Model::Line, x, y, sy);
+    bool same = l.sigmaEff.size() == x.size();
+    for (std::size_t i = 0; same && i < x.size(); i++) same = l.sigmaEff[i] == sy[i];
+    check("0.107.2 a fit with sigma_y only: sigmaEff is sigma_y", l.ok && same);
+    const FitResult u = fitModel(Model::Line, x, y);
+    check("0.107.2 an unweighted fit has no sigmaEff", u.ok && u.sigmaEff.empty());
+}
+
 int main() {
     testAnalysis01062();
+    testAnalysis01072();
     testStrd();
     testLines();
     testModels();

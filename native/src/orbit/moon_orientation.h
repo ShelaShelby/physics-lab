@@ -51,4 +51,9 @@ inline void moonBodyAxes(double jdTDB, Vec3 axes[3]) {
     axes[0] = ecl(x); axes[1] = ecl(y); axes[2] = ecl(z);
 }
 
+// 0.107.2 (3rd PhD audit M8): the drawn Moon's axes. axes come in as its tidal frame (0 deg meridian towards Earth, axis upright to the ecliptic). The
+// IAU model turns them only where the Moon's ELP2000-82B place is used (elpPlace: 1800 to 2100, SolarSystem::realMoon). Outside, the Moon is on the
+// fitted ellipse and the model's rotation (its -1.4e-12 d^2 term included) would drift off the face it shows Earth there.
+inline void moonDrawnAxes(double jdTDB, bool elpPlace, Vec3 axes[3]) { if (elpPlace) moonBodyAxes(jdTDB, axes); }
+
 }  // namespace orbit

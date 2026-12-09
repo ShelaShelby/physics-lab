@@ -12,6 +12,12 @@
 #include "render/vk_blackhole.h"
 #include "blackhole/sky_card.h"
 #include "blackhole/spin_card.h"
+#include "blackhole/disc.h"
+#include "blackhole/lab.h"
+#include "blackhole/light.h"
+#include "blackhole/tone.h"
+#include "blackhole/spin.h"
+#include "blackhole/spin_sky.h"
 
 static void vkGroups(render::IGroupCompute& vk) {
     // the superpositions of the benchmark's scenes 13 to 15, as gpuSuperScenes: against the processor (the same tolerances)
@@ -324,6 +330,132 @@ static void vkGlowGrid(render::VkCards& cards) {
 // with its own limits (spin_card.h cardSelfCheck). (the app's PL_BH_COMPARE=card, check_blackhole.py
 // precision, compares the card's whole fine tables with the processor's.) The sky per pixel: its three stages made, the start-up check's two probes and
 // its light check (sky_card.h skyCheckOf).
+// 0.107.2 (3rd PhD audit C2, M11, M12): three more GPU-against-CPU checks on the Black Hole Lab's programs.
+// (1) The camera curve (kKerrSkyFS toneRGB, the same text as kLensFS's, kKerrFS's and kGlareAddFS's: test_blackhole.cpp checks the four are one) past
+//     single precision's largest number, as at +50 stops on a faint disc: the probe's strip (uMode 12) from 1e-3 to 1e67 times (0.6, 0.9, 1.3) at L_white 30.
+//     Against tone.cpp toneScaled at the card's own input (an infinite one included): every pixel finite and within kSkyToneLimit; past L_white the white.
+//     0.107.1 gave NaN (a black pixel) where the input was infinite.
+// (2) The thick disc's moving gas on rays through the pole (lambda = 0, kerr_closed.h noG): spin 0.99 (kSpinTop), the feeding preset's surface, the camera
+//     8 degrees from either pole at 20 GM/c^2. The probe's direction frame is turned so that each pixel's ray lies in the camera's meridian plane
+//     (uKO = (0, 1, 0, 0): chi = 0, lambda exactly 0 on the card and in traceClosed). Each first disc image at a surface hit, 2 pixels or more from its edge:
+//     the card's phi and t (uMode 5) against traceClosed's at the hit (sky_card.h kSkyPhiLimit, kSkyTLimit). 0.107.1 counted the pole passages at the
+//     crossing's j pi, not at the hit's j pi - phi. (These hits have phi < pi / 2, where both counts agree: 0.107.1 passes this check too. The thickest
+//     disc, 1e11 Suns at 30 % of the Eddington limit, is off by up to 0.9 % in t at any lambda: ROADMAP, not this check.)
+// (3) The eye's glare veil on the card (kGlareLevelFS, kGlareSumFS through VkBlackHole::veilTest) against light.cpp glareVeil with the source scaled by
+//     2^50 (the manual exposure's top): within check_blackhole.py's limits (the largest difference 1e-4 of the peak, 1e-3 relative where over 1 % of it).
+static void vkGlareTables01072(int W, int H, double cx, double cy, double K, std::vector<float>& nearW, std::vector<float>& corr, double eye[2]) {
+    blackhole::glareTables(blackhole::glareGrid(W, H, cx, cy, K), nearW, corr);
+    eye[0] = blackhole::kEyeAge; eye[1] = blackhole::kEyePigment;
+}
+static void vkBlackHole01072(render::VkBlackHole& bh) {
+    {   // (1)
+        const int w = blackhole::kSkyCheckW, h = blackhole::kSkyCheckH;
+        render::Renderer2D::LensSky L = blackhole::skyProbeLens(blackhole::skyCheckCase(0));
+        L.toneDecades = 70;
+        std::vector<float> pr;
+        bh.probe(L, w, h, false, &pr);
+        const blackhole::SkyLight t = blackhole::skyToneCompare(pr, w, h);
+        long finite = 0, inf = 0, white = 0, past = 0;
+        if (pr.size() >= static_cast<std::size_t>(32) * w * h)
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++) {
+                    const float* q = &pr[(static_cast<std::size_t>(h + j) * 4 * w + static_cast<std::size_t>(2 * w + i)) * 4];
+                    if (std::isfinite(q[0]) && std::isfinite(q[1]) && std::isfinite(q[2])) finite++;
+                    if (std::isinf(q[3])) inf++;
+                    if (q[3] * (0.2126 * 0.6 + 0.7152 * 0.9 + 0.0722 * 1.3) >= blackhole::kSkyToneLw) { past++; if (q[0] == 1 && q[1] == 1 && q[2] == 1) white++; }
+                }
+        std::printf("0.107.2 Vulkan camera curve to 1e67: %ld pixels, %ld over the limit (worst %.3g of it), %ld finite, %ld infinite inputs, %ld of %ld past L_white white\n",
+                    t.px, t.bad, t.worst, finite, inf, white, past);
+        check("0.107.2 C2: the card's camera curve past float's largest = tone.cpp's (every pixel finite, within 1e-5; infinite light white, not NaN)",
+              t.px == long(w) * h && t.bad == 0 && finite == t.px && inf > 0 && past > 0 && white == past);
+    }
+    {   // (2)
+        blackhole::Settings s = blackhole::settingsDefaults();
+        blackhole::applyPreset(s, blackhole::kFeedingKey);
+        blackhole::setSpin(s, blackhole::kSpinTop);
+        blackhole::DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
+        const blackhole::HeightTable ht = blackhole::heightTable(P);
+        for (const double thDeg : {8.0, 172.0}) {
+            const int w = 96, h = 64;
+            const blackhole::SkyCase c{"pole0", s.spin, 20, thDeg * 3.14159265358979323846 / 180, w, h, h / (100 * 3.14159265358979323846 / 180),
+                                       blackhole::discInner(s.spin), s.outer};
+            blackhole::DiscGeom g;
+            g.rIn = c.rIn; g.rOut = c.rOut; g.height = &ht;
+            render::Renderer2D::LensSky L = blackhole::skyProbeLens(c);
+            L.kO[0] = 0; L.kO[1] = 1; L.kO[2] = 0; L.kO[3] = 0;               // (chi = 0 for every pixel above the centre: the meridian plane)
+            L.hgt = &ht.h;
+            L.hgtR[0] = static_cast<float>(ht.ln0); L.hgtR[1] = static_cast<float>(ht.dln); L.hgtR[2] = static_cast<float>(ht.h.size()); L.hgtR[3] = 1;
+            L.hgtC = static_cast<float>(ht.cosMax);
+            L.hgtVersion = 0x1072u;                                           // (even: never a lab table's)
+            std::vector<float> pr;
+            bh.probe(L, w, h, false, &pr);
+            long hits = 0, over = 0, nanPx = 0, poleHits = 0;
+            double worstT = 0, worstPhi = 0;
+            for (float v : pr) if (!std::isfinite(v)) nanPx++;
+            const double cx = std::round(w / 2.0), cy = h - std::round(h / 2.0), lo = L.timeR[0], hi = L.timeR[1];
+            const blackhole::Camera cam{c.r, c.th, 0};
+            const auto inside = [](double r, double a, double b) { return r >= a * (1 + 1e-3) && r <= b * (1 - 1e-3); };
+            if (pr.size() >= static_cast<std::size_t>(32) * w * h)
+                for (int j = 2; j + 2 < h; j++)
+                    for (int i = 2; i + 2 < w; i++) {
+                        const double ox = i + 0.5 - cx, oy = j + 0.5 - cy, d = std::hypot(ox, oy), th = std::min(d / c.K, 3.14159265358979323846);
+                        if (!(oy > 0)) continue;                              // (chi = 0 exactly: lambda = 0 on both sides)
+                        const blackhole::ClosedEnd e = blackhole::traceClosed(c.a, cam, blackhole::lookAt(th, 0.0), blackhole::kClosedCross, true, &g);
+                        int ro = -1;
+                        for (int k = 0; k < e.nCross && k < 4; k++) { const double r = blackhole::gasTimedRadius(e, k); if (r >= c.rIn && r <= c.rOut) { ro = k; break; } }
+                        if (ro < 0 || ro >= blackhole::kSurfaceOrders || !(e.uS[ro] > 0) || !e.timed) continue;
+                        const double R = blackhole::gasTimedRadius(e, ro);
+                        if (!inside(R, c.rIn, c.rOut) || !inside(R, lo, hi)) continue;
+                        const float* p2 = &pr[(static_cast<std::size_t>(j) * 4 * w + w + i) * 4];
+                        const float* p5 = &pr[(static_cast<std::size_t>(h + j) * 4 * w + 3 * w + i) * 4];
+                        if (std::lround(p2[0]) != ro || std::fabs(p2[1] / R - 1) > 1e-3) continue;
+                        bool inner = true;
+                        for (int dj = -2; inner && dj <= 2; dj++)
+                            for (int di = -2; inner && di <= 2; di++) inner = std::lround(pr[(static_cast<std::size_t>(j + dj) * 4 * w + w + i + di) * 4]) == ro;
+                        if (!inner || !(p5[1] >= 0)) continue;
+                        const double dT = std::fabs(p5[1] / e.t[ro] - 1), dP = std::fabs(std::remainder(p5[0] - e.phi[ro], 2 * 3.14159265358979323846));
+                        hits++; worstT = std::max(worstT, dT); worstPhi = std::max(worstPhi, dP);
+                        if (std::fabs(std::remainder(e.phi[ro], 2 * 3.14159265358979323846)) > 1.0) poleHits++;   // (phi near pi: over the pole)
+                        if (dT > blackhole::kSkyTLimit || dP > blackhole::kSkyPhiLimit) over++;
+                    }
+            std::printf("0.107.2 Vulkan lambda = 0 thick disc (L/L_Edd %g), spin %g, %g deg: %ld surface hits (%ld over the pole), worst t %.3g phi %.3g, %ld over the limits, %ld values not finite\n",
+                        s.feed, c.a, thDeg, hits, poleHits, worstT, worstPhi, over, nanPx);
+            check("0.107.2 M11: lambda = 0 rays to the thick disc at spin 0.99, " + std::to_string(int(thDeg)) + " deg: the card's phi and t = traceClosed's at the surface hit",
+                  hits >= 20 && over == 0 && nanPx == 0);
+        }
+    }
+    {   // (3)
+        const int W = 320, H = 200;
+        const double cx = 160.3, cy = 100.7, K = 240.0;
+        const blackhole::GlareGrid G = blackhole::glareGrid(W, H, cx, cy, K);
+        const float ev50 = 1125899906842624.0f;                               // 2^50
+        std::vector<float> src(static_cast<std::size_t>(G.nx) * G.ny * 3, 0.0f), cpu, card;
+        for (int j = 0; j < G.ny; j++)
+            for (int i = 0; i < G.nx; i++) {
+                const double X = (i + 0.5) * G.b - cx, Y = (j + 0.5) * G.b - cy, e = std::hypot(X / 60.0, Y / 20.0);
+                float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
+                if (e > 0.8 && e < 1.2) { const float v = static_cast<float>(3.0 + 2.0 * X / 60.0) * ev50; p[0] = 1.3f * v; p[1] = v; p[2] = 0.7f * v; }
+            }
+        for (int k = 0; k < 3; k++) src[3 * (static_cast<std::size_t>(G.ny / 2) * G.nx + G.nx / 2 + 1) + k] = 400.0f * ev50;
+        blackhole::glareVeil(G, src, cpu);
+        bh.veilTest(W, H, cx, cy, K, G.b, src, card, vkGlareTables01072);
+        double peak = 0, worst = 0, worstRel = 0;
+        long notFinite = 0;
+        for (float v : cpu) peak = std::max(peak, static_cast<double>(v));
+        for (float v : card) if (!std::isfinite(v)) notFinite++;
+        if (card.size() == cpu.size())
+            for (std::size_t k = 0; k < cpu.size(); k++) {
+                const double d = std::fabs(static_cast<double>(card[k]) - cpu[k]);
+                worst = std::max(worst, d);
+                if (cpu[k] > 1e-2 * peak) worstRel = std::max(worstRel, d / cpu[k]);
+            }
+        std::printf("0.107.2 Vulkan glare veil at 2^50: grid %dx%d b %d, made %d, peak %.4g, diff %.3g of it, rel %.3g, %ld not finite\n", G.nx, G.ny, G.b,
+                    card.size() == cpu.size() ? 1 : 0, peak, peak > 0 ? worst / peak : 1.0, worstRel, notFinite);
+        check("0.107.2 M12: the card's glare veil at +50 stops = light.cpp glareVeil (1e-4 of the peak, 1e-3 relative)",
+              card.size() == cpu.size() && notFinite == 0 && peak > 0 && worst <= 1e-4 * peak && worstRel <= 1e-3);
+    }
+}
+
 static void vkBlackHole(render::VkCards& cards, bool f64) {
     std::string why;
     if (f64) {
@@ -381,6 +513,7 @@ static void vkBlackHole(render::VkCards& cards, bool f64) {
         std::printf("Vulkan sky light check: eye %ld pixels, %ld over, worst %.3f of its limit; all light %ld, %ld over, worst %.3f\n", c.light[0].px, c.light[0].bad, c.light[0].worst,
                     c.light[1].px, c.light[1].bad, c.light[1].worst);
         check("Vulkan sky: the start-up check (both probes and the light check) passes (sky_card.h's limits; " + c.why + ")", c.ok);
+        vkBlackHole01072(bh);
     }
     bh.destroy();
 }

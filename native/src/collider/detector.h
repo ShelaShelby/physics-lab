@@ -60,7 +60,7 @@ struct Reco {
     P4 visible;                      // the sum of the visible final particles' four-momenta where they were made
     P4 invisible;                    // the same for the neutrinos
     double visibleE = 0;             // calorimeter energy plus the muons' energy, GeV
-    double metX = 0, metY = 0, met = 0;   // missing transverse momentum: minus the visible p_T sum, GeV
+    double metX = 0, metY = 0, met = 0;   // missing transverse momentum, GeV: minus the visible p_T sum, the magnet's impulse on decaying charged parents taken out (0.107.2)
     double pairMass = 0;             // invariant mass of the two most energetic visible final particles, GeV
     int pairA = -1, pairB = -1;      // their tracks
 };

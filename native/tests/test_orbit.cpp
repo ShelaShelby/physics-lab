@@ -2138,6 +2138,45 @@ static void testSunlightWording01071() {
     check(less.find("gets 2.0 times less sunlight.") != std::string::npos, "true light: half the light reads 2.0 times less (" + less + ")");
 }
 
+// 0.107.2 (3rd PhD audit M8, M9).
+// M9: Simple physics far from J2000. JPL's table of approximate elements gives a and e with linear rates; extrapolated, Earth's e drops below 0 after
+// about 380 centuries (0.01671123 / 0.00004392). An orbit needs e in [0, 1) and a > 0 (an ellipse); the lab holds e to [0, 0.999999] and a to 1e-6 AU or more.
+// M8: the Moon is turned by the IAU model only where its ELP2000-82B place is used (1800 to 2100); outside, its tidal frame (0 deg meridian to Earth) stays.
+static void testAudit01072() {
+    using namespace orbit;
+    int bad = 0, total = 0, negBefore = 0;
+    for (double T : {-10000.0, -5000.0, -200.0, 0.0, 200.0, 5000.0, 10000.0})
+        for (std::size_t i = 0; i < kPlanetCount; i++) {
+            const double jd = 2451545.0 + T * 36525;
+            double a = 0, e = 0;
+            planetElementsAt(i, jd, a, e);
+            const State st = planetStateAt(i, jd);
+            const double r = std::sqrt(st.pos.x * st.pos.x + st.pos.y * st.pos.y + st.pos.z * st.pos.z) / units::kAU;
+            const bool fin = std::isfinite(st.pos.x + st.pos.y + st.pos.z + st.vel.x + st.vel.y + st.vel.z);
+            const bool ok = fin && e >= 0 && e < 1 && a > 0 && r >= a * (1 - e) * (1 - 1e-12) && r <= a * (1 + e) * (1 + 1e-12);
+            total++;
+            if (!ok) { bad++; std::printf("  planet %zu at T = %g centuries: a %g AU, e %g, r %g AU\n", i, T, a, e, r); }
+        }
+    // the raw rate would take Earth's e below 0 at T = 5000 centuries (the table's own numbers: the test is not vacuous)
+    for (std::size_t i = 0; i < kPlanetCount; i++) if (kPlanets[i].el[2] + kPlanets[i].el[3] * 5000.0 < 0) negBefore++;
+    check(bad == 0 && total == 7 * static_cast<int>(kPlanetCount), "0.107.2 Simple physics at T = +-200, +-5000, +-10000 centuries: every planet's 0 <= e < 1, a > 0, "
+          "a finite state with r in [a (1 - e), a (1 + e)] (" + std::to_string(bad) + " of " + std::to_string(total) + " not)");
+    check(negBefore >= 1, "0.107.2 the linear rates alone give e < 0 for " + std::to_string(negBefore) + " planets at T = 5000 centuries");
+
+    const double jdIn = 2451545.0, jdOut = 2451545.0 + 10 * 36525.0;   // J2000, and 3000 (outside 1800 to 2100)
+    const Vec3 tidal[3] = {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
+    Vec3 out[3] = {tidal[0], tidal[1], tidal[2]}, in[3] = {tidal[0], tidal[1], tidal[2]}, iau[3];
+    moonDrawnAxes(jdOut, false, out);
+    moonDrawnAxes(jdIn, true, in);
+    moonBodyAxes(jdIn, iau);
+    double dOut = 0, dIn = 0;
+    for (int k = 0; k < 3; k++) { dOut = std::max(dOut, length(out[k] - tidal[k])); dIn = std::max(dIn, length(in[k] - iau[k])); }
+    check(dOut == 0 && dIn == 0, "0.107.2 the drawn Moon: the IAU model inside 1800-2100 only, the tidal frame outside (" + std::to_string(dOut) + ", " + std::to_string(dIn) + ")");
+    SolarSystem sys;
+    sys.loadAt(static_cast<std::int64_t>((jdOut - 2440587.5) * 86400000.0));
+    check(sys.moonPlaced() && !sys.realMoon(), "0.107.2 in 3000 the Moon is placed on its ellipse, not ELP (realMoon false)");
+}
+
 int main() {
     testOrbit01063();
     testOrbit01062();
@@ -2759,6 +2798,7 @@ int main() {
     }
 
     testSunlightWording01071();
+    testAudit01072();
     std::printf("%d checks, %d failed.\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

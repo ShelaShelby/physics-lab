@@ -20,12 +20,22 @@ static void attachMoons(Body& b) {
         if (b.name == kMoons[i].planet) b.moons.push_back({&kMoons[i], 0.0});
 }
 
+// 0.107.2 (3rd PhD audit M9): a and e from the linear rates, held to an ellipse. Far from J2000 the rates run past it: Earth's e is below 0 after
+// about 380 centuries (0.01671123 / 0.00004392). e < 0 turned the perihelion round; |e| >= 1 or a <= 0 gave NaN.
+void planetElementsAt(std::size_t i, double jd, double& aAU, double& e) {
+    const double T = (jd - 2451545.0) / 36525, * el = kPlanets[i].el;
+    aAU = std::max(el[0] + el[1] * T, 1e-6);
+    e = std::clamp(el[2] + el[3] * T, 0.0, 0.999999);
+}
+
 // A planet's position and velocity from its JPL elements on Julian day `jd`.
 State planetStateAt(std::size_t i, double jd) {
     const PlanetData& d = kPlanets[i];
     const double T = (jd - 2451545.0) / 36525;           // Julian centuries since J2000
     const double* el = d.el;
-    const double a = el[0] + el[1] * T, e = el[2] + el[3] * T, I = el[4] + el[5] * T;
+    double a = 0, e = 0;
+    planetElementsAt(i, jd, a, e);
+    const double I = el[4] + el[5] * T;
     const double L = el[6] + el[7] * T, w = el[8] + el[9] * T, O = el[10] + el[11] * T;
     // argument of perihelion ω = ϖ − Ω; mean anomaly M = L − ϖ
     return keplerState(a * kAU, e, I, O, w - O, L - w);
