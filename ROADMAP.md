@@ -135,6 +135,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 ## Calculator
 - Matrices: eigenvectors, inverse, exponential, non-Hermitian eigenvalues, sizes above 4x4, a bare 0 beside entries with a unit.
 - Uncertainties carried through, °C and °F, complex ln and sin, units like GF's in base units.
+- **owner decides**: the notes under the unit chips (the ħ/ω note, "too small", a formula's note) push the line and the keys down for the lines that have them. A fixed notes area would keep the keys still.
+- **owner decides**: at 880 x 560 the calculator panel is about 360 px tall, so the keys are reached by scrolling (0.106.3 cut its last key row there too). A smaller keypad or a side-by-side layout would fit.
 - Measuring tools on the picture (ruler, angle, stopwatch, probe). A calculator curve sent to the Data panel.
 - Worked calculations: the mass formula against AME2020, heat capacity against NIST-JANAF, a Bateman decay chain. IR absorption beside measured spectra (**source needed**).
 

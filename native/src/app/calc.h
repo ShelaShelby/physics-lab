@@ -155,4 +155,21 @@ bool isPauliName(const std::string& name);                      // sigmax, sigma
 std::string unitText(const Dim& d);                             // "kg·m²/s²" → shown as "J", "J/K", "m³/(kg·s²)"; "" for a plain number
 std::string kindWord(const Dim& d);                             // "length", "speed", ... or ""
 
+// ---- 0.107.0: the conversion chips under the answer ----
+// Each chip is the same answer in another unit. Its value is the line "<line> to <unit>" worked out by evaluate(): no formula of its own.
+struct Chip {
+    std::string unit;     // as the line writes it: "eV", "cm^-1"
+    std::string number;   // the value as evaluate() shows it (10 digits): "2.479683969"
+    std::string label;    // what the chip shows: 6 digits and the unit, "2.47968 eV", "20000 cm⁻¹"
+    double inUnit = 0;    // the value in the unit, before it is rounded
+    std::string line;     // the line a tap puts in the box: "hP c / 500 nm to eV"
+};
+int toPosition(const std::string& line);                                    // the byte where the line's "to" (or -> or →) starts; -1 when it has none
+std::string lineInUnit(const std::string& line, const std::string& unit);   // the line with "to <unit>" at its end, in place of the "to ..." it had
+std::string prettyUnit(const std::string& unit);                            // a unit as a chip shows it: "cm^-1" is "cm⁻¹"
+// Up to `most` chips for the answer r of `line`: its kind's handy units (the "also" list) and, for an energy, cm^-1, THz, K and nm (E = h c ν̃, h f, kB T,
+// h c / λ: the conversions after "to"). A unit is offered only when its line is worked out without an error, it is not the unit shown, and the value is
+// between 0.01 and 10^6 (the rule of the "also" list). None for a matrix, a list, a complex number or an error.
+std::vector<Chip> conversionChips(const std::string& line, const Result& r, const Quantity* ans, const Vars* vars, int most = 4);
+
 }  // namespace calc

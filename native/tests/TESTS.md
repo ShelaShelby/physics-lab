@@ -130,7 +130,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_5m2.py:layout | 43 | DELETE | - | layout tokens: pixel layout |
 | check_5t.py:solid | 43 | DELETE | - | a guide page is solid: one old fixed bug |
 | check_022.py:density | 42 | DELETE | - | the nucleus' Density look is the default: one old decision |
-| check_5k.py:calc | 42 | KEEP | ui_shell | the calculator opens and works |
+| check_5k.py:calc | 31 | KEEP | ui_shell | the calculator opens and works; 0.107.0: the answer box above the line and the keys (the key 7 stays put for a number, a 4x4 matrix and an error), the unit chips against the SI's exact h, c, e, k, typing after Enter replaces the line |
 | check_blackhole.py:spin | 41 | KEEP | ui_blackhole | the spin control and the papers' horizon values; 0.99.9: spin 0 against no spin setting both wait until settled (PL_BH_SETTLE; a loaded runner drew one before its lens pass was made) |
 | check_5k.py:toggle | 39 | DELETE | - | the Settings button toggles: Settings opening is in check_5t tiles |
 | check_5p.py:zoomout | 38 | DELETE | - | zoom-out limits: one old fixed bug |

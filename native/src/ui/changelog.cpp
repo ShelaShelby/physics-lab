@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.107.0", "The calculator's answer at the top",
+     "The calculator's answer is now at the top, in a box that keeps its size while you type, so the keys never move. Under it, a row of buttons "
+     "shows the same answer in other units (an energy also in cm-1, THz, K and nm); a tap puts \"to\" and that unit in the line, in place of any "
+     "\"to\" it had. The notes that change what a number means stay right under the answer. How the line was read and the constants it used, with "
+     "their sources, are under Show working, open at first. Examples, the formulas, the history, the constants and the help are rows you can fold. "
+     "After Enter the kept line is selected, so typing or a key starts a new line. On the smallest window the box is lower and a 4x4 matrix scrolls "
+     "inside it."},
     {"0.106.3", "Exact masses, Cassini rings, H2's higher terms",
      "Atom Lab: nuclear masses use the full AME2020 binding energies, not ones rounded to a whole keV (the deuteron was 0.57 keV heavy). "
      "Orbit Lab: the graphics card's porkchop map leaves a cell empty when its transfer does not reach the asked flight time, as the processor's "

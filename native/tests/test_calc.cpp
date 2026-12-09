@@ -366,6 +366,39 @@ int main() {
         std::printf("fuzz: %d answers, %d refusals\n", okCount, errCount);
         check("fuzz: 200,000 random lines: no crash, every answer finite and shown, every refusal explained and pointing inside the line, same answer twice", fine && okCount > 1000 && errCount > 1000);
     }
+    {   // 0.107.0: the conversion chips under the answer and the "to" a chip puts in the line. References: the SI's exact constants (since 2019), written
+        // here, not taken from the app: h = 6.626 070 15e-34 J s, c = 299 792 458 m/s, e = 1.602 176 634e-19 C, k = 1.380 649e-23 J/K.
+        const double h = 6.62607015e-34, c = 299792458.0, e = 1.602176634e-19, k = 1.380649e-23, lam = 500e-9;
+        check("toPosition: the \"to\" of \"hP c / 500 nm to J\" is at byte 14", calc::toPosition("hP c / 500 nm to J") == 14);
+        check("toPosition: \"5 km\" has no \"to\"", calc::toPosition("5 km") == -1);
+        check("toPosition: -> counts as \"to\"", calc::toPosition("1 eV -> K") == 5);
+        check("toPosition: a name that only starts with to (tonne) is not \"to\"", calc::toPosition("2 tonne") == -1);
+        check("lineInUnit adds \" to eV\"", calc::lineInUnit("hP c / 500 nm", "eV") == "hP c / 500 nm to eV");
+        check("lineInUnit replaces the \"to J\" (no second to)", calc::lineInUnit("hP c / 500 nm to J", "eV") == "hP c / 500 nm to eV");
+        const auto find = [](const std::vector<calc::Chip>& v, const std::string& u) -> const calc::Chip* { for (const calc::Chip& x : v) if (x.unit == u) return &x; return nullptr; };
+        const calc::Result r = ev("hP c / 500 nm");
+        const std::vector<calc::Chip> ch = calc::conversionChips("hP c / 500 nm", r, nullptr, nullptr);
+        const calc::Chip* eV = find(ch, "eV");
+        const calc::Chip* K = find(ch, "K");
+        const calc::Chip* wn = find(ch, "cm^-1");
+        const calc::Chip* THz = find(ch, "THz");
+        check("chips: at most 4", ch.size() <= 4 && !ch.empty());
+        check("chips: the shown unit J is not offered again", find(ch, "J") == nullptr);
+        check("chips: hc/(500 nm) = 2.4796839687 eV (" + std::string(eV ? eV->number : "none") + ")", eV && rel(eV->inUnit, h * c / lam / e, 1e-12) && eV->number == "2.479683969" && eV->line == "hP c / 500 nm to eV");
+        check("chips: hc/(500 nm) / k = 28775.54 K, shown 28775.5 (" + std::string(K ? K->label : "none") + ")", K && rel(K->inUnit, h * c / lam / k, 1e-12) && K->label == "28775.5 K");
+        check("chips: 1/(500 nm) = 20000 cm^-1", wn && rel(wn->inUnit, 1 / (lam * 100), 1e-12));
+        check("chips: c/(500 nm) = 599.584916 THz", THz && rel(THz->inUnit, c / lam / 1e12, 1e-12));
+        const std::vector<calc::Chip> ch2 = calc::conversionChips("hP c / 500 nm to eV", ev("hP c / 500 nm to eV"), nullptr, nullptr);
+        check("chips after to eV: no eV chip, a K chip", !find(ch2, "eV") && find(ch2, "K"));
+        const std::vector<calc::Chip> ch3 = calc::conversionChips("hP c / 500 nm to J", ev("hP c / 500 nm to J"), nullptr, nullptr);
+        check("chips after to J: the eV chip's line replaces to J", find(ch3, "eV") && find(ch3, "eV")->line == "hP c / 500 nm to eV");
+        const std::vector<calc::Chip> ch4 = calc::conversionChips("5 km", ev("5 km"), nullptr, nullptr);
+        check("chips: 5 km (shown as 5000 m) offers 5 km, not m again", !find(ch4, "m") && find(ch4, "km") && rel(find(ch4, "km")->inUnit, 5, 1e-15));
+        check("chips: none for a matrix, a list or an error",
+              calc::conversionChips("kron(sigmax, sigmaz)", ev("kron(sigmax, sigmaz)"), nullptr, nullptr).empty() &&
+              calc::conversionChips("eig([[1, 0], [0, 2]] eV)", ev("eig([[1, 0], [0, 2]] eV)"), nullptr, nullptr).empty() &&
+              calc::conversionChips("5 km + 3 s", ev("5 km + 3 s"), nullptr, nullptr).empty());
+    }
     mt::run();                                                   // 0.54.2: small matrices (test_calc_matrix.inc)
     std::printf("calc_logic: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;

@@ -196,6 +196,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - The 0.38 look (6 Nov 2026): sharp corners, flat surfaces with a 1 px edge, a chosen option as a soft accent tint, the labs as tabs in the top bar; in every theme.
 - The 0.15 layout (5 Oct 2026): the picture fills the window; a slim top bar, floating cards, a toolbar bottom centre, a reading view for pages; body text never
   under 14 px at 100 % scale; desktop-sized controls; every feature reachable. The toolbar is centred on its scene.
+- The calculator (9 Dec 2026): the answer at the top in a fixed-height box, conversion chips, Show working folded under it; the owner's pick of the planning mockups.
 - All simulation options live in one Controls panel on the right, opened from a handle on the picture's edge, sliding in and out (6 Oct 2026).
 - Panels are nearly solid (opacity found so text passes WCAG 4.5:1 over the worst picture); pages of text are solid; the picture dims behind Settings, About and the guides.
 - Science colours (phase wheel, decay modes, elements, planets, spectra) do not follow the theme. The theme picker is a 3-column grid. Inter is the font of the look.

@@ -1,22 +1,22 @@
-# Report: native 0.106.3
+# Report: native 0.107.0
 
 ## What changed
-- Atom: nuclearMassMe takes the unrounded AME2020 B/A from ame.h. The deuteron is no longer 0.57 keV heavy.
-- Orbit: kPorkchopCS drops a cell whose time of flight misses by more than 1e-3 relative. Converged cells reach 4.7e-4 at most on llvmpipe. Saturn's ring cards give the Cassini UVIS means (PDS COUVIS_8001, Colwell et al. 2010): B 3.27, Cassini Division 0.148. A released turn coasts with momentumCoastSeconds, the exact integral.
-- Molecule: H2 uses Woolley, Scott & Brickwedde 1948 eq. 2.17-2.18 (B, D, F, H, tail). F(1) is 118.480 cm-1 against Hoelsch 2019's 118.487 (was 118.455). The rising-top limit comes from the paper's own G_v.
-- Black Hole: kKerrSkyTracePart has the g0 = 0 form of case (4)'s time integrals (also rewritten in Radial::timeInts). The moving gas's polar G_phi and G_t are taken at the thick-disc surface hit, not at the plane crossing.
+- Calculator (ui/calc_panel.cpp): the answer is at the top, in a box of fixed height. The height is the taller of a 4x4 grid (kron(sigmax, sigmaz) at the grid's digits for the width) and 3 lines of error text. It is 146 px at 1280 x 800. The keys do not move between a number, a 4x4 matrix and an error.
+- Feasibility: at 880 x 560 the panel is about 360 px tall, so no box leaves the keypad on screen. 0.106.3 also cut the last key row there. The box then takes its least height (102 px, the 3 error lines). A matrix scrolls inside it and the panel scrolls to the keys.
+- Unit chips: calc::conversionChips (app/calc.cpp) offers up to 4 units: the "also" units and, for an energy, cm^-1, THz, K and nm. Each value is calc::evaluate of "<line> to <unit>", with the "also" range rule (0.01 to 10^6). calc::lineInUnit finds the old "to" with the tokenizer's TT::To and replaces it.
+- The notes stay under the chips. Show working (open at first) has Read as, the constants with sources, "also", ans and the variables. Examples, Formulas, History, Constants and units, How to write things are folded rows. Keep is the primary button.
+- After Enter or Keep the line stays, all selected (a new box id and an input callback). Typing or a key replaces it. A key or chip tap puts the cursor at the end with nothing selected.
 
 ## Tests run
-- New tests on 0.106.2 with the new tests copied in: orbit and rotation did not compile (momentumCoast, Ring::tau, Measured::fv0). atom 4 of 12,529 failed (the 2 new checks and the 2 Dirac hybrid checks). blackhole 2 of 1,331 failed (the g0 = 0 form and the polar timing). vk_compare's porkchop source check and check_blackhole sky's moving-gas probe fail on 0.106.2 (45,515 of 51,686 timed pixels over the limits).
-- Now: atom 0 failed, orbit 3568/0, rotation 722/0, blackhole b01063 0 failed (g0 = 0 closed forms against Simpson: 1.5e-14), vk_compare 27/0 with 0 validation errors.
-- check_blackhole.py sky by hand: 28 checks, 0 failed. The probe has 1 pixel over in 49,164 (a fold of the surface root), within the 1-in-10000 rule of the other moving-gas check.
-- check_sources.py: ok. check.sh job: quick 19/19 passed, ui_smoke 1/1 passed.
+- New checks on 0.106.3: check_5k.py calc failed 6 of 18 (no answer box, no chips, typing 2 after Enter gave "hP c / 500 nm2"). calc_tests did not compile (no conversionChips).
+- Now: calc_logic 1045 checks, 0 failed. The chips match the SI's exact h, c, e, k: 2.4796839687 eV, 28775.54 K, 20000 cm^-1, 599.584916 THz.
+- check_5k.py calc by hand: 22 checks, 0 failed, 31 s.
+- check.sh job: quick 19/19 passed, ui_smoke 1/1 passed.
 
 ## Not done
-- No GPU view reaches a g0 = 0 ray or an unconverged porkchop cell (none in 10 grids on llvmpipe). Those two fixes are tested by CPU quadrature and by source checks.
-- Hardware: pc_tests.ps1 on the owner's PC is needed for the shader changes (kPorkchopCS, kKerrSkyTracePart).
+- No new Hard benchmark scene. The panel is Dear ImGui widgets and adds no GPU drawing.
+- Lines with notes push the keys down by the notes' height, because the notes sit above the line (the agreed order). In ROADMAP as owner decides.
+- Hardware: none needed. The owner can check the look on the PC.
 
 ## References changed on purpose
-- test_atom nuclearMassNew: the reference now uses the unrounded ame() row. The old rounded one made 2 Dirac hybrid checks fail at 1.2e-11.
-- test_rotation: risingTop(H2) is 23, not 25 (Woolley's G_v and his validity limit of 25,000 cm-1). H2 left the Huber & Herzberg constants loop.
-- test_rotation testOrthoPara: Table 12 is checked against its own c2 = 1.4384 cm K (p. 380). The lab uses today's c2. The limit 0.00193 is the measured 0.00191 plus 1 %.
+- check_5k.py calc: the taps on a formula and on the history now scroll the panel first (wheel at 400,600 before each). They are below the answer, the keypad and Show working. The run is 84 frames (was 80). No check dropped.

@@ -1960,4 +1960,47 @@ Result evaluateImpl(const std::string& line, const Quantity* ans, bool alternati
 }
 }  // namespace
 
+// ---------------------------------------------------------------- 0.107.0: the conversion chips
+int toPosition(const std::string& line) {
+    try {
+        for (const Tok& t : tokenize(line)) if (t.t == TT::To) return t.pos;
+    } catch (const Err&) {
+    }
+    return -1;
+}
+std::string lineInUnit(const std::string& line, const std::string& unit) {
+    const int at = toPosition(line);
+    std::string s = at >= 0 ? line.substr(0, static_cast<std::size_t>(at)) : line;
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
+    return s + " to " + unit;
+}
+std::string prettyUnit(const std::string& unit) {
+    std::string s = unit;
+    const std::size_t k = s.find("^-1");
+    if (k != std::string::npos) s.replace(k, 3, "⁻¹");
+    return s;
+}
+std::vector<Chip> conversionChips(const std::string& line, const Result& r, const Quantity* ans, const Vars* vars, int most) {
+    std::vector<Chip> out;
+    if (!r.ok || r.empty || r.rows > 0 || r.list || r.q.mat || r.q.im != 0) return out;
+    std::vector<std::string> units;
+    for (const Alt& a : alternatives()) if (a.d == r.q.dim) units = a.units;
+    if (r.q.dim == dimOf(1, 2, -2)) for (const char* u : {"cm^-1", "THz", "K", "nm"}) units.push_back(u);   // an energy: the spectroscopy units
+    for (const std::string& u : units) {
+        if (static_cast<int>(out.size()) >= most) break;
+        if (u == r.unit) continue;
+        Chip c;
+        c.unit = u;
+        c.line = lineInUnit(line, u);
+        const Result one = evaluate(c.line, ans, vars);
+        if (!one.ok || one.rows > 0 || one.unit != u) continue;
+        c.inUnit = one.inUnit;
+        if (!(std::fabs(c.inUnit) >= 0.01 && std::fabs(c.inUnit) < 1e6)) continue;
+        c.number = one.number;
+        c.label = formatNumber(c.inUnit, 6) + " " + prettyUnit(u);
+        out.push_back(c);
+    }
+    return out;
+}
+
 }  // namespace calc

@@ -72,19 +72,20 @@ def part_log(binary, work):
 def part_calc(binary, work):
     # 0.49: the calculator. The top bar's button opens it; a typed line is worked out live; Enter keeps it in the history (and the settings file); the key 2 typed into it
     # does not switch labs; Esc closes it and Ctrl+= opens it again; a formula of the selected planet works out its numbers; a history line can be used again.
+    # (0.107.0: the formulas and the history are below the answer, the keypad and Show working: the panel is scrolled to its end before each tap)
     seq = ("10:click=top.calc;20:text=100 km / 2 hr to km/hr;24:key=enter;30:key=2;34:key=escape;44:key=ctrl+plus;50:click=calc.clear;"
-           "56:click=calc.recipe1;60:move=400,600;61:wheel=-20;66:click=calc.hist0")   # (the history is below the keypad: scrolled to first)
+           "56:move=400,600;57:wheel=-20;62:click=calc.recipe1;68:move=400,600;69:wheel=-20;74:click=calc.hist0")
     env = {"PL_NEWUI": "on", "PL_SCRIPT": seq, "PL_SELECT": "Earth"}
     r = run_app(binary, work, "calc_40", env, frames=40, size="1280x800")
     check("panel.calc" not in r.rects, "Esc in the calculator's box closes it (frame 40)")
-    r = run_app(binary, work, "calc_80", env, frames=80, size="1280x800")
+    r = run_app(binary, work, "calc_80", env, frames=84, size="1280x800")
     lines = [ln for ln in r.out.splitlines() if ln.startswith("PLCALC ")]
     def find(pred):
         return [ln for ln in lines if pred(ln)]
     check(find(lambda ln: ln.endswith("|100 km / 2 hr to km/hr") and " number=50 unit=km/hr " in ln), "100 km / 2 hr to km/hr is worked out as 50 km/hr while typing")
     check(find(lambda ln: " hist=1 " in ln and " ans=13.888888888888889 " in ln), "Enter keeps it: one history line, and ans = 13.89 m/s (50 km/hr in SI)")
     check(lines and all(" lab=0 " in ln for ln in lines), "typing (and the key 2) in the calculator never switches the lab")
-    check("panel.calc" in r.rects, "Ctrl+= opens it again (frame 80)")
+    check("panel.calc" in r.rects, "Ctrl+= opens it again (frame 84)")
     rec = find(lambda ln: ln.endswith(" to km/s") and "|(" in ln)
     check(rec and " number=29." in rec[0] and " unit=km/s " in rec[0], f"Earth's formula: its speed round the Sun, 29.x km/s ({rec[:1]})")
     check(lines and lines[-1].endswith("|100 km / 2 hr to km/hr") and " number=50 " in lines[-1], f"a tap on the history puts the line back ({lines[-1:]})")
@@ -117,6 +118,41 @@ def part_calc(binary, work):
     lines = [ln for ln in r.out.splitlines() if ln.startswith("PLCALC ") and ln.endswith("|gp*e*hbar/(2*mp)*1 T/(2*hP) to MHz")]
     check(lines and " number=21.28873923 " in lines[-1] and "angular" not in lines[-1] and "ω/2π" not in lines[-1],
           f"the Larmor line μp B/h shows 21.28873923 MHz with no ω note ({lines[-1:]})")
+    # 0.107.0: the answer is at the top, in a box of fixed height, so the keys never move; conversion chips under it; after Enter new typing replaces the line.
+    # The chips' references are the SI's exact constants (h, c, e, k exact since 2019), not the app: hc/(500 nm)/e = 2.4796839687 eV, hc/(500 nm)/k = 28775.54 K.
+    # (a click, then 10 frames: a tap gives the box a new id, which takes a few frames to get the keyboard back)
+    seq = ("10:click=top.calc;20:text=1 m;26:click=calc.clear;36:text=kron(sigmax, sigmaz);42:click=calc.clear;52:text=5 km + 3 s;58:click=calc.clear;"
+           "68:text=hP c / 500 nm;74:click=calc.chip0;84:key=enter;92:text=2;98:click=calc.clear;108:text=hP c / 500 nm to J;114:click=calc.chip0")
+    r = run_app(binary, work, "calc_top", {"PL_NEWUI": "on", "PL_SCRIPT": seq}, frames=124, size="1280x800")
+    boxes = {}
+    for ln in r.out.splitlines():
+        m = re.match(r"PLCALCBOX ans=([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+) field=([-\d.]+) key7=([-\d.]+) chips=(.*) \|(.*)$", ln)
+        if m:
+            boxes[m.group(8)] = (float(m.group(2)), float(m.group(4)), float(m.group(5)), float(m.group(6)), m.group(7))
+    three = [boxes.get(k) for k in ("1 m", "kron(sigmax, sigmaz)", "5 km + 3 s")]
+    check(all(three), f"the answer box is logged for 1 m, a 4x4 matrix and a refused line ({sorted(boxes)[:6]})")
+    if all(three):
+        check(all(b[0] < b[2] < b[3] for b in three), f"the answer is above the typed line, and the line above the key 7 ({three})")
+        check(len({b[3] for b in three}) == 1, f"the key 7 does not move between a number, a 4x4 matrix and an error ({[b[3] for b in three]})")
+        check(len({b[1] for b in three}) == 1, f"the answer box keeps one height ({[b[1] for b in three]})")
+        check(three[1][4] == "" and three[2][4] == "", "no chips for a matrix or an error")
+    chips = boxes.get("hP c / 500 nm", (0, 0, 0, 0, ""))[4].split(";")
+    check(chips and chips[0].startswith("eV:2.479683969:"), f"hP c / 500 nm offers an eV chip first, 2.479683969 eV ({chips})")
+    check(any(c.startswith("K:") and c.endswith(":28775.5 K") for c in chips), f"a K chip shows 28775.5 K ({chips})")
+    lines = [ln for ln in r.out.splitlines() if ln.startswith("PLCALC ")]
+    texts = [ln[ln.index(" |") + 2:] for ln in lines]                 # the line after each change, in order
+    def after(t):                                                     # the next different line after the first t
+        if t not in texts:
+            return None
+        k = texts.index(t)
+        rest = [x for x in texts[k + 1:] if x != t]
+        return rest[0] if rest else None
+    tapped = [ln for ln in lines if ln.endswith("|hP c / 500 nm to eV")]
+    check(after("hP c / 500 nm") == "hP c / 500 nm to eV" and tapped and " number=2.479683969 unit=eV " in tapped[0],
+          f"a tap on the eV chip gives the line ... to eV, 2.479683969 eV ({after('hP c / 500 nm')}, {tapped[:1]})")
+    check(any(" hist=1 " in ln and ln.endswith("|hP c / 500 nm to eV") for ln in lines) and after("hP c / 500 nm to eV") == "2",
+          f"after Enter, typing 2 replaces the kept line (the next line is 2: {after('hP c / 500 nm to eV')})")
+    check(after("hP c / 500 nm to J") == "hP c / 500 nm to eV" and not any("to J to" in x for x in texts), f"a chip replaces \"to J\" ({after('hP c / 500 nm to J')})")
 
 def part_data(binary, work):
     # 0.51: the Data panel. The top bar's button opens it on the lab's first table with its first worked analysis (Kepler's third law: the planets' periods against a,
