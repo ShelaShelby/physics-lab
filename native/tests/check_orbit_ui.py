@@ -76,7 +76,7 @@ def near(a, b, tol=4):
     return all(abs(p - q) <= tol for p, q in zip(a, b))
 
 def compare_cpu(tool, work, r, name, args, minpx=5000):
-    # the GPU's picture (r.bmp) against tests/planet_picture.cpp's: at most 1 % of the pixels inside 0.95 of the outline differ by more than 8 levels in a channel
+    # the GPU's picture (r.bmp) against tests/planet_picture.cpp's: at most 1 % of the pixels inside the outline (0.107.3: up to the smooth edge, was 0.95) differ by more than 8 levels in a channel
     import subprocess
     out = os.path.join(work, "planet_cpu_" + name + ".bin")
     p = subprocess.run([tool, out] + args, capture_output=True, text=True)
@@ -117,7 +117,7 @@ def flat_settings(work):
 def part_planets(binary, work):
     # 0.77.0 (outside review item 1): each map is scaled to its body's measured geometric albedo (render/planet_maps.h mapAlbedo) in kPlanetFS. The GPU's
     # picture of the ball against the CPU twin (render/shading.h albedoScaled, ellipsoid.h; tests/planet_picture.cpp): at most 1 % of the pixels inside
-    # 0.95 of the outline differ by more than 8 levels in a channel. Bodies without air (ring shadows and eclipses are in the twin): Jupiter (clipped bright zones), Mars, the Moon
+    # the outline (0.107.3: up to the smooth edge, was 0.95) differ by more than 8 levels in a channel. Bodies without air (ring shadows and eclipses are in the twin): Jupiter (clipped bright zones), Mars, the Moon
     # (McEwen's law, a factor below 1), Europa (a factor its ceiling cannot reach), Pluto, Earth (its clouds and air, 0.77.0 item 2). The axis line and the label may cross a few pixels.
     # (0.85.0: the true sunlight, the eclipse with the measured edge and the Sun are part review085)
     tool = os.path.join(os.path.dirname(os.path.abspath(binary)), "planet_picture")

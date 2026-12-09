@@ -206,16 +206,20 @@ static Partition partitionRel(const Rotor& r, double T, int parity = -1) {
     const int j0 = parity < 0 ? lowestJ(r) : parity;
     const int top = risingTop(r);
     const double f0 = term(r, 0, j0);
+    double lastT = 0;                                    // the last allowed level's term
     for (int J = j0; J <= top; J++) {
         if (parity >= 0 && J % 2 != parity) continue;
         const double t = weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - f0) / T);
         p.Q += t;
         p.top = J;
+        if (weight(r, J) > 0) lastT = t;
         // 0.101.3: an allowed level whose weight underflowed to 0.0 (very cold) ends the sum too. Until 0.101.2 the test was t > 0, which took that 0.0 for a forbidden
         // level and ran on to risingTop (100000 for a rigid rotor). A forbidden level (weight 0) never ends it: allowed levels follow it.
         if (J > j0 + 1 && weight(r, J) > 0 && t < 1e-12 * p.Q) return p;
-        if (J == top) { p.lastRel = t / p.Q; p.cut = p.lastRel >= 1e-6; }
     }
+    // 0.107.3: the sum reached risingTop. The test is on the last ALLOWED level's term: until 0.107.2 it was J == top's own, which is 0 when top has no spin weight, and
+    // never seen in one spin form's sum when top has the other parity (H2 kept: top = 23, the even sum ends at 22). Either way cut stayed false.
+    if (p.Q > 0) { p.lastRel = lastT / p.Q; p.cut = p.lastRel >= 1e-6; }
     return p;
 }
 Partition partition(const Rotor& r, double T) {
@@ -250,6 +254,11 @@ double shareFrom(const Rotor& r, int J, double T, const ShareSums& sums) {
     return weight(r, J) * (2 * J + 1) * std::exp(-kHcOverK * (term(r, 0, J) - term(r, 0, j0)) / T) / sums.all.Q;
 }
 }  // namespace
+
+bool partitionCut(const Rotor& r, double T) {
+    const ShareSums s = shareSums(r, T);
+    return kept(r) ? s.even.cut || s.odd.cut : s.all.cut;
+}
 
 double share(const Rotor& r, int J, double T) {
     if (J < 0 || weight(r, J) == 0) return 0;

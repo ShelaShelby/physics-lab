@@ -27,7 +27,7 @@
 
 namespace molecule {
 
-struct SurfaceCase { std::string name; dens::Mesh mesh; double potRange = 1, R[9] = {}, px = 0, py = 0, cx = 640, cy = 400, s = 90, radius = 0; };
+struct SurfaceCase { std::string name; dens::Mesh mesh; double potRange = 1, R[9] = {}, px = 0, py = 0, cx = 640, cy = 400, s = 90, radius = 0; bool pot = true; };   // (0.107.3 pot: false, the plain colour)
 std::vector<SurfaceCase> surfaceCheckCases();
 render::SurfaceView surfaceView(const double R[9], double px, double py, double cx, double cy, double s, bool pot, double potRange, render::Color plain, float aFront, float aBack);
 render::SurfaceDraw surfaceDrawOf(const SurfaceCase& c);
@@ -51,10 +51,17 @@ std::string surfaceCompareText(const SurfaceCompare& k);
 //     a coordinate by H dt (H the coarse step) plus 4 u (|o| + H (i + 1)) for the card's sums, u |x| for each side's float, and the angstrom factor's
 //     rounding (2 u |x| more);
 //   - a corner within its e_c of the isovalue could be called inside on one side and outside on the other: counted and reported ("near corners").
+//   - 0.107.3: each vertex's potential and normal against the processor's own sampler (dens::Grid::sample on the blended density and potential, as densitySurface)
+//     at the card's vertex. The potential: NaN on both sides or on neither (an all-NaN cell), and a finite one within s_ax e_t,ax summed over the axes + 13 u A + 8 u M_p
+//     + u |v|: e_t the error of the cell fraction t (the float coordinate, origin and step, and the read-back place's 2 u |x|), s_ax the most the trilinear sum
+//     changes per unit t (the largest corner difference along that axis; with a NaN corner left out 2 (max - min) / w, w the finite corners' weight), A the largest
+//     |corner|, M_p the corners' blend magnitude as M above. The normal: each ln rho of the six central-difference points within e_rho / (rho - e_rho) + the log's
+//     ulps (e_rho as the potential's limit, on the density), so the gradient within sqrt(3) times twice the largest, and |n_card - n_cpu| <= 2 |dg| / |g| + 8 u.
 struct MadeCase {
     std::string name, id;
     int mode = -1;
     double phase = 0;
+    double iso = 0;                                  // 0.107.3: the isovalue (e/bohr^3) both sides used (was kRealIso[2] inside compareMade)
     dens::Data at;                                   // the processor's blended density (the still one when not vibrating)
     dens::Mesh mesh;
     std::vector<long long> keys;
@@ -68,7 +75,11 @@ render::SurfaceMake surfaceMakeOf(const dens::Data& d, const dens::VibDensityMod
 struct MadeCompare {
     long vertices = 0, triangles = 0, cardVertices = 0, cardTriangles = 0, missing = 0, extra = 0, outOfOrder = 0, posOver = 0, nearCorners = 0;
     double posWorst = 0, limitWorst = 0, limitLeast = 1e300;   // angstrom: the largest difference and the largest and smallest limits
-    bool ok() const { return vertices > 0 && triangles > 0 && cardVertices == vertices && cardTriangles == triangles && missing == 0 && extra == 0 && outOfOrder == 0 && posOver == 0; }
+    // 0.107.3: the potential (au) and the normal at each vertex: how many were compared, NaN on one side only, over their limits; the largest difference and its share of its limit
+    long potChecked = 0, potNaN = 0, potNanDiff = 0, potOver = 0, nrmChecked = 0, nrmOver = 0;
+    double potWorst = 0, potWorstOfLimit = 0, nrmWorst = 0, nrmWorstOfLimit = 0;
+    bool ok() const { return vertices > 0 && triangles > 0 && cardVertices == vertices && cardTriangles == triangles && missing == 0 && extra == 0 && outOfOrder == 0 && posOver == 0 &&
+                             potChecked == vertices && potNanDiff == 0 && potOver == 0 && nrmChecked == vertices && nrmOver == 0; }
 };
 MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g);
 std::string madeCompareText(const MadeCompare& k);

@@ -24,6 +24,10 @@ std::vector<Recipe> orbitRecipes(const std::string& name, double r, double v, do
 std::vector<Recipe> atomRecipes(const std::string& name, int Z, double nucleusKg, int n, double bindingMeV, int A);
 // A molecule (Molecule Lab): its mass in u, and the wavenumber (cm^-1) of the vibration on show (0 = none).
 std::vector<Recipe> moleculeRecipes(const std::string& name, double massU, double wavenumber);
+// 0.107.3: a black hole (Black Hole Lab): its mass in Suns, the camera's distance (GM/c^2) and the spin a/M (0 .. below 1).
+std::vector<Recipe> blackholeRecipes(const std::string& name, double massSun, double distM, double spin);
+// 0.107.3: the collider (Collider Lab): the collision energy sqrt(s) (GeV) of the two equal beams and the magnetic field along the beam (T).
+std::vector<Recipe> colliderRecipes(double sqrtSGeV, double fieldT);
 // Lines that need no selection.
 std::vector<Recipe> generalRecipes();
 // 0.50.1: a few quantum-mechanics lines (the Rabi frequency with its ω note, a spectroscopy conversion, a Clebsch-Gordan coefficient).

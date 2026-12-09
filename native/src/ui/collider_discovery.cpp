@@ -375,7 +375,8 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                 pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + collider::energyText(s.pdgWidth));   // 0.107.1: keV or MeV for the narrow ones
                 double born = 0, isr = 0;
                 peakPair(s.in.window, s.in.process, born, isr);
-                if (s.in.isr && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" + fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)");
+                if (s.in.isr && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" +   // 0.107.3: "higher" when ISR raises it (was "-X % lower")
+                                                     (isr > born ? fmtNum(100.0 * (isr / born - 1.0), 3) + " % higher)" : fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)"));
                 else pStat(p, "Theory curve", "Born (lowest order, no ISR)");
             } else {
                 pStat(p, "Events collected", "0");

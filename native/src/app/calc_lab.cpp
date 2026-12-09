@@ -107,6 +107,34 @@ std::vector<Recipe> moleculeRecipes(const std::string& name, double massU, doubl
     return o;
 }
 
+// 0.107.3: the Black Hole Lab's lines (it fell through to the Molecule Lab's before). Textbook forms: GM/c^2 and GM/c^3 the hole's own length and time,
+// the Kerr horizon r+ = (1 + sqrt(1 - a^2)) GM/c^2 (Bardeen, Press and Teukolsky 1972), Hawking's temperature of a non-spinning hole T = hbar c^3 / (8 pi G M kB),
+// written with h = 2 pi hbar as h c^3 / (16 pi^2 G M kB).
+std::vector<Recipe> blackholeRecipes(const std::string& name, double massSun, double distM, double spin) {
+    std::vector<Recipe> o;
+    if (!(massSun > 0)) return o;
+    const std::string M = q(massSun, "Msun");
+    o.push_back({"The hole's unit of length GM/c²", "G " + M + " / c^2 to km", ""});
+    o.push_back({"Its unit of time GM/c³", "G " + M + " / c^3 to s", "light's time to cross one GM/c²"});
+    if (spin >= 0 && spin < 1)
+        o.push_back({"Horizon radius of " + name, "(1 + sqrt(1 - " + num(spin) + "^2)) G " + M + " / c^2 to km", "r₊ = (1 + √(1 − a²)) GM/c² (Kerr; a = spin as a share of the largest)"});
+    if (distM > 0) o.push_back({"The camera's distance", num(distM) + " G " + M + " / c^2 to km", "the distance the lab shows, in km"});
+    o.push_back({"Hawking temperature (no spin)", "hP c^3 / (16 π^2 G " + M + " kB) to K", "T = ħc³ / (8πGMk_B), for a hole that does not spin"});
+    return o;
+}
+
+// 0.107.3: the Collider Lab's lines. Each beam carries half of sqrt(s) (equal beams, head on); a charged track of momentum p across the field B curls with
+// radius r = p / (e B) (p = E / c for a particle much lighter than its energy); hbar c / E is the distance the collision probes.
+std::vector<Recipe> colliderRecipes(double sqrtSGeV, double fieldT) {
+    std::vector<Recipe> o;
+    if (!(sqrtSGeV > 0)) return o;
+    o.push_back({"Energy of each beam", q(sqrtSGeV, "GeV") + " / 2 to GeV", "two equal beams head on: each carries half of √s"});
+    if (fieldT > 0) o.push_back({"Radius of a track carrying half the beam energy", q(sqrtSGeV / 4, "GeV") + " / (c e " + q(fieldT, "T") + ") to m",
+                                 "r = p / (eB) for a light particle (p = E / c) moving across the field"});
+    o.push_back({"Distance the collision probes", "hP c / (2 π " + q(sqrtSGeV, "GeV") + ") to fm", "ħc / √s"});
+    return o;
+}
+
 std::vector<Recipe> generalRecipes() {
     return {
         {"Light time from the Moon (mean distance)", "384400 km / c", ""},

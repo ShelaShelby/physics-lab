@@ -92,7 +92,7 @@ void lookGuide(AppState& app) {
     if (v >= 0) L.setParam("view", views[v]);
     std::string live;
     for (const std::string& t : L.info()) live += (live.empty() ? "" : "<br>") + t;
-    const auto secs = lookSections(L.p, live);
+    const auto secs = lookSections(L.p, live, L.diracCloudOn(), L.starkCloudOn());
     // the row of headings: tap one to jump to it
     if (app.atomLearnJump == "bar") { ImGui::SetScrollHereY(0); app.atomLearnJump.clear(); }
     ImGui::Spacing();

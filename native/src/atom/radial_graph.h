@@ -32,6 +32,9 @@ RadialGraph radialGraph(int state, int Z);                    // `state` as abov
 // With no compute object it is the same as radialGraph(state, Z).
 RadialGraph radialGraphNoWait(int state, int Z, bool useGpu);
 bool completeReach90(RadialGraph& g, int state, int Z, bool useGpu);   // fills reach90 once the outline is ready; true when it is (or was never pending)
+// 0.107.3: a graph worked out in the model's length unit a_mu turned into a0 (ls = a_mu / a0, AtomLab::lenScale): every distance times ls, P(r) divided by ls,
+// so the area under P stays 1 (before, the non-relativistic branch of the panel scaled r only, and the area was ls)
+RadialGraph radialGraphInA0(RadialGraph g, double ls);
 
 // the words around the graph (used by the panel and checked by the tests)
 double radialTickStep(double rEnd);                           // a round axis step (1, 2 or 5 times a power of ten, a0) that gives 3 to 8 ticks up to rEnd

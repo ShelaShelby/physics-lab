@@ -114,7 +114,10 @@ struct MoleculeLab {
     int rotLevel() const {                   // the level shown: the chosen one, or the most populated (always an allowed one)
         const rot::Rotor r = rotor();
         if (rotJ < 0) return rot::mostPopulated(r, liveK);
-        return rot::weight(r, rotJ) > 0 ? rotJ : rotJ + 1;
+        const int top = rot::risingTop(r, 0);                // 0.107.3 (M4): never past the levels' formula's range (H2: J = 23)
+        const int j = std::min(rotJ, top);
+        if (rot::weight(r, j) > 0) return j;
+        return j + 1 <= top ? j + 1 : j - 1;
     }
     void setTurning(bool on) { rotTurning = on; if (on) { vibMode = -1; vibLive = false; } moveRot(); }
     void moveRot() { rotShown = rot::turned(mol(), rotIso, rotAngle); }   // the molecule turned by rotAngle about its z axis through the chosen isotope's centre of mass (0.106.2)

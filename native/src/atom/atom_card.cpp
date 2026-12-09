@@ -309,7 +309,8 @@ SliceCompare compareStark(const StarkCase& c, const std::vector<float>& res) {
 }
 
 std::vector<StarkCase> starkCheckCases() {
-    return {{5, 4, 0, 0, 0x2545F491u, 4096}, {5, 1, 2, -1, 0x9E3779B9u, 4096}, {4, 0, 0, 3, 0x0BADC0DEu, 4096}};
+    // 0.107.3: and (2, 1, 2) of n = 6, the highest n the lab's orbitals reach (the longest polynomials and the largest |m|)
+    return {{5, 4, 0, 0, 0x2545F491u, 4096}, {5, 1, 2, -1, 0x9E3779B9u, 4096}, {4, 0, 0, 3, 0x0BADC0DEu, 4096}, {6, 2, 1, 2, 0x7F4A7C15u, 4096}};
 }
 
 std::vector<JumpCheckCase> jumpCheckCases() { return {{20000, 0.5}, {20000, 0.0137}, {7, 0.9}}; }

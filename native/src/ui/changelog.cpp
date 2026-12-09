@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.107.3", "More corrections from the third outside review",
+     "Atom Lab: a parabolic (Stark) cloud no longer shows the field-free 90 % outline, and no longer offers jumps from its field-free level (the field "
+     "mixes 2s and 2p). The radial graph says it is the field-free orbital's and its area is 1. With Dirac clouds the phase ring is hidden, and fine-structure "
+     "emission shares now weigh each line by its strength times E³. Molecule Lab: the rotation ladder stops at the highest level the formula holds for "
+     "(J = 23 for H₂), steps by 2 for CO₂ and O₂, and always shows both the busiest and the chosen level. Methanol's torsion is inside the IR plot. "
+     "The intensity formula shows / (2J + 1), O₂ shows B₀ and D₀, and a note says when the partition sum is cut short. Black Hole Lab: the chip names "
+     "the equations-paper skin and the black sky, and four captions are right again. Collider Lab: a particle with no momentum stops at once, and a "
+     "cross section above its Born value says higher. Orbit Lab: four Look texts are right again. Data panel: a weighted fit with no free points says so "
+     "instead of nan. Calculator: Black Hole and Collider recipes. Orbit Lab: the porkchop card's start-up check no longer stalls when the graphics card is busy."},
     {"0.107.2", "Corrections from a third outside review",
      "Collider Lab: Missing pT is now only what the neutrinos carry. The magnet's turn of a charged kaon, pion, muon or tau before it decays "
      "was counted as missing too, so φ → K⁺K⁻ showed missing pT with no neutrino. Black Hole Lab: at +50 stops on a faint disc the picture "

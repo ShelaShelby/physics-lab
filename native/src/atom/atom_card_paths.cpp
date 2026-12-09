@@ -153,7 +153,7 @@ void AtomCardPaths::advance(int which, render::Renderer2D& R, AtomLab& L) {
         if (which == 0) {
             for (const SliceCheckCase& k : sliceCheckCases()) P.jobs[P.nJobs++] = C.beginSlice(sliceJobOf(planeSampler(k.id, k.Z, k.axis, k.off), k.seed, k.tries, k.stride, k.first));
             for (const DiracCase& k : diracCheckCases()) P.jobs[P.nJobs++] = C.beginDirac(diracJobOf(k));   // 0.91.0
-            for (const StarkCase& k : starkCheckCases()) P.jobs[P.nJobs++] = C.beginStark(starkJobOf(k));   // 0.93.0 (16 batches in all: the card's limit)
+            for (const StarkCase& k : starkCheckCases()) P.jobs[P.nJobs++] = C.beginStark(starkJobOf(k));   // 0.93.0 (0.107.3: 17 batches in all, the size of P.jobs)
         } else {
             g_jumpFixed.clear();
             for (const JumpCheckCase& k : jumpCheckCases()) {
@@ -169,7 +169,7 @@ void AtomCardPaths::advance(int which, render::Renderer2D& R, AtomLab& L) {
     if (P.step == 3) {
         long tries = 0, kept = 0, both = 0, diff = 0, expl = 0, bad = 0, dots = 0, wrong = 0;
         double ratio = 0, worstAbs = 0;
-        static SliceCompare acc[16];
+        static SliceCompare acc[17];
         static long jumpWrong[8], jumpDots[8];
         for (int i = 0; i < P.nJobs; i++) {
             if (P.jobs[i] == 0) continue;                                    // (already compared)

@@ -53,7 +53,8 @@ const std::vector<TimelineStep>& timelineSteps() {
 }
 
 // ---------------------------------------------------------------- "What am I even looking at?"
-std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& live) {
+std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& live) { return lookSections(p, live, false, false); }
+std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& live, bool diracCloud, bool starkCloud) {
     const int Z = p.Z, N = p.N, A = Z + N;
     const string NM = name(Z), nm = lower(NM), nuc = nm + "-" + str(A), ion = ionLabel(Z), view = p.view;
     const double R = A == 1 ? kNucleonR * 1e-15 : 1.2e-15 * std::pow(A, 1.0 / 3), r1 = kA0 / Z;
@@ -127,6 +128,12 @@ std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& l
                                                                                : "The dots now come from all " + str(Z) + " electrons together: each dot is one place where one of them could be found, and the colours are the <b>shells</b> (K, L, M …, from the inside out).") +
               ((p.show != "One orbital" || view == "Orbit") && p.rscale == "Shells enlarged" ? (view == "Orbit" ? string(" The inner shells are tiny, so Radius: Shells enlarged spreads the rings out to be seen: they are not to scale.")
                                                                                                                   : string(" The inner shells are tiny, so Radius: Shells enlarged spreads them out to be seen: the outer edge is true, the inside is not to scale.")) : string()) + "</p>";
+    if (!many && view != "Orbit" && diracCloud)                  // 0.107.3: the Dirac cloud is one colour, and its state is n l j, not the orbital with a pointing letter
+        vt += "\n<p class=\"lrnP\"><b>Model: Dirac.</b> Here the cloud is not the simple orbital above. It is a state of the <b>Dirac equation</b>, which includes relativity and the electron's spin. "
+              "Its name has a third part, j, like 2p<sub>3/2</sub>. Its wave has four parts at once, so it has no single sign to colour: the whole cloud is <b>one colour</b>, with no + and − halves, and no 90 % outline is drawn.</p>";
+    else if (!many && view != "Orbit" && starkCloud)             // 0.107.3: a parabolic state in the electric field mixes orbitals with different l
+        vt += "\n<p class=\"lrnP\"><b>Electric field on.</b> Here the cloud is a <b>parabolic state</b>, written (n1, n2, m). The field mixes the orbitals of one energy level n that have different shapes (letters), "
+              "so the cloud is pushed to one side along the field. It is not the orbital named above, and no 90 % outline is drawn. Its light is shifted by the field (the Stark card).</p>";
     D.push_back({"pic", "🖼 The picture on screen: " + view, vt});
     string rd;
     if (view == "Orbit" && !many)

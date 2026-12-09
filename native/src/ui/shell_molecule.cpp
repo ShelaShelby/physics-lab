@@ -367,6 +367,14 @@ void moleculeBondCard(AppState& app, Panel& p) {
     if (shellLogOn()) { char t[160]; std::snprintf(t, sizeof t, "bondcard mol=%s lev=%d vmax=%d", mo.id.c_str(), shown, vm); auditNote(t); }
 }
 
+// 0.107.3: a degenerate set's whole calculated band, each component's own intensity added (was the shown component's times the degeneracy)
+static double bandKmMol(const std::vector<molecule::vib::Mode>& md, const std::string& id, int k) {
+    const int k0 = molecule::vib::degenerateFirst(id, k), dg = molecule::vib::degeneracy(id, k);
+    double a = 0;
+    for (int j = k0; j < k0 + dg && j < static_cast<int>(md.size()); j++) a += md[std::size_t(j)].irKmMol;
+    return a;
+}
+
 static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn& section) {
     namespace vb = molecule::vib;
     if (shellLogOn()) { char b[260]; std::snprintf(b, sizeof b, "vib mode=%d on=%d phase=%.3f size=%d playing=%d live=%d liveK=%.2f liveT=%.3f anhbox=%d anh=%d lev=%d diss=%d r=%.4f", L.vibMode, L.vibOn() ? 1 : 0, L.vibPhase, L.vibSize, L.vibPlaying ? 1 : 0, L.liveOn() ? 1 : 0, L.liveK, L.liveT,
@@ -398,7 +406,10 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
         const bool measIr = vb::irMeasuredAll(mo.id);
         pHeading(p, measIr ? "Infrared spectrum (measured, NIST CCCBDB)" : "Infrared spectrum (heights calculated)");   // (0.34: the longer heading was cut off at the panel's edge)
         const ImVec2 o = here(p);
-        const float W = p.w, Hh = static_cast<float>(5 * m.row / 2), base = o.y + Hh, lo = 300, hi = 4500;
+        // 0.107.3 (M6): the axis starts 50 cm⁻¹ below the lowest band when that is under 300 (methanol's torsion), so every stick is inside it and can be clicked
+        double minNu = 300;
+        for (int k = 0; k < static_cast<int>(md.size()); k++) minNu = std::min(minNu, vb::nuShown(mo.id, k));
+        const float W = p.w, Hh = static_cast<float>(5 * m.row / 2), base = o.y + Hh, lo = std::max(0.0f, std::min(300.0f, static_cast<float>(minNu) - 50)), hi = 4500;
         const auto X = [&](double nu) { return o.x + static_cast<float>((hi - nu) / (hi - lo)) * W; };
         double top = 0;
         const auto height = [&](int k) {                         // a set's band: the measured intensity (CCCBDB lists the whole degenerate band), or the calculated ones added up
@@ -469,11 +480,11 @@ static void vibrationControls(molecule::MoleculeLab& L, Panel& p, const SectionF
         if (e && std::isfinite(e->ir)) {
             if (std::isfinite(e->irUnc)) std::snprintf(b, sizeof b, "%.1f ± %.1f km/mol measured (%s)", e->ir, e->irUnc, e->irRef); else std::snprintf(b, sizeof b, "%.1f km/mol measured (%s)", e->ir, e->irRef);
             pStat(p, "Infrared absorption", b);
-            std::snprintf(b, sizeof b, "%.4g km/mol calculated%s", v.irKmMol * vb::degeneracy(mo.id, L.vibMode), vb::degeneracy(mo.id, L.vibMode) > 1 ? " (the whole band)" : "");
+            std::snprintf(b, sizeof b, "%.4g km/mol calculated%s", bandKmMol(md, mo.id, L.vibMode), vb::degeneracy(mo.id, L.vibMode) > 1 ? " (the whole band)" : "");
             pCaption(p, b, true);
         } else {
         const int dg = vb::degeneracy(mo.id, L.vibMode);   // 0.101.3: a degenerate set's whole band (each component carries one component's intensity), as the measured branch above
-        const double band = v.irKmMol * dg;
+        const double band = bandKmMol(md, mo.id, L.vibMode);   // 0.107.3: the components' own intensities added (as the stick plot's height)
         const char* whole = dg > 1 ? ", the whole band" : "";
         if (vb::irActive(v) && band < 0.1) std::snprintf(b, sizeof b, "%.4f km/mol (calculated; very weak%s)", band, whole);
         else if (vb::irActive(v)) std::snprintf(b, sizeof b, "%.1f km/mol (calculated%s)", band, whole); else std::snprintf(b, sizeof b, "none: the dipole does not change");
@@ -577,7 +588,7 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
         const int step = (r.gEven == 0 || r.gOdd == 0) ? 2 : 1;     // (O2 and CO2: only every other level exists)
         if (button("molecule.rot.jdown", o, ImVec2(w, static_cast<float>(m.control)), "−", Face::Quiet, false) && J - step >= rot::lowestJ(r)) L.rotJ = J - step;
         noteItem("molecule.rot.jdown");
-        if (button("molecule.rot.jup", ImVec2(o.x + w + m.s8, o.y), ImVec2(w, static_cast<float>(m.control)), "+", Face::Quiet, false) && J + step <= 60) L.rotJ = J + step;
+        if (button("molecule.rot.jup", ImVec2(o.x + w + m.s8, o.y), ImVec2(w, static_cast<float>(m.control)), "+", Face::Quiet, false) && J + step <= std::min(60, rot::risingTop(r, 0))) L.rotJ = J + step;   // 0.107.3: not past the levels' formula's range (H2: J = 23)
         noteItem("molecule.rot.jup");
         if (button("molecule.rot.jauto", ImVec2(o.x + 2 * (w + m.s8), o.y), ImVec2(2 * w, static_cast<float>(m.control)), "Most populated", Face::Quiet, L.rotJ < 0)) L.rotJ = -1;
         noteItem("molecule.rot.jauto");
@@ -585,6 +596,10 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
     }
     std::snprintf(b, sizeof b, "%s above %s = 0; %s of the molecules", cm1(rot::term(r, 0, J), 2).c_str(), q, pct(rot::share(r, J, L.liveK)).c_str());
     pStat(p, "Energy, share", b);
+    if (rot::partitionCut(r, L.liveK)) {                         // 0.107.3: the levels' formula ends while the levels above would still hold molecules
+        std::snprintf(b, sizeof b, "At %.0f K the levels above %s = %d would still hold a millionth or more of the molecules, but the levels' formula ends there (its stated range). The shares leave them out.", L.liveK, q, rot::risingTop(r, 0));
+        pCaption(p, b, true);
+    }
     if (rot::hasSpinForms(r)) {   // 0.97.0: ortho and para (H2, N2, C2H2)
         pHeading(p, "Ortho and para");
         int mx = L.set.spinMix;
@@ -630,6 +645,8 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
                 "B_v and D_v as series in v + ½." + (r.scaled ? " This isotope's constants are all scaled from H³⁵Cl by the Born–Oppenheimer mass rules (none measured here)." : "");
     else if (r.F[0] != 0) about = std::string("Levels from Woolley, Scott & Brickwedde (1948), eq. 2.17 and 2.18: with y = ") + q + "(" + q + "+1), F = B_v y − D_v y² + F_v y³ + H_v y⁴ "
                 "+ (H_v y⁴)² / (F_v y³ − H_v y⁴), each constant a series in v + ½ fitted to the measured spectra. The paper gives it up to 25,000 cm⁻¹; the levels above are not used.";   // 0.106.3: H2
+    else if (r.D[0] > 0 && mo.id == "O2")   // 0.107.3: O2's table gives B0 and D0 themselves (rotation.cpp), not Be
+        about = std::string("Levels from the measured B₀, αe and D₀ (Huber & Herzberg 1979, NIST WebBook; O₂'s table gives B₀ and D₀ themselves): F = B_v ") + q + "(" + q + "+1) − D₀[" + q + "(" + q + "+1)]², B_v = B₀ − αe v.";
     else if (r.D[0] > 0) about = std::string("Levels from the measured Be, αe and D (Huber & Herzberg 1979, NIST WebBook): F = B") + q + "(" + q + "+1) − D[" + q + "(" + q + "+1)]².";
     else about = "Levels of a rigid rotor from the measured ground-state B (NIST CCCBDB): no centrifugal term.";
     if (r.gEven != r.gOdd) {
@@ -642,6 +659,32 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
     if (r.nLevels) about += " O₂'s ground state is a triplet: each N level is split into three by about 2 cm⁻¹ (not shown).";
     if (!r.dipole) about += mo.id == "CO2" || mo.id == "C2H2" ? " No permanent dipole, so no pure-rotation lines (its infrared bands, from bending and stretching, are not shown here yet)." : " No permanent dipole, so no pure-rotation lines.";
     pCaption(p, about, true);
+}
+
+// 0.107.3 (M5): the card's ladder rows, lowest first: allowed levels only where every other level is forbidden (O2, CO2), at most 16 rows, always with the most
+// populated level and the shown one. One window from the lowest level when both fit, else a window round each with a gap row (-1) between.
+static std::vector<int> rotLadderRows(const molecule::rot::Rotor& r, int best, int shown, double T) {
+    namespace rot = molecule::rot;
+    const int step = (r.gEven == 0 || r.gOdd == 0) ? 2 : 1, j0 = rot::lowestJ(r), top = rot::risingTop(r, 0), kRows = 16;
+    const int a = std::min(best, shown), z = std::max(best, shown);
+    int hi = std::max({best * 2 + 2, z + step, j0 + 5 * step});
+    while (hi > j0 + 5 * step && hi > z + step && rot::share(r, hi, T) < 1e-3) hi -= 1;
+    hi = std::min(hi, top);
+    std::vector<int> js;
+    const auto add = [&](int from, int to) { for (int j = from; j <= to; j++) if (j >= j0 && j <= top && (step == 1 || rot::weight(r, j) > 0)) js.push_back(j); };
+    add(j0, hi);
+    if (int(js.size()) <= kRows) return js;
+    js.clear();
+    if ((z - a) / step + 1 + 4 <= kRows) {                       // one window round both, two levels either side where there is room
+        int lo = std::max(j0, a - 2 * step);
+        add(lo, lo + (kRows - 1) * step);
+        while (int(js.size()) > kRows) js.pop_back();
+        return js;
+    }
+    add(std::max(j0, a - 3 * step), a + 3 * step);               // a window of 7 round each, and a gap row between
+    js.push_back(-1);
+    add(z - 3 * step, z + 3 * step);
+    return js;
 }
 
 // The Rotation card: the level ladder with a bar for each level's share, and the stick spectrum (hover or tap a line for its name, wavenumber and levels)
@@ -658,20 +701,17 @@ void moleculeRotationCard(AppState& app, Panel& p) {
     if (rot::hasSpinForms(r)) pCaption(p, spinMixText(r), true);   // 0.97.0: the ortho and para case shown
     // the ladder: the levels to scale on the left, one row per level on the right (its share as a bar), joined by a faint line
     const int j0 = rot::lowestJ(r), best = rot::mostPopulated(r, L.liveK), shown = L.rotLevel();
-    int top = std::max({best * 2 + 2, shown + 1, j0 + 5});
-    while (top > j0 + 5 && rot::share(r, top, L.liveK) < 1e-3 && top > shown + 1) top--;
-    top = std::min(top, j0 + 15);
-    std::vector<int> js;
-    for (int j = j0; j <= top; j++) js.push_back(j);
-    double smax = 0; for (int j : js) smax = std::max(smax, rot::share(r, j, L.liveK));
+    const std::vector<int> js = rotLadderRows(r, best, shown, L.liveK);   // 0.107.3 (M5): -1 is a gap row
+    double smax = 0; for (int j : js) if (j >= 0) smax = std::max(smax, rot::share(r, j, L.liveK));
     const ImVec2 o = here(p);
     const float rowH = lineH(Type::Caption) + 2, H = rowH * js.size(), lw = p.w * 0.22f, rx = o.x + lw + m.s12, labW = width(Type::Caption, false, std::string(q) + " 15 ×6") + m.s4,
                 barX = rx + labW, barW = p.w - (barX - o.x) - width(Type::Caption, false, "100.0 %") - m.s8;
-    const double fTop = rot::term(r, 0, top);
+    const double fBot = rot::term(r, 0, js.front()), fTop = rot::term(r, 0, js.back());   // (to scale between the lowest and the highest row's level)
     for (std::size_t i = 0; i < js.size(); i++) {
         const int j = js[i];
+        if (j < 0) { text(p.dl, Type::Caption, false, ImVec2(rx, o.y + H - (i + 0.5f) * rowH - lineH(Type::Caption) / 2), cMuted(0.7f), "⋮"); continue; }   // the levels between the two windows
         const bool allowed = rot::weight(r, j) > 0, sel = j == shown;
-        const float yl = o.y + H - static_cast<float>(rot::term(r, 0, j) / (fTop > 0 ? fTop : 1)) * (H - 2) - 1;   // to scale
+        const float yl = o.y + H - static_cast<float>((rot::term(r, 0, j) - fBot) / (fTop > fBot ? fTop - fBot : 1)) * (H - 2) - 1;   // to scale
         const float yr = o.y + H - (i + 0.5f) * rowH;                                                               // the row
         const ImU32 col = sel ? cAccent() : allowed ? cText(0.85f) : cMuted(0.5f);
         p.dl->AddLine(ImVec2(o.x, yl), ImVec2(o.x + lw, yl), col, sel ? 2.5f : 1.2f);
@@ -686,7 +726,9 @@ void moleculeRotationCard(AppState& app, Panel& p) {
         } else text(p.dl, Type::Caption, false, ImVec2(barX, yr - lineH(Type::Caption) / 2), cMuted(0.7f), "none (forbidden)");
     }
     p.y += H + m.s4;
-    std::snprintf(b, sizeof b, "Levels to scale (left); each one's share at %.0f K (right).", L.liveK);
+    if (js.front() != j0 || std::find(js.begin(), js.end(), -1) != js.end())
+        std::snprintf(b, sizeof b, "Levels to scale (left), from %s = %d up; each one's share at %.0f K (right). Only the levels near the most populated and the chosen one are listed (⋮: levels left out).", q, js.front(), L.liveK);
+    else std::snprintf(b, sizeof b, "Levels to scale (left); each one's share at %.0f K (right).", L.liveK);
     pCaption(p, b, true);
     // the spectrum
     pGap(p, m.s8);
@@ -775,10 +817,10 @@ void moleculeRotationCard(AppState& app, Panel& p) {
     else cap = "Each line is a jump J → J+1; the lines are 2B apart. ";
     if (mo.id == "HCl" && L.rotIso == rot::kNatural) cap += "Darker: H³⁵Cl; lighter: H³⁷Cl. ";
     if (meas == rot::Measure::Absorbance)   // 0.96.0 (part D)
-        cap += "Heights: the absorbance, the line's area in a measured spectrum: the lower level's share × the Hönl–London factor × ν(1 − e^(−hcν/kT)) "
+        cap += "Heights: the absorbance, the line's area in a measured spectrum: the lower level's share × the Hönl–London factor / (2J + 1) × ν(1 − e^(−hcν/kT)) "
                "(HITRAN's line intensity; the last factor takes off the light the upper level gives back). Sticks: no line widths, no Herman–Wallis change of the "
                "strengths along the band, no hot bands (v = 1 → 2). Limits: Rotation guide.";
-    else cap += "Heights: the lower level's share × the Hönl–London factor (the transition's own strength; Absorbance also weighs each line by ν(1 − e^(−hcν/kT))). Limits: Rotation guide.";
+    else cap += "Heights: the lower level's share × the Hönl–London factor / (2J + 1) (the transition's own strength; Absorbance also weighs each line by ν(1 − e^(−hcν/kT))). Limits: Rotation guide.";
     pCaption(p, cap, true);
 }
 

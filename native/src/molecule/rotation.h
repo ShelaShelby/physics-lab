@@ -13,7 +13,7 @@
 //     x = v + 1/2 (the x^2 term of B_v is what the table calls gamma_e; D_v's x term its beta_e). HCN, CO2, C2H2: the
 //     measured ground-state B the lab already has (NIST CCCBDB), a rigid rotor (no centrifugal term). The eight non-linear molecules: not shown yet.
 //   - Populations at temperature T: N_J / N = g(J) (2J+1) exp(-hc F(J) / kT) / Q, Q the sum over J until a term is below 1e-12 of the sum. The one-term centrifugal
-//     formula stops rising once (J+1)^2 passes B / 2D (HCl: J = 99; H2 (0.106.3): its formula's range ends after J = 24); the sum stops there too, and `Partition::cut` says when the levels above would still hold a millionth or more (H2 above about 1,800 K).
+//     formula stops rising once (J+1)^2 passes B / 2D (HCl: J = 99; H2 (0.106.3): its formula's range ends at J = 23, the last level under 25,000 cm^-1); the sum stops there too, and `Partition::cut` says when the levels above would still hold a millionth or more (H2 above about 1,800 K).
 //   - Nuclear-spin weights g(J): worked out from the nuclear spins (NUBASE2020, data/nubase) and the symmetry of the ground electronic state, by the rule for two
 //     identical nuclei of spin I (G. Herzberg, Molecular Spectra and Molecular Structure I: Spectra of Diatomic Molecules, 2nd ed. (1950), chapter III, the influence
 //     of nuclear spin; the book was not opened in this session): of the (2I+1)^2 spin states, (I+1)(2I+1) are symmetric and I(2I+1) antisymmetric under the exchange
@@ -110,7 +110,10 @@ double termG(const Rotor& r, int v);               // G(v) - G(0), cm^-1: 0 for 
 int weight(const Rotor& r, int J);                 // g(J)
 int risingTop(const Rotor& r, int v = 0);          // the highest J at which F_v(J) still rises and is inside topJ (rigid: a large number)
 struct Partition { double Q = 0; int top = 0; bool cut = false; double lastRel = 0; };   // top: the last J summed; lastRel: its term over the sum when the sum stopped at risingTop (else 0); cut: lastRel >= 1e-6 (the levels beyond would still show)
-Partition partition(const Rotor& r, double T);     // T in K, energies from F(0) = 0 (the textbook's); T <= 0: Q = 0 (only the lowest allowed level is held)
+Partition partition(const Rotor& r, double T);
+// 0.107.3: the shares' own sums at T (each spin form's sum when kept, rotation.cpp shareSums) stopped at risingTop while the last allowed level still held 1e-6 or more of its sum:
+// the shares then leave out levels that would still show (H2 at high T). The panel says so.
+bool partitionCut(const Rotor& r, double T);     // T in K, energies from F(0) = 0 (the textbook's); T <= 0: Q = 0 (only the lowest allowed level is held)
 double share(const Rotor& r, int J, double T);     // N_J / N
 int lowestJ(const Rotor& r);                       // the lowest allowed level (O2: N = 1)
 bool hasSpinForms(const Rotor& r);                 // 0.97.0: two unequal non-zero weights (H2, N2, C2H2): the Ortho and para choice applies

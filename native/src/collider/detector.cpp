@@ -64,6 +64,7 @@ const char* endName(End e) {
     case End::Hcal: return "stopped in the hadron calorimeter";
     case End::Exit: return "left the detector";
     case End::Looper: return "curls in the tracker";
+    case End::Rest: return "at rest (no momentum: it does not move)";
     default: return "";
     }
 }
@@ -112,6 +113,7 @@ Reco reconstruct(const Event& e, double B) {
         P4 px = td.p;
         End end = End::Exit;
         if (!inside(x, stop)) end = stopEnd;
+        else if (!(pm > 0)) end = decays ? End::Decay : End::Rest;      // 0.107.3: no momentum, so no path: it decays where it is, or stays (until 0.107.2 a stable one ran all 200,000 steps on the spot and was called "left the detector")
         else for (int it = 0; it < 200000; it++) {
             double sn = std::min(s + ds, sDec);
             V3 xn;

@@ -38,7 +38,7 @@ std::vector<MolLearnSection> moleculeLookSections(const molecule::Molecule& m, m
 
     std::string see;
     if (style == Style::BallStick)
-        see = p("<b>Ball-and-stick.</b> Each ball is an atom, each stick a bond (a double or triple bond is drawn as two or three sticks; benzene's ring bonds, shared evenly round the ring, as one). The distances between the balls' "
+        see = p("<b>Ball-and-stick.</b> Each ball is an atom, each stick a bond (a double or triple bond is drawn as two or three sticks; a bond between single and double, like benzene's ring bonds shared evenly round the ring, as one solid stick and one dashed one). The distances between the balls' "
                 "centres are real; the balls themselves are drawn small (a fifth of the atom's van der Waals radius) so the bonds can be seen. "
                 "An atom has no hard surface, so no ball size would be \"the real one\".");
     else if (style == Style::SpaceFill)

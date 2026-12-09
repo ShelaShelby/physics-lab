@@ -326,7 +326,7 @@ public:
     // the Quarks zoom inside one): the colours on screen there are the nucleons' and quarks', not psi's; an electron dot is almost never there (hydrogen's 1s: each
     // dot is within 20 fm with odds (4/3)(R/a0)^3 = 7e-11); and psi's phase hardly changes across a nucleon (the waves change over a0 / Z: 53,000 fm for hydrogen,
     // 450 fm at Z = 118). Until the Nucleus zoom the cloud's dots fill the view, so the ring stays there.
-    bool phaseRingHidden() const { return s.layer == "Nucleon" || s.layer == "Quarks"; }
+    bool phaseRingHidden() const { return s.layer == "Nucleon" || s.layer == "Quarks" || diracCloudOn(); }   // 0.107.3: and on a Dirac cloud (one colour: no phase to draw)
     bool usesWheel() const { return p.phase == "Wheel" || complexM() != 0 || superOn() || (manyOn() && manySub() < 0); }   // (0.39: the whole atom: one colour per shell, from the wheel)
     // ---- 0.39: many electrons (atom/hf.h) ----
     bool manyOn() const;                                  // Electrons All, any view of one atom (0.39.1: also Slice and Orbit; 0.39 had the cloud views only), and Hartree-Fock tables for this element (He..Lr)

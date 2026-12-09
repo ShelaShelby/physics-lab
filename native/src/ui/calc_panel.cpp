@@ -113,6 +113,15 @@ std::vector<calc::Recipe> labRecipes(const AppState& app, std::string& subject) 
         subject = std::string(atom::name(Z)) + "-" + std::to_string(Z + N);
         return calc::atomRecipes(subject, Z, bd.real ? atom::nuclearMassMe(Z, N) * atom::kMeKg : 0, app.atom.p.n, bd.real ? bd.B : -1, Z + N);
     }
+    if (app.lab == 3) {                                                  // 0.107.3: the Black Hole Lab (it fell through to the Molecule Lab's lines)
+        const blackhole::Settings& s = app.blackhole;
+        subject = "the black hole";
+        return calc::blackholeRecipes(subject, s.massSun, s.dist, s.spin);
+    }
+    if (app.lab == 4) {                                                  // 0.107.3: the Collider Lab
+        subject = "the collider";
+        return calc::colliderRecipes(app.collider.sqrtS, app.collider.B);
+    }
     const molecule::Molecule& mo = app.molecule.mol();
     subject = mo.name;
     const double nu = app.molecule.vibOn() ? molecule::vib::nuShown(mo.id, app.molecule.vibMode) : 0;

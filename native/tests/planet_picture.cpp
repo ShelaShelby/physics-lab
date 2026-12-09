@@ -10,7 +10,7 @@
 // 0.85.0: times the sunlight factor (PLPLANET's last field; orbit/true_light.h); the eclipses with the Sun's measured edge per channel (render/sun_limb.h).
 //   planet_picture out.bin sun <the fields of a PLSUN line>: the CPU twin of kPlanetFS uMode 4, the Sun: Neckel & Labs 1994's edge per channel, the sunspots
 //   (0.94.0: filled, umbra and penumbra), the granulation and NASA's photo (render/sun_surface.h, orbit/sun_photo.h).
-// Writes "PLCPU w h x0 y0\n" and w * h RGBA bytes: A = 255 inside 0.95 of the outline (the smooth edge is left out), 0 elsewhere.
+// Writes "PLCPU w h x0 y0\n" and w * h RGBA bytes: A = 255 inside the outline where kPlanetFS draws no smooth edge (0.107.3: was inside 0.95 of the outline), 0 elsewhere.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -205,7 +205,12 @@ int main(int argc, char** argv) {
             double u, v, ux, vx, uy, vy;
             render::EllipsoidHit hit, hx, hy;
             uvAt(px, py, u, v, hit);
-            if (!hit.hit || hit.d > 0.95) continue;
+            if (!hit.hit) continue;
+            uvAt(px + 1, py, ux, vx, hx);
+            uvAt(px, py + 1, uy, vy, hy);
+            // 0.107.3: the whole ball up to kPlanetFS's smooth edge (was d <= 0.95). The shader fades the pixel where d > 1 - fwidth(d)
+            // (edge = 1 - smoothstep(1 - aa, 1 + aa, d)). Those pixels are mixed with the sky by coverage, which this twin does not draw.
+            if (hit.d > 1.0 - std::max(std::fabs(hx.d - hit.d) + std::fabs(hy.d - hit.d), 1e-4)) continue;
             if (nring > 0) {   // 0.96.0: a pixel where the rings pass in front of the ball is not compared (the rings are drawn over the ball by their own shader, not by this twin)
                 double D[3];
                 for (int q = 0; q < 3; q++) D[q] = K[3 * q] * hit.vhat[0] + K[3 * q + 1] * hit.vhat[1] + K[3 * q + 2] * hit.vhat[2];   // the line of sight towards the viewer, body frame (0.99.3: the pinhole's)
@@ -215,8 +220,6 @@ int main(int argc, char** argv) {
                     if (t > 0 && rho >= ringMin - m && rho <= ringMax + m) continue;
                 }
             }
-            uvAt(px + 1, py, ux, vx, hx);
-            uvAt(px, py + 1, uy, vy, hy);
             double dux = ux - u, duy = uy - u;
             dux -= std::floor(dux + 0.5); duy -= std::floor(duy + 0.5);
             const double lx = std::hypot(dux * im.w, (vx - v) * im.h), lyy = std::hypot(duy * im.w, (vy - v) * im.h);

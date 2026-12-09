@@ -28,7 +28,8 @@ render::NucDensDraw nucDensDraw(const NucleusChargeDensity& d, const double e1[3
                                 std::uint64_t version, double x0, double y0, double cellPts, const float col[4]);
 // the check's cases and their comparison (the start-up check and the tests)
 struct NucDensCase { const char* name; NucleusChargeDensity d; double e1[3], e2[3], e3[3]; int G; double cellFm; };
-std::vector<NucDensCase> nucDensCheckCases();
+constexpr int kNucDensCases = 4;                            // 0.107.3: 4 (the deuteron's M = 0 added)
+std::vector<NucDensCase> nucDensCheckCases();   // kNucDensCases of them
 struct NucDensCompare { long cells = 0, over = 0; double worst = 0, peak = 0; bool ok() const { return cells > 0 && peak > 0 && over == 0; } };
 NucDensCompare compareNucDens(const std::vector<float>& cpu, const std::vector<float>& card);
 constexpr double kNucDensLimit = 1e-4;                       // of the brightest cell (see above)

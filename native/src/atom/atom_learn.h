@@ -16,6 +16,8 @@ struct LearnSection { std::string key, title, html; };
 // "What am I even looking at?": the sections for the atom and view open now.
 // live: the readout lines at the top of the picture, joined with <br>.
 std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& live);
+// 0.107.3: the same, told which cloud is on screen (AtomLab::diracCloudOn, starkCloudOn), so the picture's text fits a Dirac state or a parabolic state
+std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& live, bool diracCloud, bool starkCloud);
 extern const char* const kLookIntro;
 
 // "Scale: how empty is an atom?": tab "scale" (obj = the chosen object, 0–4) or "ten".

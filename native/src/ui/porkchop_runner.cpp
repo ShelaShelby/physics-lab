@@ -162,6 +162,7 @@ void PorkchopRunner::advance() {
 
 void PorkchopRunner::start(AppState& app, const orbit::lambert::PorkchopInput& in) {
     (void)app;
+    wanted_ = true;
     advance();
     if (gpuJob_ && g_renderer) { g_renderer->porkchopCard().cancel(gpuJob_); gpuJob_ = 0; }
     if (g_renderer && state_ == 1 && g_renderer->porkchopCard().ready() && app::gpuVkPorkchopGuard().hold()) {

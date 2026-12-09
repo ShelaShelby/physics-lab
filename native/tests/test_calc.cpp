@@ -329,6 +329,28 @@ int main() {
         shown(line(co2, "Mass of one mole"), 43.98982923914 * 1.00000000105, 1e-9);
         shown(line(co2, "Infrared wavelength"), 1e4 / 2349, 1e-9);                                    // 4.257 μm
         shown(line(co2, "Energy of one quantum"), 2349 * 1.239841984332e-4, 1e-9);                     // hc ν̃, hc = 1.239 841 984e-4 eV cm
+        // 0.107.3: the Black Hole and Collider labs' lines (they fell through to the Molecule Lab's). References: GM/c^2 from JPL DE440's GM of the Sun (G cancels:
+        // the calculator's Msun is GMsun / G), Kerr's r+ = (1 + sqrt(1 - a^2)) GM/c^2, Hawking's T = hbar c^3 / (8 pi G M kB), r = p / (e B), hbar c = 197.3269804 MeV fm (CODATA 2022)
+        {
+            const double GMs = 1.32712440041279419e20, cc = 299792458.0, Msg = 4.297e6;
+            const std::vector<Recipe> bh = blackholeRecipes("Sagittarius A*", Msg, 6, 0.5);
+            allOk = true;
+            for (const Recipe& r : bh) if (!ev(r.line).ok) { allOk = false; std::printf("  %s: %s\n", r.line.c_str(), ev(r.line).error.c_str()); }
+            check("lab 0.107.3: every black hole formula works", allOk && bh.size() == 5);
+            shown(line(bh, "The hole's unit of length"), Msg * GMs / (cc * cc) / 1e3, 1e-9);
+            shown(line(bh, "Its unit of time"), Msg * GMs / (cc * cc * cc), 1e-9);
+            shown(line(bh, "Horizon radius"), (1 + std::sqrt(0.75)) * Msg * GMs / (cc * cc) / 1e3, 1e-9);
+            shown(line(bh, "The camera's distance"), 6 * Msg * GMs / (cc * cc) / 1e3, 1e-9);
+            shown(line(bh, "Hawking temperature"), 6.62607015e-34 * cc * cc * cc / (16 * 3.14159265358979323846 * 3.14159265358979323846 * Msg * GMs * 1.380649e-23), 1e-9);
+            const std::vector<Recipe> co = colliderRecipes(91.1880, 2.0);
+            allOk = true;
+            for (const Recipe& r : co) if (!ev(r.line).ok) { allOk = false; std::printf("  %s: %s\n", r.line.c_str(), ev(r.line).error.c_str()); }
+            check("lab 0.107.3: every collider formula works", allOk && co.size() == 3);
+            shown(line(co, "Energy of each beam"), 91.1880 / 2, 1e-9);
+            shown(line(co, "Radius of a track"), 91.1880 / 4 * 1e9 / (cc * 2.0), 1e-9);              // (p c in eV) / (c B) = r in m
+            shown(line(co, "Distance the collision probes"), 197.3269804 / 91188.0, 1e-8);
+            check("lab 0.107.3: no black hole lines without a mass, no collider lines without an energy", blackholeRecipes("x", 0, 6, 0).empty() && colliderRecipes(0, 2).empty());
+        }
         allOk = true;
         for (const Recipe& r : generalRecipes()) if (!ev(r.line).ok) allOk = false;
         check("lab: every general formula works", allOk);

@@ -269,7 +269,11 @@ static void testDiracLab0493() {
         for (int i = 0; i < 2000 && (L.s.trans || L.s.photon); i++) L.step(1.0 / 240);
         checkTrue("Dirac lab: the jump lands on 1s and the cloud is the Dirac 1s", L.p.orb == "1s" && L.diracCloudOn() && L.diracJ2() == 1 && !L.s.trans);
     }
-    {   // the target's j by line strength: 3d3/2 -> 2p goes to 2p1/2 five times as often as to 2p3/2
+    {   // the target's j by line strength: 3d3/2 -> 2p goes to 2p1/2 five times as often as to 2p3/2 by line strength alone (5 : 1, the textbook p-d multiplet).
+        // 0.107.3 (M3, reference changed on purpose): an emission's branches go by A ∝ E³ S, so the share is 5 E1³ / (5 E1³ + E2³) with each branch's own Dirac + Lamb energy
+        const int N92 = lab(92, "Cloud", "3d").p.N;
+        const double E1 = std::fabs(diracQedEV(92, N92, 2, 1, 1) - diracQedEV(92, N92, 3, 2, 3)), E2 = std::fabs(diracQedEV(92, N92, 2, 1, 3) - diracQedEV(92, N92, 3, 2, 3));
+        const double wantShare = 5 * E1 * E1 * E1 / (5 * E1 * E1 * E1 + E2 * E2 * E2);
         seedRandom(99);
         int toHalf = 0, tot = 0;
         for (int k = 0; k < 600; k++) {
@@ -277,8 +281,8 @@ static void testDiracLab0493() {
             L.startJump("emit", orbIndex("2p"));
             if (L.p.orb == "2p") { tot++; if (L.p.hj == "l - 1/2") toHalf++; }
         }
-        const double share = double(toHalf) / tot, se = std::sqrt(5.0 / 36 / tot);
-        std::printf("Dirac lab: 3d3/2 -> 2p, %d jumps: %.3f to 2p1/2 (line strengths: 5/6 = 0.833)\n", tot, share);
-        checkTrue("Dirac lab: 3d3/2 -> 2p lands on 2p1/2 with the line-strength odds 5/6, within 4 standard errors", tot == 600 && std::fabs(share - 5.0 / 6) < 4 * se);
+        const double share = double(toHalf) / tot, se = std::sqrt(wantShare * (1 - wantShare) / tot);
+        std::printf("Dirac lab: 3d3/2 -> 2p, %d jumps: %.3f to 2p1/2 (line strength x E^3: %.4f; line strengths alone 5/6 = 0.833)\n", tot, share, wantShare);
+        checkTrue("Dirac lab: 3d3/2 -> 2p lands on 2p1/2 with the odds S E^3 (0.107.3), within 4 standard errors", tot == 600 && std::fabs(share - wantShare) < 4 * se);
     }
 }

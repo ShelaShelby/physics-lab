@@ -54,7 +54,7 @@ struct StarkCase { int n = 1, n1 = 0, n2 = 0, m = 0; std::uint32_t seed = 0; int
 render::StarkJob starkJobOf(const StarkCase& c);
 // the card's points against samplePar's with the same numbers: the part exactly, each point within its limit (atom_card.cpp, derived step by step)
 SliceCompare compareStark(const StarkCase& c, const std::vector<float>& res);
-std::vector<StarkCase> starkCheckCases();   // the start-up check's states: (4, 0, 0) and (1, 2, -1) of n = 5, (0, 0, 3) of n = 4
+std::vector<StarkCase> starkCheckCases();   // the start-up check's states: (4, 0, 0) and (1, 2, -1) of n = 5, (0, 0, 3) of n = 4, (2, 1, 2) of n = 6 (0.107.3)
 
 // The jump's check: a pattern of fixed groups (a few not shown) for jn dots and the shares (old, new); the processor's answer is AtomLab::jumpGroups's rule,
 // a dot shown when its fixed random number is below its population's share (atom_sim.cpp jumpUniform), which the card must give exactly

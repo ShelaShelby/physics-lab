@@ -145,7 +145,8 @@ def stark_part(binary, work):
     card = run_app(binary, work, "stark_card", env, frames=3000, size="1280x800")
     cpu = run_app(binary, work, "stark_cpu", dict(env, PL_ATOM_CARDFAIL="1"), frames=3000, size="1280x800")
     st = [ln for ln in card.out.splitlines() if ln.startswith("PLATOMCARDCASE stark")]
-    check("PLATOMCARD slice state=1" in card.out and len(st) == 3, f"stark: the Slice's programs pass their check with the 3 Stark planes ({st})")
+    # 0.107.3: 4 Stark cases (atom_card.cpp starkCheckCases: (2, 1, 2) of n = 6 added)
+    check("PLATOMCARD slice state=1" in card.out and len(st) == 4, f"stark: the Slice's programs pass their check with the 4 Stark planes ({st})")
     check("PLATOMCARD slice state=1" not in cpu.out, "stark: the processor's run keeps the processor's dots (its check made to fail)")
     a, b = Bmp(card.bmp), Bmp(cpu.bmp)
     n = over = lit = 0

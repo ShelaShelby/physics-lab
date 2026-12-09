@@ -592,10 +592,7 @@ void radialCard(const AtomLab& L) {
         const Orbital& o = orbitals()[std::size_t(L.fullOrb())];
         const DiracGraph d = diracGraph(L.p.Z, o.n, diracKappa(o.l, L.diracJ2()));
         RadialGraph gs; gs.n = o.n; gs.l = o.l; gs.Z = L.p.Z; gs.r = d.r; gs.P = d.D; gs.rEnd = d.rEnd; gs.peak = d.peak; gs.mean = d.mean; gs.maxima = d.maxima; gs.reach90Pending = true;
-        const double ls = L.lenScale();
-        for (double& r : gs.r) r *= ls;
-        for (double& v : gs.P) v /= ls;
-        gs.rEnd *= ls; gs.peak *= ls; gs.mean *= ls; for (double& m : gs.maxima) m *= ls;
+        gs = radialGraphInA0(gs, L.lenScale());
         radialPicture(gs, mode == RadialMode::Shown);
         mutedWrapped("The Dirac state " + L.diracText() + ": P² + Q², its large and small components together (radial probability density, area 1). No 90 % mark: the outline is drawn for the non-relativistic orbitals only.", 12.0f / 16);
         mutedWrapped(kRadialAxisNote, 12.0f / 16);
@@ -605,10 +602,13 @@ void radialCard(const AtomLab& L) {
     static RadialGraph g;
     if (mode == RadialMode::Shown && (L.stateId() != id || L.p.Z != Z)) { g = radialGraphNoWait(L.stateId(), L.p.Z, L.gpuOutline); id = L.stateId(); Z = L.p.Z; }   // only when the orbital or Z changes (0.13 stage 3: the 90 % mark may come a frame later, when the GPU has made the outline: no wait)
     if (mode == RadialMode::Shown && g.reach90Pending) completeReach90(g, id, Z, L.gpuOutline);
-    RadialGraph gs = g;                                           // 0.46.4: the graph is worked out in the model's unit, a_mu (the reduced-mass Bohr radius); drawn and labelled in a0
-    const double ls = L.lenScale();
-    for (double& r : gs.r) r *= ls;
-    gs.rEnd *= ls; gs.peak *= ls; gs.mean *= ls; gs.reach90 *= ls; for (double& m : gs.maxima) m *= ls;
+    const RadialGraph gs = radialGraphInA0(g, L.lenScale());      // 0.46.4: the graph is worked out in the model's unit, a_mu (the reduced-mass Bohr radius); drawn and labelled in a0 (0.107.3: P divided by a_mu / a0 too, area 1)
+    if (L.starkCloudOn()) {                                       // 0.107.3 (M2): the parabolic state mixes l; this curve is the field-free orbital's
+        int n1 = 0, n2 = 0, m = 0;
+        L.starkPar(n1, n2, m);
+        mutedWrapped("This graph is the field-free " + L.lvl(L.fullOrb()) + " orbital's radial distribution, not the cloud's. The cloud shows the parabolic state (n1, n2, m) = (" + std::to_string(n1) + ", " + std::to_string(n2) + ", " +
+                     std::to_string(m) + "), a mix of every l of n = " + std::to_string(n1 + n2 + std::abs(m) + 1) + " with its own distribution of distances.", 12.0f / 16);
+    }
     radialPicture(gs, mode == RadialMode::Shown);
     mutedWrapped(kRadialAxisNote, 12.0f / 16);
     mutedWrapped(kRadialNote, 12.0f / 16);

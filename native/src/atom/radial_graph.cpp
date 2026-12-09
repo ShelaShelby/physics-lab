@@ -8,6 +8,14 @@
 
 namespace atom {
 
+RadialGraph radialGraphInA0(RadialGraph g, double ls) {
+    for (double& r : g.r) r *= ls;
+    for (double& v : g.P) v /= ls;
+    g.rEnd *= ls; g.peak *= ls; g.mean *= ls; g.reach90 *= ls;
+    for (double& m : g.maxima) m *= ls;
+    return g;
+}
+
 namespace {
 
 // The lab's radial(o, q) is NOT the whole textbook R_nl: it is  sgn L^(2l+1)_(n-l-1)(2q/n) e^(-q/n)  (q = Z r in a0, standard generalised Laguerre polynomial), WITHOUT the factor q^l (that

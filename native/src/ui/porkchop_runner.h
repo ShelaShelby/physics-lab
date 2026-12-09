@@ -28,7 +28,9 @@ public:
     bool busy() const { return gpuJob_ != 0 || cpu_.valid(); }
     // 0.94.1: its start-up steps under way (state 2). celestialTick polls while this or busy() holds, so a closed Data panel neither keeps a finished grid
     // waiting (the benchmark's lab never counted as finished) nor lets a step's time limit run out and switch the card off when the panel opens again
-    bool stepping() const { return state_ == 2; }
+    // 0.107.3: also while a grid was asked for and the steps wait for the guards' turn (state 0). Before, the first start() could find the turn held by Orbit
+    // Lab's own start-up guards. The processor's grid then finished, nothing polled again, and the card stayed undecided until the next grid.
+    bool stepping() const { return state_ == 2 || (state_ == 0 && wanted_); }
     bool lastWasGpu() const { return lastGpu_; }
     // 1 the card (its check passed), 0 not decided yet, -1 the processor
     int state() const { return state_ == 1 ? 1 : state_ == -1 ? -1 : 0; }
@@ -38,6 +40,7 @@ private:
     void advance();
     void off(const std::string& why);
     void startCpu(const orbit::lambert::PorkchopInput& in);
+    bool wanted_ = false;                    // a grid has been asked for (start() was called): the start-up steps are due
     int state_ = 0;                          // 0 waiting for its first grid, 2 its steps under way, 1 ready, -1 off
     int step_ = 0, gen_ = -1;
     double stepAt_ = 0;

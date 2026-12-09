@@ -74,7 +74,7 @@ render::SurfaceDraw surfaceDrawOf(const SurfaceCase& c) {
     render::SurfaceDraw d;
     d.mesh.rev = 0; d.mesh.p = c.mesh.p.data(); d.mesh.nrm = c.mesh.n.data(); d.mesh.value = c.mesh.value.data(); d.mesh.tri = c.mesh.tri.data();
     d.mesh.nv = static_cast<int>(c.mesh.p.size() / 3); d.mesh.nt = static_cast<int>(c.mesh.tri.size() / 3);
-    d.view = surfaceView(c.R, c.px, c.py, c.cx, c.cy, c.s, true, c.potRange, kPlain, 0.6f, 0.15f);
+    d.view = surfaceView(c.R, c.px, c.py, c.cx, c.cy, c.s, c.pot, c.potRange, kPlain, 0.6f, 0.15f);
     return d;
 }
 
@@ -84,7 +84,7 @@ SurfaceCompare compareSurface(const SurfaceCase& c, const std::vector<float>& ve
     if (verts.size() != 8 * nv || order.size() != nt || nt == 0) return k;
     SurfaceCpu o;
     surfacePlace(c.mesh, c.R, c.px, c.py, c.cx, c.cy, c.s, o);
-    surfaceColours(c.mesh, c.R, true, c.potRange, kPlain, o);
+    surfaceColours(c.mesh, c.R, c.pot, c.potRange, kPlain, o);
     k.posLimit = 2e-6 * (c.s * (c.radius + std::hypot(c.px, c.py)) + std::fabs(c.cx) + std::fabs(c.cy));
     for (std::size_t v = 0; v < nv; v++) {
         const float* q = &verts[8 * v];
@@ -150,7 +150,7 @@ std::vector<MadeCase> surfaceMadeCases(bool full) {
             if (!vm) return;
         }
         MadeCase c;
-        c.name = name; c.id = id; c.mode = mode; c.phase = phase;
+        c.name = name; c.id = id; c.mode = mode; c.phase = phase; c.iso = iso;
         if (vm) dens::blendVib(*d, *vm, phase, c.at, false); else c.at = *d;
         dens::densitySurface(c.at, iso, 2, c.mesh, &c.keys);
         if (c.mesh.tri.empty()) return;
@@ -178,7 +178,7 @@ MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g) {
     const dens::Grid& R = c.at.rho;
     const int s = c.make.stride, nx = (R.nx - 1) / s + 1, ny = (R.ny - 1) / s + 1, nz = (R.nz - 1) / s + 1;
     const std::size_t nc = std::size_t(nx) * ny * nz;
-    const double isoD = std::log(kRealIso[2]), eIso = std::fabs(double(c.make.iso) - isoD);
+    const double isoD = std::log(c.iso > 0 ? c.iso : kRealIso[2]), eIso = std::fabs(double(c.make.iso) - isoD);
     const double a = c.make.a, b = c.make.b;
     std::vector<float> f(nc);
     std::vector<double> e(nc);
@@ -233,6 +233,95 @@ MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g) {
             if (!(diff <= lim)) { k.posOver++; break; }
         }
     }
+    // 0.107.3: the potential and the normal at each of the card's vertices against the processor's sampler there (surface_check.h, the limits)
+    {
+        struct Smp { double v = 0, lim = 0; bool nan = false; };
+        // one trilinear sample of the blended grid G (the processor's) at x (bohr) with the card's error bound; src: the card's three sources, n, o, h: its grid as the card has it
+        const auto sample = [&](const dens::Grid& G, const float* const src[3], bool pot, const double x[3], double ex) -> Smp {
+            Smp r;
+            r.v = G.sample(x[0], x[1], x[2]);
+            r.nan = std::isnan(r.v);
+            const double o[3] = {G.ox, G.oy, G.oz}, h = G.h;
+            double f[3]; int ci[3]; double t[3];
+            const int n[3] = {G.nx, G.ny, G.nz};
+            for (int ax = 0; ax < 3; ax++) {
+                f[ax] = (x[ax] - o[ax]) / h;
+                if (!(f[ax] >= -1e-3 && f[ax] <= n[ax] - 1 + 1e-3)) { r.lim = 0; return r; }   // (outside: both 0; the card's coordinate rounding near the edge is in the limit below)
+                ci[ax] = std::max(0, std::min(n[ax] - 2, int(f[ax])));
+                t[ax] = std::clamp(f[ax] - ci[ax], 0.0, 1.0);
+            }
+            double A = 0, Mb = 0, lo = 1e300, hiV = -1e300, wv = 0, span[3] = {0, 0, 0};
+            double cv[8]; bool cn[8];
+            const double a = c.make.a, b = c.make.b;
+            for (int k = 0; k < 8; k++) {
+                const int da = k & 1, db = (k >> 1) & 1, de = k >> 2;
+                const std::size_t idx = (std::size_t(ci[2] + de) * n[1] + std::size_t(ci[1] + db)) * n[0] + std::size_t(ci[0] + da);
+                cv[k] = G.v[idx]; cn[k] = std::isnan(cv[k]);
+                const double w = (da ? t[0] : 1 - t[0]) * (db ? t[1] : 1 - t[1]) * (de ? t[2] : 1 - t[2]);
+                if (cn[k]) continue;
+                wv += w;
+                A = std::max(A, std::fabs(cv[k])); lo = std::min(lo, cv[k]); hiV = std::max(hiV, cv[k]);
+                const double f0 = src[0][idx], fp = src[1][idx], fm = src[2][idx];
+                const double m0 = std::isfinite(f0) ? std::fabs(f0) : 0, mp = std::isfinite(fp) ? std::fabs(fp) : 0, mm = std::isfinite(fm) ? std::fabs(fm) : 0;
+                Mb = std::max(Mb, m0 + std::fabs(a) * (mp + mm) + std::fabs(b) * (mp + mm + 2 * m0) + (pot ? 2 * std::fabs(a) * (mp + mm + m0) : 0));   // (pot: an end left out doubles a)
+            }
+            bool gap = false; for (bool q : cn) gap = gap || q;
+            for (int ax = 0; ax < 3; ax++) {
+                const int bit = 1 << ax;
+                for (int k = 0; k < 8; k++) if (!(k & bit) && !cn[k] && !cn[k | bit]) span[ax] = std::max(span[ax], std::fabs(cv[k | bit] - cv[k]));
+                if (gap) span[ax] = wv > 0 ? 2 * (hiV - lo) / wv : 0;
+                // the cell fraction's error: the card's coordinate (its own rounding, the read-back place's ex), its float origin and step, the subtraction and division
+                const double et = (ex * std::fabs(x[ax]) + 3 * u * (std::fabs(x[ax]) + std::fabs(o[ax]))) / h + 3 * u * std::fabs(f[ax]);
+                r.lim += span[ax] * et;
+            }
+            r.lim += 13 * u * A + 8 * u * Mb + u * std::fabs(r.v) + (gap ? 4 * u * std::fabs(r.v) : 0);
+            return r;
+        };
+        const float* const rs[3] = {c.make.rho[0], c.make.rho[1], c.make.rho[2]};
+        const float* const ps[3] = {c.make.pot[0], c.make.pot[1], c.make.pot[2]};
+        const double ex = 3 * u;                                      // the read-back place (x A0 in float, back in double) against the card's own x: 2 u, and the card's sums' last rounding
+        const double e = R.h;                                         // the central differences' step (densitySurface and the card: the full grid's step)
+        for (long gv = 0; gv < g.nv; gv++) {
+            const float* q = &g.verts[8 * std::size_t(gv)];
+            const double x[3] = {double(q[0]) / A0, double(q[1]) / A0, double(q[2]) / A0};
+            const Smp P = sample(c.at.pot, ps, true, x, ex);
+            const bool cardNan = std::isnan(q[3]);
+            k.potChecked++;
+            if (P.nan) k.potNaN++;
+            if (P.nan != cardNan) k.potNanDiff++;
+            else if (!P.nan) {
+                const double d = std::fabs(double(q[3]) - P.v);
+                k.potWorst = std::max(k.potWorst, d);
+                if (P.lim > 0) k.potWorstOfLimit = std::max(k.potWorstOfLimit, d / P.lim);
+                if (!(d <= P.lim)) k.potOver++;
+            }
+            // the normal: minus the gradient of ln rho, central differences
+            double gr[3], dg = 0;
+            for (int ax = 0; ax < 3; ax++) {
+                double xp[3] = {x[0], x[1], x[2]}, xm[3] = {x[0], x[1], x[2]};
+                xp[ax] += e; xm[ax] -= e;
+                const Smp a = sample(c.at.rho, rs, false, xp, ex), b = sample(c.at.rho, rs, false, xm, ex);
+                const double ra = std::max(1e-30, a.v), rb = std::max(1e-30, b.v);
+                const auto lnErr = [&](const Smp& s, double rho) {
+                    const double lnv = std::log(rho);
+                    const double low = rho - s.lim;
+                    if (!(low > 0)) return 1e300;
+                    return std::log(rho / low) + (rho >= 0.5 && rho <= 2 ? std::ldexp(1.0, -21) : 3 * ulpOf(lnv)) + 2 * ulpOf(lnv);
+                };
+                gr[ax] = std::log(ra) - std::log(rb);
+                dg = std::max(dg, lnErr(a, ra) + lnErr(b, rb) + 2 * u * std::fabs(gr[ax]));
+            }
+            const double gl = std::sqrt(gr[0] * gr[0] + gr[1] * gr[1] + gr[2] * gr[2]);
+            k.nrmChecked++;
+            const double cn[3] = {q[4], q[5], q[6]};
+            const double ref[3] = {gl > 0 ? -gr[0] / gl : 0, gl > 0 ? -gr[1] / gl : 0, gl > 0 ? -gr[2] / gl : 0};
+            const double dn = std::sqrt((cn[0] - ref[0]) * (cn[0] - ref[0]) + (cn[1] - ref[1]) * (cn[1] - ref[1]) + (cn[2] - ref[2]) * (cn[2] - ref[2]));
+            const double lim = gl > 0 ? 2 * std::sqrt(3.0) * dg / gl + 8 * u : 1e300;
+            k.nrmWorst = std::max(k.nrmWorst, dn);
+            if (lim < 1e299) k.nrmWorstOfLimit = std::max(k.nrmWorstOfLimit, dn / lim);
+            if (!(dn <= lim)) k.nrmOver++;
+        }
+    }
     // the triangles as cycles of three keys, each started at its smallest key (the way round kept)
     using T3 = std::array<long long, 3>;
     const auto norm = [](T3 t) { while (!(t[0] <= t[1] && t[0] <= t[2])) t = {t[1], t[2], t[0]}; return t; };
@@ -253,9 +342,11 @@ MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g) {
 }
 
 std::string madeCompareText(const MadeCompare& k) {
-    char b[360];
-    std::snprintf(b, sizeof b, "%ld vertices and %ld triangles (the card: %ld and %ld): %ld triangles missing, %ld extra, %ld out of order, %ld places over their limits (the largest difference %.1e angstrom, limits %.1e to %.1e), %ld corners within rounding of the isovalue",
-                  k.vertices, k.triangles, k.cardVertices, k.cardTriangles, k.missing, k.extra, k.outOfOrder, k.posOver, k.posWorst, k.limitLeast > 1e299 ? 0.0 : k.limitLeast, k.limitWorst, k.nearCorners);
+    char b[640];
+    std::snprintf(b, sizeof b, "%ld vertices and %ld triangles (the card: %ld and %ld): %ld triangles missing, %ld extra, %ld out of order, %ld places over their limits (the largest difference %.1e angstrom, limits %.1e to %.1e), %ld corners within rounding of the isovalue; "
+                  "potential: %ld of %ld compared (%ld NaN), %ld NaN on one side only, %ld over the limit (the largest difference %.1e au, %.2g of its limit); normals: %ld over the limit (the largest difference %.1e, %.2g of its limit)",
+                  k.vertices, k.triangles, k.cardVertices, k.cardTriangles, k.missing, k.extra, k.outOfOrder, k.posOver, k.posWorst, k.limitLeast > 1e299 ? 0.0 : k.limitLeast, k.limitWorst, k.nearCorners,
+                  k.potChecked, k.vertices, k.potNaN, k.potNanDiff, k.potOver, k.potWorst, k.potWorstOfLimit, k.nrmOver, k.nrmWorst, k.nrmWorstOfLimit);
     return b;
 }
 

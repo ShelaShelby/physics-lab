@@ -31,7 +31,7 @@ constexpr Cyl kMuonStation[kMuonStations] = {{3.6, 5.35}, {4.4, 6.04}, {5.2, 6.7
 constexpr double kMaxTurns = 3;                                        // a track that never leaves the tracker is drawn for this many turns
 
 enum class Layer { None, Ecal, Hcal, Muon };
-enum class End { Decay, Ecal, Hcal, Exit, Looper };
+enum class End { Decay, Ecal, Hcal, Exit, Looper, Rest };   // (0.107.3 Rest: a stable particle with no momentum stays where it was made)
 
 struct Track {
     int gen = -1;                    // the index in Event::parts

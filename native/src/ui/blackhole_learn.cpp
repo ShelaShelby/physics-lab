@@ -151,8 +151,8 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "(Broderick and Loeb 2006; GRAVITY Collaboration 2018; Wielgus et al. 2022): its place, size and brightness are the lab's choices, and it keeps its "
           "shape as in that model, where real gas would shear it into an arc. Its size is measured along the disc's middle plane, also where the disc is drawn "
           "thick (the model's spot sits in that plane; up at the thick surface it would be a little dimmer), and round a spinning hole the gas's place and time "
-          "come from the light's path in two parts: the part that depends on its distance from the hole is taken where it meets the surface, the part that "
-          "depends on its angle from the spin axis where it crosses the middle plane, a few GM/c² of travel away. The streaks follow computer simulations of magnetised discs: magnetic "
+          "come from the light's path where it meets the disc's thick surface: both the part that depends on its distance from the hole and the part that "
+          "depends on its angle from the spin axis are taken there. The streaks follow computer simulations of magnetised discs: magnetic "
           "turbulence makes long thin filaments, tilted about 15° from the orbit and trailing (Guan et al. 2009), about 25° long (Schnittman, Krolik and Hawley 2006) "
           "and 0.18 of that across (Guan et al.); the lab draws them as a random field with that shape (Lee and Gammie 2021), renewed every 0.3 of an orbit "
           "(Schnittman et al.). Where each streak is, is drawn at random; their strength is set so that the ring from 6 to 10 GM/c² flickers by the 43.8 % of "
@@ -195,8 +195,8 @@ std::vector<BhLearnSection> blackholeLearnSections() {
         p("<b>You are held still.</b> Staying still that close to a black hole would take a powerful rocket. Without spin you hover; round a spinning hole you are "
           "held at your distance and carried round by the turning space (an observer with no angular momentum). Your clock runs slow, and the light reaches you "
           "bluer and brighter: the picture draws it. Dragging takes you round the hole "
-          "as the Orbit Lab's camera goes round a planet, and you glide a little when you let go, but at each place you are held still again: you are not falling or "
-          "orbiting. A camera that orbits or falls in sees a different picture (its own motion shifts and crowds the light); the lab does not draw that.") +
+          "as the Orbit Lab's camera goes round a planet, and you glide a little when you let go, but at each place you are held again as above: you are not falling or "
+          "orbiting on your own. Round a spinning hole that means still turning with the dragged space, at its rate, not standing still against the far stars. A camera that orbits or falls in sees a different picture (its own motion shifts and crowds the light); the lab does not draw that.") +
         p("<b>Sagittarius A* and M87*.</b> Only their mass and distance are measured (GRAVITY Collaboration 2022; the Event Horizon Telescope 2019 and 2022). "
           "Their spin is not measured. Their real gas is a faint, very hot fog that shines mostly in radio light, not a bright disc. The famous telescope "
           "pictures are radio maps at 1.3 mm drawn in chosen colours, and their bright ring need not lie exactly on the shadow's edge.")});

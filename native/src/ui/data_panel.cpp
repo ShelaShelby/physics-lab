@@ -519,7 +519,12 @@ std::vector<std::string> resultLines(bool forExport) {
                 if (std::isfinite(c[i * np + j])) { char b[96]; std::snprintf(b, sizeof b, "ρ(%s, %s) = %+.4f", mi.params[i].name, mi.params[j].name, c[i * np + j]); cl += (cl.empty() ? "" : ",  ") + std::string(b); }
         if (!cl.empty()) out.push_back("Correlations: " + cl);
     }
-    if (D.fit.weighted) {
+    if (D.fit.weighted && D.fit.dof <= 0) {                             // 0.107.3: as many free parameters as points: no χ²/dof and no Q (it printed "χ²/dof = nan; Q = -1")
+        char b[400];
+        std::snprintf(b, sizeof b, "χ² = %.4g with %d degrees of freedom: as many free parameters as points, so the fit passes through them and there is no χ²/dof or Q to judge it by. Add points or hold a parameter.",
+                      D.fit.chi2, D.fit.dof);
+        out.push_back(b);
+    } else if (D.fit.weighted) {
         char b[256];
         std::snprintf(b, sizeof b, "χ² = %.4g for %d degrees of freedom, χ²/dof = %.3g; Q = %.3g (the chance of a χ² this big or bigger if the model and the uncertainties are right)",
                       D.fit.chi2, D.fit.dof, D.fit.redChi2, D.fit.q);

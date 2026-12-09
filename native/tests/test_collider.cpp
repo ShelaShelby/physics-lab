@@ -874,7 +874,20 @@ static void testAudit01072() {
     check(worstTau < 1e-10, "0.107.2 tau pairs at 2 and 4 T: missing p_T is the neutrinos' p_T (worst " + f(worstTau) + " GeV)");
 }
 
+// 0.107.3 (3rd PhD audit, detector.cpp): a particle made with no momentum. Written before the fix: until 0.107.2 a stable one (an electron) stepped 200,000 times on
+// the spot (its path length counted up to 4,000 m with no motion) and was called "left the detector".
+static void testAtRest01073() {
+    const Reco e = reconstruct(single(kElectron, {0, 0, 0}, 3), 2.0);
+    check(e.tracks.size() == 1 && e.tracks[0].end_ == End::Rest && e.tracks[0].length == 0 && e.tracks[0].pts.size() <= 1 && e.deposits.empty() && e.tracks[0].final_,
+          "at rest: a stable particle with no momentum stays where it was made (no steps, no path, no deposit)");
+    const Reco m = reconstruct(single(kMuon, {0, 0, 0}, 3), 2.0);
+    bool kidsAtOrigin = m.tracks.size() > 1;
+    for (std::size_t i = 1; i < m.tracks.size(); i++) kidsAtOrigin = kidsAtOrigin && m.tracks[i].start.x == 0 && m.tracks[i].start.y == 0 && m.tracks[i].start.z == 0;
+    check(!m.tracks.empty() && m.tracks[0].end_ == End::Decay && m.tracks[0].length == 0 && kidsAtOrigin, "at rest: an unstable one decays where it was made, its daughters start there");
+}
+
 int main() {
+    testAtRest01073();
     testQuotes();
     testCodata();
     testKinematics();

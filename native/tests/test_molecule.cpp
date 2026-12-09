@@ -735,7 +735,38 @@ static void testMolecule01062() {
     }
 }
 
+// 0.107.3 (3rd PhD audit M4 and the Partition::cut minor). Written before the fix: on 0.107.2 rotLevel gave J = 60 for H2 (past its formula's range) and
+// partitionCut did not exist (Partition::cut missed a cut sum whose top level has no weight in it).
+static void testRotation01073() {
+    MoleculeLab L;
+    L.set.mol = findId("H2");
+    const rot::Rotor r = L.rotor();
+    const int top = rot::risingTop(r, 0);
+    // the reference: Woolley, Scott & Brickwedde (1948) give their formula up to 25,000 cm^-1 above v = 0, J = 0 (rotation.h); the top level is the last inside it
+    std::printf("H2: the levels' formula's last J = %d (F = %.1f cm^-1; the next %.1f)\n", top, rot::term(r, 0, top), rot::term(r, 0, top + 1));
+    check(rot::term(r, 0, top) <= 25000 && rot::term(r, 0, top + 1) > 25000 && top == 23, "rot01073: H2's levels end at J = 23, the last under 25,000 cm^-1");
+    bool inRange = true;
+    for (const int J : {0, 1, 22, 23, 24, 25, 40, 60}) { L.rotJ = J; const int got = L.rotLevel(); inRange = inRange && got <= top && got >= 0 && rot::weight(r, got) > 0 && (J > top || got == J); }
+    L.rotJ = 60;
+    check(inRange && L.rotLevel() == top, "rot01073: the level shown is never past J = 23 for H2 (J = 60 asked: 23 shown), and a level inside is shown as asked");
+    // Partition::cut with each spin form's own sum (kept, as when warm): the even form's sum ends at J = 22 (top = 23 is odd, so it has no weight there).
+    // The reference: the even form's own Boltzmann sum written out here, its last level's term over the sum against 1e-6.
+    for (const double T : {300.0, 3000.0}) {
+        rot::Rotor k = r; k.mix = rot::SpinMix::Kept;
+        double sum[2] = {0, 0}, last[2] = {0, 0};
+        for (int J = 0; J <= top; J++) {
+            const double t = rot::weight(k, J) * (2 * J + 1) * std::exp(-1.438776877 * (rot::term(k, 0, J) - rot::term(k, 0, J % 2)) / T);   // hc/k = 1.438776877 cm K (CODATA 2022)
+            sum[J % 2] += t;
+            if (t > 0) last[J % 2] = t;
+        }
+        const bool want = last[0] / sum[0] >= 1e-6 || last[1] / sum[1] >= 1e-6;
+        std::printf("H2 kept at %.0f K: last level's share of its form's sum: even %.3g, odd %.3g; partitionCut %d\n", T, last[0] / sum[0], last[1] / sum[1], rot::partitionCut(k, T) ? 1 : 0);
+        check(rot::partitionCut(k, T) == want && (T < 1000 ? !want : want), "rot01073: partitionCut says when a spin form's sum stopped at the formula's range with levels still to come (H2 kept: no at 300 K, yes at 3,000 K)");
+    }
+}
+
 int main() {
+    testRotation01073();
     testMolecule01062();
     testRotationPause0983();
     testSurfaceLight();

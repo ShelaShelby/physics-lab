@@ -58,6 +58,7 @@ std::vector<NucDensCase> nucDensCheckCases() {
     add("U-238 (deformed), seen at a slant", 92, 146, 0, 0.7, 0.4);
     add("Pb-208 (round)", 82, 126, 0, 0.3, 1.1);
     add("the deuteron, M = ±1 (its L = 2 part)", 1, 1, 1, 0.5, 0.9);
+    add("the deuteron, M = 0 (its L = 2 part with the other sign)", 1, 1, 2, 0.5, 0.9);   // 0.107.3
     return v;
 }
 
@@ -81,9 +82,9 @@ struct Path {
     int step = 0, frames = 0, gen = -1, usedFrames = 0;
     double stepAt = 0;
     bool firstUse = false, firstDone = false, reachedLogged = false, holdLogged = false;
-    int jobs[3] = {0, 0, 0};
-    std::vector<float> res[3];
-    std::vector<float> tables[3];
+    int jobs[kNucDensCases] = {};
+    std::vector<float> res[kNucDensCases];
+    std::vector<float> tables[kNucDensCases];
     std::string why, check;
 };
 Path g_p;
@@ -119,7 +120,7 @@ void advance(render::Renderer2D& R) {
     if (g_p.step == 1) {
         G.begin(kCheck);
         const float col[4] = {1, 1, 1, 1};
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kNucDensCases; i++) {
             const NucDensCase& c = cases[std::size_t(i)];
             g_p.jobs[i] = C->beginCheck(nucDensDraw(c.d, c.e1, c.e2, c.e3, c.G, c.cellFm, g_p.tables[i], std::uint64_t(i + 1), 0, 0, 1, col));
             if (!g_p.jobs[i]) { for (int k = 0; k < i; k++) C->cancel(g_p.jobs[k]); G.end(kCheck, "could not be started"); G.finished(false, "the nucleus density's check could not be started"); off("the nucleus density's check could not be started"); return; }
@@ -129,7 +130,7 @@ void advance(render::Renderer2D& R) {
     }
     if (g_p.step == 2) {
         bool pending = false;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kNucDensCases; i++) {
             if (!g_p.jobs[i]) continue;
             const render::JobState st = C->pollCheck(g_p.jobs[i], g_p.res[i]);
             if (st == render::JobState::Pending) { pending = true; continue; }
@@ -142,7 +143,7 @@ void advance(render::Renderer2D& R) {
         }
         bool ok = true;
         std::string text;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kNucDensCases; i++) {
             const NucDensCase& c = cases[std::size_t(i)];
             std::vector<float> cpu;
             projectChargeDensity(c.d, c.e1, c.e2, c.e3, c.G, c.cellFm, cpu);

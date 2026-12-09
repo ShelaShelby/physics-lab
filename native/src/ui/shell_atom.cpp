@@ -593,6 +593,8 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
         notesFold(p, "view", {std::string("Keys: + − zoom  ·  R reset view  ·  1 2 3 4 5 switch lab") + (L.chartOn() ? "  ·  arrows walk the chart" : ""),
                               "Zoom in to a nucleon and click one to dive inside it.",
                               L.manyOn() ? "Each dot is one possible place to find one of the atom's electrons (" + L.manyModel() + " orbitals). " + manyDotsWords(L)   // 0.39.1: it said "one electron" with every electron shown
+                                         : L.diracCloudOn() ? "Each dot is one possible place to find the electron (one electron, Dirac equation: the state " + L.diracText() + ")."   // 0.107.3
+                                         : L.starkCloudOn() ? "Each dot is one possible place to find the electron (one electron, non-relativistic model, a parabolic state in the electric field)."
                                          : "Each dot is one possible place to find the electron (one electron, non-relativistic model)."});
     }
     const atom::AtomParams& P = L.p;

@@ -600,8 +600,9 @@ static void vkLines(render::LinesCard& vk) {
 static void vkSurface(render::SurfaceCard& vk) {
     std::string why;
     check("Vulkan surface: the program is made (" + why + ")", vk.build(why));
-    const std::vector<molecule::SurfaceCase> cases = molecule::surfaceCheckCases();
+    std::vector<molecule::SurfaceCase> cases = molecule::surfaceCheckCases();
     check("Vulkan surface: the check's three surfaces were made (the density files)", cases.size() == 3);
+    if (cases.size() > 1) { molecule::SurfaceCase c = cases[1]; c.name += ", plain colour (Colour by potential off)"; c.pot = false; cases.push_back(c); }   // 0.107.3
     for (const molecule::SurfaceCase& c : cases) {
         std::vector<float> verts;
         std::vector<std::uint32_t> order;
@@ -627,7 +628,7 @@ static void vkSurfaceMade(render::SurfaceCard& vk) {
         const bool done = j > 0 && vkt::poll([&] { return vk.pollMake(j, got); }) == render::JobState::Done;
         const molecule::MadeCompare k = molecule::compareMade(c, got);
         std::printf("Vulkan made surface, %s: %s\n", c.name.c_str(), molecule::madeCompareText(k).c_str());
-        check("Vulkan made surface, " + c.name + ": the processor's triangles in its order, every vertex within its limit", done && k.ok());
+        check("Vulkan made surface, " + c.name + ": the processor's triangles in its order, every vertex within its limit (0.107.3: its potential, NaN alike, and its normal too)", done && k.ok());
     }
 }
 

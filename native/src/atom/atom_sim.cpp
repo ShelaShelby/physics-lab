@@ -1460,6 +1460,7 @@ std::vector<int> AtomLab::targets(int dir) const {          // dir −1: lower l
     const int cur = curLevel(), n0 = lvlN(cur);
     std::vector<int> out;
     if (superOn()) return out;                                 // a superposition has no single level to jump from
+    if (starkCloudOn()) return out;                            // 0.107.3: a parabolic state mixes l, so it is neither the field-free 2s (metastable) nor 2p_z, and its lines are shifted (whyNoJump)
     if (diracCloudOn()) {                                      // 0.49.3: a Dirac state jumps to any shell with l changed by 1 (every l' has a j' the rule allows); startJump picks j'
         const Orbital& c = orbitals()[std::size_t(cur)];
         for (int n = 1; n <= kLineMaxN; n++)
@@ -1559,14 +1560,25 @@ void AtomLab::startJump(const std::string& kind, int to) {   // emit: the jump a
         const Orbital& c = orbitals()[std::size_t(from)];
         const Orbital& o = orbitals()[std::size_t(to)];
         const int j2 = diracJ2();
-        std::vector<int> js; std::vector<double> w; double tot = 0;
-        for (const int jp : {2 * o.l - 1, 2 * o.l + 1}) { const double S = jp >= 1 ? lineStrength(c.l, j2, o.l, jp) : 0; if (S > 0) { js.push_back(jp); w.push_back(S); tot += S; } }
-        double u = random() * tot; int jp = js.back();
-        for (std::size_t k = 0; k < js.size(); k++) { if (u < w[k]) { jp = js[k]; break; } u -= w[k]; }
+        // 0.107.3 (M3): emission branches by A ∝ E³ S / (2j + 1) from the one upper state, so by S E³ (E: each branch's own Dirac + Lamb transition energy). Absorption from
+        // a flat spectrum goes by the Einstein B ∝ S. Limits: S is the non-relativistic angular factor times one radial integral for both j'; the relativistic radial differences are left out.
+        const bool emit = kind == "emit";
+        std::vector<int> js; std::vector<double> w, Es; double tot = 0;
+        for (const int jp : {2 * o.l - 1, 2 * o.l + 1}) {
+            const double S = jp >= 1 ? lineStrength(c.l, j2, o.l, jp) : 0;
+            if (!(S > 0)) continue;
+            const double Ej = std::fabs(diracQedEV(p.Z, p.N, o.n, o.l, jp) - diracQedEV(p.Z, p.N, c.n, c.l, j2));
+            const double wj = emit ? S * Ej * Ej * Ej : S;
+            js.push_back(jp); w.push_back(wj); Es.push_back(Ej); tot += wj;
+        }
+        double u = random() * tot; std::size_t kp = js.size() - 1;
+        for (std::size_t k = 0; k < js.size(); k++) { if (u < w[k]) { kp = k; break; } u -= w[k]; }
+        const int jp = js[kp];
         pendingJ2_ = jp;
-        const double E = std::fabs(diracQedEV(p.Z, p.N, o.n, o.l, jp) - diracQedEV(p.Z, p.N, c.n, c.l, j2));
+        const double E = Es[kp];
         info.E = E; info.lam = kHcEVnm / E;
-        dText = diracStateText(c.n, c.l, j2) + " → " + diracStateText(o.n, o.l, jp) + (js.size() > 1 ? " (" + numText(100 * (jp == js[0] ? w[0] : w.back()) / tot, 3) + " % of this shell's line strength)" : "");
+        dText = diracStateText(c.n, c.l, j2) + " → " + diracStateText(o.n, o.l, jp) +
+                (js.size() > 1 ? " (" + numText(100 * w[kp] / tot, 3) + (emit ? " % of the emissions to this shell: line strength × E³, without the small relativistic change of the radial overlap)" : " % of this shell's line strength)") : "");
     }
     const std::string col = lamColorCss(info.lam);
     Photon ph{kind, from, to, info.E, info.lam, info.name, col, random() * kPi * 2, 0, 1.6, jumpDuration(kJumpEmit), false};
@@ -1748,6 +1760,9 @@ AtomLab::NoJump AtomLab::whyNoJump(int dir) const {          // (only asked when
     }
     const int cur = curLevel();
     if (superOn()) return {"A superposition has no single level to jump from. Switch Superposition off to emit or absorb a photon.", 5500};
+    if (starkCloudOn())                                         // 0.107.3
+        return {"A parabolic state in the electric field mixes orbitals with different l, and its lines are shifted by the field (the Stark card shows them). The lab draws no jump from it. "
+                "Set the parabolic state to Off to emit or absorb a photon.", 6500};
     if (p.view != "Orbit" && complexM() != 0)
         return {stateText() + " is a complex state. Photon jumps from it are not in the lab: which levels light can reach depends on the light's polarisation, which the lab does not model. Pick a real orientation (px, pz, ...) to emit or absorb.", 6500};
     return {dir < 0 ? (lvlN(cur) == 1 ? lvl(cur) + " is the lowest level: nothing to emit. Try Absorb."
@@ -2479,7 +2494,7 @@ std::vector<std::string> AtomLab::infoBody() {
     else if (p.view != "Orbit") lines.push_back(usesWheel() ? "colour = the phase of the wave ψ (see the colour ring); it is not a place"
                                                 : orbitals()[orbIndex(p.orb)].n == 1 ? "one colour: ψ has the same sign everywhere (1s has no node)"   // 0.22: a hydrogen-like orbital has n − 1 nodes (Griffiths, Introduction to Quantum Mechanics, 4.2), so only 1s never changes sign
                                                 : "two colours = the + and − halves of the wave ψ (zero where they meet)");
-    if (p.view != "Orbit" && p.outline == "On") {
+    if (p.view != "Orbit" && p.outline == "On" && !superOn() && !diracCloudOn() && !starkCloudOn()) {   // 0.107.3: only where the outline is drawn (atom_view.cpp outlineOn)
         lines.push_back("thin line: the 90% outline (the electron is found inside it 90% of the time)");
         more.push_back(std::string(p.view == "Slice" ? "90% outline: the line where the cut plane crosses the 90% surface. " : p.view == "Cloud" ? "90% outline: the shadow of the 90% region seen from the side. " : "90% outline: faint lines across the 90% surface, turning with the cloud. ") + "One electron, non-relativistic, hydrogen-like orbital with nuclear charge " + std::to_string(p.Z) + ", the same model as the cloud. It is the boundary of the smallest region that holds 90% of the probability, which follows the orbital's real shape; atoms with more electrons have different shapes.");
     }

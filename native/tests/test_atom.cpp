@@ -4562,6 +4562,7 @@ static void testManyDots() {
 #include "test_stark.inc"     // 0.93.0: hydrogen's Stark effect
 #include "test_atom0994.inc"  // 0.99.4: the Slice outline to 6s on the GPU, Cloud 3D Glow without depth bias, the nucleus line, small fixes
 #include "test_breit_rabi.inc"   // 0.93.0: the ground state's hyperfine levels in a magnetic field
+#include "test_atom01073.inc"  // 0.107.3: the 3rd PhD audit, Atom M1-M3 and minors
 #include "test_atom01061.inc"  // 0.106.1: the deuteron's centre, the deformed charge density's Q0
 
 // 0.48 (review 4): Rf to Og have a family only by their column of the table (Smits et al., Phys. Rep. 1035 (2023), section 6.6: Og may be a solid semiconductor, Cn may act as a noble gas)
@@ -4804,6 +4805,7 @@ int main() {
     testPhaseWheelInGamut102();
     testAtom01021();
     testNuclear01061();
+    testAtom01073();
     std::printf("%d atom checks, %d failed (%d on an exact rounding tie, off by one in the last digit).\n", g_checks, g_failed, g_ties);
     return g_failed ? 1 : 0;
 }

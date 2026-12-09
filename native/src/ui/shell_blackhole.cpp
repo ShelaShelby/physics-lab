@@ -140,11 +140,13 @@ ChipInfo blackholeChip(const AppState& app) {
     const blackhole::Readout r = blackhole::readout(v, true);
     c.title = "Black hole  ·  " + (r.hasPreset ? r.presetName : massText(r.massSun));
     const std::string spin = v.spin > 0 ? "spin " + sig(v.spin, 3) : std::string("no spin");
-    c.sub = "A calculated model: " + spin + ", no gas  ·  our sky, seen from Earth";   // the lab's one line of what kind of picture this is (the rest: the guide)
+    // 0.107.3: the sky part follows the setting (the Equations paper skin, a black sky); until 0.107.2 it said "our sky" always
+    const std::string skin = v.eqPaper ? "  ·  equations paper (skin)" : !v.skyOurs ? "  ·  black sky" : "";
+    c.sub = "A calculated model: " + spin + ", no gas" + (skin.empty() ? "  ·  our sky, seen from Earth" : skin);   // the lab's one line of what kind of picture this is (the rest: the guide)
     if (v.disc && v.bend)
         // 0.106.1: short enough for the top bar at 1280 x 800 (it was cut at the right edge); what the thin disc is and where it is real: the card (kRealCaption) and Controls
         c.sub = r.realPreset ? std::string(kWhatIf) : "A calculated model: " + spin + ", thin disc" + (blackhole::allLightOn(v) ? ", all light" : "") +
-                (blackhole::glareOn(v) ? ", eye's glare" : "") + (blackhole::trueSkyOn(v) ? "  ·  true star brightness" : "  ·  our sky");
+                (blackhole::glareOn(v) ? ", eye's glare" : "") + (!skin.empty() ? skin : blackhole::trueSkyOn(v) ? "  ·  true star brightness" : "  ·  our sky");
     c.play = false;
     auditNote("bhchip " + c.sub);
     return c;
@@ -434,8 +436,12 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             double v;
             if (typedNumber("##blackhole.mass.text", typed, sizeof typed, "e.g. 4.297e6", p.w, blackhole::kMassMin, blackhole::kMassMax, v)) blackhole::setMass(s, v);
             p.y += m.control + m.s4;
-            pCaption(p, "The picture does not change with the mass. Every length round a black hole grows in step with its mass (the unit is GM/c²), so at the same distance in "
-                        "that unit a light and a heavy hole look exactly alike: only the sizes in km and the numbers on the card change.");
+            // 0.107.3: with the disc on the mass changes the disc's temperature (disc.h DiscPhys: F = Mdot c^2 / r_g^2 x discFlux, Mdot and r_g both go as M, so T goes as M^(-1/4))
+            if (s.disc) pCaption(p, "Every length round a black hole grows in step with its mass (the unit is GM/c²), so the hole, its shadow and the bent sky look alike at any mass. "
+                                    "The gas disc does not: at the same share of the Eddington luminosity its light per area goes as 1 / mass, so round a heavier hole it is cooler "
+                                    "(its temperature goes as mass^(−1/4)) and its colour changes. The sizes in km and the numbers on the card change too.");
+            else pCaption(p, "The picture does not change with the mass. Every length round a black hole grows in step with its mass (the unit is GM/c²), so at the same distance in "
+                             "that unit a light and a heavy hole look exactly alike: only the sizes in km and the numbers on the card change.");
         }
         pHeading(p, "Camera");
         {   char hint[96];
@@ -450,7 +456,8 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             if (r.spin > 0) pCaption(p, "The horizon is at " + sig(r.horizonM, 3) + " GM/c² at this spin, the photon orbit going round with the spin in the disc's plane at " + sig(r.photonOrbitM, 3) + ". The closest here, " + sig(blackhole::kDistMin, 3) + ", is the closest the lab's light paths are tested at.");
             else pCaption(p, "The horizon is at " + sig(r.horizonM, 3) + " GM/c², the photon orbit at " + sig(r.photonOrbitM, 3) + " (inside it the shadow covers more than half the sky). The closest here, " +
                         sig(blackhole::kDistMin, 3) + ", is the closest the lab's light paths are tested at.");
-            pCaption(p, "Drag to go round the hole (it stays in the middle; the sky behind it changes); the wheel or + − move you closer or farther; R resets the view; 1 2 3 4 5 switch lab. You hover in place.");
+            pCaption(p, std::string("Drag to go round the hole (it stays in the middle; the sky behind it changes); the wheel or + − move you closer or farther; R resets the view; 1 2 3 4 5 switch lab. ") +
+                        (r.spin > 0 ? "You are held at this distance and carried round with the turning space (the frame dragging of a spinning hole: a zero angular momentum observer)." : "You hover in place."));   // 0.107.3 (blackhole/lab.h: the FIDO camera)
         }
         pHeading(p, "Spin");
         {   pCaption(p, "How fast the hole turns, as a share of the largest spin possible.");
@@ -594,7 +601,9 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             const std::vector<std::string> gn{"blackhole.glare.off", "blackhole.glare.eye"};
             if (pSegmented(p, "blackhole.glare", {"Off", "As an eye sees it"}, &gl, &gn)) s.glare = gl == 1;
             pCaption(p, kGlareWhat);
-            if (s.glare) pCaption(p, "Worked out when the view rests: while you turn or move, the picture waits without it.", false);
+            // 0.107.3: on the graphics card the glare runs every frame, also while the view moves (blackhole_view.cpp glareRest, 0.99.8); only the processor's fallback waits
+            if (s.glare) pCaption(p, app.computeOk ? "Worked out every frame on the graphics card, also while you turn or move. Without the card's programs (the processor's fallback) it waits until the view rests."
+                                                   : "Worked out when the view rests: while you turn or move, the picture waits without it (the processor's fallback).", false);
             if (s.glare) pCaption(p, std::string(kGlareLimits) + " The eye keeps " + sig(100 * (1 - blackhole::glareShare()), 3) + " % of each point's light within 0.1° and spreads the rest (CIE 1999; van den Berg et al. 2013).");
         }
         pHeading(p, "What is real in this picture");

@@ -1,23 +1,23 @@
-# Report: native 0.107.2
+# Report: native 0.107.3
 
 ## What changed
-- C1 Collider: reconstruct takes each decaying charged parent's magnetic impulse p1 - p0 out of the transverse balance. Feasibility: by momentum conservation this equals the neutrinos' p_T, so the two forms asked for agree. The test finds them within 1e-10 GeV (phi -> K+ K- at 2 T, tau chains at 2 and 4 T), and MET below 1e-12 GeV with no neutrino. The impulse form keeps MET a detector quantity.
-- C2 Black Hole: in all four shader copies, cardExposure keeps the card's scale (inv) and 2^stops (gEvF) apart, and applies the stops last. toneRGB returns white for an infinite luminance or one at or past L_white. tone.cpp toneScaled has the same guard (identical for finite light).
-- M10 Black Hole: Radial::Ipm uses the exact E-integral form where r4 = r+- (derived in the comment). The threshold is 2e-6 r43, not the 1e-5 asked. Measured against quadrature, the E form's error grows as about 0.06 r4_/r43, and the old form loses about 1e-13 r43/r4_. At 1e-5 the error would be 6e-7. At 2e-6 the worst is 1.5e-7.
-- M11 Black Hole: kKerrSkyTracePart counts the pole passages at the hit's own amplitude j - phiS/pi. M8 Orbit: moonDrawnAxes applies the IAU model only when realMoon(). M9 Orbit: planetElementsAt clamps e to [0, 0.999999] and a to at least 1e-6 AU.
-- M13-M15 Calculator: overflowing parts are no longer zeroed as rounding (cleanParts, matProduct, complexOut). assoclegendre with m < 0 and l + |m| > 170 goes through lgamma and log|P|. 1/200! is below the smallest double, so the ratio alone would still give 0. mb, μb, ub, nb, pb and fb are known (SI Brochure Table 8). M16: FitResult::sigmaEff holds the sigma used in chi^2, and the Data panel's residual plot divides by it.
-- M12 vk_cards (vkBlackHole01072): the camera curve from 1e-3 to 1e67 (infinite inputs included), lambda = 0 rays to the thick disc at spin 0.99 from 8 and 172 degrees, and the glare veil at 2^50. All are compact, 5.6 s for the whole blackhole part on lavapipe. LensSky::toneDecades (default 7) sets the probe's tone strip.
+- CI flake (check_5k celestial, cardstate=0): PorkchopRunner::start() could find the GPU guard's turn held. The CPU grid then finished, celestialTick stopped polling, and the card's check never started. stepping() now stays true while a wanted start waits. Reproduced under 6 busy loops: the 0.107.2 app failed, the new one passed 19 of 19.
+- Atom M1-M3: no 90 % outline or readout on a Stark cloud, targets() empty for a Stark cloud (with a message), Dirac emission shares weighted by S E^3 (absorption stays S). phaseRingHidden for Dirac clouds, radial P(r) in a0 integrates to 1 (radialGraphInA0), Stark and Dirac view notes and Learn text. GPU parity: Stark n = 6 and deuteron M = 0.
+- Molecule M4-M7: the + stepper and rotLevel stop at risingTop (J = 23 for H2). The ladder steps by 2 for CO2 and O2 and windows round the busiest and the chosen level. IR axis starts at min(300, lowest band - 50). compareMade checks the made surface's ESP (NaN agreement included) and its normals. vkSurface has a pot = false case. Partition::cut uses the last allowed level, shown in the UI. Aromatic text, / (2J + 1), O2 B0 D0, IR sums over components.
+- Black Hole chip suffix and four captions. Collider: pm <= 0 ends at once (End::Rest), "higher" when ISR raises the cross section. Orbit: four kLook texts. Data panel dof = 0 guard. Calculator recipes for Black Hole and Collider.
+- planet_picture compares each body up to kPlanetFS's smooth edge (d <= 1 - fwidth(d)), not 0.95. The edge pixels are mixed with the sky by coverage, which the twin does not draw.
 
 ## Tests run
-- On 0.107.1 (worktree with the new tests): collider_tests 3 failed (MET off by up to 1.66 GeV). calc_tests 14 failed (0 for exp(800 + i), the matrices and assoclegendre; nb and mb unknown). blackhole_tests 2 failed (I- off by a factor 3583, closedStateOf gave no finite state). orbit_tests and analysis_tests did not compile (no planetElementsAt, moonDrawnAxes, sigmaEff). vk_cards with the 0.107.1 shaders: C2 failed (784 NaN pixels of 1920).
-- Now: collider_tests 3597 checks, calc_tests 1062, orbit_tests 3578, analysis_tests 800, PL_BH_ONLY=audit01072 blackhole_tests 5. 0 failed in each. PL_VK_PART=vulkanTwins:blackhole vk_compare_tests: 28 checks, 0 failed, 0 Vulkan validation errors.
-- check.sh job: quick 19 of 19 passed (346 s), ui_smoke passed (20 s).
+- atom_tests 12541 checks, molecule_tests 690, collider_tests 3599, calc_tests 1081: 0 failed. The new tests call functions 0.107.2 lacks (radialGraphInA0, partitionCut, End::Rest, the recipes), so they do not build there. They were not run against the old behaviour.
+- vk_compare_tests (surface, nucdens, slicejump): 52 checks, 0 failed, 0 Vulkan validation errors. Made-surface ESP at 0.11-0.18 of its limit, normals at 0.013.
+- check_5k.py celestial: 19 checks, 0 failed. check_orbit_ui.py planets: 30 checks, 0 failed.
+- check.sh job: quick 19 of 19 passed (333 s), ui_smoke passed (20 s). After a last fix (nucdens_check's axis copy, a UB loop in this job's own edit): vk nucdens 19 checks, check_6c nucdenscard 4, atom_tests again: 0 failed.
 
 ## Not done
-- M11's check passes on 0.107.1 too. These hits have phiS < pi/2, where both pole counts agree. No view tried reached phiS > pi/2.
-- The thickest disc (1e11 Suns, L/L_Edd 0.3) differs by up to 0.9 % in t on the card at any lambda, before and after this job. It is in ROADMAP, not in the check.
-- kExpSumFS and the card's whole exposure path have no vk_compare check. The four cardExposure and toneRGB copies are checked to be one text (test_blackhole.cpp testTone01072). In ROADMAP.
-- No new drawing, so no new benchmark scene. The owner's PC run (pc_tests.ps1) is not needed for this job.
+- Io (check_orbit_ui planets) is GPU-darker from r = 0.90 outward: 2979 of 383136 pixels, 0.78 % (limit 1 %). Cause not narrowed (suspect: mip level from 2x2-block derivatives at grazing angles). In ROADMAP. With d <= 1.0 and no edge rule, Mars (1.5 %) and Io (1.0 %) failed, mostly on the edge pixels.
+- Dirac emission shares use nonrelativistic line strengths times E^3. The relativistic radial integrals are left out (the jump text says so).
+- No new drawing, so no new benchmark scene. No owner's PC run is needed.
 
 ## References changed on purpose
-- None. No existing expected value changed.
+- test_atom0493.inc: the 3d3/2 -> 2p emission share was 5/6 (line strength only). It is now 5 E1^3 / (5 E1^3 + E2^3) with the lab's Dirac energies (0.9128), as emission goes by A ~ E^3 S.
+- check_atom_chip.py: the Stark GPU check has 4 cases, not 3 (n = 6 added).
