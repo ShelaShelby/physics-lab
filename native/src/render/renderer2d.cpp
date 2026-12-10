@@ -76,12 +76,12 @@ bool Renderer2D::lensSameView(const LensSky& P, const LensSky& L, bool ksky, boo
                       P.rO == L.rO && P.rIn == L.rIn && P.rOut == L.rOut && P.tScale == L.tScale && P.white == L.white &&
                       std::equal(L.discLight, L.discLight + 4, P.discLight) && P.retVersion == L.retVersion)) &&
                       P.kerr == L.kerr && (!L.kerr || (P.kVersion == L.kVersion && std::equal(L.kM, L.kM + 9, P.kM) && std::equal(L.kO, L.kO + 4, P.kO) && P.spin == L.spin &&
-                      P.discFVersion == L.discFVersion)) &&
+                      P.discSgn == L.discSgn && P.discFVersion == L.discFVersion)) &&
                       P.glareKeep == L.glareKeep && P.glareVeil == L.glareVeil &&
                       P.kerrSky == L.kerrSky && (!L.kerrSky || (std::equal(L.skyCam, L.skyCam + 4, P.skyCam) && std::equal(L.skyMet, L.skyMet + 4, P.skyMet) &&
                       std::equal(L.skyMet2, L.skyMet2 + 4, P.skyMet2) && std::equal(L.kM, L.kM + 9, P.kM) &&
                       std::equal(L.kO, L.kO + 4, P.kO) && P.whiteMode == L.whiteMode && P.expStep == L.expStep && P.moving == L.moving && P.spin == L.spin &&
-                      P.discFVersion == L.discFVersion && ksky == skyDrawn)) && (L.kerrSky || !skyDrawn) && P.whiteMode == L.whiteMode && P.expStep == L.expStep &&
+                      P.discSgn == L.discSgn && P.discFVersion == L.discFVersion && ksky == skyDrawn)) && (L.kerrSky || !skyDrawn) && P.whiteMode == L.whiteMode && P.expStep == L.expStep &&
                       P.gas == L.gas && (!L.gas || P.gasVer == L.gasVer) &&   // 0.72.0: the moving gas: a new picture whenever its time or settings change
                       (!L.eqPaper || (std::equal(L.papA, L.papA + 4, P.papA) && std::equal(L.papC, L.papC + 2, P.papC) && std::equal(L.papM, L.papM + 9, P.papM) &&
                                       std::equal(L.papR, L.papR + 16, P.papR) && P.gasCam == L.gasCam && P.timeR[0] == L.timeR[0] && P.timeR[1] == L.timeR[1]));   // 0.101.1

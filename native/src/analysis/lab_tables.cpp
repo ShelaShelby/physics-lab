@@ -14,6 +14,10 @@
 #include "atom/atom_core.h"
 #include "atom/levels.h"
 #include "atom/zeeman.h"
+#include "blackhole/disc.h"
+#include "blackhole/gas.h"
+#include "blackhole/kerr.h"
+#include "blackhole/lab.h"
 #include "collider/discovery.h"
 #include "collider/pdg.h"
 #include "molecule/molecule.h"
@@ -782,7 +786,7 @@ Table colliderScanTable(const LabContext& c) {
     t.title = "Collider: energy scan";
     t.about = std::string("Simulated e⁺e⁻ energy scan across ") + collider::scanWindowName(src->in.window) +
               " (PDG 2025: M = " + fmt("%.6g", src->pdgMass) + " GeV, Γ = " + fmt("%.4g", src->pdgWidth) +
-              " GeV). " + (src->in.isr ? "Lowest-order cross section with initial-state radiation (first-order Kuraev-Fadin radiator, the photon taking at most 75 % of √s): "
+              " GeV). " + (src->in.isr ? "Lowest-order cross section with initial-state radiation (first-order Kuraev-Fadin radiator, the photon taking at most 75 % of a beam's energy): "
                                            "the peak is lower and has a tail above the mass." : "Lowest-order (Born) cross section, without initial-state radiation.");
     t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update (Review 51, mass_width_2025.txt; Review 55, Eq. (55.1))",
                  "this app's Discovery Mode simulation (lowest-order e⁺e⁻ cross sections with Poisson counts)"};
@@ -854,6 +858,132 @@ Table colliderHistTable(const LabContext& c) {
     return t;
 }
 
+// ---- Black Hole Lab (0.109.0) ----
+namespace {
+const char* const kBpt = "J. M. Bardeen, W. H. Press, S. A. Teukolsky, ApJ 178, 347 (1972): horizon (2.6), photon orbits (2.18), circular orbits (2.12), (2.13), (2.16), r_ms (2.21)";
+const char* const kPt = "D. N. Page, K. S. Thorne, ApJ 191, 499 (1974): the thin disc's flux (11b), (15n), r_ms (15k) for a signed spin";
+const char* const kZhu = "Y. Zhu et al., MNRAS 424, 2504 (2012), App. B: the disc's thickness; A. Abramowicz, P. C. Fragile, Living Rev. Relativ. 16, 1 (2013) (92)";
+const char* const kYn = "F. Yuan, R. Narayan, ARA&A 52, 529 (2014), footnote 1: L_Edd = 4πGMc/κ_es, κ_es = 0.4 cm²/g; GM of the Sun: JPL DE440";
+const char* const kC75 = "C. T. Cunningham, ApJ 202, 788 (1975) (A7): the gas's speed against the zero angular momentum observer";
+const char* const kGlb = "S. E. Gralla, A. Lupsasca, Phys. Rev. D 101, 044031 (2020) (38)-(40), (55): the critical curve on a far observer's screen; (71): 2√27 at a = 0";
+std::string spinWords(const LabContext& c) {
+    return c.bhSpin > 0 ? "spin a* = " + fmt("%.3g", c.bhSpin) + (c.bhRetro ? ", the gas orbiting against the spin" : ", the gas orbiting with the spin") : std::string("no spin");
+}
+}  // namespace
+
+Table bhProfileTable(const LabContext& c) {
+    Table t;
+    t.id = "bh_profile";
+    t.title = "Black Hole: disc radial profile";
+    const double aD = c.bhRetro && c.bhSpin > 0 ? -c.bhSpin : c.bhSpin;
+    blackhole::DiscPhys p;
+    p.massSun = c.bhMass; p.lEdd = c.bhFeed; p.aSigned = aD;          // (no returning light: the flux the gas makes, PT)
+    const double rms = blackhole::discInner(aD), rTop = blackhole::kOuterMax;
+    t.about = "The standard thin disc (Novikov-Thorne, as written by Page & Thorne 1974) of the Black Hole Lab: " + fmt("%.3g", c.bhMass) + " Suns, " + spinWords(c) +
+              ", fed at " + fmt("%.3g", 100 * c.bhFeed) + " % of the Eddington limit. From the innermost stable orbit (" + fmt("%.4g", rms) + " GM/c²) out to " + fmt("%.0f", rTop) +
+              " GM/c², the lab's top outer edge. Effective temperature from σT⁴ = F, the flux each face makes (the returning light and the colour correction the picture adds are left out). "
+              "Speed: the gas against a zero angular momentum observer. Thickness: radiation and gas pressure, α = 0.1. Limits: thin, steady, no torque at r_ms.";
+    t.sources = {kPt, kBpt, kYn, kZhu, kC75, "σ from the exact SI h, k and c (CODATA 2022)"};
+    Column r = num("r/r_g", "", "radius in the disc's plane (Boyer-Lindquist), in r_g = GM/c²"), T = num("T_eff", "K", "computed: (F/σ)^(1/4)"),
+           F = num("F", "W/m^2", "computed: Page & Thorne (15n), per face"), v = num("v/c", "", "computed: C75 (A7c)"), h = num("h/r", "", "computed: Zhu et al. App. B"),
+           z = txt("zone", "r below 200 GM/c²: inner; from 200: outer (far from r_ms, where T ∝ r^(-3/4))");
+    constexpr int kRows = 64;
+    for (int i = 0; i < kRows; i++) {
+        const double x = std::exp(std::log(rms * 1.02) + (std::log(rTop) - std::log(rms * 1.02)) * i / (kRows - 1));
+        r.v.push_back(x);
+        F.v.push_back(p.flux(x));
+        T.v.push_back(std::pow(p.flux(x) / blackhole::stefanBoltzmann(), 0.25));
+        v.v.push_back(std::fabs(blackhole::gasSpeed(x, aD)));
+        h.v.push_back(p.height(x) / x);
+        z.text.push_back(x >= 200 ? "outer" : "inner");
+    }
+    t.cols = {r, T, F, v, h, z};
+    t.group = 5;
+    Preset pw;
+    pw.label = "Power law: T_eff against r, the outer disc";
+    pw.x = 0; pw.y = 1; pw.model = Model::Power; pw.group = "outer"; pw.logX = true; pw.logY = true;
+    pw.expect = "n close to −3/4: far from the hole F → 3GMṀ/(8πr³) (Page & Thorne 1974; the Newtonian thin disc), so T ∝ r^(-3/4). Over 200 to 2000 GM/c² the fit "
+                "gives about −0.72 to −0.73: the inner edge's factor and the logarithms of Page & Thorne's flux fade only slowly outward.";
+    t.presets.push_back(pw);
+    Preset all;
+    all.label = "Temperature across the whole disc";
+    all.x = 0; all.y = 1; all.fit = false; all.logX = true; all.logY = true;
+    t.presets.push_back(all);
+    return t;
+}
+
+Table bhRadiiTable(const LabContext& c) {
+    Table t;
+    t.id = "bh_radii";
+    t.title = "Black Hole: special radii vs. spin";
+    t.about = "The special radii of a spinning (Kerr) black hole in its equatorial plane, in GM/c², for spins 0 to 0.99 (the lab's top), with the gas going round with the spin "
+              "(prograde) and against it (retrograde), and the thin disc's radiative efficiency η = 1 − E(r_ms): the share of the gas's mass turned into light. "
+              "The lab now shows " + spinWords(c) + ".";
+    t.sources = {kBpt, kPt};
+    Column a = num("a*", "", "spin a/M"), rp = num("r_+/r_g", "", "event horizon, BPT (2.6); r_g = GM/c²"), php = num("r_ph pro/r_g", "", "photon orbit with the spin, BPT (2.18)"),
+           phr = num("r_ph retro/r_g", "", "photon orbit against the spin, BPT (2.18)"), msp = num("r_ms pro/r_g", "", "innermost stable orbit with the spin, PT (15k)"),
+           msr = num("r_ms retro/r_g", "", "innermost stable orbit against the spin, PT (15k)"), ep = num("η pro", "", "1 − E(r_ms), BPT (2.12)"), er = num("η retro", "", "1 − E(r_ms), BPT (2.12)");
+    std::vector<double> spins = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99};
+    if (c.bhSpin > 0 && std::find(spins.begin(), spins.end(), c.bhSpin) == spins.end()) { spins.push_back(c.bhSpin); std::sort(spins.begin(), spins.end()); }
+    for (double s : spins) {
+        a.v.push_back(s);
+        rp.v.push_back(blackhole::horizon(s));
+        php.v.push_back(blackhole::photonOrbit(s, true)); phr.v.push_back(blackhole::photonOrbit(s, false));
+        msp.v.push_back(blackhole::discInner(s)); msr.v.push_back(blackhole::discInner(-s));
+        ep.v.push_back(blackhole::discEfficiency(s)); er.v.push_back(blackhole::discEfficiency(-s));
+    }
+    t.cols = {a, rp, php, phr, msp, msr, ep, er};
+    Preset q;
+    q.label = "Innermost stable orbit: with the spin";
+    q.x = 0; q.y = 4; q.fit = false;
+    q.expect = "6 GM/c² at a* = 0, falling towards 1 as a* → 1 (BPT: \"For a = 0, r_ms = 6M; for a = M, r_ms = M (direct) or 9M (retrograde)\").";
+    t.presets.push_back(q);
+    Preset w;
+    w.label = "Innermost stable orbit: against the spin";
+    w.x = 0; w.y = 5; w.fit = false;
+    w.expect = "6 GM/c² at a* = 0, rising towards 9 as a* → 1 (BPT p. 351).";
+    t.presets.push_back(w);
+    Preset e;
+    e.label = "Efficiency with the spin";
+    e.x = 0; e.y = 6; e.fit = false;
+    e.expect = "η = 1 − (8/9)^(1/2) ≈ 0.0572 at a* = 0 (BPT (2.20): 1 − E² = (2/3)(M/r_ms) at r_ms = 6M).";
+    t.presets.push_back(e);
+    return t;
+}
+
+Table bhShadowTable(const LabContext& c) {
+    Table t;
+    t.id = "bh_shadow";
+    t.title = "Black Hole: shadow size vs. spin";
+    const double th = std::clamp(c.bhTheta, 1e-3, 3.14159265358979323846 - 1e-3), deg = th * 180 / 3.14159265358979323846;
+    t.about = "The shadow's edge as a far observer sees it (the critical curve on the observer's screen, in GM/c²) at the lab's inclination now: the spin axis " + fmt("%.4g", deg) +
+              "° from the line of sight. Width (left-right), height (up-down) and the horizontal shift of its middle from the hole's direction (positive: towards the side where the "
+              "hole's spin carries light away from you). The lab's own camera is close in, so its picture's shadow is larger; this is the view from far away.";
+    t.sources = {kGlb, kBpt};
+    Column a = num("a*", "", "spin a/M"), w = num("width/r_g", "", "computed: α_max − α_min, GLb (55); r_g = GM/c²"), hgt = num("height/r_g", "", "computed: 2 β_max, GLb (55)"),
+           sh = num("shift/r_g", "", "computed: (α_max + α_min)/2");
+    std::vector<double> spins = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99};
+    if (c.bhSpin > 0 && std::find(spins.begin(), spins.end(), c.bhSpin) == spins.end()) { spins.push_back(c.bhSpin); std::sort(spins.begin(), spins.end()); }
+    for (double s : spins) {
+        a.v.push_back(s);
+        if (s == 0) { w.v.push_back(2 * std::sqrt(27.0)); hgt.v.push_back(2 * std::sqrt(27.0)); sh.v.push_back(0); continue; }   // GLb (71): a circle of radius √27
+        double amin = 0, amax = 0, bmax = 0;
+        blackhole::farShadowExtent(s, th, amin, amax, bmax);
+        w.v.push_back(amax - amin); hgt.v.push_back(2 * bmax); sh.v.push_back(0.5 * (amax + amin));
+    }
+    t.cols = {a, w, hgt, sh};
+    Preset p;
+    p.label = "Shift of the shadow against spin";
+    p.x = 0; p.y = 3; p.fit = false;
+    p.expect = "0 at a* = 0, where the shadow is a circle 2√27 ≈ 10.39 GM/c² across (GLb (71)). Seen along the spin axis it stays a centred circle at every spin.";
+    t.presets.push_back(p);
+    Preset q;
+    q.label = "Width and height against spin";
+    q.x = 0; q.y = 1; q.fit = false;
+    t.presets.push_back(q);
+    return t;
+}
+
 std::vector<TableRef> labTables(const LabContext& c) {
     std::vector<TableRef> out;
     Table t;
@@ -861,8 +991,8 @@ std::vector<TableRef> labTables(const LabContext& c) {
     if (c.lab == 0) for (const char* id : {"planets", "dwarfs", "moons", "comets", "acenorbit", "acenstars", "acenplanets"}) add(id);   // 0.73.0: Alpha Centauri
     else if (c.lab == 1) for (const char* id : {"ionlines", "atomlines", "defects", "levels", "isotopes", "binding", "zeeman", "zshift"}) add(id);
     else if (c.lab == 2) for (const char* id : {"modes", "modesall", "ladder", "rotation", "rotlevels", "rotlines"}) add(id);
+    else if (c.lab == 3) for (const char* id : {"bh_profile", "bh_radii", "bh_shadow"}) add(id);   // 0.109.0: the Black Hole Lab (0.55.0 to 0.108: none)
     else if (c.lab == 4) for (const char* id : {"collider_scan", "collider_hist"}) add(id);   // 0.105.0: Collider Lab Discovery Mode
-    // (0.55.0: lab 3, the Black Hole Lab, has no tables yet; before, any lab that was not 0 or 1 got the Molecule Lab's)
     return out;
 }
 
@@ -895,6 +1025,9 @@ bool makeTable(const std::string& id, const LabContext& c, Table& out) {
     }
     else if (id == "collider_scan") out = colliderScanTable(c);
     else if (id == "collider_hist") out = colliderHistTable(c);
+    else if (id == "bh_profile") out = bhProfileTable(c);   // 0.109.0
+    else if (id == "bh_radii") out = bhRadiiTable(c);
+    else if (id == "bh_shadow") out = bhShadowTable(c);
     else return false;
     return out.rows() > 0;
 }

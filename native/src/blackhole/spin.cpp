@@ -123,6 +123,8 @@ double discShiftKerr(double r, double b, double a) {
     return m.alpha * std::sqrt(1 - V * V) / (1 - Om * b);
 }
 
+double discShiftGas(double r, double b, double a, bool retro) { return retro ? discShiftKerr(r, -b, -a) : discShiftKerr(r, b, a); }
+
 namespace {
 // C75's equatorial family (spin.h): plain functions (nested generic lambdas here crashed one compiler)
 struct C75Ray { double a, r; };

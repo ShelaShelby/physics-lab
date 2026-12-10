@@ -12,6 +12,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "blackhole/disc.h"
 #include "blackhole/looks.h"
@@ -84,6 +85,9 @@ struct Settings {
     // the clump (BL06) and the disc's streaks (0.79.0, gas.h; 0.72-0.78: SKH06 patches), both labelled models; gasClumpR: the clump's orbit (GM/c^2, at least the disc's inner edge)
     bool gasMoving = true, gasRun = true, gasRateAuto = true, gasClump = true, gasPattern = true;
     double gasRate = 1, gasClumpR = 8;
+    // 0.109.0: the gas disc's direction. discRetro: the gas orbits against the hole's spin (retrograde). It counts only while spin > 0 (at spin 0 there is
+    // no "against"; the switch is hidden and the picture is the prograde one bit for bit). showRadii: the special radii drawn over the picture (specialRadii).
+    bool discRetro = false, showRadii = false;
     bool operator==(const Settings& o) const;
 };
 Settings settingsDefaults();               // Sagittarius A*, the starting view (kDistDefault, kFovDefault, kTiltDefaultDeg, towards the galactic centre), bending on, our sky
@@ -94,6 +98,14 @@ void setOuter(Settings& s, double r);      // clamps to kOuterMin..kOuterMax
 void setExposure(Settings& s, double stops);    // manual (0.70.0: stops from automatic): clamps, expAuto off
 double exposureStops(const Settings& s);   // 0 when automatic, else expEV
 void setDisc(Settings& s, bool on);        // 0.70.0: the disc on or off; a change sets the manual exposure back to 0 stops
+// 0.109.0: THE DISC'S SIGNED SPIN. A disc orbiting against the spin round a hole of spin +a is the mirror image (phi -> -phi) of a disc orbiting with
+// the spin round a hole of spin -a (the Kerr metric changes only by a -> -a under phi -> -phi, J15 (A.1)). So every number of the gas that does not
+// depend on its direction (r_ms, E, |L|, |Omega|, F(r), T(r), h(r), the efficiency, the returning light) is the prograde formula at aSigned = -a: the
+// signed spin a* of Page & Thorne (1974) (15k)-(15n), the lower sign of BPT (2.12)-(2.21). The gas's direction is the sign: Omega = sgn / (r^(3/2) + aSigned),
+// sgn = -1 against the spin (BPT (2.16), lower sign). The hole's spacetime (horizon, frame dragging, rays, shadow) stays at +a.
+bool discRetroOn(const Settings& s);         // discRetro and spin > 0
+double discSpin(const Settings& s);         // aSigned: -spin when discRetroOn, else spin
+inline double discSign(const Settings& s) { return discRetroOn(s) ? -1.0 : 1.0; }
 void setSpin(Settings& s, double a);       // 0.55.2: clamps to 0 .. kSpinTop (the presets set 0: the real holes' spin is not measured)
 void setMass(Settings& s, double massSun); // clamps; the preset is dropped unless the mass is the preset's own
 // 0.72.0: the moving gas's rate (log slider kGasRateMin .. kGasRateMax: from 10^-6 of real time, for a 1-Sun hole whose innermost orbit is a tenth of a
@@ -279,9 +291,30 @@ struct Readout {
     // 0.55.3: the look; the disc's drawn edges (rIn and rOut above)
     Look look = Look::Real;
     double discEdgeIn = 0, discEdgeOut = 0;
+    // 0.109.0: the gas orbits against the spin (discRetroOn); rIn, tHot, efficiency above are then the retrograde disc's (discSpin)
+    bool retro = false;
+    double photonOrbitRetroM = 0;            // the retrograde circular photon orbit (kerr.h photonOrbit(spin, false); 3 M at spin 0)
 };
 // latest (0.67.0; the panels): a spinning hole's shadow size from a worker (the last finished one, a few frames behind while spin, distance or tilt move;
 // the same numbers once it has caught up); false: worked out at once (the tests, the Data panel)
 Readout readout(const Settings& s, bool latest = false);
+// 0.109.0: a far observer's view of the shadow at inclination thetaO (0 < thetaO < pi) and spin a > 0: the critical curve's extent on the screen in GM/c^2
+// (S. E. Gralla, A. Lupsasca, PRD 101, 044031 (2020) ("GLb") (38)-(40), (55)): alpha from amin to amax, beta up to bmax (the readout's Earth view, the Data panel)
+void farShadowExtent(double a, double thetaO, double& amin, double& amax, double& bmax);
+
+// 0.109.0, "Show special radii": circles of the equatorial plane drawn where the camera sees them (their direct image, lensed by the exact rays of
+// kerr_closed.h traceClosed: the first crossing of the plane at that radius), and the shadow's edge (spin.h shadowEdge; spin 0: shadowAngle).
+// Kinds: the shadow's edge (the event horizon's shadow), the equatorial ergosphere r = 2M (BPT (2.7) at theta = pi/2; spin > 0), the circular photon
+// orbits (BPT (2.18): one at spin 0, with and against the spin at spin > 0), and the disc's innermost stable orbit (discInner(discSpin)).
+// Each curve: points (psi, chi) on the camera's sky (the angle from the hole's direction and the azimuth from e_theta, spin.h lookAt), NaN-free;
+// a curve may be open (no image where the rays miss that radius). radiiScreen turns them into points of the picture (as spinPixelExact's chi).
+enum class RadiusKind { Shadow, Ergo, PhotonPro, PhotonRetro, Photon, Isco };
+struct RadiusCurve { RadiusKind kind = RadiusKind::Shadow; double r = 0; std::vector<double> psi, chi; };
+constexpr int kRadiiChi = 96;                // azimuths per curve (a choice: under a degree of the curve's angle per segment at the default view)
+std::vector<RadiusCurve> specialRadii(double spin, double aDisc, double dist, double thetaCam);
+std::vector<RadiusCurve> specialRadiiLatest(const Settings& s);   // the same from a worker (the last finished set; empty until the first)
+bool specialRadiiReady(const Settings& s);                         // the set for these settings is made (the benchmark's response.blackhole_radii waits for it)
+void radiiScreen(const HoleView& v, double psi, double chi, double& X, double& Y);
+const char* radiusName(RadiusKind k);
 
 }  // namespace blackhole

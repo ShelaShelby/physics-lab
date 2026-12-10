@@ -169,7 +169,8 @@ SpinHit spinRayClosed(double a, const Camera& cam, double psi, double chi, doubl
 // u+^(1/2) cn, up to kSurfLineEnd: the table has no path beyond the crossing, so no exact values and no last stretch), r = R there, z its height. The
 // card's table pass (kKerrFS) does the same in single precision.
 struct SpinDisc { int order = -1; double r = 0, g = 0, z = 0; };
-SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht = nullptr);
+// 0.109.0: retro, the gas orbits against the spin (its g by spin.h discShiftGas; rIn, rOut and ht are the caller's, from lab.h discSpin)
+SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht = nullptr, bool retro = false);
 
 // the images of a far direction (unit, chart axes, camera at phi = 0) through the table: (psi, chi, magnification), magnification = solid angle on the camera's
 // sky over solid angle on the far sky of the cell's triangle. Cells within kStarXmin of the edge are not used.

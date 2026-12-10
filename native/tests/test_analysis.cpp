@@ -20,6 +20,7 @@
 #include "app/calc.h"
 #include "atom/atom_core.h"
 #include "atom/zeeman.h"
+#include "blackhole/disc.h"
 #include "molecule/morse.h"
 #include "molecule/rotation.h"
 #include "molecule/vibration.h"
@@ -478,7 +479,8 @@ static void testTables() {
     // every table: its units are the calculator's, its presets point at columns of numbers, every column has a source, and the CSV reads back to the same numbers
     std::vector<LabContext> ctxs;
     for (int lab = 0; lab < 3; lab++) { LabContext x; x.lab = lab; ctxs.push_back(x); }
-    { LabContext x; x.lab = 3; check("0.55.0: the Black Hole Lab has no tables yet (none of another lab's)", labTables(x).empty()); }
+    // 0.109.0 (changed on purpose, REPORT 0.109.0): the Black Hole Lab has its three tables (0.55.0 to 0.108: none); its contexts go through every check here
+    { LabContext x; x.lab = 3; ctxs.push_back(x); x.bhSpin = 0.9; x.bhRetro = true; x.bhTheta = 0.4; x.bhMass = 10; x.bhFeed = 0.3; ctxs.push_back(x); }
     for (int z : {1, 2, 3, 11, 12, 20, 26, 55, 92}) { LabContext x; x.lab = 1; x.Z = z; x.N = atom::defaultN(z); ctxs.push_back(x); }
     for (const char* m : {"HCl", "CO", "N2", "H2O", "CH3OH", "CO2"}) { LabContext x; x.lab = 2; x.molecule = m; ctxs.push_back(x); }
     int tables = 0;
@@ -1029,6 +1031,101 @@ static void testAnalysis01021() {
     }
 }
 
+// 0.109.0, WRITTEN BEFORE the code: the Black Hole Lab's three tables (analysis/lab_tables.cpp), against the closed forms they come from and textbook limits
+static void testBlackHoleTables0109() {
+    LabContext c;
+    c.lab = 3;
+    const std::vector<TableRef> refs = labTables(c);
+    std::vector<std::string> ids;
+    for (const TableRef& r : refs) ids.push_back(r.id);
+    check("black hole tables: lab 3 lists bh_profile, bh_radii, bh_shadow", ids == std::vector<std::string>{"bh_profile", "bh_radii", "bh_shadow"});
+    for (double spin : {0.0, 0.5, 0.99})
+        for (bool retro : {false, true}) {
+            c.bhSpin = spin; c.bhRetro = retro; c.bhTheta = 1.7;
+            for (const char* id : {"bh_profile", "bh_radii", "bh_shadow"}) {
+                Table t;
+                const bool ok = makeTable(id, c, t);
+                bool fine = ok && t.rows() >= 12;
+                for (const Column& col : t.cols) {
+                    if (col.isText()) { fine = fine && col.text.size() == t.rows(); continue; }
+                    fine = fine && col.v.size() == t.rows();
+                    for (double v : col.v) fine = fine && std::isfinite(v);
+                }
+                check(std::string("black hole tables: ") + id + " at spin " + std::to_string(spin) + (retro ? " against" : " with") + ": rows, finite values, matching row counts", fine);
+            }
+        }
+    // the profile: the outer disc's T_eff against r is a power law with n = -3/4 (Page & Thorne's far limit F -> 3 GM Mdot / (8 pi r^3), sigma T^4 = F)
+    for (double spin : {0.0, 0.9})
+        for (bool retro : {false, true}) {
+            c.bhSpin = spin; c.bhRetro = retro; c.bhMass = 1e8; c.bhFeed = 0.1;
+            Table t;
+            makeTable("bh_profile", c, t);
+            std::vector<double> x, y;
+            for (std::size_t r = 0; r < t.rows(); r++) if (cellText(t, t.group, r) == "outer") { x.push_back(t.cols[0].v[r]); y.push_back(t.cols[1].v[r]); }
+            const FitResult f = fitModel(Model::Power, x, y);
+            // (over 200 to 2000 GM/c^2 the fit gives -0.72 to -0.73: the logarithms of PT (15n) fade only slowly; measured, REPORT 0.109.0)
+            check("bh_profile: the outer power law's n = -3/4 within 0.035, spin " + std::to_string(spin) + (retro ? " against" : " with") + ": " + std::to_string(f.ok ? f.p[1] : 0.0),
+                  f.ok && x.size() >= 8 && std::fabs(f.p[1] + 0.75) < 0.035);
+            const double aD = retro && spin > 0 ? -spin : spin, rIn = blackhole::discInner(aD);
+            blackhole::DiscPhys p; p.massSun = c.bhMass; p.lEdd = c.bhFeed; p.aSigned = aD;
+            // the same law's limit: d ln T / d ln r of these settings' T(r) at 10^7 GM/c^2 is -3/4 within 1e-3
+            const double r7 = 1e7, slope = 0.25 * (std::log(p.flux(r7 * 1.01)) - std::log(p.flux(r7 / 1.01))) / (2 * std::log(1.01));
+            check("bh_profile: far out d ln T / d ln r -> -3/4: " + std::to_string(slope), std::fabs(slope + 0.75) < 1e-3);
+            // each row's F is Page & Thorne's in W/m^2; at spin 0 Luminet's closed form (L79 (15) with its log factor sqrt(3)/2, disc.h) gives the same
+            bool same = true;
+            for (std::size_t r = 0; r < t.rows(); r++) {
+                const double x0 = t.cols[0].v[r];
+                same = same && rel(t.cols[2].v[r], p.fluxScale() * blackhole::discFlux(x0, aD), 1e-14) && rel(t.cols[1].v[r], std::pow(t.cols[2].v[r] / blackhole::stefanBoltzmann(), 0.25), 1e-14);
+                if (spin == 0) same = same && rel(t.cols[2].v[r], p.fluxScale() * blackhole::luminetFlux(x0, std::sqrt(3.0) / 2), 1e-9);
+            }
+            check("bh_profile: F = PT (15n) in W/m^2 and T = (F / sigma)^(1/4) on every row (spin 0: = L79 (15))", same);
+            check("bh_profile: the first row just outside r_ms", t.cols[0].v.front() > rIn && t.cols[0].v.front() < 1.05 * rIn);
+        }
+    {   // special radii: BPT's values at a = 0 (r+ = 2, r_ph = 3, r_ms = 6, eta = 1 - (8/9)^(1/2)) and its a -> M limits approached at 0.99
+        c.bhSpin = 0; c.bhRetro = false;
+        Table t;
+        makeTable("bh_radii", c, t);
+        const double eta0 = 1 - std::sqrt(8.0 / 9.0);
+        check("bh_radii: a* = 0 row: 2, 3, 3, 6, 6, 1 - (8/9)^(1/2) twice", t.cols[0].v[0] == 0 && rel(t.cols[1].v[0], 2, 1e-14) && rel(t.cols[2].v[0], 3, 1e-14) &&
+              rel(t.cols[3].v[0], 3, 1e-14) && rel(t.cols[4].v[0], 6, 1e-12) && rel(t.cols[5].v[0], 6, 1e-12) && rel(t.cols[6].v[0], eta0, 1e-12) && rel(t.cols[7].v[0], eta0, 1e-12));
+        bool order = true;
+        for (std::size_t r = 1; r < t.rows(); r++)
+            order = order && t.cols[4].v[r] < t.cols[4].v[r - 1] && t.cols[5].v[r] > t.cols[5].v[r - 1] && t.cols[6].v[r] > t.cols[6].v[r - 1] && t.cols[7].v[r] < t.cols[7].v[r - 1];
+        check("bh_radii: with the spin r_ms falls and eta rises, against it the other way", order);
+        const std::size_t L = t.rows() - 1;
+        check("bh_radii: at 0.99 r_ms towards 1 (pro) and 9 (retro) (BPT)", t.cols[0].v[L] == 0.99 && t.cols[4].v[L] < 1.5 && t.cols[5].v[L] > 8.9 && t.cols[5].v[L] < 9);
+        c.bhSpin = 0.77;
+        makeTable("bh_radii", c, t);
+        check("bh_radii: the lab's own spin gets its row", std::find(t.cols[0].v.begin(), t.cols[0].v.end(), 0.77) != t.cols[0].v.end());
+    }
+    {   // the shadow: a circle 2 sqrt(27) across at a = 0 (GLb (71)); seen along the spin axis a centred circle at every spin; seen from the side its middle moves
+        c.bhSpin = 0; c.bhTheta = 1.5707963267948966;
+        Table t;
+        makeTable("bh_shadow", c, t);
+        check("bh_shadow: a* = 0: 2 sqrt(27) wide and high, no shift", rel(t.cols[1].v[0], 2 * std::sqrt(27.0), 1e-14) && rel(t.cols[2].v[0], 2 * std::sqrt(27.0), 1e-14) && t.cols[3].v[0] == 0);
+        check("bh_shadow: a* = 0.1 edge on is within 1 % of the a = 0 circle", rel(t.cols[1].v[1], 2 * std::sqrt(27.0), 1e-2) && rel(t.cols[2].v[1], 2 * std::sqrt(27.0), 1e-2));
+        bool grows = true;
+        for (std::size_t r = 2; r < t.rows(); r++) grows = grows && std::fabs(t.cols[3].v[r]) > std::fabs(t.cols[3].v[r - 1]);
+        check("bh_shadow: edge on, the shift grows with spin", grows);
+        c.bhTheta = 2e-3;
+        makeTable("bh_shadow", c, t);
+        double worst = 0;
+        for (std::size_t r = 0; r < t.rows(); r++) worst = std::max({worst, std::fabs(t.cols[1].v[r] / t.cols[2].v[r] - 1), std::fabs(t.cols[3].v[r]) / t.cols[1].v[r]});
+        check("bh_shadow: near the axis (2e-3 rad) round and centred within 1e-3 at every spin: " + std::to_string(worst), worst < 1e-3);
+        Table t2;
+        c.bhTheta = 2e-2;
+        makeTable("bh_shadow", c, t2);
+        const std::size_t L = t.rows() - 1;
+        check("bh_shadow: near the axis the shift grows in proportion to the tilt (x10 within 1 %)", rel(t2.cols[3].v[L] / t.cols[3].v[L], 10, 1e-2));
+    }
+    {   // 0.109.0's leftover: the collider scan's text names the beam's energy, not sqrt(s), for the radiator's cut
+        LabContext k; k.lab = 4;
+        Table t;
+        makeTable("collider_scan", k, t);
+        check("collider_scan: no \"75 % of √s\" left", t.about.find("75 % of √s") == std::string::npos);
+    }
+}
+
 static void testColliderTables() {
     LabContext c;
     c.lab = 4;
@@ -1160,6 +1257,7 @@ int main() {
     test01013();
     testAnalysis01021();
     testColliderTables();
+    testBlackHoleTables0109();
     std::printf("analysis: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -410,7 +410,7 @@ bool isBlackHoleKind(app::BenchKind k) {
     using K = app::BenchKind;
     return k == K::BlackHole || k == K::BlackHoleExtreme || k == K::BlackHoleAllLight || k == K::BlackHoleMovingGas ||
            k == K::BlackHoleDiscStreaks || k == K::BlackHoleCircleSpin || k == K::BlackHoleDolly || k == K::BlackHoleOverPoles ||
-           k == K::BlackHoleEverything || k == K::BlackHoleEdgeOn || k == K::UiSettingsOverBlackHole || k == K::UiResizeBlackHole || k == K::BlackHoleCloseSpin || k == K::BlackHoleThickSpin || k == K::BlackHoleEquations;
+           k == K::BlackHoleEverything || k == K::BlackHoleEdgeOn || k == K::UiSettingsOverBlackHole || k == K::UiResizeBlackHole || k == K::BlackHoleCloseSpin || k == K::BlackHoleThickSpin || k == K::BlackHoleEquations || k == K::BlackHoleRetroRadii;
 }
 // blackhole.dolly_spin, over_poles, everything, edge_on, ui.resize_blackhole: the lab's settings from blackhole/bench_settings.h (tested in test_app);
 // frameScene then moves the camera. PL_BENCH_LIGHT=all: blackhole.everything with All light; PL_BENCH_ZOOM="dist,fov": another view (the trials)
@@ -799,6 +799,7 @@ void setupScene(AppState& app, BenchState& b, int idx) {
         case K::BlackHoleCloseSpin: blackholeBench(app, "blackhole.close_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.84.0
         case K::BlackHoleThickSpin: blackholeBench(app, "blackhole.thick_spin"); b.bhCam = blackhole::CameraMotion(); break;   // 0.95.0
         case K::BlackHoleEquations: blackholeBench(app, "blackhole.equations"); break;   // 0.101.0
+        case K::BlackHoleRetroRadii: blackholeBench(app, "blackhole.retro_radii"); b.bhCam = blackhole::CameraMotion(); break;   // 0.109.0
         case K::ColliderOrbit: {                                                 // 0.104.0: tau pairs at 10 GeV, 3D, every layer, the top field
             commonSetup(app);
             app.lab = collider::kLabIndex;
@@ -968,7 +969,7 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
             blackhole::turn(app.blackhole, 0.15 * dt, 0.0);
             break;
         }
-        case K::BlackHoleCircleSpin: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: {            // 0.82.0 (0.95.0: thick_spin too: its first stroke goes down onto the surface): dragged 0.6 s, then let go to glide 0.6 s, through the lab's own camera motion (0.84.0: close_spin too)
+        case K::BlackHoleCircleSpin: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleRetroRadii: {            // 0.82.0 (0.95.0: thick_spin too: its first stroke goes down onto the surface): dragged 0.6 s, then let go to glide 0.6 s, through the lab's own camera motion (0.84.0: close_spin too)
             const double m = u - warm;
             if (m < 0) break;
             const int stroke = static_cast<int>(m / 1.2);
@@ -1112,7 +1113,7 @@ std::string scenePath(AppState& app, BenchState& b, int idx, int runIdx) {
             return molecule::molCardPaths().pathText(app.moleculeView.gpuCloud, app.computeOk) + "; " + (molecule::surfaceCardState() == 1 || g_vk ? molecule::surfaceCardPathText(g_vk != nullptr) :   // 0.68.0
                    std::string("the surface: the processor (its triangles ") + (t.kind == K::MoleculeVibDensity ? "made again for each new phase of the swing, and sorted and coloured each frame)" : "sorted again and coloured each frame as the camera turns)"));
         case K::BlackHole: case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
-        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::UiResizeBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations: {
+        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::UiResizeBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations: case K::BlackHoleRetroRadii: {
             const auto it = b.bhByScene.find(runIdx);
             if (it != b.bhByScene.end() && !it->second.skyPath.empty()) return "the sky and disc: " + it->second.skyPath;
             const blackhole::BlackHoleView& v = app.blackholeView;
@@ -1143,7 +1144,7 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
                           app.molecule.vibOn() ? (", vibration mode " + std::to_string(app.molecule.vibMode + 1)).c_str() : "");
             return z;
         case K::BlackHoleExtreme: case K::BlackHoleAllLight: case K::BlackHoleMovingGas: case K::BlackHoleDiscStreaks: case K::BlackHoleCircleSpin:
-        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations:
+        case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations: case K::BlackHoleRetroRadii:
             std::snprintf(z, sizeof z, "Black Hole Lab: distance %.1f GM/c\xC2\xB2, field of view %.0f\xC2\xB0, pitch %.3f rad (at the set-up)", app.blackhole.dist, app.blackhole.fovDeg, app.blackhole.pitch);
             return z;
         case K::ColliderOrbit: {
@@ -1192,6 +1193,8 @@ const std::vector<WaitDef>& waitDefs() {
                                                                   "the camera turned and tilted 0.1 rad, as a drag leaves it (0.82.0); until the fine picture of the new tilt"},
         {"response.blackhole_dolly", "The sharp picture after a wheel step", "a feeding hole spinning at 0.9 (the disc on), at 20 GM/c\xC2\xB2: one wheel notch closer, "
                                                                         "with the eased step (0.83.0); until the sharp picture of the new distance"},
+        {"response.blackhole_radii", "The special radii after a tilt", "a feeding hole spinning at 0.9, the disc against the spin, Show special radii on, from 20 GM/c\xC2\xB2, 10\xC2\xB0 above the disc: "
+                                                                  "the camera turned and tilted 0.1 rad (0.109.0: the five curves are found on a worker for each view); until the picture with the new view's curves"},
         {"response.sunspot_table", "The Sun's first close view (the sunspot table read)", "the Orbit Lab at its defaults, the built-in sunspot table not read yet "
                                                                     "(orbit/sunspots.h, 255,250 rows): the Sun picked, close up on 10 May 2024; until the picture with its spots (0.94.0: filled)"},
         {"response.sun_photo.network", "NASA's photo of the Sun, downloaded", "the Orbit Lab at its defaults on 10 May 2024, that day's photo removed from the cache and "
@@ -1266,6 +1269,10 @@ void waitPrepare(AppState& app, int w, int t) {
         if (id == "response.blackhole_streaks") app.blackhole.gasPattern = false;
         if (id == "response.blackhole_dolly") { blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); }
         if (id == "response.blackhole_tilt") { blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); app.blackhole.pitch = 80 * kPi / 180; }
+        if (id == "response.blackhole_radii") {   // 0.109.0
+            blackhole::setSpin(app.blackhole, 0.9); blackhole::setDistance(app.blackhole, 20); app.blackhole.pitch = 80 * kPi / 180;
+            app.blackhole.discRetro = true; app.blackhole.showRadii = true;
+        }
     } else if (id == "response.sunspot_table") {                // 0.85.0: the table is dropped; the Sun's close view reads it again
         app.lab = 0;
         resetToToday(app);
@@ -1318,7 +1325,7 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "response.blackhole_spin") { blackhole::setSpin(app.blackhole, 0.8 + 0.05 * t); blackhole::setDistance(app.blackhole, 15 + 3 * t); }
     else if (id == "response.blackhole_return") blackhole::setSpin(app.blackhole, 0.95);
     else if (id == "response.blackhole_streaks") { blackhole::streakFieldRemake(); app.blackhole.gasPattern = true; }
-    else if (id == "response.blackhole_tilt") blackhole::turn(app.blackhole, 0.1, 0.1);   // (from 80 to 85.7 degrees from the axis; each try starts from waitPrepare)
+    else if (id == "response.blackhole_tilt" || id == "response.blackhole_radii") blackhole::turn(app.blackhole, 0.1, 0.1);   // (from 80 to 85.7 degrees from the axis; each try starts from waitPrepare)
     else if (id == "response.sunspot_table") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
     else if (id == "response.sun_photo.network" || id == "response.sun_photo.cache") { app.view.select({orbit::Selection::Star}, true); app.view.ox = app.view.oy = 0; setZoom(app, kSunZoom); }
     else if (id == "response.porkchop_grid") celestialBenchPorkchop(app, 40.0 / 900.0);   // the departure window 40 days on
@@ -1743,7 +1750,8 @@ bool benchLabFinished(AppState& app, render::Renderer2D& R) {
     if (app.pane) return true;
     if (app.lab == collider::kLabIndex) return !colliderRunner().busy() && !colliderRunner().stepping();   // 0.105.0
     if (app.lab == blackhole::kLabIndex)                     // 0.79.0: and the streaks' field made (gas.h streakFieldReady)
-        return app.blackholeView.settled() && !R.glareBusy() && (!(blackhole::gasOn(app.blackhole) && app.blackhole.gasPattern) || blackhole::streakFieldReady());
+        return app.blackholeView.settled() && !R.glareBusy() && (!(blackhole::gasOn(app.blackhole) && app.blackhole.gasPattern) || blackhole::streakFieldReady()) &&
+               (!(app.blackhole.showRadii && blackhole::shown(app.blackhole).bend) || blackhole::specialRadiiReady(blackhole::shown(app.blackhole)));   // 0.109.0: the special radii made
     if (app.lab == 1) {
         const atom::AtomLab& L = app.atom;
         if (L.p.view == "Orbit" || L.chartOn()) return true;

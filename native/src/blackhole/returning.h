@@ -40,6 +40,8 @@ constexpr double kReturnFar = 1000;
 // the way from r_ms to kReturnFar in ln r, p = 1 + 3 s and q = 1 + 2 s. Far out the returning light arrives within about M / r of the plane and from the
 // hole's direction (psi = pi): there the rays crowd; at r_ms it comes from all round. The weights make each choice exact in the limit (the integral's
 // change of variables): 2 mu dmu/dt x dpsi/dv / pi.
+// 0.109.0: every a below is the disc's signed spin (lab.h discSpin): a < 0, the gas orbits against a hole of spin |a|; the rays are the hole's (|a|),
+// r_ms by BPT (2.21) with the lower sign, the gas's Omega and g signed (spin.h discShiftGas). At a >= 0 the same numbers as 0.108.0 (innermostStable(a, true)).
 double returnShare(double a, double r);             // s                 // M: the outermost node (the disc reaches kOuterMax = 2000; f_o held there beyond)
 
 double returnY(double a, double r);                 // y = (r / r+)^-2 (6b)

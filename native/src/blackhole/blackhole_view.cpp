@@ -125,7 +125,7 @@ bool BlackHoleView::Key::operator==(const Key& o) const {
     return W == o.W && H == o.H && cx == o.cx && cy == o.cy && dist == o.dist && fov == o.fov && yaw == o.yaw && pitch == o.pitch && bend == o.bend && sky == o.sky && eqPaper == o.eqPaper &&
            disc == o.disc && outer == o.outer && feed == o.feed && mass == o.mass && exp == o.exp && expAuto == o.expAuto && spin == o.spin && spinVer == o.spinVer && look == o.look &&
            trueSky == o.trueSky && glare == o.glare && allLight == o.allLight &&
-           gasMoving == o.gasMoving && gasClump == o.gasClump && gasPattern == o.gasPattern && gasClumpR == o.gasClumpR && ret == o.ret;
+           gasMoving == o.gasMoving && gasClump == o.gasClump && gasPattern == o.gasPattern && gasClumpR == o.gasClumpR && ret == o.ret && retro == o.retro;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ struct BlackHoleView::ReturnJob {
 };
 bool BlackHoleView::retQueued() const { return retJob_ && retJob_->queued; }
 void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool card) {
-    const bool want = s.disc && s.look == Look::Real && discLightRules().returning && !returnFluxFor(s.spin);
+    const bool want = s.disc && s.look == Look::Real && discLightRules().returning && !returnFluxFor(discSpin(s));
     if (retJob_) {                                                          // a job on the card: on to its end (its table is kept for its spin)
         render::IKerrCompute* K = R.kerrCompute();
         ReturnJob& J = *retJob_;
@@ -198,7 +198,7 @@ void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool ca
         if (J.pc.empty()) {
             const double rO = returnNode(J.a, J.node, kReturnNodes), sh = returnShare(J.a, rO);
             J.pc = returnPsiChi(J.a, rO, returnLooks(kReturnMu, kReturnPsi, sh));
-            J.par = cardParams(J.a, rO, kPi / 2);
+            J.par = cardParams(std::fabs(J.a), rO, kPi / 2);   // 0.109.0: J.a is the disc's signed spin (returning.h)
             J.hits[std::size_t(J.node)].assign(J.pc.size() / 2, ReturnHit{});
             J.w[std::size_t(J.node)] = returnWeights(kReturnMu, kReturnPsi, sh);
         }
@@ -210,14 +210,14 @@ void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool ca
     if (!want || retThreadBusy_) return;
     if (card && R.kerrCompute()) {
         retJob_ = std::make_unique<ReturnJob>();
-        retJob_->a = s.spin;
+        retJob_->a = discSpin(s);
         retJob_->hits.resize(kReturnNodes);
         retJob_->w.resize(kReturnNodes);
         return;
     }
     if (retThread_.joinable()) retThread_.join();
     retThreadBusy_ = true;
-    retThread_ = std::thread([this, a = s.spin] { returnFluxStore(returnFluxCpu(a)); retThreadBusy_ = false; });
+    retThread_ = std::thread([this, a = discSpin(s)] { returnFluxStore(returnFluxCpu(a)); retThreadBusy_ = false; });
 }
 
 void BlackHoleView::stopWork() {
@@ -342,7 +342,7 @@ DiscPixel BlackHoleView::spinPixel(const Settings& s, const HoleView& v, double 
     if (chi < 0) chi += 2 * kPi;
     const SpinHit h = spin_->lookup(th, chi);
     const DiscGeom g = discGeom(s);
-    const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, surfaceOf(g));
+    const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, surfaceOf(g), discRetroOn(s));
     o.hit.order = sd.order; o.hit.r = sd.r; o.hit.g = sd.g; o.hit.b = h.b; o.hit.Lz = h.b;
     if (sd.order < 0 || !light) return o;
     discLightSeen(s, sd.r, sd.g, h.b, spinEmissionCos(s, th, chi, sd.g, sd.r), o);   // 0.55.3: by the look's rule (lab.h); 0.84.0: the camera's own shift for this ray's b
@@ -363,7 +363,7 @@ DiscPixel spinPixelExact(const Settings& s, const HoleView& v, double X, double 
     for (int k = 0; k < e.nCross && k < kSpinCross; k++) {
         const double r = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
         if (!(r >= g.rIn && r <= g.rOut)) continue;
-        o.hit.order = k; o.hit.r = r; o.hit.b = e.b; o.hit.Lz = e.b; o.hit.g = discShiftKerr(r, e.b, s.spin);
+        o.hit.order = k; o.hit.r = r; o.hit.b = e.b; o.hit.Lz = e.b; o.hit.g = discShiftGas(r, e.b, s.spin, discRetroOn(s));
         if (light) discLightSeen(s, r, o.hit.g, e.b, emissionCos(o.hit.g, e.q, r), o);
         return o;
     }
@@ -449,11 +449,11 @@ void gasFields(render::Renderer2D::LensSky& L, const Settings& s, double T) {
     if (g_gasHookOff || !s.gasMoving || !(s.gasClump || s.gasPattern)) return;
     const DiscGeom g = discGeom(s);
     Clump c;
-    c.a = s.spin; c.rc = gasClumpRadius(s);
+    c.a = s.spin; c.sgn = discSign(s); c.rc = gasClumpRadius(s);   // 0.109.0: sgn -1, the gas against the spin
     c.init();
     GasCard k;
     const StreakField* sf = s.gasPattern ? streakFieldReady() : nullptr;   // 0.79.0: (null while a worker makes it: no streaks yet)
-    gasCard(sf != nullptr, s.spin, s.gasClump ? &c : nullptr, T, k);       // 0.79.0: the streaks (gas.h) in place of 0.72's patches
+    gasCard(sf != nullptr, discSpin(s), s.gasClump ? &c : nullptr, T, k);   // 0.109.0: the disc's signed spin (lab.h discSpin)       // 0.79.0: the streaks (gas.h) in place of 0.72's patches
     L.gas = true;
     std::copy(k.T, k.T + 4, L.gasT); std::copy(k.C, k.C + 4, L.gasC); std::copy(k.G, k.G + 4, L.gasG);
     std::copy(k.V, k.V + 32, L.strkV); std::copy(k.W, k.W + 8, L.strkW); std::copy(k.B, k.B + 4 * kStreakBins, L.strkB);
@@ -462,7 +462,7 @@ void gasFields(render::Renderer2D::LensSky& L, const Settings& s, double T) {
     L.timeR[0] = static_cast<float>(0.8 * g.rIn); L.timeR[1] = static_cast<float>(1.25 * g.rOut);
     std::uint64_t h = 1469598103934665603ULL;
     const auto mix = [&h](double x) { std::uint64_t b; std::memcpy(&b, &x, sizeof b); h = (h ^ b) * 1099511628211ULL; };
-    for (double x : {T, s.spin, g.rIn, g.rOut, c.rc, s.gasClump ? 1.0 : 0.0, sf ? 1.0 : 0.0}) mix(x);
+    for (double x : {T, discSpin(s), g.rIn, g.rOut, c.rc, s.gasClump ? 1.0 : 0.0, sf ? 1.0 : 0.0}) mix(x);
     L.gasVer = h | 1;
 }
 }  // namespace
@@ -487,7 +487,7 @@ static void heightFields(render::Renderer2D::LensSky& L, const Settings& s, cons
     L.hgtR[0] = static_cast<float>(ht->ln0); L.hgtR[1] = static_cast<float>(ht->dln); L.hgtR[2] = static_cast<float>(ht->h.size()); L.hgtR[3] = 1;
     L.hgtC = static_cast<float>(ht->cosMax);                                // 0.99.7
     std::uint64_t hh = 1469598103934665603ULL;
-    for (double x : {s.feed, s.massSun, s.spin}) { std::uint64_t b; std::memcpy(&b, &x, sizeof b); hh = (hh ^ b) * 1099511628211ULL; }
+    for (double x : {s.feed, s.massSun, discSpin(s)}) { std::uint64_t b; std::memcpy(&b, &x, sizeof b); hh = (hh ^ b) * 1099511628211ULL; }
     L.hgtVersion = hh | 1;
 }
 
@@ -576,6 +576,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         L.bend = true;
         spinFrame(L.kM, L.kO);
         skyCamera(L, s.spin, s.dist, camTheta(s.pitch));
+        L.discSgn = static_cast<float>(discSign(s));                       // 0.109.0: the gas's direction (kKerrSkyFS shiftKerr)
         L.moving = skyMoving_;
         L.frameBudgetMs = kSkySharpMs;                                       // 0.99.8: target 60 fps instead of 500/refreshHz (prevents 0.25 cliff on 255 Hz monitors)
         L.slowMs = skySlowEnv();
@@ -611,6 +612,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
         L.kA = &T.texA(); L.kB = &T.texB(); L.kC = &T.texC(); L.kEdge = &T.texEdge(); L.kTau = &T.texTau();
         L.kChi = T.nChi(); L.kS = T.nS(); L.kEdgeN = T.nEdge();
         L.kSLo = T.sLo(); L.kXc = T.xc(); L.kXlo = T.xlo(); L.spin = s.spin;
+        L.discSgn = static_cast<float>(discSign(s));                       // 0.109.0 (kKerrFS shiftKerr)
         L.kVersion = spinVer_;
         Vec3 rows[3];
         viewRows(v, rows);
@@ -700,7 +702,7 @@ BlackHoleView::Key BlackHoleView::keyOf(const Settings& s, double W, double H, d
     const bool spinning = s.spin > 0 && s.bend;
     const bool disc = spinning ? s.disc : s.disc && s.bend;
     return Key{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, spinning ? s.spin : 0.0, 0,
-               static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s), s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
+               static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s), s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr, disc && discRetroOn(s)};
 }
 
 // 0.55.5: the processor's part of a picture (until 0.55.4 the first half of draw): the tables, the exposure and the stars' images, only when the view changed
@@ -715,7 +717,7 @@ bool BlackHoleView::prepare(const Settings& s, double W, double H, double cx, do
     lit_ = true;
     if (disc) ensureDisc(s.dist, movingEngine_);
     const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, 0.0, 0, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
-                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
+                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr, disc && discRetroOn(s)};
     const bool changed = !(k == key_) || (exact_ && !keyExact_);
     DiscLook cardLook = skyLook_;                                           // 0.70.0: the card's last exposure, at these settings' look and stops
     const bool cardOk = cardLook.any && finishLook(cardLook, s);
@@ -801,9 +803,9 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
     const bool disc = s.disc;
     if (!s.skyOurs && !s.eqPaper && !disc) { dots_.clear(); key_ = Key{}; lit_ = false; return true; }
     lit_ = true;
-    if (disc) ensureDiscF(s.spin);
+    if (disc) ensureDiscF(discSpin(s));
     const Key k{W, H, cx, cy, s.dist, s.fovDeg, s.yaw, s.pitch, s.bend, s.skyOurs, s.eqPaper, disc, s.outer, s.feed, s.massSun, s.expEV, s.expAuto, s.spin, spinVer_, static_cast<int>(s.look), trueSkyOn(s), glareOn(s), allLightOn(s),
-                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr};
+                s.gasMoving, s.gasClump, s.gasPattern, s.gasClumpR, disc ? discReturn(s) : nullptr, disc && discRetroOn(s)};
     const bool changed = !(k == key_) || (exact_ && !keyExact_);
     if (changed) {
         made_[0] = s.yaw; made_[1] = s.pitch; made_[2] = s.dist; made_[3] = s.spin;
@@ -951,7 +953,7 @@ void BlackHoleView::draw(render::Renderer2D& R, const Settings& s, double W, dou
     if (async) drawAsync(R, s, W, H, cx, cy);
     else {
         exact_ = true;
-        if (s.disc && s.look == Look::Real && discLightRules().returning) returnFluxNow(s.spin);   // 0.87.0: the exact picture with its returning light
+        if (s.disc && s.look == Look::Real && discLightRules().returning) returnFluxNow(discSpin(s));   // 0.87.0: the exact picture with its returning light
         prepare(s, W, H, cx, cy, nullptr);
         shownS_ = s; shownExact_ = true; hasShown_ = true;
         st_.behind = false; st_.behindMs = 0; st_.lagMs = 0;
@@ -1131,7 +1133,7 @@ void discShift(const BlackHoleView& v, const SpinTable& moving, const SpinTable&
         if (!(th <= kPi)) return false;
         double chi = std::atan2(-(d > 0 ? dx / d : 0), d > 0 ? dy / d : 1);
         if (chi < 0) chi += 2 * kPi;
-        return spinDisc(T.lookup(th, chi), s.spin, g.rIn, g.rOut, surfaceOf(g)).order >= 0;
+        return spinDisc(T.lookup(th, chi), s.spin, g.rIn, g.rOut, surfaceOf(g), discRetroOn(s)).order >= 0;
     };
     parallelFor(ny, [&](int j) {
         for (int i = 0; i < nx; i++) {
@@ -1252,7 +1254,7 @@ void BlackHoleView::pollFine(const Settings& s) {
 bool BlackHoleView::settled() {
     if (!async) return true;
     if (st_.behind || spinWorker_.joinable() || (fineA_ > 0 && !st_.spinFine && !st_.spinCard) || (cardFill_ && !cardFill_->idle()) || cardState_ == 2) return false;
-    if (retJob_ || retThreadBusy_ || (hasShown_ && shownS_.disc && shownS_.look == Look::Real && discLightRules().returning && !returnFluxFor(shownS_.spin))) return false;   // 0.87.0
+    if (retJob_ || retThreadBusy_ || (hasShown_ && shownS_.disc && shownS_.look == Look::Real && discLightRules().returning && !returnFluxFor(discSpin(shownS_)))) return false;   // 0.87.0
     std::lock_guard<std::mutex> g(workMx_);
     return !workBusy_ && !req_ && !done_;
 }
@@ -1390,7 +1392,7 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     const bool sky = spinning && gpuSky && skyReady(R);                    // 0.56.0: sky and disc per pixel on the card
     skyUse_ = sky;
     if (sky) {
-        ensureSkyF(s.spin);
+        ensureSkyF(discSpin(s));
         if (!(want == skyKey_)) { skyKey_ = want; skyChangedAt_ = now; }
         skyMoving_ = now - skyChangedAt_ < kSkyRest;
     }
@@ -1795,7 +1797,7 @@ void toneCompare(render::Renderer2D& R) {
     // 0.79.0, case "streaks": the feeding preset at the lab's starting view with its surface, the streaks and the clump at 10^6 M of running (kSkyGasT), read
     // with no footprint (kLensFS uGasFoot 0); the processor's reference: discPixel's surface hit, phi and t at its swept angle (DiscTable::lookupT), gas.h's
     // factor and clump, T x (S (1 + A n))^(1/4) seen at g T. The same limit.
-    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0, yaw = 0; };   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
+    struct Tc { const char* name; double spin, dist, fov, tiltDeg, mass = 0, feed = 0, outer = 0, yaw = 0; bool retro = false; };   // (0.109.0: retro, the gas against the spin)   // (0.87.0: mass, M_sun; 0: the preset's; 0.99.7: feed, L / L_Edd, 0: the preset's; tiltDeg -1: the camera rule's limit above; 0.99.8: outer, 0: the preset's)
     // 0.84.0: the held camera's own shift (lab.h heldCameraShift) at the closest distance (kDistMin) with no spin and the top spin (kSpinTop), and from over
     // the pole (8 degrees from the axis, the top spin): the same limit
     static const Tc kCases[] = {Tc{"near", 0, 20, 90, 0}, Tc{"far", 0, 50, 45, 85}, Tc{"spin", 0.9, 30, 60, 80}, Tc{"streaks", 0, 50, 45, 0},
@@ -1825,7 +1827,10 @@ void toneCompare(render::Renderer2D& R) {
                         Tc{"spin99gasclose", kSpinTop, 12, 60, -1, 1e11, 0.034},
                         // 0.100.2: the owner's dotted arc (the benchmark's blackhole.thick_spin): the closest distance, the widest view, the camera just under the
                         // disc (93.4 degrees from the pole). Rays leaving the camera sideways turn at its own radius; the card dropped some as black pixels
-                        Tc{"spin99under", kSpinTop, kDistMin, kFovMax, 93.4}};
+                        Tc{"spin99under", kSpinTop, kDistMin, kFovMax, 93.4},
+                        // 0.109.0: the gas against the spin (lab.h discSpin): spin 0.9 at 30 GM/c^2, 80 degrees from the pole, through the sky pass (kKerrSkyFS)
+                        // and the table pass (kKerrFS): the retrograde inner edge, its shift and the bright side flipped (uDiscSgn)
+                        Tc{"retrosky", 0.9, 30, 60, 80, 0, 0, 0, 0, true}, Tc{"retrotable", 0.9, 30, 60, 80, 0, 0, 0, 0, true}};
     std::vector<Tc> cases(std::begin(kCases), std::end(kCases));
     // 0.99.9 (by hand): PL_BH_TONEVIEW="spin,dist,fov,tilt,mass,feed,outer,yaw" adds case "view" (tilt -1: the camera rule's limit above the disc)
     if (const char* tv = std::getenv("PL_BH_TONEVIEW")) {
@@ -1835,7 +1840,7 @@ void toneCompare(render::Renderer2D& R) {
     }
     for (const Tc& c : cases) {
         if (const char* only = std::getenv("PL_BH_TONECASE")) if (std::strcmp(only, c.name) != 0) continue;   // (by hand: one case)
-        const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONETABLE"));   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
+        const bool table = std::strcmp(c.name, "closetable") == 0 || std::strcmp(c.name, "edgetable") == 0 || std::strcmp(c.name, "thick99table") == 0 || std::strcmp(c.name, "retrotable") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONETABLE"));   // 0.84.0: the table's pass (kKerrFS, the fallback without the sky pass), at the processor's exposure
         const bool streaks = std::strcmp(c.name, "streaks") == 0;
         const bool gasOnly = std::strcmp(c.name, "thick30streaks") == 0 || std::strcmp(c.name, "spin99gasclose") == 0 || (std::strcmp(c.name, "view") == 0 && std::getenv("PL_BH_TONEGAS"));   // (0.99.9: view with PL_BH_TONEGAS)  // 0.99.7: the card's streaks without a reference for their light
         BlackHoleView view;
@@ -1849,15 +1854,16 @@ void toneCompare(render::Renderer2D& R) {
         if (c.mass > 0) setMass(u, c.mass);
         if (c.feed > 0) setFeed(u, c.feed);
         if (c.outer > 0) setOuter(u, c.outer);
+        u.discRetro = c.retro;                                              // 0.109.0
         if (c.tiltDeg == -1) u.pitch = camDiscPitch(u, c.dist, 1);
         const Settings s = shown(u);
-        returnFluxNow(s.spin);                                          // 0.87.0: every case with its returning light (R11), the card's and the processor's alike
+        returnFluxNow(discSpin(s));                                          // 0.87.0: every case with its returning light (R11), the card's and the processor's alike
         view.exact_ = true;
         if (s.spin > 0) view.ensureSpin(s, true);
         view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
         const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
         view.skyUse_ = s.spin > 0 && !table; view.lookUse_ = true;
-        if (s.spin > 0) view.ensureSkyF(s.spin);
+        if (s.spin > 0) view.ensureSkyF(discSpin(s));
         if (streaks || gasOnly) { view.gasT = kSkyGasT; g_gasHookOff = false; }
         if (const char* gt = std::getenv("PL_BH_TONEGAST"); gt && std::strcmp(c.name, "view") == 0) view.gasT = std::atof(gt);   // (by hand: the view's gas time)
         render::Renderer2D::LensSky L = view.lensFor(s, v);
@@ -2101,13 +2107,13 @@ void skyTimeHook(render::Renderer2D& R) {
         if (c.feed > 0) { setFeed(u, c.feed); setMass(u, c.mass); }
         u.pitch = c.tiltDeg > 0 ? c.tiltDeg * kPi / 180 : camDiscPitch(u, c.dist, 1);
         const Settings s = shown(u);
-        returnFluxNow(s.spin);
+        returnFluxNow(discSpin(s));
         view.exact_ = true;
         view.ensureSpin(s, true);
         view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
         const HoleView hv = holeView(s, W, H, W / 2.0, H / 2.0);
         view.skyUse_ = true; view.lookUse_ = true;
-        view.ensureSkyF(s.spin);
+        view.ensureSkyF(discSpin(s));
         view.gasT = c.gas ? kSkyGasT : 0;
         static const bool noSurf = std::getenv("PL_BH_SKYTIME_PLANE") != nullptr;   // (by hand: the same shader with the disc in its plane)
         g_hgtHookOff = noSurf;
@@ -2197,14 +2203,14 @@ void eqPaperCompare(render::Renderer2D& R) {
         u.pitch = c.pitchDeg * kPi / 180;
         setSpin(u, c.spin);
         const Settings s = shown(u);
-        if (s.disc) returnFluxNow(s.spin);
+        if (s.disc) returnFluxNow(discSpin(s));
         view.exact_ = true;
         view.gasT = c.T;
         if (s.spin > 0) view.ensureSpin(s, true);
         view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
         hv = holeView(s, W, H, W / 2.0, H / 2.0);
         view.skyUse_ = s.spin > 0; view.lookUse_ = true;
-        if (s.spin > 0 && s.disc) view.ensureSkyF(s.spin);
+        if (s.spin > 0 && s.disc) view.ensureSkyF(discSpin(s));
         L = view.lensFor(s, hv);
         L.glareKeep = 0;
         Fbo f = makeFbo(W, H, false);
@@ -2439,7 +2445,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
             const double cpu = view.st_.look.white;
             const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
             view.skyUse_ = s.spin > 0; view.lookUse_ = true;
-            if (s.spin > 0) view.ensureSkyF(s.spin);
+            if (s.spin > 0) view.ensureSkyF(discSpin(s));
             render::Renderer2D::LensSky L = view.lensFor(s, v);
             L.glareKeep = 0;
             Fbo f = makeFbo(W, H, false);
@@ -2466,7 +2472,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                             const double r = k < kSurfaceOrders && ce.uS[k] > 0 ? 1 / ce.uS[k] : (ce.u[k] > 0 ? 1 / ce.u[k] : 0);
                             if (!(r >= g.rIn && r <= g.rOut)) continue;
                             DiscPixel q;
-                            const double ge = discShiftKerr(r, ce.b, s.spin);
+                            const double ge = discShiftGas(r, ce.b, s.spin, discRetroOn(s));
                             discLightSeen(s, r, ge, ce.b, emissionCos(ge, ce.q, r), q);   // (0.84.0: with the camera's own shift; 0.87.0: the emission angle)
                             ys.push_back(q.Y); ym = std::max(ym, q.Y);
                             break;
@@ -2490,7 +2496,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
             const Settings s = shown(u);
             const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
             view.skyUse_ = true; view.lookUse_ = true;
-            view.ensureSkyF(s.spin);
+            view.ensureSkyF(discSpin(s));
             std::vector<unsigned char> pic[3];
             for (int k = 0; k < 3; k++) {
                 render::Renderer2D::LensSky L = view.lensFor(s, v);
@@ -2521,7 +2527,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
             const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
             view.refreshHz = 255;
             view.skyUse_ = true; view.lookUse_ = true; view.skyMoving_ = true;
-            view.ensureSkyF(s.spin);
+            view.ensureSkyF(discSpin(s));
             view.glareRest(view.keyOf(s, W, H, W / 2.0, H / 2.0));
             render::Renderer2D::LensSky L = view.lensFor(s, v);
             L.slowMs = 18.0; L.white = 1; L.whiteMode = 0;
@@ -2924,7 +2930,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                 s.pitch = pitch;
                 if (dist < 6) setFov(s, 150);
                 view.ensureSpin(s, true);
-                view.ensureDiscF(s.spin);
+                view.ensureDiscF(discSpin(s));
                 const SpinTable& T = *view.spinTable();
                 HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
                 view.st_.look = DiscLook{};
@@ -2955,7 +2961,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                         xr[at] = d - T.edge(chi) * v.K;
                         const SpinHit h = T.lookup(th, chi);
                         dd[at] = h.dir;
-                        const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, nullptr);
+                        const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, nullptr, discRetroOn(s));
                         kk[at] = sd.order; rr[at] = sd.r;
                     }
                 double refShift = 0, edgeLook = 0, edgeClosed = 0, band[4] = {0, 0, 0, 0}, refBand[3] = {0, 0, 0}, dr = 0, dg = 0, refR[2] = {0, 0}, refG[2] = {0, 0}, shift = 0;
@@ -2990,7 +2996,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                             discPx++;
                             const SpinHit h = T.lookup(th, chi);
                             dr = std::max(dr, std::fabs(q1[1] / rr[at] - 1));
-                            const double gc = discShiftKerr(rr[at], h.b, s.spin);
+                            const double gc = discShiftGas(rr[at], h.b, s.spin, discRetroOn(s));
                             if (std::fabs(q1[2] / gc - 1) > dg && std::getenv("PL_BH_DBG")) std::printf("DBGG X %.1f Y %.1f r %.6f %.6f b %.6f g card %.6f cpu %.6f gfloat %.6f\n", X, Y, q1[1], rr[at], h.b, q1[2], gc, discShiftKerr(q1[1], h.b, s.spin));
                             dg = std::max(dg, std::fabs(q1[2] / gc - 1));
                         }
@@ -3004,7 +3010,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                             refN++;
                             const double pe = shadowEdge(s.spin, cam, chi), xpe = std::fabs(th - pe) / pe;
                             if (ref.sky && th > pe) refBand[xpe < 1e-3 ? 0 : xpe < 0.1 ? 1 : 2] = std::max(refBand[xpe < 1e-3 ? 0 : xpe < 0.1 ? 1 : 2], angleBetween(h.dir, ref.dir));
-                            const SpinDisc rd = spinDisc(ref, s.spin, g.rIn, g.rOut, nullptr), td = spinDisc(h, s.spin, g.rIn, g.rOut, nullptr);
+                            const SpinDisc rd = spinDisc(ref, s.spin, g.rIn, g.rOut, nullptr, discRetroOn(s)), td = spinDisc(h, s.spin, g.rIn, g.rOut, nullptr, discRetroOn(s));
                             bool fold = false;
                             for (int k = 0; k + 1 < kSpinCross; k++) if (ref.u[k] > 0 && ref.u[k + 1] > 0 && std::fabs(ref.u[k] - ref.u[k + 1]) < 0.3 * ref.u[k]) fold = true;
                             if (rd.order != td.order) { if (!fold && !edge && xpe > 1e-2) refWrong++; }
@@ -3068,7 +3074,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
         setSpin(s, 0.9);
         s.pitch = 80 * kPi / 180;
         view.ensureSpin(s, true);
-        view.ensureDiscF(s.spin);
+        view.ensureDiscF(discSpin(s));
         for (int withDisc = 0; withDisc < 2; withDisc++) {
             s.disc = withDisc == 1;
             Fbo f = makeFbo(sz[0], sz[1], false);

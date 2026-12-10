@@ -386,7 +386,7 @@ SpinHit SpinTable::lookup(double psi, double chi) const {
     return out;
 }
 
-SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht) {
+SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht, bool retro) {
     SpinDisc d;
     DiscGeom gm;
     gm.rIn = rIn; gm.rOut = rOut; gm.height = ht;
@@ -402,7 +402,7 @@ SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const Hei
                 r = std::sqrt(std::max(rl * rl - z * z, 0.0));
             }
         }
-        if (r >= rIn && r <= rOut) { d.order = k; d.r = r; d.z = z; d.g = discShiftKerr(r, h.b, a); return d; }
+        if (r >= rIn && r <= rOut) { d.order = k; d.r = r; d.z = z; d.g = discShiftGas(r, h.b, a, retro); return d; }
     }
     return d;
 }

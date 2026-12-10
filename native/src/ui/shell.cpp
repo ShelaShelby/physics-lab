@@ -896,6 +896,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     if (!pane && app.lab == collider::kLabIndex) { const Rect br = colliderBar(app, fr, m); occ.push_back(br); auditRect("colliderbar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.104.0
     if (!pane && app.lab == collider::kLabIndex) { const Rect dr = colliderDiscoveryDraw(app, fr, m); if (dr.w > 0) { occ.push_back(dr); auditRect("colliderdiscovery", static_cast<float>(dr.x), static_cast<float>(dr.y), static_cast<float>(dr.w), static_cast<float>(dr.h)); } }   // 0.105.0
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect br = blackholeBar(app, fr, m); occ.push_back(br); auditRect("blackholebar", static_cast<float>(br.x), static_cast<float>(br.y), static_cast<float>(br.w), static_cast<float>(br.h)); }   // 0.55.0
+    if (!pane && app.lab == blackhole::kLabIndex) blackholeRadii(app, fr, m);   // 0.109.0 (under the panels: the background draw list)
     if (!pane && app.lab == blackhole::kLabIndex) { const Rect cr = blackholeClocks(app, fr, m); if (cr.w > 0) { occ.push_back(cr); auditRect("blackholeclocks", static_cast<float>(cr.x), static_cast<float>(cr.y), static_cast<float>(cr.w), static_cast<float>(cr.h)); } }   // 0.72.0
 
     // ---- the readout, bottom right: Body size on a soft dark pill (stage 5c; before it was Caption with an outline and was hard to read over lines and stars). Its own window, so a saved picture does not carry it ----

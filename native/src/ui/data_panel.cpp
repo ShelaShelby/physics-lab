@@ -16,6 +16,7 @@
 #include "analysis/table.h"
 #include "app/calc.h"
 #include "app/shot.h"
+#include "blackhole/lab.h"
 #include "orbit/card_text.h"
 #include "orbit/units.h"
 #include "ui/calc_panel.h"
@@ -135,6 +136,8 @@ LabContext contextOf(const AppState& app) {
     c.colliderGen = cr.dataGen();
     c.colliderScan = cr.hasScan() ? &cr.scan() : nullptr;
     c.colliderBurst = cr.hasBurst() ? &cr.burst() : nullptr;
+    {   const blackhole::Settings v = blackhole::shown(app.blackhole);   // 0.109.0: the Black Hole tables
+        c.bhMass = v.massSun; c.bhSpin = v.spin; c.bhFeed = v.feed; c.bhRetro = blackhole::discRetroOn(v); c.bhTheta = blackhole::camTheta(v.pitch); }
     return c;
 }
 bool sameContext(const LabContext& a, const LabContext& b) {
@@ -142,6 +145,7 @@ bool sameContext(const LabContext& a, const LabContext& b) {
     if (a.lab == 1) return a.Z == b.Z && a.N == b.N && a.fieldT == b.fieldT && a.zKind == b.zKind && a.zLine == b.zLine;
     if (a.lab == 2) return a.molecule == b.molecule && a.T == b.T && a.rotIso == b.rotIso && a.spinMix == b.spinMix;
     if (a.lab == 4) return a.colliderGen == b.colliderGen;
+    if (a.lab == 3) return a.bhMass == b.bhMass && a.bhSpin == b.bhSpin && a.bhFeed == b.bhFeed && a.bhRetro == b.bhRetro && a.bhTheta == b.bhTheta;   // 0.109.0
     return true;
 }
 bool numericCol(int c) { return c >= 0 && c < static_cast<int>(D.table.cols.size()) && !D.table.cols[std::size_t(c)].isText(); }

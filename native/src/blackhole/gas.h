@@ -51,6 +51,8 @@
 namespace blackhole {
 
 // ---- the clocks and speeds (circular equatorial orbits with the spin, a >= 0) ----
+// 0.109.0: a < 0 is the disc's signed spin (lab.h discSpin): gas orbiting against a hole of spin |a|. gasOmega, gasPeriod, gasSpeed and gasClockRate are
+// then |Omega|, the period, |V| and dtau/dt of that gas (the mirror phi -> -phi of the orbit with the spin round a hole of spin -|a|: kerrMetric is algebraic in a).
 double gasOmega(double r, double a);              // BPT (2.16)
 double gasPeriod(double r, double a);             // 2 pi / Omega, far clock (M)
 double gasSpeed(double r, double a);              // V, C75 (A7c)
@@ -72,6 +74,7 @@ private:
 // ---- the clump (BL06 (5)) ----
 struct Clump {
     double a = 0, rc = 6, RS = 1.5, A = 4, phi0 = 0;   // spin, orbit radius, size (M), strength, its phi at t = 0
+    double sgn = 1;                                    // 0.109.0: -1, the clump orbits against the spin (omega < 0: BPT (2.16), lower sign)
     double grr = 1, gpp = 1, omega = 0;                // set by init()
     void init();
     double density(double r, double phi, double tEmit) const;   // n of (5) at a point of the disc's face at the time the light left it (0..1)
@@ -103,6 +106,7 @@ struct StreakField {
     double lodOf(double fe, double fp) const;       // the footprint's level (0 .. kLevels - 1)
     // f (and its variance s^2) at (R, phi) at the far time T (the light's leaving, M), spin a, the footprint fe, fp (0: level 0). The clocks from the epoch
     // gasEpoch(T) as the card has them (gasCard)
+    // 0.109.0: a is the disc's signed spin (lab.h discSpin); a < 0: the gas goes round the other way, Omega = -1 / (R^(3/2) + a)
     double field(double R, double phi, double T, double a, double fe, double fp, double* s2) const;
     double factor(double R, double phi, double T, double a, double fe = 0, double fp = 0, double c = kStreakC) const;   // S
     std::vector<float> atlas(int& w, int& h) const;  // every level in one texture for the card: level 0 at (0, 0), level L >= 1 at (kNx, kNy - (2 kNy >> L))
@@ -130,6 +134,7 @@ void streakClock(double epoch, double life, double& f, std::uint32_t& K);   // E
 constexpr double kGasEpochM = 64;
 double gasEpoch(double T);
 // streaks: the field's factor on (c = kStreakC); clump: the clump or null
+// 0.109.0: a is the disc's signed spin (lab.h discSpin): G = (g_rr, g_phph + u_phi^2, a, its sign: +1 with the spin, -1 against it)
 void gasCard(bool streaks, double a, const Clump* clump, double T, GasCard& out);
 
 }  // namespace blackhole

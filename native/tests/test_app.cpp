@@ -1130,6 +1130,10 @@ static void testBenchNewScenes() {
     checkTrue("blackhole.thick_spin: a feeding hole at kSpinTop, Real, the disc drawn thick, at kDistMin with kFovMax, the camera at the disc's surface from above",
               ok && ts.preset == bh::kFeedingKey && ts.disc && ts.look == bh::Look::Real && bh::discThickDrawn(bh::shown(ts)) && near(ts.spin, bh::kSpinTop) &&
               near(ts.dist, bh::kDistMin) && near(ts.fovDeg, bh::kFovMax) && ts.pitch < 1.5707963267948966 && near(ts.pitch, bh::camDiscPitch(ts, bh::kDistMin, 1)));
+    const bh::Settings rr = bh::benchSettings("blackhole.retro_radii", false, ok);   // 0.109.0
+    checkTrue("blackhole.retro_radii: a feeding hole at kSpinTop, the disc against the spin, the special radii, the moving gas, at kDistMin with kFovMax",
+              ok && rr.preset == bh::kFeedingKey && rr.disc && bh::discRetroOn(rr) && rr.showRadii && bh::gasOn(rr) && near(rr.spin, bh::kSpinTop) &&
+              near(rr.dist, bh::kDistMin) && near(rr.fovDeg, bh::kFovMax) && bh::discSpin(rr) == -rr.spin);
     const bh::Settings eq = bh::benchSettings("blackhole.equations", false, ok);   // 0.101.0
     checkTrue("blackhole.equations: a feeding hole at spin 0.9 with Equations paper on, disc on, moving gas on",
               ok && eq.preset == bh::kFeedingKey && eq.disc && eq.eqPaper && near(eq.spin, 0.9) && eq.gasMoving && !bh::glareOn(eq));
@@ -1160,12 +1164,12 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75; 0.100.3: 19 and 74): 21 Hard scenes first, 76 in All", app::kBenchHardScenes == 21 && app::kBenchAllScenes == 76 && int(v.size()) == 76);
+    checkTrue("benchmark lists (on purpose, 0.109.0: + blackhole.retro_radii, 22 and 77; 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75): 22 Hard scenes first, 77 in All", app::kBenchHardScenes == 22 && app::kBenchAllScenes == 77 && int(v.size()) == 77);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
     // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[76] = {
+    static const char* const ids[77] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
         "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
         "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
@@ -1178,6 +1182,7 @@ static void testBenchSceneNumbers() {
         "orbit.sun_surface",                                                     // 0.94.0 (blackhole.moving_gas went to All scenes by the 1.5 x rule)
         "blackhole.equations",                                                   // 0.101.0: Equations paper visual skin
         "collider.orbit",                                                        // 0.104.0: the Collider Lab
+        "blackhole.retro_radii",                                                 // 0.109.0: the disc against the spin, the special radii
         // 0.100.3: moved to All scenes by the owner's job of 1 Dec 2026 (ids and set-ups the same)
         "orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all",
         "orbit.jupiter_limb",
@@ -1254,8 +1259,9 @@ static void testBenchSceneNumbers() {
     // 0.100.2 (on purpose, the owner's decision of 30 Nov 2026): 28 scenes and 43 waits (blackhole.film_tilt, response.blackhole_look and _look_back removed with the Film look): 274.8 s
     // 0.105.0 (on purpose): 44 waits (+ response.collider_burst, done once)
     // 0.106.0 (on purpose): 45 waits (+ response.collider_isr_scan, done once)
+    // 0.109.0 (on purpose): 22 scenes (+ blackhole.retro_radii) and 48 waits (+ response.blackhole_radii, 3 tries): 243.8 s
     checkTrue("benchmark run: planned within the owner's 4.9 minutes (0.85.0, raised once from 4.5; " + std::to_string(app::benchPlannedS()) + " s)", app::benchPlannedS() >= 210 && app::benchPlannedS() <= 4.9 * 60 && near(app::kBenchLimitS, 294) &&
-              app::kBenchResponseActions == 45);
+              app::kBenchResponseActions == 48);
     checkTrue("benchmark run: every scene's warm-up and counted time are 0.65 of 0.56.0's 2 s and 8 s", near(kBenchWarmupS, 1.3) && near(kBenchMeasureS, 5.2));
 }
 static void testBenchSummary() {

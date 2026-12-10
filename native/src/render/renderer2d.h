@@ -364,6 +364,7 @@ public:
         const std::vector<float>* kTau = nullptr;
         int kChi = 0, kS = 0, kEdgeN = 0;
         double kSLo = 0, kXc = 0.3, kXlo = 1e-8, spin = 0;
+        float discSgn = 1;                        // 0.109.0: the disc's gas with (+1) or against (-1) the spin (kKerrFS, kKerrSkyFS uDiscSgn; blackhole/lab.h discSign)
         float kM[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         float kO[4] = {0, 1, 1, 0};
         std::uint64_t kVersion = 0;

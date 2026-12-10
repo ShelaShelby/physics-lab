@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "blackhole/kerr.h"
+#include "blackhole/kerr_closed.h"
 #include "blackhole/presets.h"
 #include "blackhole/returning.h"
 #include "blackhole/spin.h"
@@ -47,7 +48,8 @@ bool Settings::operator==(const Settings& o) const {
            eqPaper == o.eqPaper &&
            disc == o.disc && feed == o.feed && outer == o.outer && expAuto == o.expAuto && expEV == o.expEV && spin == o.spin && look == o.look &&
            trueSky == o.trueSky && glare == o.glare && allLight == o.allLight && gasMoving == o.gasMoving && gasRun == o.gasRun && gasRateAuto == o.gasRateAuto &&
-           gasClump == o.gasClump && gasPattern == o.gasPattern && gasRate == o.gasRate && gasClumpR == o.gasClumpR;
+           gasClump == o.gasClump && gasPattern == o.gasPattern && gasRate == o.gasRate && gasClumpR == o.gasClumpR && discRetro == o.discRetro &&
+           showRadii == o.showRadii;
 }
 
 Settings settingsDefaults() {
@@ -98,7 +100,7 @@ double gasRateOf(const Settings& s) {
     if (!s.gasRateAuto) return s.gasRate;
     const Settings v = shown(s);
     const double rIn = discGeom(v).rIn;
-    return std::clamp(gasPeriod(rIn, v.spin) * massTimeSeconds(v.massSun) / kGasAutoSeconds, kGasRateMin, kGasRateMax);
+    return std::clamp(gasPeriod(rIn, discSpin(v)) * massTimeSeconds(v.massSun) / kGasAutoSeconds, kGasRateMin, kGasRateMax);
 }
 void setGasRate(Settings& s, double r) { s.gasRate = std::clamp(r, kGasRateMin, kGasRateMax); s.gasRateAuto = false; }
 double gasRateToSlider(double r) { return logT(r, kGasRateMin, kGasRateMax); }
@@ -112,7 +114,7 @@ void gasTick(const Settings& s, double dt, double& T) {
 GasClocks gasClocksAt(const Settings& s, double T) {
     const Settings v = shown(s);
     const double far = T * massTimeSeconds(v.massSun);
-    const double qc = gasClockRate(gasClumpRadius(s), v.spin), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v)), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
     return {far, far * qc, far * qa};
 }
 void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c) {
@@ -122,7 +124,7 @@ void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c) {
     const double dFar = dt * gasRateOf(s);
     T += dFar / massTimeSeconds(v.massSun);
     if (!gasOn(s)) return;
-    const double qc = gasClockRate(gasClumpRadius(s), v.spin), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v)), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
     c.far += dFar;
     c.clump += dFar * qc;
     c.cam += dFar * qa;
@@ -144,6 +146,8 @@ void setExposure(Settings& s, double e) { s.expEV = std::clamp(e, kEvMin, kEvMax
 double exposureStops(const Settings& s) { return s.expAuto ? 0 : s.expEV; }
 void setDisc(Settings& s, bool on) { if (s.disc != on) s.expEV = 0; s.disc = on; }
 void setSpin(Settings& s, double a) { s.spin = std::clamp(a, 0.0, kSpinTop); }
+bool discRetroOn(const Settings& s) { return s.discRetro && s.spin > 0; }
+double discSpin(const Settings& s) { return discRetroOn(s) ? -s.spin : s.spin; }
 void setLook(Settings& s, Look l) { if (s.look != l) s.expEV = 0; s.look = l; }
 bool allLightOn(const Settings& s) { return s.look == Look::Real && s.disc && s.allLight; }
 bool trueSkyOn(const Settings& s) { return s.look == Look::Real && s.disc && s.bend && s.skyOurs && !s.eqPaper && s.trueSky && !s.allLight; }
@@ -188,8 +192,8 @@ double camDiscPitch(const Settings& s, double dist, int side) {
     const Settings v = shown(s);
     if (!v.disc || side == 0) return kPi / 2;
     const DiscGeom g = discGeom(v);
-    const bool thick = v.look == Look::Real && heightOn(v.spin);
-    DiscPhys dp; dp.massSun = v.massSun; dp.lEdd = v.feed; dp.aSigned = v.spin;   // (as discPhys, without the returning light's table: h does not use it)
+    const bool thick = v.look == Look::Real && heightOn(discSpin(v));
+    DiscPhys dp; dp.massSun = v.massSun; dp.lEdd = v.feed; dp.aSigned = discSpin(v);   // (as discPhys, without the returning light's table: h does not use it)
     const auto h = [&](double R) { return thick ? dp.height(R) : 0.0; };
     // |cos(pitch)| = (h(R) + margin) / dist with R = dist sin(pitch): a fixed point (h changes slowly with R: 6 steps are far below a pixel)
     double c = std::min(1.0, (h(dist) + kCamDiscMargin) / dist);
@@ -289,6 +293,8 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["gasclump"] = s.gasClump ? "on" : "off";
     out["gaspattern"] = s.gasPattern ? "on" : "off";
     out["gasclumpr"] = text(s.gasClumpR);
+    out["discdir"] = s.discRetro ? "retrograde" : "prograde";          // 0.109.0 (a file without it: prograde)
+    out["radii"] = s.showRadii ? "on" : "off";                          // 0.109.0 (a file without it: off)
 }
 
 Settings loadSettings(const std::map<std::string, std::string>& in) { return loadSettings(in, settingsDefaults()); }
@@ -324,6 +330,8 @@ Settings loadSettings(const std::map<std::string, std::string>& in, const Settin
     if (const auto it = in.find("gasrate"); it != in.end() && it->second == "auto") s.gasRateAuto = true;
     else if (num(in, "gasrate", kGasRateMin, kGasRateMax, v)) { s.gasRate = v; s.gasRateAuto = false; }
     if (num(in, "gasclumpr", 1, kGasClumpRMax, v)) s.gasClumpR = v;
+    if (const auto it = in.find("discdir"); it != in.end() && (it->second == "retrograde" || it->second == "prograde")) s.discRetro = it->second == "retrograde";
+    onOff("radii", s.showRadii);
     keepOutsideDisc(s);                                                 // 0.94.1: a saved or typed pitch inside the disc's thickness goes out to its surface
     return s;
 }
@@ -338,21 +346,21 @@ double outerToSlider(double r) { return logT(r, kOuterMin, kOuterMax); }
 double sliderToOuter(double t) { return logV(t, kOuterMin, kOuterMax); }
 
 DiscPhys discPhys(const Settings& s) {
-    DiscPhys p; p.massSun = s.massSun; p.lEdd = s.feed; p.aSigned = s.spin;
+    DiscPhys p; p.massSun = s.massSun; p.lEdd = s.feed; p.aSigned = discSpin(s);
     p.ret = discReturn(s);                                              // 0.87.0 R11
     return p;
 }
 const ReturnFlux* discReturn(const Settings& s) {
-    return s.look == Look::Real && discLightRules().returning ? returnFluxFor(s.spin) : nullptr;
+    return s.look == Look::Real && discLightRules().returning ? returnFluxFor(discSpin(s)) : nullptr;
 }
 DiscGeom discGeom(const Settings& s) {
     DiscGeom g;
-    g.rIn = discInner(s.spin); g.rOut = s.outer;
+    g.rIn = discInner(discSpin(s)); g.rOut = s.outer;
     g.height = discHeight(s);
     return g;
 }
 // 0.95.0: every spin (the spinning hole's surface: kerr_closed.h "THE DISC'S SURFACE"; 0.79.0 to 0.94: spin 0 only)
-bool discThickDrawn(const Settings& s) { return s.look == Look::Real && heightOn(s.spin); }
+bool discThickDrawn(const Settings& s) { return s.look == Look::Real && heightOn(discSpin(s)); }
 std::string discShapeWords(const Settings& s) {
     if (discThickDrawn(s)) return "at its calculated thickness (Zhu et al. 2012, App. B), its surface opaque";
     return "flat in its plane, with no thickness, opaque";
@@ -594,6 +602,40 @@ SpinShadow spinShadowLatest(double a, double r, double th) {
 }
 }  // namespace
 
+// 0.109.0 (moved from readout, 0.106.2's search unchanged): the far-away edge's extent (lab.h farShadowExtent)
+void farShadowExtent(double a, double thC, double& amin, double& amax, double& bmax) {
+    // 0.106.2: the visible arc of the critical curve (beta^2 >= 0) is one stretch of r; near the poles it is narrow (|lambda| <~ sin theta), so
+    // 4,001 even steps over [r~-, r~+] put only a few points on it and the width came out about 5 % small. Now: the steps find the top of
+    // beta^2, golden-section search refines it (the height), and bisection finds both ends where beta^2 = 0 (the width's extremes, at beta = 0)
+    amin = 1e9; amax = -1e9; bmax = 0;
+    const double rm = criticalRadiusMinus(a), rp = criticalRadiusPlus(a);
+    const auto b2At = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return b2; };
+    const auto alAt = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return al; };
+    int best = 0;
+    double bestB2 = -1e300;
+    for (int i = 0; i <= 4000; i++) {
+        const double r = rm + (rp - rm) * i / 4000.0, b2 = b2At(r);
+        if (b2 > bestB2) { bestB2 = b2; best = i; }
+        if (b2 >= 0) { const double al = alAt(r); amin = std::min(amin, al); amax = std::max(amax, al); }
+    }
+    double lo = rm + (rp - rm) * std::max(best - 1, 0) / 4000.0, hi = rm + (rp - rm) * std::min(best + 1, 4000) / 4000.0;
+    for (int it = 0; it < 100; it++) {                                  // golden section on beta^2 (one top on the stretch)
+        const double g = 0.3819660112501051, x1 = lo + g * (hi - lo), x2 = hi - g * (hi - lo);
+        if (b2At(x1) < b2At(x2)) lo = x1; else hi = x2;
+    }
+    const double rTop = 0.5 * (lo + hi), b2Top = std::max(b2At(rTop), bestB2);
+    if (b2Top >= 0) {
+        bmax = std::sqrt(b2Top);
+        for (const double end : {rm, rp}) {                             // each end of the visible stretch: beta^2 = 0 (or the curve's own end)
+            double in = rTop, out = end;
+            if (b2At(out) >= 0) in = out;
+            else for (int it = 0; it < 100; it++) { const double mid = 0.5 * (in + out); (b2At(mid) >= 0 ? in : out) = mid; }
+            const double al = alAt(in);
+            amin = std::min(amin, al); amax = std::max(amax, al);
+        }
+    }
+}
+
 Readout readout(const Settings& s, bool latest) {
     Readout r;
     const double a = s.spin;
@@ -626,6 +668,7 @@ Readout readout(const Settings& s, bool latest) {
         r.omega = m.omega;
         r.turnSeconds = 2 * kPi / m.omega * r.rgM / 299792458.0;             // GM/c^3 = r_g / c
     }
+    r.photonOrbitRetroM = photonOrbit(a, false);                            // 0.109.0
     r.photonOrbitM = photonOrbit(a, true);                                  // 0.98.2: the prograde circular photon orbit at this spin (was spin 0's, 3 M, at every spin)
     if (const Preset* p = s.preset.empty() ? nullptr : preset(s.preset.c_str())) {
         r.hasPreset = true;
@@ -640,36 +683,8 @@ Readout readout(const Settings& s, bool latest) {
             static double ca = -1, cth = 0, camin = 0, camax = 0, cbmax = 0;
             const double thC = camTheta(s.pitch);
             if (ca != a || cth != thC) {
-                // 0.106.2: the visible arc of the critical curve (beta^2 >= 0) is one stretch of r; near the poles it is narrow (|lambda| <~ sin theta), so
-                // 4,001 even steps over [r~-, r~+] put only a few points on it and the width came out about 5 % small. Now: the steps find the top of
-                // beta^2, golden-section search refines it (the height), and bisection finds both ends where beta^2 = 0 (the width's extremes, at beta = 0)
                 double amin = 1e9, amax = -1e9, bmax = 0;
-                const double rm = criticalRadiusMinus(a), rp = criticalRadiusPlus(a);
-                const auto b2At = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return b2; };
-                const auto alAt = [&](double r) { double al, b2; criticalScreen(a, r, thC, al, b2); return al; };
-                int best = 0;
-                double bestB2 = -1e300;
-                for (int i = 0; i <= 4000; i++) {
-                    const double r = rm + (rp - rm) * i / 4000.0, b2 = b2At(r);
-                    if (b2 > bestB2) { bestB2 = b2; best = i; }
-                    if (b2 >= 0) { const double al = alAt(r); amin = std::min(amin, al); amax = std::max(amax, al); }
-                }
-                double lo = rm + (rp - rm) * std::max(best - 1, 0) / 4000.0, hi = rm + (rp - rm) * std::min(best + 1, 4000) / 4000.0;
-                for (int it = 0; it < 100; it++) {                                  // golden section on beta^2 (one top on the stretch)
-                    const double g = 0.3819660112501051, x1 = lo + g * (hi - lo), x2 = hi - g * (hi - lo);
-                    if (b2At(x1) < b2At(x2)) lo = x1; else hi = x2;
-                }
-                const double rTop = 0.5 * (lo + hi), b2Top = std::max(b2At(rTop), bestB2);
-                if (b2Top >= 0) {
-                    bmax = std::sqrt(b2Top);
-                    for (const double end : {rm, rp}) {                             // each end of the visible stretch: beta^2 = 0 (or the curve's own end)
-                        double in = rTop, out = end;
-                        if (b2At(out) >= 0) in = out;
-                        else for (int it = 0; it < 100; it++) { const double mid = 0.5 * (in + out); (b2At(mid) >= 0 ? in : out) = mid; }
-                        const double al = alAt(in);
-                        amin = std::min(amin, al); amax = std::max(amax, al);
-                    }
-                }
+                farShadowExtent(a, thC, amin, amax, bmax);   // 0.109.0: moved unchanged to its own function (the Data panel's table too)
                 ca = a; cth = thC; camin = amin; camax = amax; cbmax = bmax;
             }
             const double amin = camin, amax = camax, bmax = cbmax;
@@ -681,7 +696,9 @@ Readout readout(const Settings& s, bool latest) {
     r.disc = s.disc;
     r.feed = s.feed;
     const DiscPhys dp = discPhys(s);
-    r.rIn = discInner(a);
+    const double aD = discSpin(s);                                          // 0.109.0: the disc's signed spin (lab.h discSpin)
+    r.retro = discRetroOn(s);
+    r.rIn = discInner(aD);
     r.rInKm = r.rIn * r.rgM / 1000;
     r.rOut = s.outer;
     r.tHot = dp.hottest(&r.rHot);
@@ -690,13 +707,116 @@ Readout readout(const Settings& s, bool latest) {
     // 0.106.2: the hottest ring's visible surface brightness as the picture draws it (disc.h, Done et al. 2012): a black body at f T, its light f^-4
     // (until 0.106.1 the plain black body at T, f left out)
     r.hotVsSun = visibleVsSun(r.fcolHot * r.tHot) / std::pow(r.fcolHot, 4);
-    if (dp.ret) r.retShare = dp.ret->fluxAt(r.rHot) / std::max(discFlux(r.rHot, s.spin), 1e-300);
-    r.efficiency = discEfficiency(a);
+    if (dp.ret) r.retShare = dp.ret->fluxAt(r.rHot) / std::max(discFlux(r.rHot, aD), 1e-300);
+    r.efficiency = discEfficiency(aD);
     r.lumW = s.feed * eddingtonLuminosity(s.massSun);
     r.look = s.look;
     const DiscGeom dg = discGeom(s);
     r.discEdgeIn = dg.rIn; r.discEdgeOut = dg.rOut;
     return r;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// 0.109.0: the special radii (lab.h specialRadii)
+namespace {
+// the radius of the ray's first crossing of the equatorial plane (traceClosed, exact), or -1 where it has none (it reaches the sky or the horizon first)
+double firstCrossing(double a, const Camera& cam, double psi, double chi) {
+    const ClosedEnd e = traceClosed(a, cam, lookAt(psi, chi), 1, false, nullptr);
+    if (e.nCross < 1 || !(e.u[0] > 0) || !std::isfinite(e.u[0])) return -1;
+    return 1 / e.u[0];
+}
+}  // namespace
+
+const char* radiusName(RadiusKind k) {
+    switch (k) {
+    case RadiusKind::Shadow: return "Shadow's edge (event horizon)";
+    case RadiusKind::Ergo: return "Ergosphere (equator)";
+    case RadiusKind::PhotonPro: return "Photon orbit, with the spin";
+    case RadiusKind::PhotonRetro: return "Photon orbit, against the spin";
+    case RadiusKind::Photon: return "Photon orbit";
+    case RadiusKind::Isco: return "Innermost stable orbit";
+    }
+    return "";
+}
+
+std::vector<RadiusCurve> specialRadii(double a, double aDisc, double dist, double thC) {
+    std::vector<RadiusCurve> out;
+    const Camera cam{dist, thC, 0};
+    RadiusCurve sh;
+    sh.kind = RadiusKind::Shadow; sh.r = horizon(a);
+    for (int k = 0; k < kRadiiChi; k++) {
+        const double chi = 2 * kPi * k / kRadiiChi, pe = a > 0 ? shadowEdge(a, cam, chi) : shadowAngle(dist);
+        sh.chi.push_back(chi); sh.psi.push_back(pe > 0 && pe < kPi && std::isfinite(pe) ? pe : -1);
+    }
+    std::vector<RadiusCurve> rings;
+    const auto ring = [&](RadiusKind kind, double r) { RadiusCurve c; c.kind = kind; c.r = r; rings.push_back(c); };
+    if (a > 0) {
+        ring(RadiusKind::Ergo, staticLimit(a, kPi / 2));                       // BPT (2.7) at the equator: 2M
+        ring(RadiusKind::PhotonPro, photonOrbit(a, true));                     // BPT (2.18)
+        ring(RadiusKind::PhotonRetro, photonOrbit(a, false));
+    } else {
+        ring(RadiusKind::Photon, photonOrbit(0, true));                        // 3M
+    }
+    ring(RadiusKind::Isco, discInner(aDisc));                                  // PT (15k) at the disc's signed spin
+    // each azimuth: the first crossing's radius along psi (160 points even in ln psi from 0.05 of the shadow's edge there to 4 times its widest, at most 0.97 pi), then for each
+    // ring the first change of sign of r - r_ring between two grid points that both cross, refined by bisection (48 steps)
+    constexpr int kN = 160;
+    double edgeMax = 0;
+    for (double p : sh.psi) edgeMax = std::max(edgeMax, p);
+    if (!(edgeMax > 0)) edgeMax = shadowAngle(dist);
+    for (int k = 0; k < kRadiiChi; k++) {
+        const double chi = sh.chi[std::size_t(k)], edge = sh.psi[std::size_t(k)] > 0 ? sh.psi[std::size_t(k)] : shadowAngle(dist);
+        const double lo = std::log(0.05 * edge), hi = std::log(std::min(0.97 * kPi, 4 * edgeMax));
+        double ps[kN + 1], rr[kN + 1];
+        for (int j = 0; j <= kN; j++) { ps[j] = std::exp(lo + (hi - lo) * j / kN); rr[j] = firstCrossing(a, cam, ps[j], chi); }
+        for (RadiusCurve& c : rings) {
+            double found = -1;
+            for (int j = 0; j < kN && found < 0; j++) {
+                if (!(rr[j] > 0 && rr[j + 1] > 0) || (rr[j] - c.r) * (rr[j + 1] - c.r) > 0) continue;
+                double p0 = ps[j], p1 = ps[j + 1], f0 = rr[j] - c.r;
+                bool ok = true;
+                for (int it = 0; it < 48; it++) {
+                    const double pm = 0.5 * (p0 + p1), rm = firstCrossing(a, cam, pm, chi);
+                    if (!(rm > 0)) { ok = false; break; }                  // (a gap in the crossings: not one image)
+                    if ((rm - c.r) * f0 > 0) { p0 = pm; f0 = rm - c.r; } else p1 = pm;
+                }
+                if (ok) found = 0.5 * (p0 + p1);
+            }
+            c.chi.push_back(chi); c.psi.push_back(std::isfinite(found) ? found : -1);
+        }
+    }
+    out.push_back(sh);
+    for (RadiusCurve& c : rings) out.push_back(std::move(c));
+    return out;
+}
+
+namespace {
+std::vector<RadiusCurve> radiiLatest(const Settings& s, bool& ready) {
+    struct Key { double a = -1, aD = 0, r = 0, th = 0; bool operator==(const Key& o) const { return a == o.a && aD == o.aD && r == o.r && th == o.th; } };
+    static std::mutex mx;
+    std::lock_guard<std::mutex> lk(mx);
+    static Key doneKey, jobKey;
+    static std::vector<RadiusCurve> done;
+    static std::future<std::vector<RadiusCurve>> job;
+    const Key want{s.spin, discSpin(s), s.dist, camTheta(s.pitch)};
+    if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { done = job.get(); doneKey = jobKey; }
+    ready = doneKey == want;
+    if (ready) return done;
+    static const bool fixedDt = std::getenv("PL_FIXED_DT") && std::atof(std::getenv("PL_FIXED_DT")) > 0;   // (the automatic checks: at once)
+    if (fixedDt) { if (job.valid()) job.wait(); done = specialRadii(want.a, want.aD, want.r, want.th); doneKey = want; job = {}; ready = true; return done; }
+    if (!job.valid()) { jobKey = want; job = std::async(std::launch::async, [want] { lowerThisThread(); return specialRadii(want.a, want.aD, want.r, want.th); }); }
+    return done;
+}
+}  // namespace
+
+std::vector<RadiusCurve> specialRadiiLatest(const Settings& s) { bool ready = false; return radiiLatest(s, ready); }
+bool specialRadiiReady(const Settings& s) { bool ready = false; radiiLatest(s, ready); return ready; }
+
+void radiiScreen(const HoleView& v, double psi, double chi, double& X, double& Y) {
+    // the inverse of spinPixelExact's (dx, dy) -> (th, chi): chi = atan2(-flip nx, flip ny)
+    const double flip = v.sb < 0 ? -1.0 : 1.0, d = psi * v.K;
+    X = v.cx - flip * std::sin(chi) * d;
+    Y = v.cy - flip * std::cos(chi) * d;
 }
 
 }  // namespace blackhole

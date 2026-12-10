@@ -40,6 +40,10 @@ Settings benchSettings(const std::string& id, bool allLight, bool& ok) {
         s.pitch = 80 * 3.14159265358979323846 / 180;
         s.eqPaper = true;
         gasAllOn(s, true);
+    } else if (id == "blackhole.retro_radii") {       // 0.109.0: the disc against the top spin, the special radii shown, then dragged as blackhole.circle_spin
+        setSpin(s, kSpinTop); setDistance(s, kDistMin); setFov(s, kFovMax);
+        s.discRetro = true; s.showRadii = true;
+        gasAllOn(s, true);
     }
     else ok = false;
     return s;

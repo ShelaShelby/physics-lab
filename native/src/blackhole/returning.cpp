@@ -17,14 +17,16 @@ namespace blackhole {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+// 0.109.0: r_ms of the disc's signed spin: BPT (2.21), the upper sign with the spin (as 0.108.0), the lower against it
+double rmsOf(double a) { return a >= 0 ? innermostStable(a, true) : innermostStable(-a, false); }
 }  // namespace
 
-double returnY(double a, double r) { const double q = horizon(a) / r; return q * q; }
-double returnR(double a, double y) { return horizon(a) / std::sqrt(y); }
+double returnY(double a, double r) { const double q = horizon(std::fabs(a)) / r; return q * q; }
+double returnR(double a, double y) { return horizon(std::fabs(a)) / std::sqrt(y); }
 double returnFg(double a, double r) { return discFlux(r, a) / (3 / (8 * kPi * r * r * r)); }
 
 double returnShare(double a, double r) {
-    const double rms = innermostStable(a, true);
+    const double rms = rmsOf(a);                                       // 0.109.0: the signed spin (PT (15k) = BPT (2.21))
     return std::clamp(std::log(r / rms) / std::log(kReturnFar / rms), 0.0, 1.0);
 }
 std::vector<Vec3> returnLooks(int nMu, int nPsi, double sh) {
@@ -52,13 +54,13 @@ std::vector<double> returnWeights(int nMu, int nPsi, double sh) {
     return w;
 }
 double returnNode(double a, int k, int nodes) {
-    const double rms = innermostStable(a, true), x = double(k) / (nodes - 1);
+    const double rms = rmsOf(a), x = double(k) / (nodes - 1);
     return rms * std::pow(kReturnFar / rms, x * x);                         // even in (ln(r / r_ms))^(1/2): crowded at r_ms, where f_o bends
 }
 
 std::vector<double> returnPsiChi(double a, double r, const std::vector<Vec3>& looks) {
-    const KerrMetric m = kerrMetric(a, r, kPi / 2);
-    const double Om = 1 / (r * std::sqrt(r) + a), V = (Om - m.omega) * m.varpi / m.alpha;   // the gas's speed against the FIDO, along e_phi
+    const KerrMetric m = kerrMetric(std::fabs(a), r, kPi / 2);            // 0.109.0: the hole at |a|, the gas's Omega signed (BPT (2.16))
+    const double Om = (a < 0 ? -1.0 : 1.0) / (r * std::sqrt(r) + a), V = (Om - m.omega) * m.varpi / m.alpha;   // the gas's speed against the FIDO, along e_phi
     std::vector<double> pc;
     pc.reserve(2 * looks.size());
     for (const Vec3& N : looks) {
@@ -78,8 +80,9 @@ ReturnHit returnHitOf(double a, double rO, double b, const double* u, int nU) {
     while (k < nU && u[k] > 0 && std::fabs(1 / u[k] - rO) < 1e-7 * rO) k++;   // closed forms do for some rays): left out (a true return to r_o has no measure)
     if (k >= nU || !(u[k] > 0)) return h;
     const double r = 1 / u[k];
-    if (!(r >= innermostStable(a, true)) || !std::isfinite(r)) return h;   // inside r_ms: absorbed by the falling gas, not sent again (returning.h)
-    const double g = discShiftKerr(r, b, a) / discShiftKerr(rO, b, a);
+    if (!(r >= rmsOf(a)) || !std::isfinite(r)) return h;               // inside r_ms: absorbed by the falling gas, not sent again (returning.h)
+    const double aH = std::fabs(a);                                         // 0.109.0: a < 0, the gas against the hole's spin |a| (spin.h discShiftGas)
+    const double g = discShiftGas(r, b, aH, a < 0) / discShiftGas(rO, b, aH, a < 0);
     h.rE = r; h.g4 = g * g * g * g;
     return h;
 }
@@ -95,7 +98,7 @@ std::vector<ReturnHit> returnRaysCpu(double a, double rO, int nMu, int nPsi) {
             const std::size_t k = next.fetch_add(64);
             if (k >= out.size()) return;
             for (std::size_t i = k; i < std::min(out.size(), k + 64); i++) {
-                const SpinHit h = spinRayClosed(a, cam, pc[2 * i], pc[2 * i + 1], 1e-10);
+                const SpinHit h = spinRayClosed(std::fabs(a), cam, pc[2 * i], pc[2 * i + 1], 1e-10);
                 out[i] = returnHitOf(a, rO, h.b, h.u, kSpinCross);
             }
         }
@@ -124,7 +127,7 @@ double ReturnFlux::fluxAt(double r) const {
 
 ReturnFlux returnSolve(double a, const std::vector<std::vector<ReturnHit>>& hits, const std::vector<std::vector<double>>& weights, double tol) {
     ReturnFlux F;
-    F.a = a; F.rp = horizon(a); F.rms = innermostStable(a, true);
+    F.a = a; F.rp = horizon(std::fabs(a)); F.rms = rmsOf(a);
     const int n = static_cast<int>(hits.size());
     struct W { double w, r, fg; };
     std::vector<std::vector<W>> rays(hits.size());

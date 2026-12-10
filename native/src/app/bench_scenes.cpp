@@ -83,6 +83,10 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "e+e- -> tau+ tau- at 10 GeV, 3D view (perspective, lit cut-away walls, tracker staves, 3D calorimeter towers, depth-sorted), every layer, "
             "zoom 1, turning 0.5 rad/s and tilting, the field dragged 0.5-4 T (event curved again each step), Collide every 0.4 s shown whole (no flight), "
             "the card's Cherenkov ring diagram in a new radiator each Collide.");
+        // 0.109.0: the gas against the spin and the special radii (their five curves found on a worker for each view) at the hardest view the controls reach
+        add(true, "blackhole.retro_radii", BenchKind::BlackHoleRetroRadii, -1, "Black Hole Lab, the disc against the top spin with the special radii, circled",
+            "A feeding hole at the top spin (0.99), the gas disc going round against the spin (retrograde), Show special radii on, the moving gas at the fastest "
+            "rate, at the closest distance with the widest view; dragged round as blackhole.circle_spin (each new view finds the radii's curves again).");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz
@@ -277,6 +281,7 @@ double benchPlannedS() {
 // 0.94.0: 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the 1.5 x refresh rule) and 49 waits (response.sun_photo.network and .cache, each once): 290.9 s planned.
 // 0.100.2: 28 scenes (blackhole.film_tilt removed with the Film look, the owner's decision of 30 Nov 2026) and 43 waits (response.blackhole_look and _look_back, 3 tries each): 274.8 s planned.
 // 0.100.3: 19 scenes (nine to All scenes by the owner's job of 1 Dec 2026) and the same 43 waits: 216.3 s planned.
+// 0.109.0: 22 scenes (blackhole.retro_radii) and 48 waits (response.blackhole_radii, 3 tries): 243.8 s planned.
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS <= kBenchLimitS,
               "the default benchmark run is planned at about four minutes");
 static_assert(kBenchHardScenes * (kBenchWarmupS + kBenchMeasureS) + kBenchResponseActions * kBenchResponsePlanS + kBenchIdleEntries * kBenchIdlePlanS >= 3.5 * 60,

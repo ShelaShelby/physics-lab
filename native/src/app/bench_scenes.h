@@ -35,7 +35,8 @@ enum class BenchKind {
     OrbitSunSurface,                                                             // 0.94.0: the Sun's surface at the closest zoom (granulation, the spots filled)
     OrbitJupiterLimb,                                                            // 0.96.0: Jupiter filling the view, its own edge and phase law (render/giant_photometry.h)
     BlackHoleEquations,                                                          // 0.101.0: Equations paper visual skin with spinning hole and black-ink gas disc
-    ColliderOrbit                                                                // 0.104.0: the Collider Lab turned, the field dragged, new events
+    ColliderOrbit,                                                               // 0.104.0: the Collider Lab turned, the field dragged, new events
+    BlackHoleRetroRadii                                                          // 0.109.0: the disc against the top spin with the special radii, circled
 };
 
 struct BenchSceneText {
@@ -48,15 +49,15 @@ struct BenchSceneText {
     bool hard = false;      // in the default run
 };
 
-constexpr int kBenchHardScenes = 21;      // 0.104.0: + collider.orbit (0.101.0: 20, + blackhole.equations; 0.100.3: 19; 0.100.2: 28)
-constexpr int kBenchAllScenes = 76;       // ... and with "All scenes" (0.104.0: + collider.orbit)
+constexpr int kBenchHardScenes = 22;      // 0.109.0: + blackhole.retro_radii; 0.104.0: + collider.orbit (0.101.0: 20, + blackhole.equations; 0.100.3: 19; 0.100.2: 28)
+constexpr int kBenchAllScenes = 77;       // ... and with "All scenes" (0.109.0: + blackhole.retro_radii; 0.104.0: + collider.orbit)
 
 const std::vector<BenchSceneText>& benchSceneTexts();   // the Hard scenes first, in the order they run, then the others of All
 int benchSceneIndex(const std::string& id);             // -1: no such scene
 
 // 0.56.1: the whole default run's planned length (s): the Hard scenes, the waits (Part 2) and the labs left alone (Part 3). A wait or a rest that takes
 // longer than planned makes the run longer (each is capped: kBenchResponseCapS, kBenchIdleSettleCapS).
-constexpr int kBenchResponseActions = 45;      // 0.106.0: + response.collider_isr_scan x 1; 0.105.0: + response.collider_burst x 1 (10,000-event Discovery burst); 0.100.2: - response.blackhole_look and _look_back x 3 each (the Film look removed); 0.94.0: + NASA's photo of the Sun from the network x 1 and from the cache x 1 (response.sun_photo.network, .cache: each once); 0.92.0: + a new porkchop grid x 1 (response.porkchop_grid: done once, the grid is made the same way each time);       // 0.87.0: + the returning light at a new spin x 1 (done once: each spin's table is made once; 3 tries would pass the fixed limit, 295.8 s); 0.85.0: + the sunspot table x 3; 4 lab switches x 3, and 3 each of: element, density, molecule, spin and distance, Real to Film, Film to Real, the streaks (0.79.0), a tilt at spin (0.82.0), a wheel step at spin (0.83.0), date
+constexpr int kBenchResponseActions = 48;      // 0.109.0: + response.blackhole_radii x 3; 0.106.0: + response.collider_isr_scan x 1; 0.105.0: + response.collider_burst x 1 (10,000-event Discovery burst); 0.100.2: - response.blackhole_look and _look_back x 3 each (the Film look removed); 0.94.0: + NASA's photo of the Sun from the network x 1 and from the cache x 1 (response.sun_photo.network, .cache: each once); 0.92.0: + a new porkchop grid x 1 (response.porkchop_grid: done once, the grid is made the same way each time);       // 0.87.0: + the returning light at a new spin x 1 (done once: each spin's table is made once; 3 tries would pass the fixed limit, 295.8 s); 0.85.0: + the sunspot table x 3; 4 lab switches x 3, and 3 each of: element, density, molecule, spin and distance, Real to Film, Film to Real, the streaks (0.79.0), a tilt at spin (0.82.0), a wheel step at spin (0.83.0), date
 constexpr double kBenchResponsePlanS = 1.6;    // a wait's planned time with the pause after it
 constexpr int kBenchIdleEntries = 6;           // the four labs, and the Black Hole Lab spinning and with the glare
 constexpr double kBenchIdlePlanS = 4.0;        // the 3 s left alone and the picture finished before

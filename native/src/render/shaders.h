@@ -1238,10 +1238,11 @@ vec2 mapUV(vec3 v) {
 }
 vec3 encS(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }   // IEC 61966-2-1
 vec3 decS(vec3 e) { return mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), e)); }
+uniform float uDiscSgn;                               // 0.109.0: +1 the gas orbits with the spin, -1 against it (BPT (2.16); spin.h discShiftGas)
 float shiftKerr(float r, float b) {                       // C75 (A9) on the equator
     float a = uKS.w, D = r * r - 2.0 * r + a * a, S2 = (r * r + a * a) * (r * r + a * a) - a * a * D;
     float al = sqrt(r * r * D / S2), om = 2.0 * a * r / S2, vp = sqrt(S2) / r;
-    float Om = 1.0 / (r * sqrt(r) + a), V = (Om - om) * vp / al;
+    float Om = uDiscSgn / (r * sqrt(r) + uDiscSgn * a), V = (Om - om) * vp / al;
     return al * sqrt(max(1.0 - V * V, 0.0)) / (1.0 - Om * b);
 }
 )";
@@ -3088,7 +3089,7 @@ static const char* const kGasPart = R"(
 // uStrkW: the covariance with the next level). The hash is gas.cpp's gasHash (32-bit unsigned products wrap the same in GLSL and C++).
 uniform vec4 uGasT;                                   // (unused, c, 1: the streaks on, the clump's A (0: no clump))
 uniform vec4 uGasC;                                   // the clump: (r_c, phi0 + Omega_c E mod 2 pi, Omega_c, 1 / (2 R_S^2))
-uniform vec4 uGasG;                                   // (g_rr, g_phph + u_phi^2 at r_c, the spin a, unused)
+uniform vec4 uGasG;                                   // (g_rr, g_phph + u_phi^2 at r_c, the disc's signed spin a, its sign; 0.109.0: -1 against the spin)
 uniform vec4 uStrkV[8];
 uniform vec4 uStrkW[2];
 uniform vec4 uStrkB[17];
@@ -3118,7 +3119,7 @@ float strkCov(int L) { vec4 q = uStrkW[L / 4]; int m = L - 4 * (L / 4); return m
 float strkField(float R, float phi, float te, float fe, float fp, out float s2) {
     float lod = min(log2(max(max(fe * 64.0, fp * 162.97466), 1.0)), 7.0);   // (512 / 8 texels per unit of ln R, 1024 / 2 pi per radian)
     int L = min(int(lod), 6);
-    float w = min(lod - float(L), 1.0), a = uGasG.z, om = 1.0 / (R * sqrt(R) + a), X0 = log(R) / 8.0, cv = strkCov(L);
+    float w = min(lod - float(L), 1.0), a = uGasG.z, om = uGasG.w / (R * sqrt(R) + a), X0 = log(R) / 8.0, cv = strkCov(L);
     float q = clamp(log(R) / 0.5 - 0.5, 0.0, 16.0);
     int k0 = min(int(q), 15);
     float th = 0.5 * PI * (q - float(k0)), f = 0.0, sv = 0.0;
@@ -3221,10 +3222,11 @@ vec2 mapUV(vec3 v) {
     return vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI);
 }
 vec3 encS(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+uniform float uDiscSgn;                               // 0.109.0: +1 with the spin, -1 against it (as kKerrFS's uDiscSgn)
 float shiftKerr(float r, float b) {
     float a = uCam.x, D = r * r - 2.0 * r + a * a, S2 = (r * r + a * a) * (r * r + a * a) - a * a * D;
     float al = sqrt(r * r * D / S2), om = 2.0 * a * r / S2, vp = sqrt(S2) / r;
-    float Om = 1.0 / (r * sqrt(r) + a), V = (Om - om) * vp / al;
+    float Om = uDiscSgn / (r * sqrt(r) + uDiscSgn * a), V = (Om - om) * vp / al;
     return al * sqrt(max(1.0 - V * V, 0.0)) / (1.0 - Om * b);
 }
 uniform float uAll;                                   // 0.58.0: 0 the eye's light; > 0 All light, 1 / T_sun (blackhole/disc.h allLightLinear)

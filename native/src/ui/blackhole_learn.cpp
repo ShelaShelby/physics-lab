@@ -68,9 +68,22 @@ std::vector<BhLearnSection> blackholeLearnSections() {
         p("<b>Its limits.</b> The spin of Sagittarius A* and M87* is not measured: the control is yours and every preset starts at 0. The top, 0.99, is where the "
           "lab's tests stop: closer to the largest spin the light paths near the shadow change too fast for the tables it makes. Close to a spinning hole nothing "
           "can stand still: space is dragged round the axis and the camera, which keeps no angular momentum, is carried with it (the card says how fast). The "
-          "picture is one instant; the sky's slow turning with time is not shown. The gas orbits with the spin, in the plane of the spin; a disc orbiting against "
-          "it, a tilted disc and a warped one are not in the lab. Your own shift of colour and brightness is drawn ray by ray: light that comes round with the "
+          "picture is one instant; the sky's slow turning with time is not shown. The gas orbits in the plane of the spin, with it or against it (Gas disc); "
+          "a tilted disc and a warped one are not in the lab. Your own shift of colour and brightness is drawn ray by ray: light that comes round with the "
           "turning space reaches you less blue than light that comes against it (James and others 2015, eq. A.16).")});
+    // 0.109.0: the disc's direction and the special radii (BPT 1972 eqs. 2.7, 2.18, 2.21; Page and Thorne 1974 eqs. 15k-15n)
+    v.push_back({"radii", "⭕ Special radii, and gas against the spin",
+        p("<b>With the spin or against it.</b> Round a spinning hole the gas disc can go round the same way as the hole (prograde) or the other way "
+          "(retrograde): Controls › Gas disc › The gas goes round. The hole and its shadow do not change: only the gas does. Against the spin the innermost "
+          "stable orbit is further out (8.72 GM/c² at spin 0.9, against 2.32 with it; Bardeen, Press and Teukolsky 1972, eq. 2.21), so the disc stops "
+          "further from the hole, is cooler, and turns 3.9 % of the infalling mass into light instead of 15.6 % (1 − E at the inner edge, their eq. 2.12; "
+          "Page and Thorne 1974). The bright side, where the gas comes towards you, moves to the other side of the hole.") +
+        p("<b>Show special radii</b> (Controls › Black hole) draws where some radii in the hole's plane appear on the picture, bent as the light is: the "
+          "shadow's edge (the light paths that just miss the horizon r₊), the ergosphere at the equator (2 GM/c²: inside it nothing can stay still against "
+          "the turning space), the photon orbits (3 GM/c² without spin; 1.56 with the spin and 3.91 against it at spin 0.9; Bardeen, Press and Teukolsky "
+          "eq. 2.18), where light can circle the hole, and the innermost stable orbit for the disc's direction. Each curve is the image of that ring in the "
+          "plane, seen along the first light path that reaches it; the photon orbits there are not where the light circles in the picture, which is the "
+          "shadow's edge. Bending off: the curves are not drawn.")});
     v.push_back({"disc", "🌀 The gas disc (a model)",
         p("Switch on <b>Gas disc (model)</b> to see the standard thin disc of gas (Novikov and Thorne; Page and Thorne 1974): gas going round the hole on circular orbits, "
           "heated by its own friction as it slowly spirals in, and shining from both faces. Such discs exist round quasars and round small black holes that feed from "
@@ -106,7 +119,7 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "within 0.1° (each eye's own), the eye's adaptation, afterimages, coloured rings and streaks, and the change of scatter with colour. A camera's lens would "
           "show a different veil.") +
         p("<b>The model's limits.</b> Flat, thin, opaque, steady. No turbulence, hot spots, jets or wind; no light from inside the inner "
-          "edge. Each face's light follows three rules from radiative transfer (below), each an approximation. The gas orbits with the hole's spin, in its plane. The disc lies in a plane the lab chose (parallel to the Earth's orbit, the gas going round as the planets do): its direction against the sky "
+          "edge. Each face's light follows three rules from radiative transfer (below), each an approximation. The gas orbits in the plane of the hole's spin, with it or against it. The disc lies in a plane the lab chose (parallel to the Earth's orbit, the gas going round as the planets do): its direction against the sky "
           "is not something measured. Sagittarius A* and M87* do not have such a disc; on them the lab labels it as a what-if.") +
         // 0.87.0 (native/PLAN_REVIEW.md R9-R11; blackhole/disc.h THE DISC'S REAL LIGHT, returning.h): the three rules drawn, each with its limits as the plan
         // states them. (0.77.0 to 0.86.0: "The lab draws neither" of the first two.)

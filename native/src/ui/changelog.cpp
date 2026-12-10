@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.109.0", "Black Hole Lab: gas against the spin, the special radii, and three tables",
+     "Black Hole Lab: round a spinning hole the gas disc can now go round against the spin (Controls › Gas disc › Against the spin). The hole and its "
+     "shadow stay the same. The disc's inner edge moves out to the innermost stable orbit for that direction (8.72 GM/c² at spin 0.9, against 2.32 with "
+     "the spin), the disc is cooler and gives less light (3.9 % of the infalling mass turned into light instead of 15.6 %), and its bright side and its "
+     "moving streaks go the other way (Bardeen, Press and Teukolsky 1972; Page and Thorne 1974). New check box Show special radii: the shadow's edge, the "
+     "ergosphere at the equator, the photon orbits and the innermost stable orbit, drawn bent as the light is, with their names. The Data panel now has "
+     "three Black Hole tables: the disc from its inner edge outwards (temperature, light, speed, thickness), the special radii and efficiencies from "
+     "spin 0 to 0.99, and the shadow's size and shift for your tilt. A Collider table's text now says \"75 % of a beam's energy\"."},
     {"0.108.0", "Collider Lab: a 3D detector and the collision in flight",
      "Collider Lab: the 3D view is now a perspective view (near rings look larger); End-on stays a true view along the beam, so radii read true. "
      "The cut-away walls of the calorimeters and muon chambers are shaded, with solid cut faces, and the tracker shows its silicon staves. Energy deposits "

@@ -284,6 +284,7 @@ private:
     struct Key { double W = -1, H, cx, cy, dist, fov, yaw, pitch; bool bend, sky, eqPaper = false; bool disc; double outer, feed, mass, exp; bool expAuto; double spin; std::uint64_t spinVer; int look; bool trueSky = false, glare = false; bool allLight = false;
                  bool gasMoving = false, gasClump = false, gasPattern = false; double gasClumpR = 0;   // 0.101.0: moving-gas toggle bug fix at spin 0
                  const void* ret = nullptr;   // 0.87.0: the returning light's table drawn with (lab.h discReturn)
+                 bool retro = false;          // 0.109.0: the gas orbits against the spin (lab.h discRetroOn)
                  bool operator==(const Key& o) const; } key_;
     static Key keyOf(const Settings& s, double W, double H, double cx, double cy);   // 0.55.5: the view asked for (spinVer 0)
     Key wantKey_, shownKey_, postedKey_, skyKey_;

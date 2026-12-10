@@ -74,6 +74,9 @@ double lyapunov(double a, double rt);                 // gamma (43); pi at a -> 
 
 // ---- the gas ----
 double discShiftKerr(double r, double b, double a);   // C75 (A9): g = alpha (1 - V^2)^(1/2) / (1 - Omega b)
+// 0.109.0: the same for gas orbiting against the spin when retro (lab.h discSpin): Omega = -1 / (r^(3/2) - a) (BPT (2.16), lower sign), the metric at +a.
+// By the mirror phi -> -phi (b -> -b, a -> -a) that is discShiftKerr(r, -b, -a) exactly; retro false: discShiftKerr itself.
+double discShiftGas(double r, double b, double a, bool retro);
 // C75's equatorial-observer ray from the ring at r (see above): its lambda (the largest of the n = 1 solutions, prograde), 0 if none
 double c75EquatorialLambda(double r, double a);
 

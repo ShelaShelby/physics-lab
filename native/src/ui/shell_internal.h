@@ -48,6 +48,7 @@ void blackholeControls(AppState& app, sh::Panel& p, const SectionFn& section);
 void blackholeCard(AppState& app, sh::Panel& p);                                // the readout card
 app::shell::Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);   // its bottom bar (Bending, Reset view)
 app::shell::Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);   // 0.72.0: the moving gas's clocks, on the picture
+void blackholeRadii(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);   // 0.109.0: Show special radii, drawn over the picture
 // 0.104.0: the Collider Lab (ui/shell_collider.cpp)
 void colliderControls(AppState& app, sh::Panel& p, const SectionFn& section);
 void colliderCard(AppState& app, sh::Panel& p);                                 // the event's readout card

@@ -311,8 +311,10 @@ def precision_skyfull(binary, work):
     # 0.99.9: "spin99gasclose" (the owner's 0.99.8 dotted loop: spin 0.99, 3.4 %, 100 billion Suns, 12 GM/c^2 just above the disc, moving gas): no stray or
     # untimed pixel; 0.100.2: "spin99under" (the owner's dotted arc: the closest distance, the widest view, the camera just under the disc): strict, no hole;
     # the strict cases also no spot (an isolated pixel 32 levels over the processor's and 24 over its neighbours)
+    # 0.109.0: "retrosky" and "retrotable" (spin 0.9, the gas against the spin: kKerrSkyFS and kKerrFS with uDiscSgn -1): the same limit
     check({x["case"] for x in tc} == {"near", "far", "spin", "streaks", "close", "closespin", "pole", "closetable", "hot", "edgesky", "edgetable", "thick05", "thick99", "thick99table",
-                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9", "spin99gasclose", "spin99under"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views and 0.100.2's camera under the disc ({len(tc)})")
+                                      "thick30close", "thick30edge", "thick30streaks", "spin99rim", "spin99close", "upside0", "upside9", "spin99gasclose", "spin99under",
+                                      "retrosky", "retrotable"}, f"the curve's picture compared at all cases including 0.99.8 outer-rim, close-up and upside-down views, 0.100.2's camera under the disc and 0.109.0's disc against the spin ({len(tc)})")
     for x in tc:
         floor = 2000 if x["case"] == "close" else (20000 if x["case"] == "spin99rim" else 50000)
         if x["case"] in ("thick30streaks", "spin99gasclose"):
@@ -748,6 +750,27 @@ def part_spin(binary, work):
     k2 = run_app(binary, work, "bh_spin_keep2", dict(BASE, PL_SETTINGS=sf), frames=10)
     s = bh(k2)
     check(not k1.scripted_missing() and s is not None and float(s["spin"]) == 0.6, f"a restart keeps the spin ({s})")
+    # 0.109.0: the gas against the spin, and the special radii. Two clicks at spin 0.9 with the disc on, with Vulkan's validation layer.
+    # The inner edge and efficiency are the papers' for the retrograde orbit: BPT (2.21) with the lower sign, E from BPT (2.12) with a -> -a (written here, not the app's code).
+    a = 0.9
+    z1 = 1 + (1 - a * a) ** (1 / 3) * ((1 + a) ** (1 / 3) + (1 - a) ** (1 / 3)); z2 = math.sqrt(3 * a * a + z1 * z1)
+    rret = 3 + z2 + math.sqrt((3 - z1) * (3 + z1 + 2 * z2)); sq = math.sqrt(rret)
+    eret = 1 - (rret * sq - 2 * sq - a) / (rret ** 0.75 * math.sqrt(rret * sq - 3 * sq - 2 * a))
+    rb = dict(BASE, PL_BLACKHOLE="1", PL_VK_VALIDATION="1", PL_BH_SET="spin=0.9;disc=on;pitch=1.45;dist=30", PL_BH_SETTLE="40:2")   # (clicks after frame 30: the validation layer slows the first frames)
+    prefetch([((binary, work, "bh_spin_pro", dict(rb, PL_SCRIPT="30:click=blackhole.discdir.pro")), dict(frames=120)),
+              ((binary, work, "bh_spin_retro", dict(rb, PL_SCRIPT="30:click=blackhole.discdir.retro;34:click=blackhole.radii")), dict(frames=120))])
+    rp = run_app(binary, work, "bh_spin_pro", dict(rb, PL_SCRIPT="30:click=blackhole.discdir.pro"), frames=120)
+    rr = run_app(binary, work, "bh_spin_retro", dict(rb, PL_SCRIPT="30:click=blackhole.discdir.retro;34:click=blackhole.radii"), frames=120)
+    dp, dr, ra = bh(rp, "bhdiscdir "), bh(rr, "bhdiscdir "), bh(rr, "bhradii ")
+    check(not rr.scripted_missing() and dr is not None and dr["retro"] == "1" and dr["on"] == "1" and dr["radii"] == "1", f"the two clicks set the gas against the spin and the special radii ({dr}, {rr.scripted_missing()})")
+    if dr and dp:
+        check(abs(float(dr["rin"]) - rret) < 1e-8 and abs(float(dr["eff"]) - eret) < 1e-8, f"against the spin: the inner edge and efficiency are the papers' ({dr}; {rret:.9g} {eret:.9g})")
+        check(float(dr["thot"]) < float(dp["thot"]) and float(dr["rin"]) > float(dp["rin"]), f"against the spin the inner edge is further out and the hottest gas cooler ({dp} / {dr})")
+    check(ra is not None and ra["on"] == "1" and int(ra["curves"]) == 5 and int(ra["points"]) > 300 and int(ra["labels"]) == 5, f"the special radii draw five curves with five labels at spin 0.9 ({ra})")
+    check(rp.bmp and rr.bmp and Bmp(rp.bmp).d != Bmp(rr.bmp).d, "the picture changes when the gas goes against the spin")
+    for nm, r in (("prograde", rp), ("retrograde and radii", rr)):
+        errs = [l for l in r.err.splitlines() if l.startswith("PLVKVALIDATION error")]
+        check(r.code == 0 and "PLVKVALIDATION missing" not in r.err and "PLVK validation errors=0" in r.out and not errs, f"{nm}: zero Vulkan validation errors ({len(errs)}; first: {errs[:1]})")
 
 
 def marks(r):

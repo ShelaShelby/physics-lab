@@ -66,7 +66,7 @@ ReturnFlux cardReturnFlux(render::IKerrCompute& K, double a, int nodes, int nMu,
     int bad = 0;
     for (int k = 0; k < nodes; k++) {
         const double rO = returnNode(a, k, nodes), sh = returnShare(a, rO);
-        const std::vector<double> pc = returnPsiChi(a, rO, returnLooks(nMu, nPsi, sh)), par = cardParams(a, rO, kPi / 2);
+        const std::vector<double> pc = returnPsiChi(a, rO, returnLooks(nMu, nPsi, sh)), par = cardParams(std::fabs(a), rO, kPi / 2);   // 0.109.0: a is the disc's signed spin (returning.h)
         w[std::size_t(k)] = returnWeights(nMu, nPsi, sh);
         std::vector<ReturnHit>& H = hits[std::size_t(k)];
         H.assign(pc.size() / 2, ReturnHit{});

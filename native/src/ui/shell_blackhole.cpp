@@ -170,7 +170,7 @@ void blackholeCard(AppState& app, Panel& p) {
     pStat(p, "Shadow on your sky", b);
     if (r.spin > 0) {                                                       // 0.55.2: the dragged space (J15 (A.2)), the disc's edge and efficiency at this spin
         pStat(p, "Dragged round", "the space here turns round the axis and carries you: once every " + timeText(r.turnSeconds) + " of far-away time");
-        pStat(p, "Innermost stable orbit", sig(r.rIn, 3) + " GM/c²  ·  " + kmText(r.rInKm) + "  ·  gas falling past it turns " + sig(100 * r.efficiency, 3) + " % of its mass into light");
+        pStat(p, r.retro ? "Innermost stable orbit (against the spin)" : "Innermost stable orbit", sig(r.rIn, 3) + " GM/c²  ·  " + kmText(r.rInKm) + "  ·  gas falling past it turns " + sig(100 * r.efficiency, 3) + " % of its mass into light");
     }
     std::snprintf(b, sizeof b, "%.4g × the rate of a clock far away", r.clockRate);
     pStat(p, "Your clock", b);
@@ -183,7 +183,7 @@ void blackholeCard(AppState& app, Panel& p) {
         const blackhole::DiscLook& L = app.blackholeView.stats().look;
         if (r.realPreset) pCaption(p, kWhatIf, false);
         {
-            pStat(p, "Disc's inner edge", sig(r.rIn, 3) + " GM/c²  ·  " + kmText(r.rInKm) + " (nothing shines inside it)");
+            pStat(p, "Disc's inner edge", sig(r.rIn, 3) + " GM/c²  ·  " + kmText(r.rInKm) + (r.retro ? " (the gas goes round against the spin; nothing shines inside it)" : " (nothing shines inside it)"));
             pStat(p, "Light from the infalling gas", sig(100 * r.efficiency, 3) + " % of its mass (the rest falls in)");
             pStat(p, "Hottest ring", tempText(r.tHot) + " at " + sig(r.rHot, 3) + " GM/c²  ·  " + kmText(r.rHotKm));
             // 0.87.0 (blackhole/disc.h, returning.h): the disc's real light, its numbers at the hottest ring
@@ -273,6 +273,10 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
                   blackhole::trueSkyOn(s) ? 1 : 0, blackhole::glareOn(s) ? 1 : 0, app.blackholeView.stats().behind ? 1 : 0, s.allLight ? "all" : "eye",
                   s.gasClump ? 1 : 0, s.gasPattern ? 1 : 0, s.gasMoving && (s.gasClump || s.gasPattern) ? 1 : 0);   // (0.77.0: the moving gas's two models, for check_blackhole.py realest; 0.82.1: gasshown, what the Streaks and clump row reads)
     auditNote(b);
+    if (shellLogOn()) {   const blackhole::Readout rr = blackhole::readout(v, true);   // 0.109.0: the disc's direction and its numbers (check_blackhole.py)
+        std::snprintf(b, sizeof b, "bhdiscdir retro=%d on=%d radii=%d rin=%.9g eff=%.9g thot=%.9g", s.discRetro ? 1 : 0, blackhole::discRetroOn(v) ? 1 : 0, s.showRadii ? 1 : 0,
+                      rr.rIn, rr.efficiency, rr.tHot);
+        auditNote(b); }
     return r;
 }
 
@@ -285,7 +289,7 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
     const double mt = blackhole::massTimeSeconds(v.massSun), T = app.bhGasT;
     if (T > 0 && app.bhClocks.far == 0) app.bhClocks = blackhole::gasClocksAt(s, T);
     const double far = app.bhClocks.far, clump = app.bhClocks.clump, camT = app.bhClocks.cam;
-    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, v.spin), qa = blackhole::cameraClockRate(v.spin, v.dist, blackhole::camTheta(v.pitch));
+    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, blackhole::discSpin(v)), qa = blackhole::cameraClockRate(v.spin, v.dist, blackhole::camTheta(v.pitch));
     const bool cam = std::fabs(qa - 1) > 0.01;
     const std::string lines[3][2] = {{"Far away", clockText(far)}, {v.gasClump ? "On the clump" : "On the gas at " + sig(rc, 2) + " GM/c²", clockText(clump)}, {"Your clock", clockText(camT)}};
     const int n = cam ? 3 : 2;
@@ -311,6 +315,74 @@ Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& 
                   blackhole::gasRateOf(s), s.gasRun ? 1 : 0, rc, cam ? 1 : 0);
     auditNote(b);
     return r;
+}
+
+// 0.109.0, Show special radii (blackhole/lab.h specialRadii): the shadow's edge and the equatorial circles where the camera sees them (their direct image,
+// lensed by the exact rays), drawn by ImGui on the graphics card over the picture and under the panels. Each kind its own line style (solid, dashed,
+// dotted), so they stay apart in Monochrome; the theme's text, muted and accent colours on a shadow line. Labels at each curve's rightmost point, pushed
+// apart so none overlaps another.
+void blackholeRadii(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
+    const blackhole::Settings v = blackhole::shown(app.blackhole);
+    if (!app.blackhole.showRadii || !v.bend) { if (shellLogOn()) auditNote("bhradii on=0"); return; }
+    const double dpi = F().dpi;
+    const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;
+    const blackhole::HoleView hv = blackhole::holeView(v, app.canvasW, app.canvasH, cx, cy);
+    const std::vector<blackhole::RadiusCurve> cs = blackhole::specialRadiiLatest(v);
+    if (cs.empty()) { if (shellLogOn()) auditNote("bhradii on=1 curves=0"); return; }
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 c0(0, static_cast<float>(fr.topBar.bottom())), c1(static_cast<float>(fr.freeW > 0 ? fr.freeW : fr.window.w), static_cast<float>(fr.window.h));
+    dl->PushClipRect(c0, c1, true);
+    struct Label { std::string t; ImVec2 at; ImU32 col; };
+    std::vector<Label> labels;
+    int points = 0;
+    for (const blackhole::RadiusCurve& c : cs) {
+        using K = blackhole::RadiusKind;
+        const ImU32 col = c.kind == K::Shadow ? cText() : c.kind == K::Isco ? cAccent() : c.kind == K::Ergo ? cMuted() : cAccent(0.85f);
+        const int style = c.kind == K::Shadow || c.kind == K::Isco ? 0 : c.kind == K::Ergo ? 1 : 2;   // solid, dashed, dotted
+        const float w = static_cast<float>((c.kind == K::Isco ? 2.0 : 1.5) * dpi);
+        std::vector<ImVec2> pts(c.psi.size());
+        std::vector<char> ok(c.psi.size(), 0);
+        int best = -1;
+        for (std::size_t i = 0; i < c.psi.size(); i++) {
+            if (!(c.psi[i] > 0)) continue;
+            double X, Y;
+            blackhole::radiiScreen(hv, c.psi[i], c.chi[i], X, Y);
+            if (!std::isfinite(X) || !std::isfinite(Y)) continue;
+            pts[i] = ImVec2(static_cast<float>(X * dpi), static_cast<float>(Y * dpi)); ok[i] = 1; points++;
+            if (best < 0 || pts[i].x > pts[std::size_t(best)].x) best = static_cast<int>(i);
+        }
+        const std::size_t n = pts.size();
+        for (std::size_t i = 0; i < n; i++) {
+            const std::size_t j = (i + 1) % n;
+            if (!ok[i] || !ok[j]) continue;
+            const ImVec2 a = pts[i], b = pts[j];
+            const float len = std::hypot(b.x - a.x, b.y - a.y);
+            if (len > 0.25f * static_cast<float>(hv.K * dpi * 3.14159265)) continue;   // (a jump across the curve's gap, not a segment)
+            const auto seg = [&](ImVec2 p, ImVec2 q) { dl->AddLine(p, q, cShadow(0.6f), w + static_cast<float>(2 * dpi)); dl->AddLine(p, q, col, w); };
+            if (style == 0) { seg(a, b); continue; }
+            const float on = static_cast<float>((style == 1 ? 7 : 2) * dpi), gap = static_cast<float>((style == 1 ? 5 : 4) * dpi);
+            const int k = static_cast<int>(i);
+            for (float t = (k % 2) * 0.0f; t < len; t += on + gap) {
+                const float t1 = std::min(len, t + on);
+                seg(ImVec2(a.x + (b.x - a.x) * t / len, a.y + (b.y - a.y) * t / len), ImVec2(a.x + (b.x - a.x) * t1 / len, a.y + (b.y - a.y) * t1 / len));
+            }
+        }
+        if (best >= 0) labels.push_back({std::string(blackhole::radiusName(c.kind)) + " " + sig(c.r, 3) + " GM/c²", pts[std::size_t(best)], col});
+    }
+    // labels: to the right of their point, sorted top to bottom, each pushed below the last when they would overlap
+    std::sort(labels.begin(), labels.end(), [](const Label& a, const Label& b) { return a.at.y < b.at.y; });
+    const float lh = sh::lineH(Type::Caption) + static_cast<float>(m.s4) * 0.5f;
+    float lastY = -1e9f;
+    for (Label& L : labels) {
+        float y = std::max(L.at.y - 0.5f * lh, lastY + lh);
+        const ImVec2 at(L.at.x + static_cast<float>(m.s8), y);
+        const float tw = sh::width(Type::Caption, false, L.t);
+        dl->AddRectFilled(ImVec2(at.x - 3, at.y - 1), ImVec2(at.x + tw + 3, at.y + lh - 1), cShadow(0.55f), 3.0f);
+        sh::text(dl, Type::Caption, false, at, L.col, L.t);
+        lastY = y;
+    }
+    dl->PopClipRect();
+    if (shellLogOn()) { char b[120]; std::snprintf(b, sizeof b, "bhradii on=1 curves=%d points=%d labels=%d", static_cast<int>(cs.size()), points, static_cast<int>(labels.size())); auditNote(b); }
 }
 
 // 0.71.0 (DECISIONS 21 Nov 2026: one short panel, the rest under one More settings): the short panel holds the controls people use and fits a 1280 x 800 window unscrolled
@@ -344,6 +416,8 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 pCaption(p, "Round a spinning hole too the disc is drawn at its calculated thickness, with the spin's own term (the Disc section).", false);
         }
         if (shownSpin > 0 && s.bend && !app.blackholeView.stats().spinFine) pCaption(p, "Working out the light paths: a coarse picture first, the fine one in a moment.", false);
+        pCheck(p, "blackhole.radii", "Show special radii", &s.showRadii);   // 0.109.0 (lab.h specialRadii; drawn by blackholeRadii)
+        if (s.showRadii && !s.bend) pCaption(p, "Gravity bends light: Off: the special radii are drawn only on the bent picture.", false);
         if (pButton(p, "blackhole.guide", "What is real in this picture")) { app.bhLearn = 1; app.bhLearnJump = "top"; }
     }
     if (section("camera", "Camera", true)) {
@@ -388,6 +462,12 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             if (pSlider(p, "blackhole.feed", &f, 0.0f, 1.0f)) {
                 const double v = blackhole::sliderToFeed(f), q = std::pow(10.0, std::floor(std::log10(v)) - 1);   // two significant digits
                 blackhole::setFeed(s, std::round(v / q) * q);
+            }
+            if (shownSpin > 0) {                                            // 0.109.0: the gas with or against the spin (lab.h discSpin); hidden at spin 0
+                pCaption(p, "The gas goes round", false);
+                if (pRow(p, "blackhole.discdir.pro", "With the spin (prograde)", !s.discRetro)) s.discRetro = false;
+                if (pRow(p, "blackhole.discdir.retro", "Against the spin (retrograde)", s.discRetro)) s.discRetro = true;
+                if (s.discRetro) pCaption(p, "Against the spin the innermost stable orbit is farther out (" + sig(r.rIn, 3) + " GM/c²) and the disc is cooler and dimmer; its bright side is the other side.", false);
             }
         }
         if (s.disc) {                                                       // 0.82.1: the moving gas. 0.72.0 to 0.82.0 had a "Moving gas" button that looked like a label (the owner took his gas models for gone)
@@ -473,8 +553,8 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             }
             char top[400];
             std::snprintf(top, sizeof top, "The spin of the two real holes is not measured: the control is yours, and every preset starts at 0. The top, %.2g, is where this lab's tests "
-                                           "of its light paths stop (higher spins need finer tables than it makes). The gas orbits with the spin; a disc orbiting against it, a tilted "
-                                           "or a warped disc are not in the lab.", blackhole::kSpinTop);
+                                           "of its light paths stop (higher spins need finer tables than it makes). The gas orbits with the spin or against it (the Gas disc section); a tilted "
+                                           "or a warped disc is not in the lab.", blackhole::kSpinTop);
             pCaption(p, top);
             if (shownSpin > 0) {                                            // 0.58.0: true only inside the ergosphere (BPT 1972 (2.7))
                 const double rEq = blackhole::staticLimit(shownSpin, 1.5707963267948966), rPole = blackhole::staticLimit(shownSpin, 0);
@@ -498,7 +578,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 pCaption(p, "The model does not set an outer edge. The default, 2000 GM/c² (a thousand Schwarzschild radii, about 0.01 parsec for 100 million Suns), is where such discs "
                             "are believed to end: farther out the disc's own gravity breaks it up (Goodman 2003). The same physics all the way out: the disc fades by itself as it cools "
                             "outward; most of its light comes from inside 30 GM/c² (Luminet 1979). The inner edge is the innermost stable orbit, " + sig(r.rIn, 2) + " GM/c²: inside it the gas falls in and gives no light here.");
-                if (blackhole::heightOn(s.spin)) {                          // 0.79.0: the true thickness (disc.h; Zhu et al. 2012 App. B); 0.86.0: every spin (AF13 (92))
+                if (blackhole::heightOn(blackhole::discSpin(s))) {                          // 0.79.0: the true thickness (disc.h; Zhu et al. 2012 App. B); 0.86.0: every spin (AF13 (92))
                     const blackhole::DiscPhys dp = blackhole::discPhys(s);
                     double hr = 0, at = 0;
                     for (double q = r.rIn * 1.001; q < std::min(200.0, s.outer); q *= 1.01) { const double t = dp.height(q) / q; if (t > hr) { hr = t; at = q; } }
@@ -512,7 +592,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                             "the bending of the light, its shifts of colour and brightness, the time the light takes to reach you (each part of the picture shows the gas as it was "
                             "when its light left: the second image under the hole is older than the first), and the shearing of the gas into trailing spirals.");
                 pCaption(p, "A model: where each streak and the clump are, and how strong. No telescope has seen the face of such a disc.");
-                const double rate = blackhole::gasRateOf(s), turn = blackhole::gasPeriod(blackhole::discGeom(blackhole::shown(s)).rIn, blackhole::shown(s).spin) * blackhole::massTimeSeconds(blackhole::shown(s).massSun);
+                const double rate = blackhole::gasRateOf(s), turn = blackhole::gasPeriod(blackhole::discGeom(blackhole::shown(s)).rIn, blackhole::discSpin(blackhole::shown(s))) * blackhole::massTimeSeconds(blackhole::shown(s).massSun);
                 pStat(p, "Rate", rateText(rate) + (s.gasRateAuto ? " (automatic)" : ""));
                 pStat(p, "Innermost turn", spanText(turn) + " far away  ·  " + spanText(turn / rate) + " on the screen");
                 if (pButton(p, "blackhole.gas.realtime", "Real time", Face::Quiet)) blackhole::setGasRate(s, 1);
@@ -521,7 +601,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 pCheck(p, "blackhole.gas.clump", "A bright clump (model)", &s.gasClump);
                 if (s.gasClump) {
                     const double rc = blackhole::gasClumpRadius(s);
-                    pStat(p, "Its orbit", sig(rc, 3) + " GM/c²  ·  one turn " + spanText(blackhole::gasPeriod(rc, blackhole::shown(s).spin) * blackhole::massTimeSeconds(blackhole::shown(s).massSun)) + " far away");
+                    pStat(p, "Its orbit", sig(rc, 3) + " GM/c²  ·  one turn " + spanText(blackhole::gasPeriod(rc, blackhole::discSpin(blackhole::shown(s))) * blackhole::massTimeSeconds(blackhole::shown(s).massSun)) + " far away");
                     float c = static_cast<float>(s.gasClumpR);
                     if (pSlider(p, "blackhole.gas.clumpr", &c, static_cast<float>(blackhole::discGeom(blackhole::shown(s)).rIn), static_cast<float>(blackhole::kGasClumpRMax))) s.gasClumpR = std::round(c * 10) / 10;
                     pCaption(p, "The clump astronomers fit to the flares of Sagittarius A*: a spot of extra light, Gaussian in its own frame with R_S = 1.5 GM/c² (Broderick and Loeb 2006), "
@@ -609,7 +689,7 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
         pHeading(p, "What is real in this picture");
         {
             const std::string kind = s.spin > 0 ? "a black hole spinning at " + sig(s.spin, 3) + " of the largest possible spin (your choice)" : std::string("a black hole that does not spin");
-            pCaption(p, s.disc ? "A calculated model: " + kind + ", with a model disc of gas orbiting with the spin: " + blackhole::discShapeWords(s) + ", steady; each face's light by three approximate rules: bluer and dimmer than a black body (Done et al. 2012), darker towards its edge (Chandrasekhar 1946), with the light gravity bends back onto it (Cunningham 1976)." + (s.spin > 0 ? "" : " Real black holes spin; a spinning hole's disc reaches further in.")
+            pCaption(p, s.disc ? "A calculated model: " + kind + ", with a model disc of gas orbiting " + (blackhole::discRetroOn(s) ? "against" : "with") + " the spin: " + blackhole::discShapeWords(s) + ", steady; each face's light by three approximate rules: bluer and dimmer than a black body (Done et al. 2012), darker towards its edge (Chandrasekhar 1946), with the light gravity bends back onto it (Cunningham 1976)." + (s.spin > 0 ? "" : " Real black holes spin; a spinning hole's disc reaches further in.")
                                : "A calculated model: " + kind + " with no gas around it. Real black holes have gas; switch on the gas disc to see the standard model of one.", false);
             pCaption(p, "Exact: the shadow, the bending of the sky, the doubled stars" + std::string(s.disc ? ", the disc's shape, its colour shift and brightness by the model" : "") +
                         ". Soft: the sky map's own sharpness (about 0.09° a map pixel). Drawn: your own shift of colour and brightness, exact for a camera held still at this distance "
@@ -633,6 +713,10 @@ void blackholeSearch(AppState& app, const SearchAdd& add) {
     add("Gas", "Gas disc (model): on", "bhdisc:on", [&app] { app.blackhole.disc = true; });
     add("Gas", "Gas disc (model): off", "bhdisc:off", [&app] { app.blackhole.disc = false; });
     add("Black holes", "Spin: none (0)", "bhspin:0", [&app] { blackhole::setSpin(app.blackhole, 0); });
+    add("Gas", "Gas disc: with the spin (prograde)", "bhdiscdir:pro", [&app] { app.blackhole.discRetro = false; });                 // 0.109.0
+    add("Gas", "Gas disc: against the spin (retrograde)", "bhdiscdir:retro", [&app] { app.blackhole.discRetro = true; });
+    add("Black holes", "Show special radii: on", "bhradii:on", [&app] { app.blackhole.showRadii = true; });
+    add("Black holes", "Show special radii: off", "bhradii:off", [&app] { app.blackhole.showRadii = false; });
     add("Light", "Sky beside the disc: shown", "bhtrue:off", [&app] { app.blackhole.trueSky = false; });                       // 0.55.4
     add("Light", "Sky beside the disc: true brightness", "bhtrue:on", [&app] { app.blackhole.trueSky = true; });
     add("Light", "Light: what an eye sees", "bhlight:eye", [&app] { app.blackhole.allLight = false; });                       // 0.58.0

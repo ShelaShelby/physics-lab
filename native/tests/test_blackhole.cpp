@@ -5721,6 +5721,181 @@ static void testRadialR4_01072() {
     check(states == 9 && bad == 0, "0.107.2 r4 = r-: the ray's r, phi and t (closed forms) against RK4, " + f(states) + " states: worst " + f(worstS));
 }
 
+// 0.109.0: the disc orbiting against the spin (lab.h discSpin, discRetroOn), the special radii (lab.h specialRadii) and their settings
+static void testRetroDisc0109() {
+    // (a) BPT (2.21) with the lower sign = PT (15k) at a signed spin; its root condition (BPT p. 351); BPT's limits "for a = M, r_ms = M (direct) or 9M (retrograde)"
+    for (double a : {0.3, 0.5, 0.9, 0.99}) {
+        const double rr = iscoPageThorne(-a), rp = iscoPageThorne(a);
+        check(std::fabs(iscoCondition(rr, a, false)) < 1e-9 * rr * rr, "retrograde r_ms is the root of BPT p. 351's condition, a " + f(a) + ": " + f(iscoCondition(rr, a, false)));
+        check(std::fabs(rr / innermostStable(a, false) - 1) < 1e-12, "PT (15k) at -a = BPT (2.21) lower sign, a " + f(a));
+        check(rr > 6 && 6 > rp, "r_ms(-a) > r_ms(0) = 6 > r_ms(+a), a " + f(a) + ": " + f(rr) + ", " + f(rp));
+    }
+    check(std::fabs(iscoPageThorne(-1.0) - 9) < 1e-12 && std::fabs(iscoPageThorne(0.0) - 6) < 1e-12, "BPT: r_ms = 9M retrograde at a = M, 6M at a = 0");
+    // (b) the light of the whole disc against the spin: Int_{r_ms}^inf 4 pi r F E dr = Mdot (1 - E(r_ms)) (PT (30), (31a)), and less light than with the spin
+    for (double a : {0.9, 0.99}) {
+        const double L = discLuminosity(-a, 1e300), eta = discEfficiency(-a);
+        check(std::fabs(L / eta - 1) < 1e-8, "retrograde light = (1 - E(r_ms)) Mdot, a " + f(a) + ": " + f(L) + " vs " + f(eta));
+        check(eta < discEfficiency(0) && discEfficiency(0) < discEfficiency(a), "efficiency: retrograde < spin 0 < prograde, a " + f(a));
+        // BPT (2.20) at r_ms with equality: 1 - E^2 = (2/3)(M / r_ms), the lower sign too
+        const double r = discInner(-a), E = orbitEnergy(r, -a);
+        check(std::fabs((1 - E * E) / (2.0 / 3.0 / r) - 1) < 1e-10, "BPT (2.20) at the retrograde r_ms, a " + f(a));
+    }
+    // (c) the gas's shift against the spin: C75 (A9) by the mirror (discShiftGas) = 1 / (u^t (1 - Omega b)) with BPT's lower sign written out:
+    //     Omega = -1 / (r^(3/2) - a) (2.16), E (2.12), L = -|L| (2.13), u^t = 1 / (E - Omega L) (u.u = -1 on a circular orbit)
+    for (double a : {0.5, 0.9, 0.99})
+        for (double r : {discInner(-a) * 1.001, 12.0, 40.0})
+            for (double b : {-6.0, -1.0, 0.0, 2.5, 7.0}) {
+                const double Om = -1 / (r * std::sqrt(r) - a), E = orbitEnergy(r, -a), L = -orbitAngMom(r, -a), ut = 1 / (E - Om * L);
+                const double want = 1 / (ut * (1 - Om * b)), got = discShiftGas(r, b, a, true);
+                check(std::fabs(got / want - 1) < 1e-12, "retrograde g by the mirror = BPT lower sign, a " + f(a) + " r " + f(r) + " b " + f(b) + ": " + f(got) + " vs " + f(want));
+                check(discShiftGas(r, b, a, false) == discShiftKerr(r, b, a), "prograde g unchanged (discShiftGas = discShiftKerr)");
+            }
+    // the bright (approaching) side flips, the shadow does not: rays from a camera 100 degrees from the axis at 50 M, either side of the shadow (chi = pi/2 and
+    // 3 pi/2), out from the shadow's edge to the first crossing of the disc's plane outside r_ms; its g with the gas with and against the spin
+    {
+        const double a = 0.9, thC = 100 * kPi / 180;
+        const Camera cam{50, thC, 0};
+        double gPro[2] = {0, 0}, gRet[2] = {0, 0}, edge[2] = {0, 0};
+        for (int side = 0; side < 2; side++) {
+            const double chi = side == 0 ? kPi / 2 : 3 * kPi / 2;
+            edge[side] = shadowEdge(a, cam, chi);
+            for (double psi = edge[side] * 1.001; psi < 0.6; psi *= 1.002) {
+                const ClosedEnd e = traceClosed(a, cam, lookAt(psi, chi), kClosedCross, false, nullptr);
+                if (e.nCross < 1 || !(e.u[0] > 0)) continue;
+                const double r = 1 / e.u[0];
+                if (r < discInner(-a)) continue;                             // (outside both inner edges: the same ring for both)
+                gPro[side] = discShiftGas(r, e.b, a, false); gRet[side] = discShiftGas(r, e.b, a, true);
+                break;
+            }
+        }
+        check(gPro[0] > 0 && gPro[1] > 0 && gRet[0] > 0 && gRet[1] > 0, "the inner disc is seen either side of the shadow");
+        check((gPro[0] - gPro[1]) * (gRet[0] - gRet[1]) < 0, "the brighter (bluer) side flips with the gas's direction: pro " + f(gPro[0]) + " / " + f(gPro[1]) +
+              ", retro " + f(gRet[0]) + " / " + f(gRet[1]));
+        check(std::max(gPro[0], gPro[1]) > 1 && std::max(gRet[0], gRet[1]) > 1, "both have a blueshifted side (C75 p. 791)");
+        check(std::fabs(edge[0] - edge[1]) > 1e-3 * edge[0], "the shadow stays lopsided by the hole's own spin: " + f(edge[0]) + " vs " + f(edge[1]));
+        std::printf("info: 0.109.0 g either side, a 0.9 at 100 deg: pro %.4f / %.4f, retro %.4f / %.4f; shadow edge %.6f / %.6f rad\n", gPro[0], gPro[1], gRet[0], gRet[1], edge[0], edge[1]);
+    }
+    // (d) the settings: the switch, the readout, and spin 0
+    {
+        Settings s = settingsDefaults();
+        setDisc(s, true); setSpin(s, 0.9);
+        const Readout rp = readout(s);
+        s.discRetro = true;
+        const Readout rr = readout(s);
+        check(discRetroOn(s) && discSpin(s) == -0.9 && discSign(s) == -1, "against the spin: discSpin = -a");
+        check(rr.rIn == discInner(-0.9) && rr.efficiency == discEfficiency(-0.9) && rr.retro, "the readout's inner edge and efficiency against the spin");
+        check(rr.tHot < rp.tHot && rr.rIn > rp.rIn, "against the spin: a cooler disc with its edge farther out: " + f(rr.tHot) + " K vs " + f(rp.tHot) + " K");
+        check(rr.shadowWideDeg == rp.shadowWideDeg && rr.shadowHighDeg == rp.shadowHighDeg && rr.horizonM == rp.horizonM, "the shadow and horizon do not change with the gas");
+        check(discGeom(s).rIn == discInner(-0.9), "the drawn inner edge is the retrograde r_ms");
+        // the moving gas against the spin: the clump's Omega and the card's numbers
+        Clump c; c.a = 0.9; c.sgn = -1; c.rc = 12; c.init();
+        check(std::fabs(c.omega + 1 / (12 * std::sqrt(12.0) - 0.9)) < 1e-15, "the clump against the spin: Omega = -1 / (r^(3/2) - a)");
+        check(std::fabs(c.density(12, c.phi0 + c.omega * 37.0, 37.0) - 1) < 1e-12, "the clump moves with its Omega");
+        GasCard k; gasCard(false, discSpin(s), &c, 100, k);
+        check(k.G[2] == -0.9f && k.G[3] == -1.0f && k.C[2] < 0, "the card's gas numbers against the spin (uGasG.zw, uGasC.z)");
+        GasCard kp; Clump cp; cp.a = 0.9; cp.rc = 12; cp.init(); gasCard(false, 0.9, &cp, 100, kp);
+        check(kp.G[3] == 1.0f && kp.C[2] > 0, "with the spin: uGasG.w = 1");
+        // at spin 0 the switch is off: the same disc bit for bit
+        Settings z = settingsDefaults(); setDisc(z, true); setSpin(z, 0);
+        const Readout z0 = readout(z);
+        z.discRetro = true;
+        const Readout z1 = readout(z);
+        check(!discRetroOn(z) && discSpin(z) == 0 && z0.rIn == z1.rIn && z0.efficiency == z1.efficiency && z0.tHot == z1.tHot && !z1.retro, "spin 0: against the spin changes nothing");
+        // saved and loaded; a 0.108.0 file (without the two keys) loads both off
+        Settings w = settingsDefaults(); setSpin(w, 0.7); w.discRetro = true; w.showRadii = true;
+        std::map<std::string, std::string> m;
+        saveSettings(w, m);
+        check(m["discdir"] == "retrograde" && m["radii"] == "on", "saved: discdir, radii");
+        const Settings back = loadSettings(m);
+        check(back.discRetro && back.showRadii && back == w, "loaded back the same");
+        m.erase("discdir"); m.erase("radii");
+        const Settings old = loadSettings(m);
+        check(!old.discRetro && !old.showRadii, "a 0.108.0 settings file: prograde, no special radii");
+        m["discdir"] = "sideways"; m["radii"] = "maybe";
+        const Settings bad = loadSettings(m);
+        check(!bad.discRetro && !bad.showRadii, "bad values keep the defaults");
+    }
+    // (e) the returning light against the spin (returning.h with a signed spin), on a small grid: finite, never more than the disc sends, continuous through
+    // spin 0 (a = +-0.01 within 1 % of each other), and a smaller share against the spin than with it (its inner edge is farther from the hole)
+    {
+        const int nodes = 10, nMu = 12, nPsi = 192;
+        const ReturnFlux fp = returnFluxCpu(0.9, nodes, nMu, nPsi), fr = returnFluxCpu(-0.9, nodes, nMu, nPsi);
+        const ReturnFlux sp = returnFluxCpu(0.01, nodes, nMu, nPsi), sr = returnFluxCpu(-0.01, nodes, nMu, nPsi);
+        const ReturnFlux tp = returnFluxCpu(0.001, nodes, nMu, nPsi), tr = returnFluxCpu(-0.001, nodes, nMu, nPsi);
+        bool finite = true, below = true;
+        double worst = 0, worst3 = 0, sentP = 0, backP = 0, sentR = 0, backR = 0;
+        for (double r = 9.2; r < 900; r *= 1.07) {
+            const double Fo = fr.fluxAt(r), F = discFlux(r, -0.9);
+            finite = finite && std::isfinite(Fo) && Fo >= 0;
+            below = below && Fo < F;
+            sentR += 4 * kPi * r * F * r; backR += 4 * kPi * r * Fo * r;                  // (d ln r steps: r dr = r^2 d ln r)
+            sentP += 4 * kPi * r * discFlux(r, 0.9) * r; backP += 4 * kPi * r * fp.fluxAt(r) * r;
+            worst = std::max(worst, std::fabs(sr.fluxAt(r) / std::max(sp.fluxAt(r), 1e-300) - 1));
+            worst3 = std::max(worst3, std::fabs(tr.fluxAt(r) / std::max(tp.fluxAt(r), 1e-300) - 1));
+        }
+        check(finite && fr.iterations > 0 && fr.a == -0.9 && std::fabs(fr.rms - discInner(-0.9)) < 1e-9, "returning light against the spin: made, finite, from the retrograde r_ms");
+        check(below && backR < sentR, "the light coming back is less than the light sent, at every radius and in all: " + f(backR / sentR));
+        check(backR / sentR < backP / sentP, "a smaller share comes back against the spin: " + f(backR / sentR) + " vs " + f(backP / sentP));
+        check(worst < 0.1 && worst3 < 0.2 * worst && worst3 < 0.01, "continuous through spin 0: against and with the spin differ in proportion to a: " + f(worst) + " at 0.01, " + f(worst3) + " at 0.001");
+        std::printf("info: 0.109.0 returning share (small grid): with the spin %.4g, against %.4g; a = +-0.01 differ by %.3g, +-0.001 by %.3g\n", backP / sentP, backR / sentR, worst, worst3);
+    }
+    // (f) the special radii: every point finite, at spins 0, 0.5, 0.99 and three tilts; each ring's point a ray that first crosses the plane at that radius
+    // (traceClosed again, within 1e-6); the shadow's points on its edge; face on (8e-3 rad from the axis, spin 0) each ring a circle
+    for (double a : {0.0, 0.5, 0.99})
+        for (double thDeg : {20.0, 100.0, 160.0}) {
+            const double th = thDeg * kPi / 180, aD = a > 0 ? -a : 0.0;
+            const std::vector<RadiusCurve> cs = specialRadii(a, aD, 50, th);
+            check(cs.size() == (a > 0 ? 5u : 3u), "the curves: shadow, ergosphere, two photon orbits, r_ms (spin 0: shadow, photon orbit, r_ms)");
+            const Settings sv = [&] { Settings q = settingsDefaults(); setSpin(q, a); q.pitch = th; return q; }();
+            const HoleView hv = holeView(sv, 1280, 800, 640, 400);
+            int bad = 0, onRing = 0, rays = 0, valid = 0;
+            double worstR = 0;
+            for (const RadiusCurve& c : cs) {
+                check(c.psi.size() == static_cast<std::size_t>(kRadiiChi) && c.chi.size() == c.psi.size(), "one point an azimuth");
+                for (std::size_t i = 0; i < c.psi.size(); i++) {
+                    if (!(std::isfinite(c.psi[i]) && (c.psi[i] > 0 || c.psi[i] == -1))) bad++;
+                    if (!(c.psi[i] > 0)) continue;
+                    valid++;
+                    double X, Y;
+                    radiiScreen(hv, c.psi[i], c.chi[i], X, Y);
+                    if (!std::isfinite(X) || !std::isfinite(Y)) bad++;
+                    if (c.kind == RadiusKind::Shadow || i % 8) continue;
+                    const ClosedEnd e = traceClosed(a, Camera{50, th, 0}, lookAt(c.psi[i], c.chi[i]), 1, false, nullptr);
+                    rays++;
+                    if (e.nCross >= 1 && e.u[0] > 0) { onRing++; worstR = std::max(worstR, std::fabs(1 / (e.u[0] * c.r) - 1)); }
+                }
+                if (c.kind == RadiusKind::Shadow || c.kind == RadiusKind::Isco) {
+                    int n = 0;
+                    for (double p : c.psi) n += p > 0 ? 1 : 0;
+                    check(n == kRadiiChi, "the shadow's edge and r_ms are seen all round, a " + f(a) + " tilt " + f(thDeg) + ": " + std::to_string(n));
+                }
+            }
+            check(bad == 0 && valid > 0, "special radii: finite, no NaN, a " + f(a) + " tilt " + f(thDeg));
+            check(onRing == rays && worstR < 1e-6, "each ring's point is where its ray crosses the plane at that radius, a " + f(a) + " tilt " + f(thDeg) + ": " + f(worstR));
+            const RadiusCurve& isco = cs.back();
+            check(isco.kind == RadiusKind::Isco && std::fabs(isco.r - discInner(aD)) < 1e-15, "the last curve: r_ms of the disc's own direction");
+        }
+    {
+        // a camera at angle e from the axis sees the ring's image off a circle by an amount in proportion to e (measured: 3.4e-3 at e = 1e-2)
+        double dev[2] = {0, 0};
+        for (int i = 0; i < 2; i++) {
+            const std::vector<RadiusCurve> c2 = specialRadii(0, 0, 50, i == 0 ? 1e-2 : 1e-4);
+            double lo = 1e9, hi = 0;
+            for (double p : c2.back().psi) { lo = std::min(lo, p); hi = std::max(hi, p); }
+            dev[i] = lo > 0 ? hi / lo - 1 : 1;
+        }
+        check(dev[1] < 1e-4 && std::fabs(dev[0] / dev[1] / 100 - 1) < 0.05, "towards face on at spin 0 the r_ms ring becomes a circle, in proportion to the tilt: " + f(dev[0]) + ", " + f(dev[1]));
+        const std::vector<RadiusCurve> cs = specialRadii(0, 0, 50, kPitchMin);
+        check(std::fabs(cs[0].psi[0] - shadowAngle(50)) < 1e-15, "spin 0: the shadow's edge is alpha_sh");
+        check(std::fabs(cs[1].r - 3) < 1e-15 && cs[1].kind == RadiusKind::Photon, "spin 0: one photon orbit, 3M");
+    }
+    {
+        const std::vector<RadiusCurve> cs = specialRadii(0.9, 0.9, 50, 100 * kPi / 180);
+        check(cs[1].kind == RadiusKind::Ergo && std::fabs(cs[1].r - 2) < 1e-15, "the equatorial ergosphere at 2M (BPT (2.7))");
+        check(cs[2].r < 3 && cs[3].r > 3 && std::fabs(cs[2].r - photonOrbit(0.9, true)) < 1e-15, "the photon orbits either side of 3M");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -5744,6 +5919,7 @@ int main() {
         if (!std::strcmp(only, "b01061")) testBlackHole01061();
         if (!std::strcmp(only, "b01062")) testBlackHole01062();
         if (!std::strcmp(only, "b01063")) testBlackHole01063();
+        if (!std::strcmp(only, "retro")) testRetroDisc0109();   // 0.109.0
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -5829,6 +6005,7 @@ int main() {
     testBlackHole01063();
     testRadialR4_01072();
     testTone01072();
+    testRetroDisc0109();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

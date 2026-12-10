@@ -51,11 +51,12 @@ void KerrBLt::rhs(const Ray& ray, const double* y, double* dy) const {
 }
 
 void Clump::init() {
-    const KerrMetric m = kerrMetric(a, rc, kPi / 2);
-    const double uph = orbitAngMom(rc, a);
+    const double aD = sgn * a;                     // 0.109.0: the disc's signed spin (gas.h)
+    const KerrMetric m = kerrMetric(a, rc, kPi / 2);   // (g_rr and varpi^2 are even in a)
+    const double uph = orbitAngMom(rc, aD);
     grr = rc * rc / m.Delta;                       // g_rr = rho^2 / Delta at the equator
     gpp = m.varpi * m.varpi + uph * uph;           // g_phph + u_phi^2
-    omega = gasOmega(rc, a);
+    omega = sgn * gasOmega(rc, aD);
 }
 // 0.99.1: the distance is the one on the thin disc's face (dtheta = 0), also where the picture shows the thick disc's surface |z| = h(R). There BL06 (5)
 // would add g_thth dtheta^2 (dtheta from the equator to the surface: a dimmer clump where the disc is thick). Kept out: kKerrSkyFS (kGasPart) would need
@@ -65,7 +66,7 @@ double Clump::density(double r, double phi, double tEmit) const {
     const double dr = r - rc, dp = std::remainder(phi - phi0 - omega * tEmit, 2 * kPi);
     return std::exp(-(grr * dr * dr + gpp * dp * dp) / (2 * RS * RS));
 }
-double Clump::period() const { return 2 * kPi / omega; }
+double Clump::period() const { return 2 * kPi / std::fabs(omega); }
 
 std::uint32_t gasHash(std::uint32_t a, std::uint32_t b, std::uint32_t c) {
     std::uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
@@ -215,7 +216,7 @@ double StreakField::field(double R, double phi, double T, double a, double fe, d
     const double lod = lodOf(fe, fp);
     const int L = std::min(static_cast<int>(lod), kLevels - 2);
     const double w = std::min(lod - L, 1.0);
-    const double om = 1 / (R * std::sqrt(R) + a), X0 = std::log(R) / kLnSpan, E = gasEpoch(T), tau = T - E;
+    const double om = (a < 0 ? -1.0 : 1.0) / (R * std::sqrt(R) + a), X0 = std::log(R) / kLnSpan, E = gasEpoch(T), tau = T - E;   // 0.109.0: signed
     const double q = std::clamp(std::log(R) / kStreakBinW - 0.5, 0.0, kStreakBins - 1.0);
     const int k0 = std::min(static_cast<int>(q), kStreakBins - 2);
     const double th = 0.5 * kPi * (q - k0);
@@ -303,6 +304,7 @@ void gasCard(bool streaks, double a, const Clump* c, double T, GasCard& o) {
     o.epoch = gasEpoch(T);
     o.tau = static_cast<float>(T - o.epoch);
     o.G[2] = static_cast<float>(a);
+    o.G[3] = a < 0 ? -1.0f : 1.0f;                                         // 0.109.0: the gas's direction
     if (c) {
         o.T[3] = static_cast<float>(c->A);
         o.C[0] = static_cast<float>(c->rc);

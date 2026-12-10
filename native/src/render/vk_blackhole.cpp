@@ -817,6 +817,7 @@ void VkBlackHole::kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     u.i("uKN", kn, 3);
     const float ks[4] = {static_cast<float>(L.kSLo), static_cast<float>(L.kXc), static_cast<float>(L.kXlo), static_cast<float>(L.spin)};
     u.f("uKS", ks, 4);
+    u.f("uDiscSgn", &L.discSgn, 1);                                  // 0.109.0
     u.f("uKO", L.kO, 4);
     i1("uDebug", L.debugDisc ? 2 : L.debug ? 1 : 0);
     i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
@@ -856,6 +857,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     const auto f1 = [&](const char* n, double v) { const float x = static_cast<float>(v); u.f(n, &x, 1); };
     const auto i1 = [&](const char* n, int v) { u.i(n, &v, 1); };
     u.f("uCam", L.skyCam, 4);
+    u.f("uDiscSgn", &L.discSgn, 1);                                  // 0.109.0
     u.f("uFido", L.fido, 2);                                         // 0.84.0
     u.f("uMet", L.skyMet, 4);
     u.f("uMet2", L.skyMet2, 4);

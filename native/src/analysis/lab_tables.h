@@ -26,6 +26,10 @@ struct LabContext {
     std::uint64_t colliderGen = 0; // 0.105.0: incremented whenever a Collider Discovery burst/scan finishes or clears
     const collider::ScanResult* colliderScan = nullptr;
     const collider::BurstResult* colliderBurst = nullptr;
+    // 0.109.0: the Black Hole Lab's shown settings (blackhole/lab.h): mass (Suns), spin a/M, feeding rate L / L_Edd, the gas against the spin (retro, only
+    // while spin > 0), the camera's angle from the spin axis (rad, the shadow table's inclination)
+    double bhMass = 4.3e6, bhSpin = 0, bhFeed = 0.1, bhTheta = 1.5707963267948966;
+    bool bhRetro = false;
 };
 struct TableRef { std::string id, title; };
 std::vector<TableRef> labTables(const LabContext& c);     // the tables on offer for this lab and selection (titles name the selection: "NIST lines of He II")
