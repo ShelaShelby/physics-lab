@@ -230,12 +230,13 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     const double W = fr.window.w, H = fr.window.h;
     const auto widthOf = [&](const std::string& t) { return sh::width(Type::Body, false, t) + 2.0 * m.s12; };
     const char* collideName = "Collide";
+    const char* replayName = "Replay";                                   // 0.108.0
     const char* burstName = "Burst";
     const char* discName = "Discovery";
     const char* endName = "End-on";
     const char* resetName = "Reset view";
-    const double cw = widthOf(collideName), bw = widthOf(burstName), dw = widthOf(discName), ew = widthOf(endName), rw = widthOf(resetName);
-    const double total = 2.0 * m.s8 + cw + m.s8 + bw + m.s8 + dw + m.s12 + ew + m.s8 + rw;
+    const double cw = widthOf(collideName), pw = widthOf(replayName), bw = widthOf(burstName), dw = widthOf(discName), ew = widthOf(endName), rw = widthOf(resetName);
+    const double total = 2.0 * m.s8 + cw + m.s8 + pw + m.s8 + bw + m.s8 + dw + m.s12 + ew + m.s8 + rw;
     const double freeW = fr.freeW > 0 ? fr.freeW : W;
     const double x = std::max<double>(m.s12, std::min(freeW / 2 - total / 2, freeW - m.s12 - total));
     const Rect r{x, H - m.s12 - m.toolbarH, total, static_cast<double>(m.toolbarH)};
@@ -246,6 +247,9 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
         if (button("collider.bar.collide", ImVec2(bx, by), ImVec2(static_cast<float>(cw), ch), collideName, Face::Primary)) collider::collide(s, app.colliderState);
         if (ImGui::IsItemHovered()) ui::SetTooltip("A new collision at this energy (Space)");
         bx += static_cast<float>(cw + m.s8);
+        if (button("collider.bar.replay", ImVec2(bx, by), ImVec2(static_cast<float>(pw), ch), replayName, Face::Secondary)) collider::replay(app.colliderState);
+        if (ImGui::IsItemHovered()) ui::SetTooltip("Play this collision again, slowed down: each particle at its true speed");
+        bx += static_cast<float>(pw + m.s8);
         if (button("collider.bar.burst", ImVec2(bx, by), ImVec2(static_cast<float>(bw), ch), burstName, Face::Secondary)) ui::colliderDiscoveryFireBurst(app);
         if (ImGui::IsItemHovered()) ui::SetTooltip("Fire a batch of collisions into the live Discovery sample");
         bx += static_cast<float>(bw + m.s8);
@@ -263,6 +267,11 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d neutrinos=%d met=%d", s.sqrtS, s.B, static_cast<int>(s.process),
                   s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0);
     auditNote(b);
+    {   const collider::State& st = app.colliderState;                    // 0.108.0: the flight's clock (checks)
+        char f[200];
+        const double T = collider::shownTime(st, s.showNeutrinos);
+        std::snprintf(f, sizeof f, "coflight flying=%d wall=%.6f t=%.9g tend=%.9g scrub=%.9g", st.flying ? 1 : 0, st.flightWall, std::isinf(T) ? -1.0 : T, st.reco.tEnd, st.scrubT);
+        auditNote(f); }
     return r;
 }
 
@@ -323,8 +332,26 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (pRow(p, "collider.layer.hcal", "Hadron calorimeter", s.hcal)) s.hcal = !s.hcal;
         if (pRow(p, "collider.layer.muon", "Muon chambers", s.muon)) s.muon = !s.muon;
         pCaption(p, "Real neutrinos leave no track in a detector; turn on Invisible neutrino paths as a teaching aid. "
-                    "Solid lines: charged particles. Dashed: neutral ones. Bars: energy left in a calorimeter. Pink arrow: missing pT.");
-        pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point.");
+                    "Solid lines: charged particles. Dashed: neutral ones. Blocks: energy left in a calorimeter, taller for more. Pink arrow: missing pT.");
+        pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point. 3D is a perspective view; End-on is orthographic, so radii read true.");
+    }
+    if (section("replay", "Collision replay", false)) {                      // 0.108.0: the flight's clock
+        collider::State& st = app.colliderState;
+        stateUpToDate(app);
+        const double end = collider::flightEnd(st.reco, s.showNeutrinos);
+        const double T = collider::shownTime(st, s.showNeutrinos);
+        if (!st.event.ok || !(end > 0)) pStat(p, "Time since the collision", "no flight (nothing moves)");
+        else if (std::isinf(T)) pStat(p, "Time since the collision", "the whole event (last particle at " + sig(end * 1e9, 4) + " ns)");
+        else if (T < 0) pStat(p, "Time since the collision", "the beams are meeting");
+        else pStat(p, "Time since the collision", sig(T * 1e9, 4) + " ns of " + sig(end * 1e9, 4) + " ns");
+        if (st.event.ok && end > 0) {
+            float u = std::isinf(T) ? 1.0f : static_cast<float>(std::max(0.0, T) / end);
+            if (pSlider(p, "collider.time", &u, 0.0f, 1.0f)) { collider::endFlight(st); st.scrubT = static_cast<double>(u) * end; }
+            if (st.scrubT >= 0 && pButton(p, "collider.time.whole", "Show the whole event")) st.scrubT = -1;
+        }
+        pCaption(p, "Collide and Replay play the collision slowed down: the lab clock from t = 0 to the last particle, every particle at its true speed v = (p / E) c. "
+                    "The bunches before t = 0 are a sketch. After t = 0 the times are exact for the model's ideal layers (no energy loss, uniform field). "
+                    "Settings › Motion: Reduce shows the whole event at once.");
     }
     if (section("rich", "Cherenkov radiator (RICH)", false)) {                   // 0.106.0
         for (int i = 0; i < static_cast<int>(collider::radiators().size()); i++) {
@@ -349,11 +376,14 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         pCaption(p, "The detector is idealised: no energy loss, no scattering, no showers, a uniform field, perfect measurements. "
                     "Discovery Mode's Measured resolution option adds a Gaussian smearing model with illustrative numbers chosen by the lab (not measured data, not a Geant4 simulation).", false);
         pCaption(p, "Cherenkov rings are ideal: one fixed refractive index per radiator (no chromatic dispersion), no multiple scattering, no photon counting.", false);
+        pCaption(p, "The flight: before t = 0 the beams' bunches are a sketch. From t = 0 each particle moves at v = (p / E) c in vacuum between ideal layers; a daughter starts "
+                    "when its parent decays. The calorimeter blocks' size and height scale are drawing choices, not a measured shower.", false);
     }
 }
 
 void colliderSearch(AppState& app, const SearchAdd& add) {
     add("Collider", "Collide (a new event)", "cocollide", [&app] { collider::collide(app.collider, app.colliderState); });
+    add("Collider", "Replay the collision", "coreplay", [&app] { collider::replay(app.colliderState); });   // 0.108.0
     add("Collider", "Discovery Mode (histogram & energy scan)", "codiscovery", [] { ui::colliderDiscoveryToggle(); });
     add("Collider", "Fire collision burst", "coburst", [&app] { ui::colliderDiscoveryFireBurst(app); });
     add("Guides", "What am I looking at? (Collider Lab)", "coguide:1", [&app] { app.coLearn = 1; app.coLearnJump = "top"; });   // 0.106.0

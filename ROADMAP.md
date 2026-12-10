@@ -125,6 +125,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 
 ## Collider Lab
 - Single-event helix stepping in detector.cpp runs on the CPU (about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
+- The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
 - New processes: W+W- pair production and 4-fermion events, QCD corrections to quark pairs, hadronisation into jets.
 - ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events, the beam-energy spread.
 - **source needed**: coherent resonance-background interference for phi(1020), J/psi and Upsilon(1S) on the CPU and the GPU (kColliderCS). The saved PDG Review 51 lines give no phase convention or hadronic vacuum polarisation for the gamma + V amplitude. Until then the app states the omission and its bound 2 sqrt(sigma_bg sigma_res).

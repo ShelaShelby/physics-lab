@@ -7,6 +7,8 @@
 #include "collider/cherenkov.h"
 #include "collider/detector.h"
 #include "collider/discovery.h"
+#include "collider/kinematics.h"
+#include "collider/lab.h"
 #include "collider/pdg.h"
 #include "html_view.h"
 #include "imgui.h"
@@ -64,13 +66,23 @@ std::vector<CoLearnSection> build() {
           "momentum is measured. Halve the field and every radius doubles; at 0 T the tracks are straight.")});
     const double tauMu = cTau(kMuon), gZ = 0.5 * mass(kZ) / mu;
     const double bgZ = std::sqrt(gZ * gZ - 1.0);
+    const double pK = twoBodyP(mass(kPhi), mass(kKPlus), mass(kKPlus)), betaK = pK / std::sqrt(pK * pK + mass(kKPlus) * mass(kKPlus));   // 0.108.0: (49.17), beta = p / E
     v.push_back({"relativity", "⏱ Seeing relativity live",
         p("An unstable particle lives, on average, its mean life τ in its own frame. Moving fast, its clock runs slow by the Lorentz factor γ, so in the "
           "lab it flies on average βγcτ before it decays. The lab draws each decay where this law puts it.") +
         p("A muon has cτ = " + m(tauMu) + ". A muon from a Z (√s = " + num(mass(kZ), 6) + " GeV, so each muon carries half of it) has γ = " + num(gZ, 4) +
           " and flies on average " + num(bgZ * tauMu / 1000.0, 3) + " km: it leaves the detector long before it decays. Lower the energy and the same "
           "particles decay sooner; the card's \"Mean flight βγcτ\" and \"This one flew\" show it for the clicked particle. The K⁰S at the φ(1020) "
-          "(cτ = " + num(cTau(kKS) * 100.0, 3) + " cm) is short-lived enough that its two pions visibly start away from the collision point.")});
+          "(cτ = " + num(cTau(kKS) * 100.0, 3) + " cm) is short-lived enough that its two pions visibly start away from the collision point.") +
+        // 0.108.0: the flight. The kaon's speed at the phi from (49.17): beta = p / E with p the two-body momentum
+        p("<b>The flight.</b> Collide plays the collision slowed down: the lab's clock runs from the moment the beams meet (t = 0) to the last particle's "
+          "end, every particle on its own helix at its true speed v = (p / E) c. Photons, electrons and muons move at almost c; a K⁺ from the φ(1020) has β = " + num(betaK, 3) +
+          " and takes " + num(1.0 / betaK, 3) + " times as long over the same path. A daughter starts at the moment its parent decays; hits and towers light up when "
+          "their particle reaches them. Replay plays it again; Controls › Collision replay shows the time in nanoseconds and lets you stop at any instant.") +
+        p("Limits: the bunches coming in before t = 0 are only a sketch (their place moves at c, their shape is not real). From t = 0 on the times follow from "
+          "the momenta between ideal layers: no energy loss, no scattering, a uniform field. With Settings › Motion: Reduce, Collide shows the whole event at once.") +
+        p("<b>The camera.</b> The 3D view is a perspective view: near rings look larger than far ones. End-on is a true orthographic view along the beam, "
+          "so circles stay circles and a helix's radius can be read off the picture.")});
     double isrDrop = 0;
     {
         const double M = mass(kZ);

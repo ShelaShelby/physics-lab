@@ -886,6 +886,197 @@ static void testAtRest01073() {
     check(!m.tracks.empty() && m.tracks[0].end_ == End::Decay && m.tracks[0].length == 0 && kidsAtOrigin, "at rest: an unstable one decays where it was made, its daughters start there");
 }
 
+// 0.108.0 (written before the code): the flight's clock. Independent references: a particle of energy E and momentum p moves at v = (p / E) c
+// (special relativity; c exact, CODATA 2022), so a path of length L takes L / (beta c); a photon takes L / c. A daughter is born at its parent's
+// decay. Hits lie on the path between its start and its end, in the order the path reaches them, and a calorimeter takes the energy at the track's end.
+static void testFlightTiming0108() {
+    int tracks = 0, kids = 0, hits = 0, deps = 0;
+    double worstKid = 0, worstSpeed = 0;
+    bool causal = true, hitIn = true, hitOrder = true, depAt = true, endOk = true;
+    const struct { Channel c; double rs; } runs[] = {{Channel::TauTau, 10.0}, {Channel::PhiKK, 1.019460}, {Channel::PhiKSKL, 1.019460}, {Channel::MuMu, 91.1880},
+                                                     {Channel::GammaGamma, 10.0}, {Channel::JpsiEE, 3.096900}};
+    for (const auto& run : runs)
+        for (double B : {0.0, 2.0, 4.0})
+            for (std::uint64_t seed = 1; seed <= 30; seed++) {
+                const Event e = generate(run.c, run.rs, seed);
+                if (!e.ok) continue;
+                const Reco r = reconstruct(e, B);
+                double tMax = 0;
+                for (std::size_t i = 0; i < r.tracks.size(); i++) {
+                    const Track& t = r.tracks[i];
+                    tracks++;
+                    if (!(t.t0 >= 0 && t.t1 >= t.t0 && std::isfinite(t.t1))) causal = false;
+                    if (t.parentTrack >= 0) { kids++; worstKid = std::max(worstKid, std::fabs(t.t0 - r.tracks[static_cast<std::size_t>(t.parentTrack)].t1)); }
+                    else if (t.t0 != 0) causal = false;
+                    const double pm = t.p0.p();
+                    const double want = pm > 0 ? t.length / (pm / t.p0.E * kC) : 0.0;
+                    worstSpeed = std::max(worstSpeed, std::fabs((t.t1 - t.t0) - want));
+                    if (kind(t.id) != Kind::Neutrino) tMax = std::max(tMax, t.t1);
+                    double last = -1;
+                    for (const Hit& h : r.hits) {
+                        if (h.track != static_cast<int>(i)) continue;
+                        hits++;
+                        if (!(h.t >= t.t0 && h.t <= t.t1)) hitIn = false;
+                        if (h.t < last) hitOrder = false;
+                        last = h.t;
+                    }
+                }
+                for (const Deposit& d : r.deposits) {
+                    deps++;
+                    if (d.t != r.tracks[static_cast<std::size_t>(d.track)].t1) depAt = false;
+                    tMax = std::max(tMax, d.t);
+                }
+                if (r.tEnd != tMax) endOk = false;
+            }
+    check(tracks > 1000 && causal, "0.108.0 flight: every track starts at t0 >= 0 (0 for the collision's own particles) and ends at t1 >= t0 (" + std::to_string(tracks) + " tracks)");
+    check(kids > 200 && worstKid < 1e-12, "0.108.0 flight: a daughter starts at its parent's decay, child t0 = parent t1 (" + std::to_string(kids) + " daughters, worst " + f(worstKid) + " s)");
+    check(worstSpeed < 1e-12, "0.108.0 flight: t1 - t0 = length / (beta c), beta = p / E (worst " + f(worstSpeed) + " s)");
+    check(hits > 1000 && hitIn && hitOrder, "0.108.0 flight: every hit's time lies in [t0, t1] of its track, in the order the path reaches them (" + std::to_string(hits) + " hits)");
+    check(deps > 100 && depAt, "0.108.0 flight: a deposit's time is its track's end time (" + std::to_string(deps) + " deposits)");
+    check(endOk, "0.108.0 flight: tEnd is the latest end of a drawn track (neutrinos aside) or a deposit");
+    // a photon at c; a slow kaon from the phi slower than light over the same path
+    {   const Reco r = reconstruct(single(kPhoton, {3, 1, 0.5}, 4), 2.0);
+        const Track& g = r.tracks[0];
+        check(g.length > 1 && near(g.t1 - g.t0, g.length / kC, 1e-12 * g.length / kC), "0.108.0 flight: a photon takes length / c (" + f(g.t1 - g.t0) + " s for " + f(g.length) + " m)"); }
+    {   bool found = false;
+        for (std::uint64_t seed = 1; seed < 50 && !found; seed++) {
+            const Event e = generate(Channel::PhiKK, 1.019460, seed);
+            if (!e.ok) continue;
+            const Reco r = reconstruct(e, 2.0);
+            for (const Track& t : r.tracks) {
+                if (std::abs(t.id) != kKPlus || t.parentTrack >= 0 || t.length <= 0) continue;
+                const double beta = t.p0.p() / t.p0.E;
+                found = true;
+                check(beta < 0.3 && rel(t.t1 - t.t0, t.length / (beta * kC), 1e-12) && t.t1 - t.t0 > 3 * t.length / kC,
+                      "0.108.0 flight: a kaon from the phi (beta " + f(beta) + ") takes length / (beta c), more than 3 times a photon's time over its path");
+                break;
+            }
+        }
+        check(found, "0.108.0 flight: a phi -> K+ K- event with a kaon track"); }
+    // a particle at rest takes no time
+    {   const Reco r = reconstruct(single(kElectron, {0, 0, 0}, 3), 2.0);
+        check(r.tracks.size() == 1 && r.tracks[0].t1 == r.tracks[0].t0 && r.tEnd == 0, "0.108.0 flight: a particle at rest ends where and when it starts"); }
+}
+
+// 0.108.0 (written before the code): the flight's picture at a lab time t. The path drawn is s(t) = beta c (t - t0), clamped to [0, length]: nothing
+// before t0; the helix point at s = length / 2 halfway; the whole stored path from the event's end time on.
+static void testFlightPath0108() {
+    const Event e = generate(Channel::TauTau, 10.0, 7);
+    const Reco r = reconstruct(e, 2.0);
+    std::vector<V3> pts;
+    V3 tip;
+    bool before = true, half = true, full = true;
+    for (const Track& t : r.tracks) {
+        if (t.length <= 0) continue;
+        if (t.t0 > 0 && flightPath(t, r.B, t.t0 * (1 - 1e-9), pts, tip)) before = false;
+        if (flightPath(t, r.B, -1e-9, pts, tip)) before = false;
+        const double tm = 0.5 * (t.t0 + t.t1);
+        if (!near(flightS(t, tm), 0.5 * t.length, 1e-9 * t.length)) half = false;
+        V3 want; P4 pw;
+        helixAt(t.start, t.p0, t.charge, r.B, 0.5 * t.length, want, pw);
+        if (!flightPath(t, r.B, tm, pts, tip) || std::hypot(std::hypot(tip.x - want.x, tip.y - want.y), tip.z - want.z) > 1e-9) half = false;
+        if (kind(t.id) == Kind::Neutrino) continue;
+        if (!flightPath(t, r.B, r.tEnd, pts, tip) || pts.size() != t.pts.size()) { full = false; continue; }
+        for (std::size_t k = 0; k < pts.size(); k++)
+            if (std::hypot(std::hypot(pts[k].x - t.pts[k].x, pts[k].y - t.pts[k].y), pts[k].z - t.pts[k].z) > 1e-12) full = false;
+    }
+    check(r.tracks.size() >= 4 && before, "0.108.0 flight path: nothing drawn before the track's start time");
+    check(half, "0.108.0 flight path: at (t0 + t1) / 2 the tip is at s = length / 2 on the helix");
+    check(full, "0.108.0 flight path: at the event's end time every track is the whole stored path");
+}
+
+// 0.108.0 (written before the code): the 3D view's pinhole camera. A segment across the view looks longer when it is nearer (3D); end-on the view
+// stays orthographic (circles and radii undistorted). Every point of the detector gives finite screen numbers at every yaw, pitch and zoom (1 to
+// 2000 x), and nothing behind the camera is turned over. A click on a track's or a tower's projection picks it.
+static void testPerspective0108() {
+    Settings s = settingsDefaults();
+    const double R = std::hypot(kMuonOut.r, kMuonOut.h);
+    bool finite = true, inFront = true;
+    for (double zoom : {1.0, 3.0, 40.0, 500.0, 2000.0})
+        for (double yaw = -3.1; yaw < 3.2; yaw += 0.7)
+            for (double pitch : {-1.5, -0.8, 0.0, 0.32, 0.9, 1.5}) {
+                s.yaw = yaw; s.pitch = pitch; s.zoom = zoom; s.endOn = false;
+                const Projection P = projection(s, 1280, 800, 640, 400);
+                for (double a = 0; a < 6.3; a += 0.5)
+                    for (double z : {-kMuonOut.h, -1.0, 0.0, 1e-4, kMuonOut.h})
+                        for (double rad : {0.0, kPipeR, kEcalIn.r, kMuonOut.r}) {
+                            double x = 0, y = 0, d = 0;
+                            P.toScreen({rad * std::cos(a), rad * std::sin(a), z}, x, y, d);
+                            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(d)) finite = false;
+                            if (!(P.scaleAt(d) > 0) || !std::isfinite(P.scaleAt(d))) inFront = false;
+                        }
+                double x = 0, y = 0, d = 0;                                   // a point far outside the detector still comes out finite and not turned over
+                P.toScreen({0, 0, 5 * R}, x, y, d);
+                if (!std::isfinite(x) || !std::isfinite(y) || !(P.scaleAt(d) > 0)) finite = false;
+            }
+    check(finite && inFront, "0.108.0 camera: finite screen points and a positive scale at every yaw, pitch and zoom 1 to 2000 x");
+    // nearer looks larger (3D), the same end-on
+    const auto across = [](const Projection& P, double depthSign) {
+        const V3 v = P.viewDir();
+        const V3 c = v * (-2.0 * depthSign);                                  // 2 m nearer (+) or farther (-) than the collision point along the view
+        V3 u{v.y, -v.x, 0};                                                    // a direction across the view
+        const double ul = std::hypot(u.x, u.y);
+        u = ul > 1e-9 ? u * (1.0 / ul) : V3{1, 0, 0};
+        double ax = 0, ay = 0, bx = 0, by = 0, d = 0;
+        P.toScreen(c, ax, ay, d); P.toScreen(c + u, bx, by, d);
+        return std::hypot(bx - ax, by - ay);
+    };
+    const Projection P3 = projection(settingsDefaults(), 1280, 800, 640, 400);
+    const double nearL = across(P3, 1), farL = across(P3, -1);
+    check(nearL > 1.05 * farL && rel(nearL, P3.scaleAt(2.0), 1e-9) && rel(farL, P3.scaleAt(-2.0), 1e-9), "0.108.0 camera: 3D is a pinhole view, a metre 2 m nearer looks larger (" + f(nearL) + " px) than 2 m farther (" + f(farL) + " px)");
+    Settings eo = settingsDefaults();
+    eo.endOn = true;
+    const Projection PE = projection(eo, 1280, 800, 640, 400);
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0, d = 0;
+    PE.toScreen({1, 0, 3}, x0, y0, d); PE.toScreen({1, 0, -3}, x1, y1, d);
+    check(x0 == x1 && y0 == y1 && PE.scaleAt(3) == PE.scaleAt(-3), "0.108.0 camera: end-on stays orthographic, the same scale at every depth");
+    // picking in the 3D pinhole view: a track, a tower
+    Settings a = settingsDefaults();
+    a.process = Process::MuMu;
+    State st;
+    refresh(a, st);
+    const Projection Q = projection(a, 1280, 800, 640, 400);
+    const Track& tr = st.reco.tracks[0];
+    double tx = 0, ty = 0, td = 0;
+    Q.toScreen(tr.pts[tr.pts.size() / 3], tx, ty, td);
+    check(pickTrack(st.reco, Q, tx + 1, ty, 6) == 0, "0.108.0 camera: a click on a track in the 3D view picks it");
+    Settings g = settingsDefaults();
+    g.process = Process::GammaGamma; g.sqrtS = 10.0;
+    State sg;
+    refresh(g, sg);
+    bool towerPicked = !sg.reco.deposits.empty();
+    for (int i = 0; i < static_cast<int>(sg.reco.deposits.size()); i++) {
+        const Tower tw = depositTower(sg.reco, i);
+        const V3 mid = (tw.base + tw.tip) * 0.5;
+        double mx = 0, my = 0, md = 0;
+        const Projection G = projection(g, 1280, 800, 640, 400);
+        G.toScreen(mid, mx, my, md);
+        if (pickDeposit(sg.reco, G, mx, my, 4) != i) towerPicked = false;
+        if (!(std::hypot(std::hypot(tw.tip.x - tw.base.x, tw.tip.y - tw.base.y), tw.tip.z - tw.base.z) > 0)) towerPicked = false;
+    }
+    check(towerPicked, "0.108.0 camera: a click on the middle of each 3D tower picks its deposit");
+}
+
+// 0.108.0: Collide plays the flight; Reduce motion and a finished flight show the whole event; Replay plays it again.
+static void testFlightState0108() {
+    Settings s = settingsDefaults();
+    s.process = Process::TauTau; s.sqrtS = 10.0;
+    State st;
+    refresh(s, st);
+    check(!st.flying && std::isinf(shownTime(st)), "0.108.0 replay: the first event is shown whole");
+    collide(s, st);
+    check(st.flying && shownTime(st) < 0, "0.108.0 replay: Collide starts the flight, the bunches still coming in (t < 0)");
+    flightTick(st, kFlightInWall + 0.5 * kFlightOutWall, false);
+    check(st.flying && near(shownTime(st), 0.5 * flightEnd(st.reco, false), 1e-9 * flightEnd(st.reco, false)), "0.108.0 replay: halfway through, the lab clock is at half the event's end time");
+    flightTick(st, kFlightOutWall, false);
+    check(!st.flying && std::isinf(shownTime(st)), "0.108.0 replay: the flight ends, the whole event stays");
+    replay(st);
+    check(st.flying, "0.108.0 replay: Replay plays it again");
+    flightTick(st, 0.01, true);
+    check(!st.flying && std::isinf(shownTime(st)), "0.108.0 replay: Reduce motion shows the whole event at once");
+    check(kFlightInWall + kFlightOutWall >= 1.2 && kFlightInWall + kFlightOutWall <= 1.8, "0.108.0 replay: the flight lasts 1.2 to 1.8 s");
+}
+
 int main() {
     testAtRest01073();
     testQuotes();
@@ -906,6 +1097,10 @@ int main() {
     testDaughterOutsideEcal0106();
     testAudit01071();
     testAudit01072();
+    testFlightTiming0108();
+    testFlightPath0108();
+    testPerspective0108();
+    testFlightState0108();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 #include "collider/cherenkov.h"
 #include "collider/pdg.h"
@@ -113,6 +114,33 @@ void setProcess(Settings& s, Process p) {
 void collide(Settings& s, State& st) {
     s.seed = s.seed + 1;
     refresh(s, st);
+    startFlight(st);
+}
+
+double flightEnd(const Reco& r, bool showNeutrinos) {
+    double e = r.tEnd;
+    if (showNeutrinos)
+        for (const Track& t : r.tracks) if (kind(t.id) == Kind::Neutrino) e = std::max(e, t.t1);
+    return e;
+}
+void startFlight(State& st) {
+    st.scrubT = -1;
+    st.flightWall = 0;
+    st.flying = st.event.ok && st.reco.tEnd > 0;
+}
+void replay(State& st) { startFlight(st); }
+void endFlight(State& st) { st.flying = false; st.flightWall = 0; }
+void flightTick(State& st, double dt, bool reduceMotion, bool showNeutrinos) {
+    if (!st.flying) return;
+    if (reduceMotion || !st.event.ok || !(flightEnd(st.reco, showNeutrinos) > 0)) { endFlight(st); return; }
+    if (std::isfinite(dt) && dt > 0) st.flightWall += dt;
+    if (st.flightWall >= kFlightInWall + kFlightOutWall) endFlight(st);
+}
+double shownTime(const State& st, bool showNeutrinos) {
+    const double end = flightEnd(st.reco, showNeutrinos);
+    if (st.flying && end > 0) return (st.flightWall - kFlightInWall) / kFlightOutWall * end;
+    if (st.scrubT >= 0) return std::min(st.scrubT, end);
+    return std::numeric_limits<double>::infinity();
 }
 
 bool refresh(const Settings& s, State& st) {
@@ -122,6 +150,7 @@ bool refresh(const Settings& s, State& st) {
         st.madeProcess = s.process; st.madeSqrtS = s.sqrtS; st.madeSeed = s.seed;
         st.madeB = -1;
         st.selTrack = st.selDeposit = -1;
+        st.flying = false; st.scrubT = -1;                               // (0.108.0: a new event by the settings is shown whole)
         changed = true;
     }
     if (st.madeB != s.B) {
@@ -137,11 +166,24 @@ bool refresh(const Settings& s, State& st) {
 void Projection::toScreen(const V3& w, double& x, double& y, double& depth) const {
     const double x1 = ca * w.x + sa * w.z, z1 = -sa * w.x + ca * w.z;
     const double y2 = cp * w.y - sp * z1, z2 = sp * w.y + cp * z1;
-    x = cx + scale * x1;
-    y = cy - scale * y2;
+    const double k = scaleAt(z2) / scale;
+    x = cx + scale * k * x1;
+    y = cy - scale * k * y2;
     depth = z2;
 }
+double Projection::scaleAt(double depth) const {
+    if (!(camDist > 0)) return scale;
+    const double dist = std::max(camDist - depth, kNearFrac * camDist);    // (NaN depth: the max gives the near limit)
+    return scale * camDist / (std::isfinite(dist) ? dist : kNearFrac * camDist);
+}
 V3 Projection::viewDir() const { return {sa * cp, -sp, -ca * cp}; }
+V3 Projection::toEye(const V3& w) const {
+    const V3 v = viewDir();
+    if (!(camDist > 0)) return v * -1.0;
+    const V3 d = v * -camDist - w;                                        // the eye is at -camDist along the view direction
+    const double l = std::sqrt(d.dot(d));
+    return l > 0 ? d * (1.0 / l) : v * -1.0;
+}
 
 Projection projection(const Settings& s, double w, double h, double cx, double cy) {
     Projection P;
@@ -149,7 +191,8 @@ Projection projection(const Settings& s, double w, double h, double cx, double c
     P.endOn = s.endOn;
     const double fit = s.endOn ? kMuonOut.r : kMuonOut.h;
     P.scale = s.zoom * std::min(w, h) * 0.46 / fit;
-    if (!s.endOn) { P.ca = std::cos(s.yaw); P.sa = std::sin(s.yaw); P.cp = std::cos(s.pitch); P.sp = std::sin(s.pitch); }
+    if (!s.endOn) P.scale *= 0.85;                                        // 0.108.0: the pinhole makes the near end larger: the whole detector still fits at zoom 1
+    if (!s.endOn) { P.ca = std::cos(s.yaw); P.sa = std::sin(s.yaw); P.cp = std::cos(s.pitch); P.sp = std::sin(s.pitch); P.camDist = kCamDist; }
     return P;
 }
 
@@ -172,16 +215,39 @@ int pickTrack(const Reco& r, const Projection& P, double x, double y, double tol
     return best;
 }
 
+// 0.108.0: the click's distance to the tower's axis on the screen, less the tower's half width there (inside the tower: 0)
 int pickDeposit(const Reco& r, const Projection& P, double x, double y, double tol) {
     int best = -1;
     double bd = tol;
     for (int i = 0; i < static_cast<int>(r.deposits.size()); i++) {
-        double sx = 0, sy = 0, d = 0;
-        P.toScreen(r.deposits[static_cast<std::size_t>(i)].pos, sx, sy, d);
-        const double dist = std::hypot(sx - x, sy - y);
-        if (dist < bd) { bd = dist; best = i; }
+        const Tower t = depositTower(r, i);
+        double ax = 0, ay = 0, ad = 0, bx = 0, by = 0, bdp = 0;
+        P.toScreen(t.base, ax, ay, ad);
+        P.toScreen(t.tip, bx, by, bdp);
+        const double halfPx = t.half * P.scaleAt(0.5 * (ad + bdp));
+        const double dist = std::max(0.0, segDist(x, y, ax, ay, bx, by) - halfPx);
+        if (dist < bd || (dist == 0 && best < 0)) { bd = dist; best = i; }
     }
     return best;
+}
+
+Tower depositTower(const Reco& r, int i) {
+    Tower t;
+    if (i < 0 || i >= static_cast<int>(r.deposits.size())) return t;
+    const Deposit& dp = r.deposits[static_cast<std::size_t>(i)];
+    const Cyl& in = dp.layer == Layer::Ecal ? kEcalIn : kHcalIn;
+    const double depth = dp.layer == Layer::Ecal ? kEcalOut.r - kEcalIn.r : kHcalOut.r - kHcalIn.r;
+    const double rho = std::hypot(dp.pos.x, dp.pos.y);
+    const bool barrel = std::fabs(dp.pos.z) < in.h - 1e-6 && rho > 0;
+    const V3 dir = barrel ? V3{dp.pos.x / rho, dp.pos.y / rho, 0} : V3{0, 0, dp.pos.z > 0 ? 1.0 : -1.0};
+    const double top = std::max(1.0, r.sqrtS);
+    const double f = std::max(0.12, std::min(1.0, 0.12 + 0.88 * std::log10(1 + dp.E / 0.05) / std::log10(1 + top / 2 / 0.05)));
+    t.base = dp.pos;
+    t.tip = dp.pos + dir * (f * depth);
+    t.u = barrel ? V3{0, 0, 1} : (rho > 0 ? V3{dp.pos.x / rho, dp.pos.y / rho, 0} : V3{1, 0, 0});
+    t.v = {dir.y * t.u.z - dir.z * t.u.y, dir.z * t.u.x - dir.x * t.u.z, dir.x * t.u.y - dir.y * t.u.x};   // dir x u
+    t.half = dp.layer == Layer::Ecal ? kTowerHalfEcal : kTowerHalfHcal;
+    return t;
 }
 
 }  // namespace collider

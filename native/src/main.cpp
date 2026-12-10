@@ -221,6 +221,25 @@ OrbitKeep g_orbitKeep;
 // 0.75.1: the key's parts, each named: when the picture is drawn anew for kKeyRunFrames frames in a row with time stopped and no mouse button down (the Orbit Lab at
 // rest should keep its picture), the first frame of the run says which parts changed, once to gpu-paths-log.txt, and app.orbitKeyWhy keeps the latest note (the
 // benchmark's rest line reads it).
+// 0.108.0: the Collider Lab at rest keeps its picture too (Renderer2D::keepLast). Its picture is made only of the renderer's lists (no text), so its
+// key is what it is drawn from: the settings, the event, the selection, the flight's clock, the place and size, the theme's colours. A frame of any
+// other lab or page in between breaks the chain (the kept lists would be that frame's). PL_CO_NOKEEP=1 (checks): always drawn.
+struct ColliderKeep { std::uint64_t key = 0; int frame = -10; long kept = 0, drawn = 0; };
+ColliderKeep g_coKeep;
+std::uint64_t colliderFrameKey(const ui::AppState& app, double scale, bool gray) {
+    std::uint64_t k = 1469598103934665603ull;
+    const auto mixIn = [&k](double v) { std::uint64_t b = 0; std::memcpy(&b, &v, sizeof b); k = (k ^ b) * 1099511628211ull; };
+    const collider::Settings& s = app.collider;
+    const collider::State& st = app.colliderState;
+    const app::ThemeColors& c = ui::look().c;
+    for (double v : {s.sqrtS, s.B, double(int(s.process)), double(s.tracker), double(s.ecal), double(s.hcal), double(s.muon), double(s.showNeutrinos), double(s.showMet),
+                     double(s.endOn), s.yaw, s.pitch, s.zoom, double(s.seed), double(st.madeSeed), st.madeB, st.madeSqrtS, double(int(st.madeProcess)), double(st.event.ok),
+                     double(st.selTrack), double(st.selDeposit), double(st.flying), st.flightWall, st.scrubT, app.canvasW, app.canvasH, app.coFreeX, app.coFreeY, app.coFreeW,
+                     app.coFreeH, scale, double(gray), double(c.light), double(st.reco.tracks.size())})
+        mixIn(v);
+    for (const app::Rgb* q : {&c.bg, &c.fg, &c.muted, &c.line, &c.accent}) { mixIn(q->r); mixIn(q->g); mixIn(q->b); }
+    return k;
+}
 std::string g_orbitKeyChange;                           // 0.85.2: this frame's changed key parts, by name (empty: none)
 std::uint64_t orbitFrameKey(ui::AppState& app, const render::Renderer2D& R, double headerH, double scale, bool gray) {
     constexpr int kV = orbit::OrbitView::kKeyParts, kExtra = 6, kMore = 3, kN = kV + kExtra + kMore;
@@ -863,6 +882,7 @@ int main(int argc, char** argv) {
         if (app.pane) {                                 // the Learn tab is open: the lab waits
         } else if (app.lab == collider::kLabIndex) {    // 0.104.0: the event follows the settings (a changed field re-curves it); nothing moves by itself
             collider::refresh(app.collider, app.colliderState);
+            collider::flightTick(app.colliderState, dt, ui::look().reduced, app.collider.showNeutrinos);   // 0.108.0: Collide's flight (Reduce motion: the whole event at once)
         } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: the camera hovers; 0.72.0: the moving gas's clock runs (blackhole/lab.h gasTick)
             static const char* gasEnv = SDL_getenv("PL_BH_GAS");       // (checks that need a still picture: PL_BH_GAS=off keeps the gas still)
             if (gasEnv) app.blackhole.gasMoving = std::string(gasEnv) != "off";
@@ -946,7 +966,18 @@ int main(int argc, char** argv) {
                 }
             } else notKept = 0;
         } else g_orbitKeep.have = false;
-        if (!pictureOff) { if (orbitKept) renderer.keepLast(); else renderer.begin(app.canvasW, app.canvasH); }
+        bool coKept = false;                            // 0.108.0: the Collider Lab at rest keeps its picture (ColliderKeep above)
+        if (!pictureOff && !app.pane && app.lab == collider::kLabIndex) {
+            static const bool coNoKeep = SDL_getenv("PL_CO_NOKEEP") != nullptr;
+            if (ui::look().reduced) collider::endFlight(app.colliderState);   // (a Collide made in this frame's panels: no flight with Reduce motion)
+            collider::refresh(app.collider, app.colliderState);
+            const std::uint64_t ck = colliderFrameKey(app, scale, ui::look().grayscale);
+            coKept = !coNoKeep && g_coKeep.key == ck && g_coKeep.frame == frame - 1 && frame > 0 && !ui::colliderRunner().busy();
+            g_coKeep.key = ck; g_coKeep.frame = frame;
+            (coKept ? g_coKeep.kept : g_coKeep.drawn)++;
+            if (ui::shellLogOn()) ui::auditNote("cokeep kept=" + std::to_string(g_coKeep.kept) + " drawn=" + std::to_string(g_coKeep.drawn) + " frame=" + std::to_string(frame) + " thiskept=" + (coKept ? "1" : "0"));
+        }
+        if (!pictureOff) { if (orbitKept || coKept) renderer.keepLast(); else renderer.begin(app.canvasW, app.canvasH); }
         ImDrawList* text = ImGui::GetBackgroundDrawList();
         text->PushClipRect(ImVec2(0, headerH), ImVec2(canvasWinW, headerH + pictureWinH));
         if (app.pane) text->PopClipRect();              // a tab page covers the lab: nothing to draw
@@ -959,8 +990,7 @@ int main(int argc, char** argv) {
             text->PopClipRect();
         } else if (app.lab == collider::kLabIndex) {    // 0.104.0: the collision point in the middle of the free part of the picture
             const double cx = app.coFreeW > 0 ? app.coFreeX + app.coFreeW / 2 : app.canvasW / 2, cy = app.coFreeH > 0 ? app.coFreeY + app.coFreeH / 2 : app.canvasH / 2;
-            collider::refresh(app.collider, app.colliderState);
-            app.colliderView.draw(renderer, app.collider, app.colliderState, app.canvasW, app.canvasH, cx, cy, ui::look().c);
+            if (!coKept) app.colliderView.draw(renderer, app.collider, app.colliderState, app.canvasW, app.canvasH, cx, cy, ui::look().c);
             text->PopClipRect();
         } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: the hole in the middle of the free part of the picture
             const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;

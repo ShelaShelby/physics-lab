@@ -206,6 +206,8 @@ def part_collider(binary, work):
     check(s is not None and s["process"] == "1" and s["seed"] == "2" and s["view"] == "3d", f"collider: the tab opens the lab, mu pairs chosen, Collide made the next event ({s})")
     check(any(n.startswith("top.tab.collider.on") for n in a.rects) and "colliderbar" in a.rects and any(n.startswith("card.collider.card") for n in a.rects), "collider: its tab is lit, its card and bar are on screen")
     check(e is not None and e["ok"] == "1" and e["channel"] == "0" and abs(float(e["pair"]) - 91.188) < 1e-6, f"collider: a mu pair at the Z, its pair mass sqrt s ({e})")
+    fl = _co(a, "coflight")                                                # 0.108.0: the checks run with Reduce motion on (PL_MOTION=on): Collide shows the whole event at once
+    check(fl is not None and fl["flying"] == "0" and float(fl["t"]) == -1 and float(fl["tend"]) > 0, f"collider: with Reduce motion Collide shows the whole event, no flight ({fl})")
     txt = open(sf, encoding="utf-8").read() if os.path.exists(sf) else ""
     check("lab=Collider Lab" in txt and "collider.process=mumu" in txt and "collider.seed=2" in txt, "collider: written to the settings file")
     # the field: 4 T, then the slider's middle (2 T): the same event (the same momentum), twice the radius
@@ -219,6 +221,17 @@ def part_collider(binary, work):
     c = run_app(binary, work, "co_keep", {"PL_SETTINGS": sf}, frames=8)
     s3 = _co(c, "collider")
     check(s3 is not None and s3["process"] == "1" and s3["seed"] == "2", f"collider: a restart opens the lab as it was left ({s3})")
+    # 0.108.0: the flight with motion allowed and the validation layers on: Collide at frame 5 plays it (0.35 s in, 1.2 s out: 97 frames of 0.016 s), the picture
+    # is drawn anew each frame while it plays and kept once it ends (no redraws at rest); Replay at frame 120 plays it again (a few frames later: the bunches still
+    # coming in, t < 0). The shaded 3D detector, the towers and the depth-sorted parts draw with zero validation errors.
+    f = run_app(binary, work, "co_flight", {"PL_COLLIDER": "1", "PL_CO_SET": "process=tautau;sqrts=10;seed=3;b=2", "PL_MOTION": "off", "PL_VK_VALIDATION": "1",
+                                             "PL_SCRIPT": "5:click=collider.bar.collide;120:click=collider.bar.replay"}, frames=136)
+    check(not f.scripted_missing() and f.code == 0, f"collider flight: Collide and Replay were there to click, the app ended cleanly ({f.scripted_missing()}, exit {f.code})")
+    errs = [l for l in f.err.splitlines() if l.startswith("PLVKVALIDATION error")]
+    check("PLVK validation errors=0" in f.out and not errs, f"collider flight: the shaded 3D detector, towers and flight drew with zero validation errors ({len(errs)}; first: {errs[:1]})")
+    ff, fk = _co(f, "coflight"), _co(f, "cokeep")
+    check(ff is not None and ff["flying"] == "1" and float(ff["t"]) < 0 and 0 < float(ff["wall"]) < 0.35, f"collider flight: Replay plays the flight again, the bunches still coming in (0 < wall < 0.35 s) ({ff})")
+    check(fk is not None and int(fk["drawn"]) >= 97 and int(fk["kept"]) >= 12, f"collider flight: drawn each frame while it flies, kept at rest after it ends ({fk})")
     # 0.105.0: Discovery Mode (burst + energy scan) and neutrino visibility toggle
     d = run_app(binary, work, "co_disc", {
         "PL_COLLIDER": "1",

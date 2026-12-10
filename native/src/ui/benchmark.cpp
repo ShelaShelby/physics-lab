@@ -957,6 +957,7 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
             if (u >= b.nextPress) {
                 b.nextPress += 0.4;
                 collider::collide(s, app.colliderState);
+                collider::endFlight(app.colliderState);                 // 0.108.0: the whole event (every track, hit and tower: the hardest picture), not its flight
                 s.radiator = (s.radiator + 1) % static_cast<int>(collider::radiators().size());   // 0.106.0: the card's Cherenkov ring in each radiator
             }
             collider::refresh(s, app.colliderState);

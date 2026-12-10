@@ -3,6 +3,8 @@
 // cylinders: the beam pipe, the silicon tracker's layers, the electromagnetic and hadron calorimeters and the muon chambers. Charged tracks
 // curve in the field. Neutral particles are dashed lines to their decay points. Neutrinos are dotted. Energy deposits are bars on the layer
 // they hit. The missing transverse momentum is an arrow in the plane across the beam.
+// 0.108.0: the 3D view through a pinhole camera, its walls and cut faces lit, the parts sorted far to near; deposits are 3D towers; the
+// tracks fade a little with depth; Collide's flight draws the event at the lab time lab.h shownTime gives.
 #pragma once
 
 #include "app/prefs.h"

@@ -49,6 +49,36 @@ void helixAt(const V3& x0, const P4& p, int charge, double B, double s, V3& x, P
     ps = {p.E, pt * std::cos(phi), pt * std::sin(phi), p.pz};
 }
 
+double speed(const Track& t) {
+    const double pm = t.p0.p();
+    return pm > 0 && t.p0.E > 0 ? pm / t.p0.E : 0.0;
+}
+
+double flightS(const Track& t, double time) {
+    if (!(time >= t.t0)) return -1;
+    if (time >= t.t1) return t.length;
+    const double v = speed(t) * kC;
+    return std::max(0.0, std::min(t.length, v * (time - t.t0)));
+}
+
+bool flightPath(const Track& t, double B, double time, std::vector<V3>& out, V3& tip) {
+    out.clear();
+    const double s = flightS(t, time);
+    if (s < 0 || t.pts.empty()) return false;
+    if (s >= t.length) {                                                 // the whole stored path (its last point is the end)
+        out = t.pts;
+        tip = t.pts.back();
+        return true;
+    }
+    const std::size_t n = std::min(t.pts.size(), t.ptS.size());
+    for (std::size_t k = 0; k < n && t.ptS[k] < s; k++) out.push_back(t.pts[k]);
+    P4 ps;
+    helixAt(t.start, t.p0, t.charge, B, s, tip, ps);
+    if (out.empty()) out.push_back(t.start);
+    out.push_back(tip);
+    return true;
+}
+
 const char* layerName(Layer l) {
     switch (l) {
     case Layer::Ecal: return "electromagnetic calorimeter";
@@ -73,10 +103,11 @@ Reco reconstruct(const Event& e, double B) {
     Reco r;
     r.B = B;
     if (!e.ok) return r;
-    struct Todo { int gen, parentTrack; V3 start; P4 p; };
+    r.sqrtS = e.sqrtS;
+    struct Todo { int gen, parentTrack; V3 start; P4 p; double t0; };
     std::vector<Todo> todo;
     for (int i = static_cast<int>(e.parts.size()) - 1; i >= 0; i--)
-        if (e.parts[static_cast<std::size_t>(i)].parent < 0) todo.push_back({i, -1, V3{}, e.parts[static_cast<std::size_t>(i)].p});
+        if (e.parts[static_cast<std::size_t>(i)].parent < 0) todo.push_back({i, -1, V3{}, e.parts[static_cast<std::size_t>(i)].p, 0.0});
     while (!todo.empty()) {
         const Todo td = todo.back();
         todo.pop_back();
@@ -84,7 +115,10 @@ Reco reconstruct(const Event& e, double B) {
         Track t;
         t.gen = td.gen; t.id = g.id; t.parentTrack = td.parentTrack; t.charge = charge(g.id);
         t.start = td.start; t.p0 = td.p;
+        t.t0 = td.t0;
         const double m = mass(g.id), pm = td.p.p();
+        const double vel = pm > 0 && td.p.E > 0 ? pm / td.p.E * kC : 0.0;   // 0.108.0: v = (p / E) c, m/s (fixed on a helix)
+        const auto timeAt = [&](double sAt) { return vel > 0 ? t.t0 + sAt / vel : t.t0; };
         t.radius = helixRadius(td.p.pt(), t.charge, B);
         t.turn = t.radius > 0 ? (t.charge * B > 0 ? -1 : 1) : 0;
         const bool decays = g.nKids > 0 && g.properLength > 0 && m > 0;
@@ -108,6 +142,7 @@ Reco reconstruct(const Event& e, double B) {
         const double sMax = k > 0 ? kMaxTurns * 2 * kPi / k : 1e9;
         const double sDec = decays ? t.decayLength : 1e30;
         t.pts.push_back(t.start);
+        t.ptS.push_back(0.0);
         double s = 0;
         V3 x = t.start;
         P4 px = td.p;
@@ -132,29 +167,33 @@ Reco reconstruct(const Event& e, double B) {
                     if ((r0 - rl) * (r1 - rl) < 0) {
                         const double f = (rl - r0) / (r1 - r0);
                         const V3 hp = x + (xn - x) * f;
-                        if (std::fabs(hp.z) < kTracker.h) r.hits.push_back({static_cast<int>(r.tracks.size()), hp, false});
+                        if (std::fabs(hp.z) < kTracker.h) r.hits.push_back({static_cast<int>(r.tracks.size()), hp, false, timeAt(s + (sn - s) * f)});
                     }
                 for (const Cyl& st : kMuonStation)
-                    if (inside(x, st) != inside(xn, st)) r.hits.push_back({static_cast<int>(r.tracks.size()), xn, true});
+                    if (inside(x, st) != inside(xn, st)) r.hits.push_back({static_cast<int>(r.tracks.size()), xn, true, timeAt(sn)});
             }
             s = sn; x = xn; px = pn;
-            if (k > 0 || leaves || s >= sDec || s >= sMax) t.pts.push_back(x);
+            if (k > 0 || leaves || s >= sDec || s >= sMax) { t.pts.push_back(x); t.ptS.push_back(s); }
             if (leaves) { end = stopEnd; break; }
             if (s >= sDec) { end = End::Decay; break; }
             if (s >= sMax) { end = End::Looper; break; }
         }
         t.end = x; t.p1 = px; t.length = s; t.end_ = end;
+        t.t1 = timeAt(s);
         t.final_ = end != End::Decay;
         t.visible = t.final_ && kind(g.id) != Kind::Neutrino;
         const int ti = static_cast<int>(r.tracks.size());
-        if (end == End::Ecal || end == End::Hcal) r.deposits.push_back({ti, stopLayer, t.end, t.p1.E});
+        if (end == End::Ecal || end == End::Hcal) r.deposits.push_back({ti, stopLayer, t.end, t.p1.E, t.t1});
         if (end == End::Decay)
             for (int c = g.nKids - 1; c >= 0; c--) {
                 const int kid = g.kids[c];
-                todo.push_back({kid, ti, t.end, boostFromRest(e.parts[static_cast<std::size_t>(kid)].p, t.p1, m)});
+                todo.push_back({kid, ti, t.end, boostFromRest(e.parts[static_cast<std::size_t>(kid)].p, t.p1, m), t.t1});   // (0.108.0: born at the parent's decay time)
             }
         r.tracks.push_back(std::move(t));
     }
+    // 0.108.0: the event's end time (a neutrino's path is drawn only on request: it does not set it)
+    for (const Track& t : r.tracks) if (kind(t.id) != Kind::Neutrino) r.tEnd = std::max(r.tEnd, t.t1);
+    for (const Deposit& d : r.deposits) r.tEnd = std::max(r.tEnd, d.t);
     // the event summary
     int a = -1, b = -1;
     for (int i = 0; i < static_cast<int>(r.tracks.size()); i++) {

@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.108.0", "Collider Lab: a 3D detector and the collision in flight",
+     "Collider Lab: the 3D view is now a perspective view (near rings look larger); End-on stays a true view along the beam, so radii read true. "
+     "The cut-away walls of the calorimeters and muon chambers are shaded, with solid cut faces, and the tracker shows its silicon staves. Energy deposits "
+     "are 3D blocks rising from the layer they hit, taller for more energy; click one to read it. Tracks fade a little with distance. Collide now plays the "
+     "collision slowed down: the bunches meet, then every particle flies out on its own path at its true speed v = (p / E) c, daughters start when their "
+     "parent decays, and hits and blocks light up as each particle reaches them. Replay plays it again; Controls › Collision replay shows the time in "
+     "nanoseconds and lets you stop at any instant. With Settings › Motion: Reduce, Collide shows the whole event at once. At rest the picture is no longer "
+     "redrawn every frame."},
     {"0.107.4", "The Atom Lab's graphics card check runs again",
      "Atom Lab: since 0.107.3 the start-up check of the Slice, Dirac and Stark cloud programs failed, so those clouds were made on the processor. "
      "The check runs 17 batches at once and the card took at most 16. It now takes up to 32, and the clouds are made on the graphics card again."},
