@@ -1,0 +1,230 @@
+﻿Physics Lab hardware checks, 2026-12-11 13:23:39
+INFO setup  PhysicsLab.exe , 2026-12-11 10:59
+INFO device  Windows: AMD Radeon RX 9060 XT, driver 32.0.32029.2010, 2560 x 1440 at 255 Hz
+INFO device  Windows: AMD Radeon(TM) Graphics, driver 32.0.21045.29003, no screen
+INFO device  vulkaninfo: apiVersion         = 1.4.359
+INFO device  vulkaninfo: driverVersion      = 2.0.416
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon RX 9060 XT
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (LLPC)
+INFO device  vulkaninfo: apiVersion         = 1.4.315
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon(TM) Graphics
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverVersion      = 2.0.353
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (AMD proprietary shader compiler)
+INFO device  python --version: none
+PASS 3b.smoke.orbit.start  the app started on Vulkan and ended with exit code 0 (exit 0, 6.2 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+FAIL 3b.smoke.orbit.draws  the frame is not empty (1012 colours, 6510 of 122752 samples away from the main colour)
+PASS 3b.smoke.atom.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.9 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.atom.draws  the frame is not empty (579 colours, 89596 of 122752 samples away from the main colour)
+PASS 3b.smoke.molecule.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.9 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.molecule.draws  the frame is not empty (6600 colours, 28473 of 122752 samples away from the main colour)
+PASS 3b.smoke.blackhole.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.4 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.blackhole.draws  the frame is not empty (31611 colours, 96152 of 122752 samples away from the main colour)
+INFO 3c.vkcards  Vulkan: AMD Radeon RX 9060 XT (Vulkan 1.4), double precision in shaders: yes, validation on
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x at beat clock 0.00: the GPU kernel ran
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x at beat clock 1.00: the GPU kernel ran
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x at beat clock 2.00: the GPU kernel ran
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x at beat clock 0.37: the GPU kernel ran
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x at beat clock 3.10: the GPU kernel ran
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x: differing dots are rare (under 0.05 % of the dot-frames)
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x beat 0: the two pictures differ by at most 40 level(s) in any channel
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x beat quarter: the two pictures differ by at most 40 level(s) in any channel
+INFO 3c.vkcards  FAIL: scene 13 2p z + 2p x beat half: the two pictures differ by at most 40 level(s) in any channel
+INFO 3c.vkcards  FAIL: scene 1 (6000 rocks): regression guard: the worst place error stays at the measured 0.00357 points + 1 % (0.005777)
+INFO 3c.vkcards  FAIL: scene 6 (48000 rocks): regression guard: the worst place error stays at the measured 0.00357 points + 1 % (0.005777)
+INFO 3c.vkcards  FAIL: grains: Hale–Bopp: every grain within 0.010000 points of the CPU's double place (worst 0.035783)
+INFO 3c.vkcards  FAIL: grains: Encke: every grain within 0.010000 points of the CPU's double place (worst 0.611590)
+INFO 3c.vkcards  last part begun: vulkanTwins
+FAIL 3c.vkcards  vk_compare_tests: 905 Vulkan checks, 13 failed (exit 1, 51.9 s)
+PASS 3c.bh.sky.run  the sky comparison ran (exit 0, 46.3 s)
+PASS 3c.bh.sky.startup  the sky's start-up check passes on this driver
+PASS 3c.bh.sky.tonecheck  the start-up check's camera curve: every probe pixel within its limit (0 of 3840 over)
+PASS 3c.bh.tone.near  the camera curve's picture: 0 of 169862 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.far  the camera curve's picture: 0 of 191670 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.streaks  the camera curve's picture: 0 of 216798 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.close  the camera curve's picture: 0 of 4146 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closespin  the camera curve's picture: 0 of 145188 disc pixels over 8 levels (max 2)
+PASS 3c.bh.tone.pole  the camera curve's picture: 0 of 142137 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closetable  the camera curve's picture: 0 of 145795 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.hot  the camera curve's picture: 0 of 235390 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick05  the camera curve's picture: 0 of 194300 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick99  the camera curve's picture: 0 of 204174 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.edgetable  the camera curve's picture: 3 of 186815 disc pixels over 8 levels (max 33)
+PASS 3c.bh.tone.thick99table  the camera curve's picture: 6 of 203823 disc pixels over 8 levels (max 62)
+PASS 3c.bh.tone.edgesky  the camera curve's picture: 0 of 186998 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30close  the camera curve's picture: 0 of 160217 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30edge  the camera curve's picture: 0 of 177610 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30edge.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.spin99rim  the camera curve's picture: 0 of 39322 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99rim.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30streaks  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 160217 disc pixels (holes 190: the streaks' own dark lanes)
+PASS 3c.bh.tone.spin99close  the camera curve's picture: 0 of 211621 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.upside0  the camera curve's picture: 0 of 198052 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.upside9  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.retrosky  the camera curve's picture: 0 of 190901 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99under  the camera curve's picture: 0 of 146205 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99under.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.retrotable  the camera curve's picture: 3 of 190343 disc pixels over 8 levels (max 48)
+PASS 3c.bh.tone.spin99gasclose  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 200142 disc pixels (holes 3411: the streaks' own dark lanes)
+INFO 3c.bh.skypic.film  a=0.6 b=8.29e-06 case=film dir=1.06e-05 dirbad=0 dirbadfar=0.0 dirnear=1.16e-01 discpx=4126 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=74.1 ends=0 endsfar=0 endsfarpx=0.0 g=4.29e-06 gas=3.86e-05 gasbad=0 gaspx=4126 lost=0 phi=1.05e-05 px=64000 r=2.98e-05 rbad=0 reflost=0 sky=61858 t=1.86e-05 th=1.51076 timebad=0 timepx=4061 u=2.98e-05 ubad=0
+INFO 3c.bh.skypic.benchmark  a=0.9 b=6.47e-06 case=benchmark dir=1.21e-05 dirbad=0 dirbadfar=0.0 dirnear=3.05e-04 discpx=38458 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=2.81e-06 gas=6.76e-05 gasbad=0 gaspx=38458 lost=0 phi=7.39e-04 px=64000 r=9.92e-06 rbad=0 reflost=0 sky=61030 t=2.25e-04 th=1.39626 timebad=0 timepx=37690 u=1.68e-05 ubad=0
+INFO 3c.bh.skypic.plane  a=0.9 b=4.58e-06 case=plane dir=1.71e-05 dirbad=0 dirbadfar=0.0 dirnear=7.65e-04 discpx=39414 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=4.40e-06 gas=5.09e-05 gasbad=0 gaspx=33642 lost=0 phi=1.05e-05 px=64000 r=2.90e-05 rbad=0 reflost=0 sky=57314 t=6.00e-04 th=1.57080 timebad=0 timepx=32743 u=2.90e-05 ubad=0
+INFO 3c.bh.skypic.top  a=0.99 b=2.79e-06 case=top dir=9.06e-04 dirbad=0 dirbadfar=0.0 dirnear=5.61e-03 discpx=44885 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=6 ends=0 endsfar=0 endsfarpx=0.0 g=1.94e-04 gas=4.79e-05 gasbad=0 gaspx=44885 lost=0 phi=9.63e-04 px=64000 r=1.25e-03 rbad=1 reflost=0 sky=48012 t=9.87e-04 th=1.40000 timebad=0 timepx=43003 u=1.25e-03 ubad=1
+PASS 3c.bh.precision.1000  the shadow's edge 5.031e-07 px, 0 on the wrong side, the bent sky 1.886e-06 rad, from 0.1 px of the edge 6.935e-07 rad (limits 1e-3 px, 1e-5 rad)
+FAIL 3c.bh.precision.27  the shadow's edge 3.139e-06 px, 0 on the wrong side, the bent sky 4.761e-06 rad, from 0.1 px of the edge 2.795e-05 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3c.bh.precision.2.5  the shadow's edge 1.350e-06 px, 0 on the wrong side, the bent sky 4.577e-06 rad, from 0.1 px of the edge 9.750e-06 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3e.edgeon.count  the edge-on views were compared (16 of 16; exit 0)
+PASS 3e.edgeon.57.5@1.575000  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019136 over 8 levels)
+PASS 3e.edgeon.1000@1.575000  the card = the double lookup (0 of 523400 differ), the near disc smooth (0 of 505466 over 8 levels)
+PASS 3e.edgeon.1000@1.570796  the card = the double lookup (4 of 1019614 differ), the near disc smooth (0 of 1008540 over 8 levels)
+PASS 3e.edgeon.57.5@1.570796  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018568 over 8 levels)
+PASS 3e.edgeon.57.5@1.567296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.57.5@1.568996  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019014 over 8 levels)
+PASS 3e.edgeon.57.5@1.570096  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018804 over 8 levels)
+PASS 3e.edgeon.57.5@1.571496  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018804 over 8 levels)
+PASS 3e.edgeon.57.5@1.574296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.57.5@1.572596  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019014 over 8 levels)
+PASS 3e.edgeon.1000@1.567296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.568996  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3e.edgeon.1000@1.571496  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3e.edgeon.1000@1.572596  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3e.edgeon.1000@1.574296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.570096  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3c.bh.skytime.0  the sky pass timed, cut at 0 (5 views; exit 0)
+INFO 3c.bh.skytime.0.spin  median 7.567 ms, fastest 7.504 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.0.spingas  median 10.120 ms, fastest 10.013 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick  median 8.976 ms, fastest 8.828 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30close  median 8.809 ms, fastest 8.720 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30edge  median 9.665 ms, fastest 9.527 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.1  the sky pass timed, cut at 1 (5 views; exit 0)
+INFO 3c.bh.skytime.1.spin  median 0.307 ms, fastest 0.306 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.1.spingas  median 0.302 ms, fastest 0.291 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick  median 0.304 ms, fastest 0.293 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30close  median 0.307 ms, fastest 0.296 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30edge  median 0.306 ms, fastest 0.297 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.2  the sky pass timed, cut at 2 (5 views; exit 0)
+INFO 3c.bh.skytime.2.spin  median 0.652 ms, fastest 0.619 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.2.spingas  median 0.431 ms, fastest 0.414 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick  median 0.436 ms, fastest 0.419 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30close  median 0.433 ms, fastest 0.413 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30edge  median 0.431 ms, fastest 0.414 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.3  the sky pass timed, cut at 3 (5 views; exit 0)
+INFO 3c.bh.skytime.3.spin  median 6.874 ms, fastest 6.821 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.3.spingas  median 9.023 ms, fastest 8.966 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick  median 8.043 ms, fastest 7.947 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30close  median 7.835 ms, fastest 7.737 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30edge  median 8.658 ms, fastest 8.607 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.4  the sky pass timed, cut at 4 (5 views; exit 0)
+INFO 3c.bh.skytime.4.spin  median 6.704 ms, fastest 6.675 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.4.spingas  median 8.930 ms, fastest 8.850 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick  median 7.897 ms, fastest 7.691 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30close  median 7.772 ms, fastest 7.724 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30edge  median 8.551 ms, fastest 8.420 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.5  the sky pass timed, cut at 5 (5 views; exit 0)
+INFO 3c.bh.skytime.5.spin  median 0.169 ms, fastest 0.169 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.5.spingas  median 0.169 ms, fastest 0.169 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick  median 0.250 ms, fastest 0.167 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30close  median 0.169 ms, fastest 0.169 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30edge  median 0.169 ms, fastest 0.168 ms (2560 x 1369, moving gas 1)
+PASS 3c.planets.true_Earth  GPU against CPU: 452 of 201897 pixels over 8 levels (at most 1 %; largest 214); radius 254.9560 px
+PASS 3c.planets.true_Jupiter  GPU against CPU: 433 of 151543 pixels over 8 levels (at most 1 %; largest 214); radius 226.4450 px
+PASS 3c.planets.true_Neptune  GPU against CPU: 758 of 189324 pixels over 8 levels (at most 1 %; largest 214); radius 248.5092 px
+PASS 3c.planets.eclipse_Earth  GPU against CPU: 571 of 201897 pixels over 8 levels (at most 1 %; largest 219); radius 254.9560 px
+PASS 3f.sun_groups  the Sun on 10 May 2024: the record's 7 groups drawn (7)
+PASS 3c.planets.sun  the Sun's edge and groups, GPU against CPU: 848 of 355016 pixels over 8 levels (largest 140)
+PASS 3f.sun_photo_download  the photo of 10 May 2024 downloaded and saved (1.24 MB)
+PASS 3f.sun_photo_shown  the last frame drew the photo (1)
+PASS 3c.planets.sunphoto  the Sun with NASA's photo, GPU against CPU: 848 of 355016 pixels over 8 levels (largest 140)
+PASS 3d.bench  the benchmark ran and saved its result (physics-lab-benchmark-2026-12-11-133414.txt; 296 s)
+INFO 3d.bench  Worst single frame: 50.9 ms, in ui.resize_blackhole
+INFO 3d.bench  Display refresh rate: 255 Hz
+INFO 3d.bench  ui.resize_blackhole         68.4      20.6      68.4        129.1 ms   no         processor                                     Panels, the window resized over the Black Hole Lab
+INFO 3d.bench  blackhole.thick_spin        86.4      39.8      93.9        200.0 ms   no         graphics card                                 Black Hole Lab, the top spin's thick disc from the closest place at its surface
+INFO 3d.bench  orbit.porkchop              370.0     242.9     370.0       -          no         processor                                     Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+INFO 3d.bench  orbit.true_light_stars      367.7     294.5     367.7       -          yes        processor                                     Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+INFO 3d.bench  orbit.sun_surface           408.1     335.3     408.1       -          yes        graphics card                                 Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+INFO 3d.bench  Rules: "reaches" is yes when the 1 % low and the new pictures a second are both at least the display's refresh rate (255 Hz), and, for a Black Hole Lab scene, its lag (the worst time the shown picture was behind the settings) is at most 2 frames at that rate (7.8 ms; "-": not a Black Hole Lab scene). "Limited by" compares the frame's CPU work c with the GPU's busy time g: processor when c >= 1.5 g, graphics card when g >= 1.5 c, else both (no reliable GPU time: "processor?" when c is 80 % of the frame or more); where the new pictures a second fall under 90 % of the frames a second it names what makes the pictures off the frame. Slowest first by the lower of the 1 % low and the new pictures a second.
+INFO 3d.bench  response.sun_photo.network              3250 ms     3250 ms     4.4 ms       NASA's photo of the Sun, downloaded
+INFO 3d.bench  response.sun_photo.cache                15000 ms    > 15000 ms  4.4 ms       NASA's photo of the Sun, from the cache
+INFO 3d.bench  response.porkchop_grid                  12 ms       12 ms       5.0 ms       A new porkchop grid
+INFO 3d.bench  response.sun_photo.network: the Orbit Lab at its defaults on 10 May 2024, that day's photo removed from the cache and from memory: the Sun picked, close up; until NASA SDO/HMI's photo is downloaded on its worker, read and drawn (a build or a PC without the download: until the drawn surface is settled)
+INFO 3d.bench  response.sun_photo.cache: the same, the photo saved by the line above: the Sun picked, close up; until it is read from the disk on its worker and drawn
+INFO 3d.bench  response.porkchop_grid: the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)
+INFO 3d.bench  rest.orbit            quiet    1.2 % (15 % of a thread)  0.11 ms      no                  idle    Orbit Lab at its defaults, time stopped
+INFO 3d.bench  rest.blackhole_glare  busy     1.1 % (13 % of a thread)  4.74 ms      461 times           idle    Black Hole Lab, a feeding hole with the eye's glare
+INFO 3d.bench  ui.resize_blackhole  Panels, the window resized over the Black Hole Lab
+INFO 3d.bench  blackhole.thick_spin  Black Hole Lab, the top spin's thick disc from the closest place at its surface
+INFO 3d.bench  orbit.true_light_stars  Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+INFO 3d.bench  orbit.porkchop  Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+INFO 3d.bench  orbit.sun_surface  Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+INFO 3e.rest.orbit  rest.orbit  quiet    1.1 % (13 % of a thread)  0.11 ms      no                  idle    Orbit Lab at its defaults, time stopped
+INFO 3e.rest.orbit  the log: the Orbit Lab's picture was drawn anew for 30 frames in a row at rest; the key's parts that changed (frames of 30): the selection, follow and camera (yaw, pitch, the held place, the glide) 29; the view settings (zoom, switches, time speed) 1; the theme and the text and panel insets 2; the system's time and state 1; the bodies' places, trails and moons 1; the card's lines still being decided (a new number each frame) 30; the card's lines state (card or processor) 1
+PASS 3e.rest.orbit  the Orbit Lab at rest keeps its picture (the rest line: quiet, no redraws)
+INFO 3e.item_glare_gas  rest.blackhole_glare  busy     8.6 % (103 % of a thread)  3.51 ms      421 times           busy    Black Hole Lab, a feeding hole with the eye's glare
+INFO 3e.item_glare_nogas  rest.blackhole_glare  busy     9.6 % (115 % of a thread)  0.46 ms      2 times             busy    Black Hole Lab, a feeding hole with the eye's glare
+INFO 3e.resize.maximised  Worst single frame: 47.2 ms, in ui.resize_blackhole
+INFO 3e.resize.maximised  ui.resize_blackhole  75.9      21.7      64.8        215.4 ms   no         graphics card (the pictures, made off the frame)  Panels, the window resized over the Black Hole Lab
+INFO 3e.resize.maximised  ui.resize_blackhole  Panels, the window resized over the Black Hole Lab
+INFO 3e.resize.maximised  WARNING: the window lost focus or was minimised during this scene.
+INFO 3e.resize.maximised  What it tests: A feeding hole spinning at 0.9, the disc on, the streaks and the clump: the window's size changed every 4 frames from its size at the start down to the smallest window and back, as a corner is dragged. Each size makes the swapchain and the pictures again. The window is put back after.
+INFO 3e.resize.maximised  the window from 2560 x 1369 (maximised) down to 880 x 560 and back, a new size every 4 frames
+INFO 3e.resize.maximised  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+INFO 3e.resize.maximised  Frames counted: 396
+INFO 3e.resize.maximised  Average: 13.17 ms per frame = 75.9 fps
+INFO 3e.resize.maximised  1 % low: 21.7 fps (average of the slowest 1 % of the frames)
+INFO 3e.resize.maximised  New pictures: 338 in the 5.22 s the view moved (64.8 a second; 5.2 s counted)
+INFO 3e.resize.maximised  Worst frame: 47.16 ms
+INFO 3e.resize.maximised  Frames slower than 16.7 ms: 123 of 396
+INFO 3e.resize.maximised  CPU work per frame: 11.45 ms (the waits for the card taken out)
+INFO 3e.resize.maximised  Waited for the card per frame: 1.31 ms (the swapchain image's fence, its acquire, card batches waited for)
+INFO 3e.resize.maximised  Swapchain made again: 99 times in the counted frames, 17.25 ms on average, 44.57 ms the longest
+INFO 3e.resize.maximised  Worst frame 1: 47.2 ms: frame thread 47.0 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the swapchain made again 40.7 ms
+INFO 3e.resize.maximised  Worst frame 2: 46.5 ms: frame thread 46.3 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the swapchain made again 44.6 ms
+INFO 3e.resize.maximised  Worst frame 3: 45.7 ms: frame thread 45.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+INFO 3e.resize.maximised  GPU time per frame: 6.64 ms
+INFO 3e.resize.maximised  GPU span per frame: 7.63 ms (from the first to the last GPU command of the frame, waiting included)
+INFO 3e.resize.maximised  127 new sizes; the window put back to 2560 x 1369 (exactly as at the start: 2560 x 1369)
+PASS 3e.resize.maximised  the scene ran from a maximised window and left it maximised (settings: window=2560,1369,-,-,1)
+FAIL 3e.fullscreen  F11 twice over the Black Hole Lab: exit 0, a swapchain at the screen's 2560 x 1440 (begin swapchain | end swapchain: 1400 x 860, 2 images, B8G8R8A8_UNORM, FIFO (waits for the screen), can be read back)
+INFO logs.vulkan  home_bench : 377 [vulkan] lines (50 swapchain rebuilds)
+FAIL logs.vulkan  [vulkan] [lightpaths] The step 'the whole fill would take at least 1024 ms (more than 1000 ms, timed on its first 38208 rays): the processor's table is faster on this card' did not finish within its time limit: The light paths on Vulkan is switched off (kept for this version)   [home_bench]
+FAIL logs.vulkan  [vulkan] [lines] the Orbit Lab's picture was drawn anew for 30 frames in a row at rest; the key's parts that changed (frames of 30): the selection, follow and camera (yaw, pitch, the held place, the glide) 30; the view settings (zoom, switches, time speed) 1; the theme and the text and panel insets 2; the system's time and state 1; the bodies' places, trails and moons 1   [home_bench]
+INFO logs.vulkan  home_bh_edgeon : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_precision : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_sky : 72 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime0 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime1 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime2 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime3 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime4 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_bh_skytime5 : 78 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_item_fullscreen : 113 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_item_glare_gas : 126 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_item_glare_nogas : 126 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_item_resize_max : 270 [vulkan] lines (50 swapchain rebuilds)
+FAIL logs.vulkan  [vulkan] [lightpaths] The step 'the whole fill would take at least 1085 ms (more than 1000 ms, timed on its first 38208 rays): the processor's table is faster on this card' did not finish within its time limit: The light paths on Vulkan is switched off (kept for this version)   [home_item_resize_max]
+INFO logs.vulkan  home_item_rest_orbit : 124 [vulkan] lines (0 swapchain rebuilds)
+FAIL logs.vulkan  [vulkan] [lines] the Orbit Lab's picture was drawn anew for 30 frames in a row at rest; the key's parts that changed (frames of 30): the selection, follow and camera (yaw, pitch, the held place, the glide) 29; the view settings (zoom, switches, time speed) 1; the theme and the text and panel insets 2; the system's time and state 1; the bodies' places, trails and moons 1; the card's lines still being decided (a new number each frame) 30; the card's lines state (card or processor) 1   [home_item_rest_orbit]
+INFO logs.vulkan  home_planets_eclipse_Earth : 90 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_planets_sun : 100 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_planets_sunphoto : 100 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_planets_true_Earth : 90 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_planets_true_Jupiter : 90 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_planets_true_Neptune : 100 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_smoke_atom : 85 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_smoke_blackhole : 81 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_smoke_molecule : 108 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  home_smoke_orbit : 69 [vulkan] lines (0 swapchain rebuilds)
+INFO logs.vulkan  the owner's own log (C:\Users\alexm\AppData\Roaming\PhysicsLab\PhysicsLab\gpu-paths-log.txt) : 117 [vulkan] lines (1 swapchain rebuilds)
+FAIL logs.vulkan  [vulkan] [lightpaths] The light paths on Vulkan is switched off for this version: this step did not finish in time: 'the whole fill took 2055 ms (more than 1000 ms): the processor's table is faster on this card' (Settings, Performance: Try again)   [the owner's own log (C:\Users\alexm\AppData\Roaming\PhysicsLab\PhysicsLab\gpu-paths-log.txt)]
+FAIL 3g.validation.orbit  no validation message (3; first: PLVKVALIDATION warning: Removing layer VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\amdvlk.inf_amd64_1d6da6c2496b97d2\amd-vulkan64.json) because it is a duplicate of VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\u0206089.inf_amd64_5593d468e2fdf941\B026794\amd-vulkan64.json))
+FAIL 3g.validation.atom  no validation message (3; first: PLVKVALIDATION warning: Removing layer VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\amdvlk.inf_amd64_1d6da6c2496b97d2\amd-vulkan64.json) because it is a duplicate of VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\u0206089.inf_amd64_5593d468e2fdf941\B026794\amd-vulkan64.json))
+FAIL 3g.validation.molecule  no validation message (3; first: PLVKVALIDATION warning: Removing layer VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\amdvlk.inf_amd64_1d6da6c2496b97d2\amd-vulkan64.json) because it is a duplicate of VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\u0206089.inf_amd64_5593d468e2fdf941\B026794\amd-vulkan64.json))
+FAIL 3g.validation.blackhole  no validation message (3; first: PLVKVALIDATION warning: Removing layer VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\amdvlk.inf_amd64_1d6da6c2496b97d2\amd-vulkan64.json) because it is a duplicate of VK_LAYER_AMD_switchable_graphics (C:\WINDOWS\System32\DriverStore\FileRepository\u0206089.inf_amd64_5593d468e2fdf941\B026794\amd-vulkan64.json))
+DONE  77 passed, 13 failed

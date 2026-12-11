@@ -1,25 +1,21 @@
-# Report: native 0.110.0
+# Report: native 0.110.1
 
 ## What changed
-- Returning light's torque (Cunningham 1976 (6d), (7b), (8b), (8c), (A7f), (A7g), (A11), typed from the scan into the extract). returnSolve iterates f_o, s and f_g together. r_in by (A11): at a = 0.99, 1.4637 against r_ms 1.4545. ReturnFlux::addedAt = F* (f_o + f_g - f_g0) on the CPU and the GPU (spin_card.cpp). Prograde and retrograde. The GPU flux tables start at r_in.
-- Tilted-surface limb darkening: disc.h surfaceEmissionCos, the cosine to the normal of |z| = h(R) in the gas's frame, with dh/dR from HeightTable::slope. Used in traceClosed, discRayTable and spinDisc on the CPU, and in kLensFS, kKerrFS and kKerrSkyFS. It equals emissionCos exactly on the plane.
-- Equations paper: the ink rings turn at sgn / (r^1.5 + aDisc), with the disc's signed spin (uPapA.w). The horizon still turns at Omega_H.
-- gasrow: the Gas disc section now comes before Camera. 0.109.0's "Show special radii" row had pushed Streaks and clump below the panel at 1280 x 800.
-- Thickest-disc t/phi: the GPU was right. The test gave both discs one hgtVersion, so the card kept the thinner table. Each disc now has its own version.
-- New vk_cards part lensExposure. It covers manual exposure (+3, -4, +2 stops) and the thickest disc on the lens, sky and table passes, against the CPU.
+- Ran the full `pc_tests.ps1` real-hardware suite and 255 Hz benchmark at 2560 x 1369 against the `0.110.0` release on the owner's RX 9060 XT; saved `native/docs/hardware/pc_0.110.0.md`, `pc_0.110.0_results.txt`, and `bench_0.110.0.txt`.
+- Diagnosed the ~1-minute Black Hole cold-start delay from the owner's `%APPDATA%` log and controlled cold/warm launches: `VkBlackHole::mergeCache` is only called at `init()` before helpers finish (`gpuHelperFinishedCount()` is never called), causing the app to recompile `kKerrFS` (0.8 s), `kLensFS` (3.5 s), and `kKerrSkyFS` (12.5 s) from scratch after the `sky` helper already spent ~18–23 s compiling them, plus serial unrelated helpers ahead of `lens`/`sky` and `lightpaths` blocking the guard turn before early-dropping (> 1000 ms).
+- Updated `ROADMAP.md`: removed confirmed Radeon fixes (`3c.bh.tone.close`, Black Hole rest CPU, Glow soft dots, stars on exposure view 0), updated `kKerrSkyFS` and `vk_compare_tests` Radeon numbers, and added the cold-start pipeline-cache merge fix.
+- Bumped `VERSION` in `native/CMakeLists.txt` to `0.110.1` (`changelog.cpp` unchanged; no C++ source changes).
 
 ## Tests run
-- The new unit tests do not compile on 0.109.0 (paperFrame aDisc, returnCosPsi, surfaceEmissionCos, exposureCompare). The thickest-disc vk check failed before its fix: 118 of 118 over, t 0.009.
-- blackhole_tests: 1589 checks, 0 failed. torque: Table 1 worst 0.62 of bound, Table 2 worst 0.21. surfmu: within 1.2e-11 of the full metric, 0 of 11784 hits with mu = 0.
-- vk_compare_tests: 904 checks, 0 failed. lensExposure: 0 pixels over 8 levels in all 6 views (worst 1). check_shaders.py: 48 of 48 passed. check_sources.py ok.
-- check_blackhole.py by hand: gasrow 14/0 (2 failed before, as GitHub run 48551074538), eqpaper 25/0, disc 30/0, skyfull 38/0. First skyfull run: 8 failed (bleed at r_ms to r_in), fixed by the table start above.
-- check.sh job: quick 19/19, ui_smoke 1/1 (5 min 47 s).
+- `pc_tests.ps1 -Parts device,smoke,vkcards,bh,planets,bench,items,logs,validation -Width 2560 -Height 1369`: 77 passed, 13 failed (12 m 3 s).
+- All Vulkan picture checks passed within 1 % over 8 levels: `bh_sky` 22/22 (`3c.bh.tone.close` 0/4146, max 1), `bh_edgeon` 16/16, `planets` 9/9 (including NASA SDO/HMI download), `vk_compare_tests` `lensExposure` 6/6 (0 over 8, max 1).
+- Known/host failures: `3c.bh.precision.27` (2.795e-05 rad), `3b.smoke.orbit.draws` (6510/122752), `3c.vkcards` 13/905 (scene 13, rocks 0.005777, grains Hale-Bopp 0.0358 & Encke 0.6116), `3e.fullscreen` (focus), `logs.vulkan` (`lightpaths` > 1000 ms early-drop, Orbit startup redraws), `3g.validation` (0 errors; 3 host loader layer warnings).
+- Benchmark (2560 x 1369, 255 Hz, unfocused window): `blackhole.retro_radii` 108.6 avg / 60.4 1 % low, `response.blackhole_radii` 435 ms, `blackhole.thick_spin` 86.4 / 39.8, `blackhole.real_move` 372.0 / 37.3 (144.8 ms lag), `ui.resize_blackhole` 68.4 / 20.6. `3c.bh.skytime` cut 0: 7.57 ms (no gas), 8.81–10.12 ms (moving gas).
+- Controlled cold vs warm Black Hole launches (`coldstart-0.110.0`, `coldstart-spin-0.110.0`): cold 3.6 s (warm driver) / ~41–55 s (cold driver) vs warm 2.5 s to first clean spinning frame.
 
 ## Not done
-- The rim's walls take the face's emission angle. The falling gas inside r_in stays dark (ROADMAP).
-- No owner's PC run. A pc_tests.ps1 run on the new release is recommended: blackhole.thick_spin uses the changed sky pass.
+- No C++ source changes or rebuild (measurement and diagnosis job only).
+- `3e.fullscreen` and the benchmark ran without foreground window focus (documented in `pc_0.110.0.md`).
 
 ## References changed on purpose
-- testReturning087 R11 (d): T = ((F + F* (f_o + f_g - f_g0)) / sigma)^(1/4), was F + F_o. The torque is now in the disc's flux.
-- check_blackhole.py hottest_with_return: T^4 = T_own^4 (1 + ret + tq), with tq the torque's share from the readout (new field tq; thot printed to 9 digits).
-- testEquationsPaper0101: paperFrame takes the disc's signed spin. The old calls pass 0.9 for both spins.
+- None.
