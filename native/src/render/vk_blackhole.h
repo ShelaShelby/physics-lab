@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -49,6 +50,9 @@ public:
     // the formats (queried), the samplers, the query pool, the pipeline cache (read from cacheDir, "" = none) and the small programs; the lens and the
     // spinning hole's table programs are then made on the worker thread (their guard: "[vulkan] [lens] "). False: why says it.
     bool init(VkCards& c, const std::string& cacheDir, std::string& why);
+    // 0.110.2 (the helper process, render/vk_helper.cpp; before init): its pipelines go into the helper's cache (not owned, not written here), so the app
+    // can merge them; lensWorkers false: init does not start the lens's and kKerrFS's pipelines (the sky's helper makes only the sky's)
+    void useHelperCache(VkPipelineCache cache, bool lensWorkers) { helperCache_ = cache; lensWorkers_ = lensWorkers; }
     void destroy();                                      // waits for the worker and the card; the cache written back
     bool ok() const { return ok_; }
 
@@ -91,6 +95,9 @@ public:
     // (0.72.0: a veil being made again only because the moving gas moved on, while a veil is shown, is not "under way": the picture is finished)
     bool glareBusy() const { return (glareStage_ != 0 && !(want_.gasOnly && glareValid_)) || (want_.gen != 0 && !glareValid_); }
     VkPipelineCache cache() const { return cache_; }
+    // 0.110.2: the cache's lock. vkMergePipelineCaches needs the cache externally synchronized: a merge takes it alone, every pipeline made with the
+    // cache (here, on the workers, and the light paths' VkKerr) and vkGetPipelineCacheData take it shared
+    std::shared_mutex& cacheMx() { return cacheMx_; }
     void stopGlareThread();
     // PL_VK_CARDFAIL=sky / lens (tests): that program's pipeline fails as a driver that says no would
     static bool forced(const char* name);
@@ -147,8 +154,10 @@ private:
     void readCache(const std::string& dir);
     void writeCache();
 public:
-    // 0.67.0: the helper process's cache file (app/gpu_helper.h) merged into this one at the start, before any pipeline is made
-    void mergeCache(const std::string& path);
+    // 0.67.0: the helper process's cache file (app/gpu_helper.h) merged into this one at the start, before any pipeline is made. 0.110.2: also after each
+    // helper finishes (app::gpuHelperOnFinished, the frame's thread). wait false: false at once while a pipeline is being made with the cache (asked
+    // again next frame); true otherwise (merged, or nothing to merge). when: for the log line
+    bool mergeCache(const std::string& path, bool wait = true, const std::string& when = std::string());
 private:
 
     VkCards* c_ = nullptr;
@@ -162,8 +171,11 @@ private:
     Tex white_;
     Program prog_[pProgCount];
     VkPipelineCache cache_ = VK_NULL_HANDLE;
+    VkPipelineCache helperCache_ = VK_NULL_HANDLE;      // 0.110.2: useHelperCache (cache_ is then this one, not owned)
+    bool lensWorkers_ = true;
     std::string cachePath_, cacheText_;
-    std::mutex workMx_;
+    std::mutex workMx_;                                 // (the cache file's writes)
+    std::shared_mutex cacheMx_;                         // 0.110.2: cacheMx()
     std::vector<std::thread> workers_;
     std::atomic<int> skyStage_[3] = {{0}, {0}, {0}};    // per KerrSky stage: as Program::state
     // the textures
@@ -257,7 +269,7 @@ private:
 // ---- the light paths on Vulkan (kKerrTableCS, double precision: shaderFloat64), the interface of render/kerr_compute.h. The pipeline is
 // made on a thread of its own (IKerrCompute::building() until then; its step told to steps from there); every queue* call submits its batch, done() asks
 // its fence. Null: this card has no double precision (why).
-IKerrCompute* makeVkKerrCompute(VkCards& c, VkPipelineCache cache, KerrSteps* steps, std::string& why);
+IKerrCompute* makeVkKerrCompute(VkCards& c, VkPipelineCache cache, std::shared_mutex* cacheMx, KerrSteps* steps, std::string& why);   // (0.110.2: cacheMx: VkBlackHole::cacheMx)
 int vkKerrState(IKerrCompute* k, std::string& why);        // 1 being made, 2 made, -1 failed (why)
 std::size_t vkKerrSpirvBytes();
 

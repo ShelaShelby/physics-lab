@@ -48,7 +48,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 
 | Part | Seconds | Group | Test | Reason |
 |---|---|---|---|---|
-| check_shell.py:gpuhelper | 300 | KEEP | ui_shell | the crash-safe helper (trimmed: the hang and silent-helper cases of 0.68.1 deleted, old fixed bugs) |
+| check_shell.py:gpuhelper | about 160 (0.110.2, build machine, with gh_bhcold; was 300) | KEEP | ui_shell | the crash-safe helper (trimmed: the hang and silent-helper cases of 0.68.1 deleted, old fixed bugs); 0.110.2, a bug the owner saw (pc_0.110.0.md, ~41 s cold start): opening into the Black Hole Lab from a fresh settings folder with validation, the lens and sky helpers follow the start-up four, the sky's helper makes only its own pipelines, the helpers' cache merged once per finished helper and before the app makes the lens's and sky's pipelines, the card's sky drawn, 0 validation errors |
 | check_shell.py | 300 | DELETE | - | text sizes at six scale pairs, window layout, keys, the reading view: pixel-exact layout; keys are in check_022 keys |
 | check_controls.py | 300 | DELETE | - | panel geometry, halos in 11 themes, readout contrast per theme: layout and theme repeats |
 | check_6b.py:benchscenes | 300 | DELETE | - | every scene's set-up and moving picture: the owner's benchmark shows them |

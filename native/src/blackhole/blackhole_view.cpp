@@ -1293,7 +1293,7 @@ void BlackHoleView::cardOff(const std::string& why) {
                 cardCheck_.b, cardCheck_.u, cardCheck_.endsDiffer, cardWhy_.empty() ? "-" : cardWhy_.c_str());
 }
 
-bool BlackHoleView::cardReady(render::Renderer2D& R) {
+bool BlackHoleView::cardReady(render::Renderer2D& R, bool skyFirst) {
     app::GpuGuard& G = app::gpuGuard();
     if (guardGen_ != G.generation()) {                                     // Settings, Performance, "Try again": the path is tried afresh
         guardGen_ = G.generation();
@@ -1302,6 +1302,9 @@ bool BlackHoleView::cardReady(render::Renderer2D& R) {
     if (cardState_ == 0) {
         if (G.started() && !G.allowed()) { cardOff(G.offText().empty() ? std::string("the graphics card's light paths are switched off") : G.offText()); return false; }
         if (++asyncDraws_ < 3) return false;                               // (the first frames on screen first)
+        // 0.110.2: the sky (with the lens pass it waits for) starts up first. The light paths' helper, pipeline, check and first fill held the guards'
+        // turn ahead of it, and their hold() moved their helper ahead of the sky's, only to be dropped as too slow (native/docs/hardware/pc_0.110.0.md)
+        if (skyFirst) return false;
         if (!G.hold()) return false;                                       // 0.63.0: its steps (the pipeline, the check, the first fill) wait for the guards' turn
         static GuardSteps steps;
         render::IKerrCompute* K = R.kerrCompute(&steps);
@@ -1385,7 +1388,10 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
         }
     }
     const bool spinning = s.spin > 0 && s.bend;
-    const bool card = spinning && gpuPaths && cardReady(R);                // 0.55.6: the card fills the table (no coarse table, no fine thread)
+    // 0.110.2: while the card's sky is wanted and still starting (not drawn, not off), the light paths wait for it
+    const app::GpuGuard& skyG = app::gpuSkyGuard();
+    const bool skyFirst = spinning && gpuSky && (skyState_ == 0 || skyState_ == 2) && !(skyG.started() && !skyG.allowed());
+    const bool card = spinning && gpuPaths && cardReady(R, skyFirst);      // 0.55.6: the card fills the table (no coarse table, no fine thread)
     const bool cardWait = spinning && gpuPaths && (cardState_ == 0 || cardState_ == 2);   // 0.55.7: its check is under way (or starts in a frame or two)
     if (!card && !cardWait) pollFine(s);
     const double now = nowSeconds();

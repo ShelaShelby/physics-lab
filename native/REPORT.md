@@ -1,21 +1,22 @@
-# Report: native 0.110.1
+# Report: native 0.110.2
 
 ## What changed
-- Ran the full `pc_tests.ps1` real-hardware suite and 255 Hz benchmark at 2560 x 1369 against the `0.110.0` release on the owner's RX 9060 XT; saved `native/docs/hardware/pc_0.110.0.md`, `pc_0.110.0_results.txt`, and `bench_0.110.0.txt`.
-- Diagnosed the ~1-minute Black Hole cold-start delay from the owner's `%APPDATA%` log and controlled cold/warm launches: `VkBlackHole::mergeCache` is only called at `init()` before helpers finish (`gpuHelperFinishedCount()` is never called), causing the app to recompile `kKerrFS` (0.8 s), `kLensFS` (3.5 s), and `kKerrSkyFS` (12.5 s) from scratch after the `sky` helper already spent ~18–23 s compiling them, plus serial unrelated helpers ahead of `lens`/`sky` and `lightpaths` blocking the guard turn before early-dropping (> 1000 ms).
-- Updated `ROADMAP.md`: removed confirmed Radeon fixes (`3c.bh.tone.close`, Black Hole rest CPU, Glow soft dots, stars on exposure view 0), updated `kKerrSkyFS` and `vk_compare_tests` Radeon numbers, and added the cold-start pipeline-cache merge fix.
-- Bumped `VERSION` in `native/CMakeLists.txt` to `0.110.1` (`changelog.cpp` unchanged; no C++ source changes).
+- Found while reading: the `lens` and `sky` helpers built their pipelines into a private cache that was never saved. The helper cache file never held them. `VkBlackHole::useHelperCache` now puts them into the helpers' cache file.
+- The helpers' cache is merged into the Black Hole cache once per finished helper (`gpuHelperOnFinished`, `HelperMergeGate`). The merge happens before that program stops being "pending", so a waiting worker builds from the merged cache. No new helper starts until the merge is done.
+- `VkBlackHole::cacheMx()` (a shared_mutex) guards the cache. Merges take it exclusively with try_lock, so the frame never waits. Pipeline builds (workers, `VkKerr`) and `vkGetPipelineCacheData` take it shared.
+- `lens` builds kLensFS + kKerrFS. `sky` builds only tiny, elliptic and kKerrSkyFS (`gpuHelperBlackHolePipelines`). On a cold AMD cache this saves about 5 s inside `sky`, giving more headroom under the 30 s limit.
+- When the app opens into the Black Hole Lab, `lens` and `sky` run right after the four start-up helpers. `gpuHelperPreferList` keeps them ahead of other labs' guards that ask later (the Collider's did). The light paths wait until the card's sky is drawn or off (`cardReady(R, skyFirst)`).
+- VERSION 0.110.2, changelog entry, ROADMAP, TESTS.md.
 
 ## Tests run
-- `pc_tests.ps1 -Parts device,smoke,vkcards,bh,planets,bench,items,logs,validation -Width 2560 -Height 1369`: 77 passed, 13 failed (12 m 3 s).
-- All Vulkan picture checks passed within 1 % over 8 levels: `bh_sky` 22/22 (`3c.bh.tone.close` 0/4146, max 1), `bh_edgeon` 16/16, `planets` 9/9 (including NASA SDO/HMI download), `vk_compare_tests` `lensExposure` 6/6 (0 over 8, max 1).
-- Known/host failures: `3c.bh.precision.27` (2.795e-05 rad), `3b.smoke.orbit.draws` (6510/122752), `3c.vkcards` 13/905 (scene 13, rocks 0.005777, grains Hale-Bopp 0.0358 & Encke 0.6116), `3e.fullscreen` (focus), `logs.vulkan` (`lightpaths` > 1000 ms early-drop, Orbit startup redraws), `3g.validation` (0 errors; 3 host loader layer warnings).
-- Benchmark (2560 x 1369, 255 Hz, unfocused window): `blackhole.retro_radii` 108.6 avg / 60.4 1 % low, `response.blackhole_radii` 435 ms, `blackhole.thick_spin` 86.4 / 39.8, `blackhole.real_move` 372.0 / 37.3 (144.8 ms lag), `ui.resize_blackhole` 68.4 / 20.6. `3c.bh.skytime` cut 0: 7.57 ms (no gas), 8.81–10.12 ms (moving gas).
-- Controlled cold vs warm Black Hole launches (`coldstart-0.110.0`, `coldstart-spin-0.110.0`): cold 3.6 s (warm driver) / ~41–55 s (cold driver) vs warm 2.5 s to first clean spinning frame.
+- `app_tests`: 202,703 checks, 0 failed. New `testGpuHelperColdStart` (queue priority, merge once per finished helper, no pipeline built twice) failed to compile on 0.110.1.
+- `check_shell.py gpuhelper`: 20/20 (2 m 36 s). The new cold Black Hole run (validation on) failed 4 checks on the 0.110.1 binary.
+- Cold launch on Mesa (validation on): sky drawn by the lens pass at frame 92 (0.110.1: frame 181). 0 validation errors and 0 warnings.
+- `check_blackhole.py`: spin 26/26, coldlens 6/6, skyfull 38/38, precisioncard 23/23. `vk_cards` passed. `check.sh job`: 19 quick tests + ui_smoke passed.
 
 ## Not done
-- No C++ source changes or rebuild (measurement and diagnosis job only).
-- `3e.fullscreen` and the benchmark ran without foreground window focus (documented in `pc_0.110.0.md`).
+- The real speed-up cannot be measured here. Mesa's software driver keeps no pipeline data (32-byte cache files). Owner: please run a quick cold-start check with the new release (fresh settings folder, cold AMD driver cache, open the Black Hole Lab at spin 0.9) and time the first clean spinning frame. Before: ~41 s (pc_0.110.0.md).
+- Startup still waits for the four start-up helpers (groups, outline, rocks, Glow dots) even when the app opens into another lab. The app builds those programs at startup, and `app.computeOk` depends on them in three labs. Building them later would mean changing those labs. Written in ROADMAP.
 
 ## References changed on purpose
 - None.

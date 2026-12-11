@@ -12,6 +12,7 @@
 #include <string>
 
 #include "app/gpu_guard.h"
+#include "app/gpu_helper.h"
 #include "orbit/saturn_profile.h"
 #include "orbit/saturn_rings.h"
 #include "shading.h"
@@ -92,7 +93,7 @@ void Renderer2D::useVulkanCards(VkCards* c, std::vector<std::string>* why) {
         if (!r.kerrTried_) {
             r.kerrTried_ = true;
             std::string kw;
-            r.kerr_ = r.vkc_ ? makeVkKerrCompute(*r.vkc_, r.vkbh_ ? r.vkbh_->cache() : VK_NULL_HANDLE, steps, kw) : nullptr;
+            r.kerr_ = r.vkc_ ? makeVkKerrCompute(*r.vkc_, r.vkbh_ ? r.vkbh_->cache() : VK_NULL_HANDLE, r.vkbh_ ? &r.vkbh_->cacheMx() : nullptr, steps, kw) : nullptr;
             r.kerrWhy_ = r.kerr_ ? std::string() : r.vkc_ ? kw : std::string("Vulkan's card programs did not start");
         }
         std::string kw;
@@ -251,6 +252,11 @@ void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int
 }
 int Renderer2D::skyLensState() const { return vkbh_ ? vkbh_->lensState() : 2; }
 int Renderer2D::lensPath() const { return vkbh_ ? vkbh_->lensPath() : 0; }
+bool Renderer2D::mergeHelperCache(long finished) {
+    const std::string folder = app::gpuVulkanGuard().folder();
+    if (!vkbh_ || folder.empty()) return true;
+    return vkbh_->mergeCache(app::gpuHelperCacheFile(folder), false, "after helper " + std::to_string(finished) + " finished");
+}
 double Renderer2D::skyWhiteWait() { if (!vkbh_) return 0; const double w = vkbh_->whiteWait(); skyStats_ = vkbh_->skyStats(); return w; }   // (0.70.0: the stats too, at once)
 
 bool Renderer2D::uploadSunPhoto(int w, int h, const std::vector<std::uint8_t>& rgba, std::string& why) {   // 0.94.0: linear grey (UNORM), with mip levels

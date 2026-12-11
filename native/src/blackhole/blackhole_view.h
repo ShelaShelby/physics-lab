@@ -232,7 +232,7 @@ private:
     std::weak_ptr<CardTableData> cardPosted_;                  // the last fill handed to the worker, its (a, r, th), and whether the worker used it
     std::shared_ptr<std::atomic<bool>> cardPostedUsed_;
     double cardPostedKey_[3] = {-1, -1, -1};
-    bool cardReady(render::Renderer2D& R);
+    bool cardReady(render::Renderer2D& R, bool skyFirst);   // (0.110.2: skyFirst: the light paths wait while the sky starts up)
     // 0.56.0, the sky's path (frame thread): the steps (build 0..2, the probes, the check, the first picture), one per frame
     int skyState_ = 0, skyStep_ = 0, skyGen_ = 0, skyFrames_ = 0;
     std::string skyWhy_;

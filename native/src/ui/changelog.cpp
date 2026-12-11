@@ -19,6 +19,10 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.110.2", "Black Hole Lab: its graphics-card picture comes much sooner after an update",
+     "Black Hole Lab: after an update, the first start makes the graphics card's programs again. The Black Hole Lab's are made first now when it is the lab "
+     "you open, and they are made only once: the app reuses what its safe helper already made instead of making them a second time. The card's "
+     "picture of the sky no longer waits for the light paths' table either. Nothing in the picture or the physics changes."},
     {"0.110.0", "Black Hole Lab: the returning light's push, the thick disc's tilted face, and fixes",
      "Black Hole Lab: the light that gravity bends back onto the disc now also pushes on the gas. That light carries angular momentum, which the gas takes "
      "in (Cunningham 1976, equations 7b and 8b), so near the inner edge the disc makes a little less heat and its inner edge moves a little outward (at "

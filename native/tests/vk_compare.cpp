@@ -1402,7 +1402,7 @@ static void cardFillQueue() {
     render::VkCards frame;
     std::string why;
     if (!frame.init(g_vk.c, nullptr, g_vk.f64, why)) { check("card fill queue: the frames' batches start (" + why + ")", false); return; }
-    render::IKerrCompute* K = render::makeVkKerrCompute(frame, VK_NULL_HANDLE, nullptr, why);
+    render::IKerrCompute* K = render::makeVkKerrCompute(frame, VK_NULL_HANDLE, nullptr, nullptr, why);
     if (!K) { check("card fill queue: the light paths start (" + why + ")", false); frame.destroy(); return; }
     while (K->building()) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     std::string w;

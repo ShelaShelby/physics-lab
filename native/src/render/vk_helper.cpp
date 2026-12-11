@@ -171,7 +171,15 @@ std::vector<Step> programsOf(const std::string& kind, const std::string& name) {
     if (name == "outline") return {self([](Ctx& c, std::string& why) { render::IOutlineCompute* o = render::makeVkOutlineCompute(c.cards, why); delete o; return o != nullptr; })};
     if (name == "rocks") return {self([](Ctx& c, std::string& why) { render::IRockCompute* r = render::makeVkRockCompute(c.cards, why); delete r; return r != nullptr; })};
     if (name == "cloud") return {self([](Ctx& c, std::string& why) { render::VkGlow* g = render::makeVkGlow(c.cards, why); render::dropVkGlow(g); return g != nullptr; })};
-    if (name == "lens") return {self([](Ctx& c, std::string& why) { render::VkBlackHole bh; const bool ok = bh.init(c.cards, std::string(), why); bh.destroy(); return ok; })};
+    // 0.110.2: the lens's and the sky's Black Hole pipelines go into the helpers' cache (the app merges it when the helper finishes) and each is made by one
+    // helper only (app::gpuHelperBlackHolePipelines: the lens kLensFS and kKerrFS, the sky its three stages)
+    if (name == "lens") return {self([](Ctx& c, std::string& why) {
+        render::VkBlackHole bh;
+        const std::vector<std::string> mine = gpuHelperBlackHolePipelines("lens");
+        bh.useHelperCache(c.cache, std::find(mine.begin(), mine.end(), "kLensFS") != mine.end());
+        const bool ok = bh.init(c.cards, std::string(), why);
+        bh.destroy();
+        return ok; })};
     if (name == "slice" || name == "jump") {
         const int which = name == "slice" ? render::AtomCard::kSlice : render::AtomCard::kJump;
         std::vector<Step> v = {self([which](Ctx& c, std::string& why) { render::AtomCard* a = render::makeVkAtomCard(c.cards); Steps st; const bool ok = a->build(which, &st, why); delete a; return ok; })};
@@ -219,6 +227,8 @@ std::vector<Step> programsOf(const std::string& kind, const std::string& name) {
     if (name == "lightpaths") return {kernel("the light paths' pipeline", k_r2d_kerrtable_comp, sizeof k_r2d_kerrtable_comp, true)};
     if (name == "sky") return {self([](Ctx& c, std::string& why) {   // the three stages' pipelines in turn (their steps told by the black hole's worker)
         render::VkBlackHole bh;
+        const std::vector<std::string> mine = gpuHelperBlackHolePipelines("sky");
+        bh.useHelperCache(c.cache, std::find(mine.begin(), mine.end(), "kLensFS") != mine.end());   // (false: the lens's helper makes kLensFS and kKerrFS)
         if (!bh.init(c.cards, std::string(), why)) return false;
         Steps st;
         int r = 1;

@@ -1,13 +1,17 @@
 #include "app/gpu_helper.h"
 
 #include <cstdio>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <sstream>
+#include <string>
+#include <vector>
 
 #include "app/gpu_guard.h"
 
@@ -68,6 +72,10 @@ Job g_now;
 std::string g_folder, g_device, g_driver;
 long g_finished = 0;
 std::map<std::string, bool> g_pending;                // a program's helper not finished yet
+std::vector<std::string> g_release;                   // 0.110.2: finished programs still marked pending until the helpers' cache is merged
+std::function<bool()> g_merge;                        // 0.110.2: gpuHelperOnFinished
+HelperMergeGate g_gate;
+std::vector<std::string> g_first;                     // 0.110.2: the shown lab's helpers (gpuHelperPreferList), kept at the front
 std::mutex g_pendMx;                                  // 0.68.0: workers ask too (a guarded step on a worker waits for its helper)
 
 unsigned long selfPid() {
@@ -119,7 +127,7 @@ void finish() {
         } else {
             if (G) G->helperDied(step, how, "hung");
             std::printf("PLGPUHELPER %s hung making %s (%s)\n", g_now.name.c_str(), step.c_str(), how.c_str());
-            { std::lock_guard<std::mutex> l(g_pendMx); g_pending[g_now.name] = false; }
+            g_release.push_back(g_now.name);
         }
         g_hung = false;
         std::fflush(stdout);
@@ -153,7 +161,7 @@ void finish() {
             if (G) G->log(std::string("the helper could not start its Vulkan device (") + code + "): the app makes it itself, guarded as before");
             std::printf("PLGPUHELPER %s not tried (%s)\n", g_now.name.c_str(), code);
         }
-        { std::lock_guard<std::mutex> l(g_pendMx); g_pending[g_now.name] = false; }
+        g_release.push_back(g_now.name);                  // (0.110.2: pending until the helpers' cache is merged: gpuHelperPump)
     }
     std::fflush(stdout);
     g_finished++;
@@ -281,6 +289,13 @@ void gpuHelperVariants(GpuGuard* lightpaths, const std::string& folder, const st
     for (const char* v : todo) g_queue.push_back({v, lightpaths, true});
 }
 
+bool HelperMergeGate::pump(long finished, const std::function<bool()>& merge) {
+    if (finished == merged) return true;                 // (idle frames: nothing new to merge)
+    if (merge && !merge()) return false;                 // the cache is busy: again at the next pump
+    merged = finished;
+    return true;
+}
+
 bool gpuHelperPump() {
     const long before = g_finished;
     if (g_running) {
@@ -291,6 +306,14 @@ bool gpuHelperPump() {
             g_running = false; g_hung = true; finish();      // 0.68.1: the next helper starts below
         }
     }
+    // 0.110.2: the helpers' cache merged before the finished program counts as finished (a worker waiting in its guard's begin then makes its pipeline
+    // from the merged cache: native/docs/hardware/pc_0.110.0.md, the 16.8 s made twice); no new helper starts until then
+    if (!g_gate.pump(g_finished, g_merge)) return g_finished != before;
+    if (!g_release.empty()) {
+        std::lock_guard<std::mutex> l(g_pendMx);
+        for (const std::string& n : g_release) g_pending[n] = false;
+        g_release.clear();
+    }
     if (!g_running) startNext();
     return g_finished != before;
 }
@@ -298,12 +321,37 @@ bool gpuHelperPump() {
 bool gpuHelperPending(const std::string& name) { std::lock_guard<std::mutex> l(g_pendMx); const auto it = g_pending.find(name); return it != g_pending.end() && it->second; }
 bool gpuHelperBusy() { return g_running || !g_queue.empty(); }
 void gpuHelperPrefer(const std::string& name) {   // 0.68.0: a program its lab asks for now goes first (its guard's hold() said no: it waits for it)
+    // 0.110.2: behind the shown lab's own (gpuHelperPreferList), unless it is one of them: another lab's guard asking at the start (the Collider's) no
+    // longer moves its helper ahead of the Black Hole Lab's lens and sky
+    const bool pinned = std::find(g_first.begin(), g_first.end(), name) != g_first.end();
     for (std::size_t i = 0; i < g_queue.size(); i++)
-        if (!g_queue[i].variant && g_queue[i].name == name) { const Job j = g_queue[i]; g_queue.erase(g_queue.begin() + static_cast<std::ptrdiff_t>(i)); g_queue.push_front(j); return; }
+        if (!g_queue[i].variant && g_queue[i].name == name) {
+            const Job j = g_queue[i];
+            g_queue.erase(g_queue.begin() + static_cast<std::ptrdiff_t>(i));
+            std::size_t at = 0;
+            if (!pinned) while (at < g_queue.size() && !g_queue[at].variant && std::find(g_first.begin(), g_first.end(), g_queue[at].name) != g_first.end()) at++;
+            g_queue.insert(g_queue.begin() + static_cast<std::ptrdiff_t>(at), j);
+            return;
+        }
 }
-void gpuHelperStop() { g_queue.clear(); if (g_running) { gpuHelperKill(); g_running = false; } if (!g_folder.empty()) std::remove(resultFile().c_str());   // 0.68.1: no helper outlives the app
+void gpuHelperStop() { g_queue.clear(); g_release.clear(); g_first.clear(); g_merge = nullptr; if (g_running) { gpuHelperKill(); g_running = false; } if (!g_folder.empty()) std::remove(resultFile().c_str());   // 0.68.1: no helper outlives the app
     std::lock_guard<std::mutex> l(g_pendMx); for (auto& [name, on] : g_pending) on = false; }
 std::string gpuHelperCacheFile(const std::string& folder) { return folder + "vulkan-pipeline-cache-helper.bin"; }
 long gpuHelperFinishedCount() { return g_finished; }
+void gpuHelperPreferList(const std::vector<std::string>& names) {
+    g_first = names;
+    for (auto it = names.rbegin(); it != names.rend(); ++it) gpuHelperPrefer(*it);   // (the last first: the first name ends at the front)
+}
+std::vector<std::string> gpuHelperQueued() {
+    std::vector<std::string> v;
+    for (const Job& j : g_queue) v.push_back(j.name);
+    return v;
+}
+void gpuHelperOnFinished(std::function<bool()> merge) { g_merge = std::move(merge); }
+std::vector<std::string> gpuHelperBlackHolePipelines(const std::string& name) {
+    if (name == "lens") return {"kLensFS", "kKerrFS"};
+    if (name == "sky") return {"kKerrSkyTinyFS", "elliptic", "kKerrSkyFS"};
+    return {};
+}
 
 }  // namespace app

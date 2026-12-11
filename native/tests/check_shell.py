@@ -156,6 +156,31 @@ def part_gpuhelper(binary, work):
     offs = sorted(re.findall(r"gpuvk(\w+)=off ", cfg5))
     check(offs == ["lines", "surface"], f"helper: only those two kept off in the settings ({offs})")
     check("PLLINESCARD state=-1" in t.out, "helper: the Orbit Lab draws its lines on the processor")
+    # 0.110.2: the Black Hole Lab's cold start (native/docs/hardware/pc_0.110.0.md; the owner's ~41 s). Opening into it from a fresh settings folder: its lens
+    # and sky helpers run right after the four start-up ones; the sky's helper makes no lens or kKerrFS pipeline; the helpers' cache is merged once per
+    # finished helper, before the app makes the lens's and the sky's pipelines; the card's sky is drawn; zero validation errors.
+    home4 = os.path.join(os.path.abspath(work), "home_gh4"); subprocess.run(["rm", "-rf", home4]); os.makedirs(home4, exist_ok=True)
+    u = run_app(binary, work, "gh_bhcold", {"HOME": home4, "PL_NO_GPU_HELPER": "0", "PL_BLACKHOLE": "1", "PL_BH_SET": "spin=0.9;disc=on", "PL_VK_VALIDATION": "1"}, frames=300, timeout=1500)
+    log6, _c = _settings_files(home4)
+    lines6 = log6.splitlines()
+    starts = re.findall(r"the helper starts \((\w+)\)", log6)
+    print(f"  the helpers' order: {starts}")
+    check(starts[:6] == ["groups", "outline", "rocks", "cloud", "lens", "sky"], f"helper: opening into the Black Hole Lab, the lens and the sky follow the start-up four ({starts[:6]})")
+    skyline = next((l for l in u.out.splitlines() if l.startswith("PLGPUHELPER sky passed")), "")
+    check(skyline != "" and "the lens pass" not in skyline and "table pass" not in skyline, f"helper: the sky's helper makes only the sky's pipelines ({skyline[:120]})")
+    merges = re.findall(r"\[cache\] the helper's .* after helper (\d+) finished", log6)
+    check(len(merges) > 0 and len(merges) == len(set(merges)), f"helper: the helpers' cache merged once per finished helper ({merges})")
+    def at(pred):
+        return next((i for i, l in enumerate(lines6) if pred(l)), -1)
+    lens_n = str(starts.index("lens") + 1) if "lens" in starts else "?"
+    sky_n = str(starts.index("sky") + 1) if "sky" in starts else "?"
+    m_lens = at(lambda l: f"after helper {lens_n} finished" in l and " merged" in l)
+    m_sky = at(lambda l: f"after helper {sky_n} finished" in l and " merged" in l)
+    b_lens = at(lambda l: l.startswith("[vulkan] [lens] ") and "begin the lens pass's pipeline" in l)
+    b_sky = at(lambda l: l.startswith("[vulkan] [sky] ") and "begin the tiny shader's pipeline" in l)
+    check(0 <= m_lens < b_lens and 0 <= m_sky < b_sky, f"helper: the cache merged before the app makes the lens's and the sky's pipelines (lines {m_lens} < {b_lens}, {m_sky} < {b_sky})")
+    check("PLBHSKY state=1" in u.out and re.search(r"PLBHLENSPATH frame=\d+ path=3", u.out) is not None, "helper: the card's sky drawn by the lens pass")
+    check("PLVK validation errors=0 " in u.out, "helper: zero Vulkan validation errors (the cache's merges and the workers' pipelines)")
 
 # 0.76.0: ui_smoke, the short check every job runs: the app starts, each of the labs (0.104.0: five) opens and draws a frame that is not empty with zero Vulkan validation
 # errors, the app ends with exit code 0.

@@ -12,6 +12,8 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <mutex>
+#include <shared_mutex>
 
 #include "app/gpu_guard.h"
 #include "app/gpu_helper.h"
@@ -186,8 +188,11 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
         const float one[4] = {1, 1, 1, 1};
         upload(cb, white_, 1, 1, kRgba8, one, 4, "the white texture");
         if (!white_.img) { ok_ = false; why = "the white texture could not be made"; return false; } }
-    readCache(cacheDir);
-    if (!cacheDir.empty()) mergeCache(app::gpuHelperCacheFile(cacheDir));   // 0.67.0: what helpers made in earlier starts
+    if (helperCache_) { cache_ = helperCache_; cachePath_.clear(); }   // 0.110.2: the helper process: its pipelines into the helpers' cache file
+    else {
+        readCache(cacheDir);
+        if (!cacheDir.empty()) mergeCache(app::gpuHelperCacheFile(cacheDir), true, "at the start");   // 0.67.0: what helpers made in earlier starts
+    }
     // ---- the small programs now (each a few kilobytes); the lens and the table pass on the worker thread (their guard) ----
     for (int p : {pMaxDown, pExpSum, pGlareDown, pGlareAdd, pCopy}) {
         std::string w;
@@ -202,6 +207,7 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
     }
     app::GpuGuard& G = app::gpuVkLensGuard();
     if (G.started() && !G.allowed()) { why = G.offText().empty() ? "switched off by its guard" : G.offText(); prog_[pLens].state = -1; prog_[pKerr].state = -1; return true; }
+    if (!lensWorkers_) return true;                                  // 0.110.2: the sky's helper (the lens's helper makes these two)
     static GuardSteps steps(&app::gpuVkLensGuard());
     startWorker(pLens, &steps, "the lens pass's pipeline");
     startWorker(pKerr, &steps, "the spinning hole's table pass's pipeline");
@@ -246,7 +252,7 @@ void VkBlackHole::destroy() {
     if (queries_) vkDestroyQueryPool(dev_, queries_, nullptr);
     if (passQ_) vkDestroyQueryPool(dev_, passQ_, nullptr);
     passQ_ = VK_NULL_HANDLE;
-    if (cache_) vkDestroyPipelineCache(dev_, cache_, nullptr);
+    if (cache_ && cache_ != helperCache_) vkDestroyPipelineCache(dev_, cache_, nullptr);   // (0.110.2: the helper's cache is its owner's)
     vs_ = VK_NULL_HANDLE; nearest_ = linear_ = VK_NULL_HANDLE; queries_ = VK_NULL_HANDLE; cache_ = VK_NULL_HANDLE;
     c_->collect();
     dev_ = VK_NULL_HANDLE;
@@ -432,7 +438,10 @@ bool VkBlackHole::makePipelines(int p, std::string& why) {
         gi.layout = P.pl;
         VkPipeline pipe = VK_NULL_HANDLE;
         app::FrameCostSpan made(app::FrameCostKind::Pipeline);   // (0.63.1: the benchmark's worst frames)
-        if (!c_->ctx().check(vkCreateGraphicsPipelines(dev_, cache_, 1, &gi, nullptr, &pipe), "vkCreateGraphicsPipelines (black hole)")) { why = "vkCreateGraphicsPipelines failed"; return false; }
+        VkResult made2 = VK_SUCCESS;
+        {   std::shared_lock<std::shared_mutex> lk(cacheMx_);          // 0.110.2: no merge into the cache meanwhile (cacheMx)
+            made2 = vkCreateGraphicsPipelines(dev_, cache_, 1, &gi, nullptr, &pipe); }
+        if (!c_->ctx().check(made2, "vkCreateGraphicsPipelines (black hole)")) { why = "vkCreateGraphicsPipelines failed"; return false; }
         P.pipe[k] = pipe;
     }
     P.ms = nowMs() - t0;
@@ -695,23 +704,36 @@ void VkBlackHole::readCache(const std::string& dir) {
     std::printf("PLVKCACHE %s\n", note.c_str());
 }
 
-void VkBlackHole::mergeCache(const std::string& path) {
-    std::lock_guard<std::mutex> g(workMx_);
-    if (!cache_) return;
+bool VkBlackHole::mergeCache(const std::string& path, bool wait, const std::string& when) {
+    if (!cache_ || cache_ == helperCache_) return true;
     std::vector<char> data;
     std::string note;
-    if (!vkReadCacheFile(path, c_->ctx().phys, data, note)) { app::gpuVulkanGuard().log("[cache] the helper's " + path + ": " + note); return; }
+    const std::string at = when.empty() ? std::string() : " " + when;
+    if (!vkReadCacheFile(path, c_->ctx().phys, data, note)) { app::gpuVulkanGuard().log("[cache] the helper's " + path + at + ": " + note); return true; }
+    // 0.110.2: alone with the cache (vkMergePipelineCaches: dstCache externally synchronized); after a helper finishes the frame does not wait for a
+    // pipeline being made on a worker: it asks again next frame
+    std::unique_lock<std::shared_mutex> lk(cacheMx_, std::defer_lock);
+    if (wait) lk.lock();
+    else if (!lk.try_lock()) return false;
     VkPipelineCacheCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
     ci.initialDataSize = data.size(); ci.pInitialData = data.data();
     VkPipelineCache tmp = VK_NULL_HANDLE;
-    if (vkCreatePipelineCache(dev_, &ci, nullptr, &tmp) != VK_SUCCESS) return;
+    if (vkCreatePipelineCache(dev_, &ci, nullptr, &tmp) != VK_SUCCESS) { app::gpuVulkanGuard().log("[cache] the helper's " + path + at + ": the driver refused its data"); return true; }
+    const double t0 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const bool ok = vkMergePipelineCaches(dev_, cache_, 1, &tmp) == VK_SUCCESS;
     vkDestroyPipelineCache(dev_, tmp, nullptr);
-    app::gpuVulkanGuard().log("[cache] the helper's " + path + " (" + note + ")" + (ok ? " merged" : ": the driver would not merge it"));
+    lk.unlock();
+    char ms[48];
+    std::snprintf(ms, sizeof ms, " in %.1f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0);
+    app::gpuVulkanGuard().log("[cache] the helper's " + path + at + " (" + note + ")" + (ok ? " merged" + std::string(ms) : ": the driver would not merge it"));
+    std::printf("PLVKCACHE helper merged%s ok=%d (%s)\n", at.c_str(), ok ? 1 : 0, note.c_str());
+    std::fflush(stdout);
+    return true;
 }
 
 void VkBlackHole::writeCache() {
+    std::shared_lock<std::shared_mutex> lk(cacheMx_);               // 0.110.2: no merge meanwhile (cacheMx)
     std::lock_guard<std::mutex> g(workMx_);
     if (!cache_ || cachePath_.empty()) return;
     std::size_t n = 0;
@@ -1701,7 +1723,7 @@ std::size_t vkKerrSpirvBytes() { return sizeof k_r2d_kerrtable_comp; }
 namespace {
 class VkKerr : public IKerrCompute {
 public:
-    VkKerr(VkCards& c, VkPipelineCache cache) : own_(ownCards(c)), c_(own_ ? *own_ : c), cache_(cache) {}
+    VkKerr(VkCards& c, VkPipelineCache cache, std::shared_mutex* cacheMx) : own_(ownCards(c)), c_(own_ ? *own_ : c), cache_(cache), cacheMx_(cacheMx) {}
     ~VkKerr() override {
         if (th_.joinable()) th_.join();
         if (c_.ctx().device) vkDeviceWaitIdle(c_.ctx().device);
@@ -1722,7 +1744,11 @@ public:
             std::string w;
             bool ok = false;
             if (VkBlackHole::forced("lightpaths")) w = "made to fail on purpose (PL_VK_CARDFAIL=lightpaths)";
-            else ok = c_.makeKernel(k_r2d_kerrtable_comp, sizeof k_r2d_kerrtable_comp, k_, w, cache_);
+            else {
+                std::shared_lock<std::shared_mutex> lk;                  // 0.110.2: no merge into the Black Hole Lab's cache meanwhile (VkBlackHole::cacheMx)
+                if (cacheMx_ && cache_) lk = std::shared_lock<std::shared_mutex>(*cacheMx_);
+                ok = c_.makeKernel(k_r2d_kerrtable_comp, sizeof k_r2d_kerrtable_comp, k_, w, cache_);
+            }
             ms_ = nowMs() - t0;
             char b[160];
             std::snprintf(b, sizeof b, "%s in %.0f ms (SPIR-V %zu bytes); the fill on %s", ok ? "made" : "FAILED", ms_, sizeof k_r2d_kerrtable_comp,
@@ -1870,6 +1896,7 @@ private:
     std::unique_ptr<VkCards> own_;
     VkCards& c_;
     VkPipelineCache cache_;
+    std::shared_mutex* cacheMx_ = nullptr;
     VkCards::Kernel k_;
     std::thread th_;
     std::atomic<int> state_{0};
@@ -1941,9 +1968,9 @@ private:
 };
 }  // namespace
 
-IKerrCompute* makeVkKerrCompute(VkCards& c, VkPipelineCache cache, KerrSteps* steps, std::string& why) {
+IKerrCompute* makeVkKerrCompute(VkCards& c, VkPipelineCache cache, std::shared_mutex* cacheMx, KerrSteps* steps, std::string& why) {
     if (!c.float64()) { why = "this card has no double precision in its shaders (shaderFloat64)"; return nullptr; }
-    VkKerr* k = new VkKerr(c, cache);
+    VkKerr* k = new VkKerr(c, cache, cacheMx);
     k->start(steps);
     return k;
 }

@@ -481,7 +481,7 @@ static void vkLensExposure0110(render::Renderer2D& R) {
 static void vkBlackHole(render::VkCards& cards, bool f64) {
     std::string why;
     if (f64) {
-        render::IKerrCompute* K = render::makeVkKerrCompute(cards, VK_NULL_HANDLE, nullptr, why);
+        render::IKerrCompute* K = render::makeVkKerrCompute(cards, VK_NULL_HANDLE, nullptr, nullptr, why);
         check("Vulkan light paths: the program starts (" + why + ")", K != nullptr);
         if (K) {
             while (K->building()) std::this_thread::sleep_for(std::chrono::milliseconds(20));

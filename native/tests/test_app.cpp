@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -32,6 +33,7 @@
 #include "app/frame_time.h"
 #include "app/gpu_timer.h"
 #include "app/gpu_guard.h"
+#include "app/gpu_helper.h"
 #include "orbit/time_scale.h"
 #include "orbit/belts.h"
 #include "orbit/far_masses.h"
@@ -2573,6 +2575,58 @@ static void testRealisticDefaults() {
     }
 }
 
+// 0.110.2: the Black Hole Lab's cold start (native/docs/hardware/pc_0.110.0.md). The helper queue puts the lens and the sky first when asked; the helpers'
+// pipeline cache is merged once per finished helper, before its program's guard lets the app make it; the lens and sky helpers make no pipeline twice.
+static void testGpuHelperColdStart() {
+    std::vector<std::pair<std::string, app::GpuGuard*>> q;
+    for (const char* n : {"groups", "outline", "rocks", "cloud", "slice", "collider", "jump", "molcloud", "lightpaths", "lens", "sky"}) q.push_back({n, nullptr});
+    app::gpuHelperQueue(q, std::string(), "test device", "test driver");
+    app::gpuHelperPreferList({"lens", "sky"});
+    const std::vector<std::string> got = app::gpuHelperQueued();
+    std::string order;
+    for (const std::string& n : got) order += (order.empty() ? "" : ",") + n;
+    checkStr("helper queue: the lens, then the sky, ahead of every other lab's helper", order, "lens,sky,groups,outline,rocks,cloud,slice,collider,jump,molcloud,lightpaths");
+    app::gpuHelperPrefer("collider");                   // (another lab's guard asking at the start: 0.110.0 moved it ahead of the lens)
+    order.clear();
+    for (const std::string& n : app::gpuHelperQueued()) order += (order.empty() ? "" : ",") + n;
+    checkStr("helper queue: another lab's guard asking goes behind the lens and the sky", order, "lens,sky,collider,groups,outline,rocks,cloud,slice,jump,molcloud,lightpaths");
+    app::gpuHelperPreferList({});
+    app::gpuHelperPrefer("jump");
+    order.clear();
+    for (const std::string& n : app::gpuHelperQueued()) order += (order.empty() ? "" : ",") + n;
+    checkStr("helper queue: another lab shown, a guard asking goes first again", order, "jump,lens,sky,collider,groups,outline,rocks,cloud,slice,molcloud,lightpaths");
+    checkTrue("helper queue: preferring names not queued changes nothing", [] { app::gpuHelperPreferList({"nothing"}); return app::gpuHelperQueued().size() == 11; }());
+    app::gpuHelperStop();
+    checkTrue("helper queue: stopped, nothing pending", !app::gpuHelperBusy() && !app::gpuHelperPending("lens") && !app::gpuHelperPending("sky"));
+
+    // the merge gate: one merge per newly finished helper, none on idle frames; a busy cache (false) is tried again and holds the release meanwhile
+    app::HelperMergeGate gate;
+    int merges = 0;
+    bool busy = false;
+    const std::function<bool()> merge = [&] { if (busy) return false; merges++; return true; };
+    checkTrue("merge gate: nothing finished, no merge, released", gate.pump(0, merge) && merges == 0);
+    checkTrue("merge gate: one helper finished, one merge", gate.pump(1, merge) && merges == 1);
+    for (int i = 0; i < 50; i++) gate.pump(1, merge);
+    checkTrue("merge gate: idle frames merge nothing more", merges == 1);
+    busy = true;
+    checkTrue("merge gate: a busy cache holds the release", !gate.pump(2, merge) && !gate.pump(2, merge) && merges == 1);
+    busy = false;
+    checkTrue("merge gate: the busy merge is made at the next frame, once", gate.pump(2, merge) && merges == 2 && gate.pump(2, merge) && merges == 2);
+    checkTrue("merge gate: no merge function (the app's start, before the Black Hole Lab's engine): released at once", gate.pump(3, std::function<bool()>()) && merges == 2);
+
+    // the lens and sky helpers' pipelines: each Black Hole pipeline in exactly one of them (0.110.1: the sky's helper made the lens's and kKerrFS again)
+    const std::vector<std::string> lens = app::gpuHelperBlackHolePipelines("lens"), sky = app::gpuHelperBlackHolePipelines("sky");
+    std::vector<std::string> all = lens;
+    all.insert(all.end(), sky.begin(), sky.end());
+    std::sort(all.begin(), all.end());
+    std::string list;
+    for (const std::string& n : all) list += (list.empty() ? "" : ",") + n;
+    checkStr("helpers: the lens and the sky make the five Black Hole pipelines, none twice", list, "elliptic,kKerrFS,kKerrSkyFS,kKerrSkyTinyFS,kLensFS");
+    checkTrue("helpers: the lens makes kLensFS and kKerrFS", lens.size() == 2 && std::find(lens.begin(), lens.end(), "kLensFS") != lens.end() && std::find(lens.begin(), lens.end(), "kKerrFS") != lens.end());
+    checkTrue("helpers: the sky makes no lens or kKerrFS pipeline", std::find(sky.begin(), sky.end(), "kLensFS") == sky.end() && std::find(sky.begin(), sky.end(), "kKerrFS") == sky.end());
+    checkTrue("helpers: other programs make no Black Hole pipeline", app::gpuHelperBlackHolePipelines("lightpaths").empty() && app::gpuHelperBlackHolePipelines("groups").empty());
+}
+
 int main() {
     testRealisticDefaults();
     testLookContrast();
@@ -2630,6 +2684,7 @@ int main() {
     testDisplayScale();
     testShell();
     testGpuGuard();
+    testGpuHelperColdStart();
     testKeptGroups();
     testDiracPlaneDots();
     testSliceBudget();

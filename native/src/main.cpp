@@ -416,6 +416,10 @@ int main(int argc, char** argv) {
             app::gpuHelperQueue(helped, ui::settingsFolder(), vk.deviceName(), vk.driverText());
             app::GpuGuard& lp = app::gpuGuard();
             if (lp.started() && !lp.allowed()) app::gpuHelperVariants(&lp, ui::settingsFolder(), vk.deviceName(), vk.driverText());
+            // 0.110.2: opening into the Black Hole Lab (the saved lab, or PL_BLACKHOLE), its lens and sky follow the start-up four at once (the frame's
+            // gpuHelperPreferList keeps them first; the last pump of the wait below starts the lens, not the Slice)
+            const bool bhFirst = SDL_getenv("PL_BLACKHOLE") || (app.lab == blackhole::kLabIndex && !SDL_getenv("PL_ATOM") && !SDL_getenv("PL_MOLECULE") && !SDL_getenv("PL_COLLIDER"));
+            if (bhFirst) app::gpuHelperPreferList({"groups", "outline", "rocks", "cloud", "lens", "sky"});
             // 0.68.0: the four programs made at this start (the groups, the outline, the rocks, the Glow dots: their steps run in vk.initCards below, not
             // through hold()) wait here for their helpers, which are first in the queue (only while not passed with this driver: a known driver waits for none)
             const double helpT0 = SDL_GetTicks() / 1000.0;
@@ -428,6 +432,9 @@ int main(int argc, char** argv) {
         std::vector<std::string> cardsWhy;
         vk.initCards(renderer, cardsWhy);
         for (const std::string& w : cardsWhy) { app::gpuVulkanGuard().log("card program on the processor: " + w); std::printf("Vulkan card program on the processor: %s\n", w.c_str()); }
+        // 0.110.2: each helper that finishes from now on has its pipelines merged into the Black Hole Lab's cache before its program counts as finished
+        // (app/gpu_helper.h gpuHelperOnFinished): the app does not make them again (native/docs/hardware/pc_0.110.0.md, 16.8 s on a cold AMD driver cache)
+        app::gpuHelperOnFinished([&renderer] { return renderer.mergeHelperCache(app::gpuHelperFinishedCount()); });
         if (SDL_getenv("PL_NO_COMPUTE")) renderer.disableCompute();   // (checks: the processor's paths, to compare)
         ui::porkchopSetRenderer(&renderer);                                  // 0.92.0: the porkchop grid's card program is made on it (ui/porkchop_runner.h)
         ui::colliderSetRenderer(&renderer);                                  // 0.105.0: Collider Discovery Mode GPU compute (ui/collider_runner.h)
@@ -658,9 +665,16 @@ int main(int argc, char** argv) {
     const int atomBench = SDL_getenv("PL_ATOM_BENCHSCENE") ? std::atoi(SDL_getenv("PL_ATOM_BENCHSCENE")) : -1;
     int atomBenchFrame = 0;
     const int atomBenchStop = SDL_getenv("PL_ATOM_BENCHSTOP") ? std::atoi(SDL_getenv("PL_ATOM_BENCHSTOP")) : 0;
+    int helperLab = -1;                                 // 0.110.2: the lab whose helpers were last put first
     const auto runFrame = [&](bool isLive) {
-        // 0.67.0: a helper finished: its guard's record kept at once (its pipelines reach the app's cache at the next start: render/vk_blackhole.cpp merges
-        // the helpers' cache file before any pipeline is made; merging now would race the Black Hole Lab's pipelines made on its threads)
+        // 0.110.2: the lab shown asks for its helpers first: the Black Hole Lab's lens, then its sky, ahead of the other labs' (they ran after the
+        // start-up four, slice, collider, jump, molcloud and the light paths: native/docs/hardware/pc_0.110.0.md)
+        if (app.lab != helperLab) {
+            helperLab = app.lab;
+            app::gpuHelperPreferList(app.lab == blackhole::kLabIndex ? std::vector<std::string>{"lens", "sky"} : std::vector<std::string>{});
+        }
+        // 0.67.0: a helper finished: its guard's record kept at once. 0.110.2: its pipelines are merged into the Black Hole Lab's cache in the pump,
+        // before its program counts as finished (gpuHelperOnFinished; the cache's lock keeps the merge apart from pipelines being made on the workers)
         if (app::gpuHelperPump()) ui::saveSettingsWhenChanged(app, SDL_GetTicks() / 1000.0, true);
         app.liveFrame = isLive;
         if (atomDoFrame > 0 && ++atomDoCount == atomDoFrame) doAtom();

@@ -441,6 +441,9 @@ public:
     int skyLensState() const;
     // 0.103.1: what drew the Black Hole Lab's picture in the last frame (VkBlackHole::lensPath): 0 nothing, 1 the CPU's picture, 2 the table pass, 3 the lens pass
     int lensPath() const;
+    // 0.110.2: the helpers' pipeline cache merged into the Black Hole Lab's (app::gpuHelperOnFinished, the frame's thread, once per finished helper):
+    // false while a pipeline is being made with that cache (asked again next frame); true when merged or when there is nothing to merge into
+    bool mergeHelperCache(long finished);
     void skyProbeRead(std::vector<float>& out);
     long lensRedraws() const { return lensRedraws_; }
     bool glareBusy() const { return vk_ && vkGlareBusy_; }   // (0.62.0: Vulkan's mirrored each frame)   // 0.55.5: an asynchronous glare is under way   // how many times the bent sky was drawn anew (the rest of the frames reused it)
