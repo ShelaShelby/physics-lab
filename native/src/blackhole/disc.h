@@ -118,7 +118,12 @@ bool heightOn(double aSigned);                      // the thickness is modelled
 constexpr int kHeightN = 1024;
 // 0.99.7: cosMax, a bound on |cos theta| = |z| / r inside the slab: the largest h / (R^2 + h^2)^(1/2) between two nodes, taken as max(h_i, h_i+1) over R at
 // node i (a ray can meet the surface only where |cos theta| <= cosMax: disc.h THE SURFACE'S ROOT)
-struct HeightTable { double ln0 = 0, dln = 1; std::vector<float> h; double cosMax = 1; double at(double r) const; bool on() const { return !h.empty(); } };
+struct HeightTable {
+    double ln0 = 0, dln = 1; std::vector<float> h; double cosMax = 1;
+    double at(double r) const;
+    double slope(double r) const;   // 0.110.0: dh/dR of at() (its line in ln R between nodes: (h[i+1] - h[i]) / (dln R)); 0 off the table
+    bool on() const { return !h.empty(); }
+};
 HeightTable heightTable(const DiscPhys& p);
 double afFluxCoefficient();                         // AF's [7 x 10^26 erg cm^-2 s^-1] computed: 3 L_Edd(1 M_sun) c^4 / (8 pi (G M_sun)^2), in erg cm^-2 s^-1
 
@@ -171,13 +176,26 @@ double dilutedPlanck(double nu, double T, double f);   // f^-4 B_nu(nu, f T), W 
 //   polarisation is computed by the source but not drawn.
 // THE EMISSION ANGLE: the gas orbits in the equator; its frame moves along e_phi only, so the ray's part along e_theta (p_theta / rho, rho = r on the
 //   equator) is the same in its frame, where the ray's energy is 1 / g (g = C75 (A9), spin.h discShiftKerr; p_t = -1). On the equator p_theta^2 = q, the
-//   Carter constant (J15 (A.12)): mu = g q^(1/2) / r. Spin 0: q = b^2 - Lz^2. The thick disc (0.95.0: at every spin; r the distance R from the axis where the ray meets the surface) is drawn with this same mu: its surface's tilt is left out.
+//   Carter constant (J15 (A.12)): mu = g q^(1/2) / r. Spin 0: q = b^2 - Lz^2.
+// 0.110.0, THE EMISSION ANGLE ON THE TILTED SURFACE (until 0.109.0 the thick disc took the plane's mu above). The surface is F = r |cos theta| - h(R) = 0,
+//   R = r sin theta. The gas's 4-velocity has only t and phi parts, so u . grad F = 0 and the unit normal in its frame is grad F over its length,
+//   |grad F|^2 = (Delta F_r^2 + F_theta^2) / Sigma. In its frame the ray's energy is 1 / g (p_t = -1). With p^r = Delta p_r / Sigma, p^theta = p_theta / Sigma:
+//     mu = g (Delta p_r F_r + p_theta F_theta) / (Sigma^(1/2) (Delta F_r^2 + F_theta^2)^(1/2)).
+//   In m = |cos theta|: F_r = m - h' (1 - m^2)^(1/2), F_m = r + h' r m / (1 - m^2)^(1/2), F_theta = -/+ sin theta F_m, h' = dh/dR. The Mino-time rates
+//   (J15 (A.12), GLa (7)): Delta p_r = dr/dtau = sR R(r)^(1/2), R(r) = (r^2 + a^2 - a lambda)^2 - Delta (eta + (lambda - a)^2); dm/dtau = sM M^(1/2),
+//   M = eta (1 - m^2) + a^2 m^2 (1 - m^2) - lambda^2 m^2. sR, sM: the signs along the ray towards the camera (sM = +1: away from the plane). Then
+//     mu = g (k sR R^(1/2) + sM M^(1/2)) / (Sigma^(1/2) (Delta k^2 + 1 - m^2)^(1/2)), k = F_r / F_m.
+//   At m = 0 and h' = 0 (the plane) k = 0 and M = eta, Sigma = r^2: g eta^(1/2) / r, emissionCos exactly. Tested against the full metric (tests:
+//   testSurfaceEmission0110). The gas's g stays the plane's at R (spin.h discShiftKerr), as before: the gas above the plane is taken to orbit as at R.
+//   The rim's walls (R = rIn, rOut) are lit with their face's mu.
 constexpr int kLimbN = 11;
 extern const double kLimbTable[kLimbN];             // [Il + Ir] / F at mu = 0.1 k
 double limbRaw(double mu);                          // the cubic through the table
 double limbNormRaw();                               // N = 2 Int_0^1 limbRaw(mu) mu dmu (Gauss-Legendre, 3 points a step: exact for the cubic times mu)
 double limbDarkening(double mu);                    // limbRaw(mu) / N
 double emissionCos(double g, double q, double r);   // g q^(1/2) / r, held to [0, 1]
+// 0.110.0: the tilted surface's mu above (a: the hole's spin; lambda, eta: the ray's b and Carter q; r, m = |cos theta| at the hit; hp = dh/dR there)
+double surfaceEmissionCos(double g, double a, double lambda, double eta, double r, double m, int sR, int sM, double hp);
 // the shaders' table (render/shaders.h kDiscLightPart uLimb): limbDarkening at mu = k / 40, k = 0 .. 40; the card interpolates it linearly (its size limit
 // left no room for the cubic). Tested: within (1/40)^2 / 8 of the largest |second derivative| of the cubic (the bound of linear interpolation).
 constexpr int kLimbFineN = 41;
@@ -203,7 +221,14 @@ struct DiscHit {
     double r = 0, g = 0, Lz = 0, b = 0;
     double psi = 0, z = 0;                           // 0.79.0: the swept angle where the ray meets the disc (the crossing's, or the surface's), its height there
     bool captured = false;                           // where the ray ends if it misses the disc
+    // 0.110.0: on the surface (not a crossing): m = |cos theta| there and the signs of dr and d|cos theta| towards the camera (disc.h THE EMISSION ANGLE
+    // ON THE TILTED SURFACE): sgR from the table's du/dpsi at the hit, sgM = the sign of cos(delta)
+    bool surf = false;
+    double m = 0;
+    int sgR = 1, sgM = 1;
 };
+// 0.110.0: spin 0, the hit's emission angle: the tilted surface's (dh/dR from d.height) on the surface, else emissionCos with q = b^2 - Lz^2
+double discHitEmissionCos(const DiscHit& h, const DiscGeom& d);
 // the reference for one ray: camera at rO, look at psi, A = e_r . N, B = t . N, Lz from the caller's geometry (b (t x e_r) . N)
 DiscHit discRay(double rO, double psi, double A, double B, double LzOverB, const DiscGeom& d);
 

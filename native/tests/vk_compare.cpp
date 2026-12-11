@@ -109,10 +109,15 @@ struct Picture {
 // (VkDraw2D::copyTo: its rows turned over), then read back: RGBA, top row first
 static vkt::Ctx g_vk;
 static render::VkDraw2D* g_d2 = nullptr;
+static Picture readOut(render::Renderer2D& R, int w, int h);
 static Picture draw1(render::Renderer2D& R, int w, int h, Color bg, const std::function<void()>& draw) {
     R.begin(w, h);
     R.rect(0, 0, w, h, bg);
     draw();
+    return readOut(R, w, h);
+}
+// (0.110.0: the drawing of what R has recorded, apart, for blackhole::testShot)
+static Picture readOut(render::Renderer2D& R, int w, int h) {
     Picture s{w, h, std::vector<unsigned char>(std::size_t(w) * h * 4, 0)};
     if (!g_d2) { check("a Vulkan picture can be drawn", false); return s; }
     const VkDevice dev = g_vk.dev;
@@ -1497,6 +1502,17 @@ int main(int argc, char** argv) {
     if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); cardFillQueue(); }   // 0.103.0 (0.103.1: and on the card's queues)
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0
     if (want("gpuCollider")) { part("gpuCollider"); gpuCollider(R); }   // 0.105.0
+    if (want("lensExposure")) {                                                                   // 0.110.0
+        part("lensExposure");
+        blackhole::testShot() = [](render::Renderer2D& Rr, int w, int h, std::vector<unsigned char>& px) {
+            const Picture p = readOut(Rr, w, h);                                                         // (top row first; the shot's rows from the bottom)
+            px.assign(p.px.size(), 0);
+            for (int j = 0; j < h; j++) std::memcpy(&px[static_cast<std::size_t>(j) * w * 4], &p.px[static_cast<std::size_t>(h - 1 - j) * w * 4], static_cast<std::size_t>(w) * 4);
+            return true;
+        };
+        vkLensExposure0110(R);
+        blackhole::testShot() = nullptr;
+    }
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);
     R.useVulkan(nullptr);                                              // (the card programs' objects deleted before the device)

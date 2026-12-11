@@ -62,12 +62,14 @@ void cardRays(render::IKerrCompute& K, double a, double rC, double thC, const st
 
 ReturnFlux cardReturnFlux(render::IKerrCompute& K, double a, int nodes, int nMu, int nPsi, int* unanswered) {
     std::vector<std::vector<ReturnHit>> hits(static_cast<std::size_t>(nodes));
-    std::vector<std::vector<double>> w(static_cast<std::size_t>(nodes));
+    std::vector<std::vector<double>> w(static_cast<std::size_t>(nodes)), c(static_cast<std::size_t>(nodes));   // (0.110.0: c, cos psi_o, the torque)
     int bad = 0;
     for (int k = 0; k < nodes; k++) {
         const double rO = returnNode(a, k, nodes), sh = returnShare(a, rO);
-        const std::vector<double> pc = returnPsiChi(a, rO, returnLooks(nMu, nPsi, sh)), par = cardParams(std::fabs(a), rO, kPi / 2);   // 0.109.0: a is the disc's signed spin (returning.h)
+        const std::vector<Vec3> looks = returnLooks(nMu, nPsi, sh);
+        const std::vector<double> pc = returnPsiChi(a, rO, looks), par = cardParams(std::fabs(a), rO, kPi / 2);   // 0.109.0: a is the disc's signed spin (returning.h)
         w[std::size_t(k)] = returnWeights(nMu, nPsi, sh);
+        c[std::size_t(k)] = returnCosPsi(a, looks);
         std::vector<ReturnHit>& H = hits[std::size_t(k)];
         H.assign(pc.size() / 2, ReturnHit{});
         for (std::size_t at = 0; at < H.size(); at += render::IKerrCompute::kPiece) {
@@ -81,7 +83,7 @@ ReturnFlux cardReturnFlux(render::IKerrCompute& K, double a, int nodes, int nMu,
         }
     }
     if (unanswered) *unanswered = bad;
-    return returnSolve(a, hits, w);
+    return returnSolve(a, hits, w, c);
 }
 
 void cardEdges(render::IKerrCompute& K, double a, double rC, double thC, const std::vector<double>& chi, std::vector<double>& out) {

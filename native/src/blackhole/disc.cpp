@@ -100,7 +100,7 @@ double eddingtonRate(double m) { return 10 * eddingtonLuminosity(m) / (kC * kC);
 double DiscPhys::mdot() const { return lEdd * eddingtonLuminosity(massSun) / (discEfficiency(aSigned) * kC * kC); }
 double DiscPhys::fluxScale() const { const double rg = gravRadiusM(massSun); return mdot() * kC * kC / (rg * rg); }
 double DiscPhys::flux(double r) const { return fluxScale() * discFlux(r, aSigned); }
-double DiscPhys::fluxOut(double r) const { return flux(r) + (ret ? fluxScale() * ret->fluxAt(r) : 0.0); }
+double DiscPhys::fluxOut(double r) const { return flux(r) + (ret ? fluxScale() * ret->addedAt(r) : 0.0); }   // (0.110.0: F_o and the torque's change, returning.h addedAt)
 double DiscPhys::temperature(double r) const { return std::pow(std::max(0.0, fluxOut(r)) / stefanBoltzmann(), 0.25); }
 double DiscPhys::hottest(double* where) const {
     double r = fluxMaxRadius(aSigned);
@@ -162,6 +162,14 @@ double DiscPhys::height(double r, double* gasShare) const {
     }
     if (gasShare) *gasShare = pg / (Q * h * h);
     return h / rg;
+}
+double HeightTable::slope(double r) const {
+    if (h.empty() || !(r > 0)) return 0;
+    const double q = (std::log(r) - ln0) / dln;
+    const int n = static_cast<int>(h.size());
+    if (q <= 0 || q >= n - 1) return 0;
+    const int i = static_cast<int>(q);
+    return (static_cast<double>(h[static_cast<std::size_t>(i) + 1]) - h[static_cast<std::size_t>(i)]) / (dln * r);
 }
 double HeightTable::at(double r) const {
     if (h.empty() || !(r > 0)) return 0;
@@ -446,6 +454,15 @@ std::array<double, kLimbFineN> limbFine() {
     return t;
 }
 double emissionCos(double g, double q, double r) { return std::clamp(g * std::sqrt(std::max(q, 0.0)) / r, 0.0, 1.0); }
+double surfaceEmissionCos(double g, double a, double lambda, double eta, double r, double m, int sR, int sM, double hp) {   // (disc.h, 0.110.0)
+    const double c2 = std::max(1 - m * m, 0.0), sn = std::sqrt(c2), Fm = r + (sn > 0 ? hp * r * m / sn : 0.0);
+    const double k = Fm > 0 ? (m - hp * sn) / Fm : 0.0;
+    const double D = r * r - 2 * r + a * a, S = r * r + a * a * m * m, P = r * r + a * a - a * lambda;
+    const double Rr = std::max(P * P - D * (eta + (lambda - a) * (lambda - a)), 0.0), M = std::max(eta * c2 + a * a * m * m * c2 - lambda * lambda * m * m, 0.0);
+    const double num = k * sR * std::sqrt(Rr) + sM * std::sqrt(M), den = std::sqrt(S) * std::sqrt(std::max(D * k * k + c2, 1e-300));
+    const double mu = g * num / den;
+    return std::isfinite(mu) ? std::clamp(mu, 0.0, 1.0) : 0.0;
+}
 double dilutedPlanck(double nu, double T, double f) {
     if (!(nu > 0) || !(T > 0) || !(f > 0)) return 0;
     const double Tc = f * T;
@@ -716,6 +733,11 @@ double rayTime(double rO, double psi, double phi) {
     return t;
 }
 
+double discHitEmissionCos(const DiscHit& h, const DiscGeom& d) {
+    const double q = h.b * h.b - h.Lz * h.Lz;
+    if (!h.surf || !d.height || !d.height->on()) return emissionCos(h.g, q, h.r);
+    return surfaceEmissionCos(h.g, 0.0, h.Lz, q, h.r / std::sqrt(std::max(1 - h.m * h.m, 1e-300)), h.m, h.sgR, h.sgM, d.height->slope(h.r));
+}
 DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double LzOverB, const DiscGeom& d) {
     DiscHit h;
     const double psi = (kPi - t.alphaSh()) - x;
@@ -725,6 +747,7 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
     const bool thick = d.height && d.height->on();
     // 0.99.7: the surface's first root (disc.h THE SURFACE'S ROOT) between the near end delta = pN (the crossing k at psi_k: 0; or the ray's end, THE LAST
     // STRETCH) and the far end (the camera, or the crossing before); delta = psi_k - psi
+    int sgR = 1, sgM = 1;
     const auto surf = [&](int k, double pk, double pN, double uN, double dN, double& r, double& psi, double& z) {
         SurfModel m;
         double uE, dE;
@@ -741,6 +764,9 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
         z = rr * s;
         r = std::clamp(R, d.rIn, d.rOut);
         psi = pk - dl;
+        double uh, duh;                                                         // 0.110.0: towards the camera psi falls: dr has the sign of du/dpsi
+        sgR = t.lookupD(x, psi, uh, duh) && duh < 0 ? -1 : 1;
+        sgM = std::cos(dl) < 0 ? -1 : 1;
         return true;
     };
     int k = 0;
@@ -749,9 +775,10 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
         double u, du = 0;
         if (thick ? !t.lookupD(x, pk, u, du) : !t.lookup(x, pk, u)) break;
         double r = 1 / u, psi = pk, z = 0;
-        if (thick && u > 0 && k < kSurfaceOrders) surf(k, pk, 0, u, -du, r, psi, z);
+        const bool on = thick && u > 0 && k < kSurfaceOrders && surf(k, pk, 0, u, -du, r, psi, z);
         if (u > 0 && r >= d.rIn && r <= d.rOut) {
             h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
+            if (on) { h.surf = true; h.m = std::fabs(z) / std::hypot(r, z); h.sgR = sgR; h.sgM = sgM; }
             return h;
         }
     }
@@ -763,6 +790,7 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
         double r, psi, z;
         if (surf(k, pk, pk - P, std::max(uN, 0.0), -dN, r, psi, z) && r >= d.rIn && r <= d.rOut) {
             h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
+            h.surf = true; h.m = std::fabs(z) / std::hypot(r, z); h.sgR = sgR; h.sgM = sgM;
         }
     }
     return h;

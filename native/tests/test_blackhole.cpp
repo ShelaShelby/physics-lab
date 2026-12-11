@@ -3470,11 +3470,13 @@ static void testReturning087() {
         check(R && P.ret == R, "R11 (d): the Real look's disc carries the spin's table once made");
         double w = 0, share = 0;
         for (double r : {1.5, 2.0, 3.0, 6.0, 20.0}) {
-            const double want = std::pow((P.flux(r) + P.fluxScale() * R->fluxAt(r)) / stefanBoltzmann(), 0.25);
+            // (0.110.0: the reference changed on purpose: with the returning light's torque the added flux is F* (f_o + f_g - f_g0), ReturnFlux::addedAt,
+            // Cunningham 1976 (8c); it was F_o alone)
+            const double want = std::pow((P.flux(r) + P.fluxScale() * R->addedAt(r)) / stefanBoltzmann(), 0.25);
             w = std::max(w, std::fabs(P.temperature(r) / want - 1));
             share = std::max(share, R->fluxAt(r) / discFlux(r, 0.99));
         }
-        check(w < 1e-14, "R11 (d): T = ((F + F_o) / sigma)^(1/4)");
+        check(w < 1e-14, "R11 (d): T = ((F + F_o + F* (f_g - f_g0)) / sigma)^(1/4)");
         check(R->fluxAt(1.4) == 0 && R->fluxAt(1.46) > 0, "R11 (d): no returning flux inside r_ms (" + f(discInner(0.99)) + ")");
         double sent = 0, back = 0;                                              // the whole disc's: Int 2 pi r F dr (flat measure, a check of size only)
         for (int k = 0; k < 4000; k++) {
@@ -3484,6 +3486,256 @@ static void testReturning087() {
         }
         check(back > 0 && back < sent, "R11 (d): the returning light, " + f(back / sent) + " of the generated light at a = 0.99, is less than it");
         (void)share;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// 0.110.0: the emission angle on the thick disc's tilted surface |z| = h(R) (disc.h surfaceEmissionCos). Written before the code (0.109.0 has neither
+// surfaceEmissionCos nor HeightTable::slope). The independent reference: the Kerr metric in Boyer-Lindquist coordinates written out here (Bardeen, Press
+// and Teukolsky 1972, ApJ 178, 347, (2.1)), the gas's 4-velocity u = u^t (1, 0, 0, Omega), the photon's p_mu = (-1, p_r, p_theta, lambda) raised with the
+// inverse metric, the surface's gradient by central differences of F(r, theta) = r |cos theta| - h(r sin theta), and mu = (p . n) / (-p . u) with n the
+// unit normal (u . grad F = 0: u has no r or theta part).
+static void testSurfaceEmission0110() {
+    std::printf("-- 0.110.0: the emission angle on the tilted surface --\n");
+    // (a) the plane: h = 0, dh/dR = 0 at the equator gives emissionCos exactly
+    bool same = true;
+    for (double g : {0.3, 0.8, 1.2, 1.7})
+        for (double q : {0.5, 7.0, 27.0, 60.0})
+            for (double r : {2.0, 6.5, 20.0, 300.0})
+                for (double a : {0.0, 0.9, -0.9})
+                    for (int sR : {-1, 1}) same = same && surfaceEmissionCos(g, a, 2.5, q, r, 0.0, sR, 1, 0.0) == emissionCos(g, q, r);
+    check(same, "surface emission (a): |z| = 0 and dh/dR = 0 give disc.h emissionCos exactly (every g, q, r, spin and radial sign)");
+    // (b) bounds: held to [0, 1] and finite over many inputs
+    bool inBounds = true;
+    std::uint32_t seed = 12345u;
+    const auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) * (1.0 / 16777216.0); };
+    for (int k = 0; k < 20000; k++) {
+        const double mu = surfaceEmissionCos(0.1 + 2 * rnd(), 2 * rnd() - 1, 10 * rnd() - 5, 40 * rnd(), 1.5 + 50 * rnd(), 0.6 * rnd(), rnd() < 0.5 ? -1 : 1, rnd() < 0.5 ? -1 : 1,
+                                             2 * rnd() - 0.5);
+        inBounds = inBounds && std::isfinite(mu) && mu >= 0 && mu <= 1;
+    }
+    check(inBounds, "surface emission (b): within [0, 1] and finite (20000 random inputs)");
+    // (c) the independent reference at a tilted surface: prograde and retrograde gas, both faces, both radial directions
+    const auto hOf = [](double R) { return 0.08 * R + 0.003 * R * R; };
+    const auto hpOf = [](double R) { return 0.08 + 0.006 * R; };
+    double worst = 0, sizeMin = 1, sizeMax = 0;
+    int n = 0;
+    for (int gas = 0; gas < 3; gas++)
+        for (double r : {5.0, 8.0, 15.0})
+            for (double th0 : {1.40, 1.48})
+                for (int side = 0; side < 2; side++)
+                    for (int sR : {-1, 1})
+                        for (int sM : {-1, 1}) {
+                            const double a = gas == 0 ? 0.0 : 0.9, pro = gas == 2 ? -1.0 : 1.0;   // (spin 0; spin 0.9 with the gas along it, and against it)
+                            const double th = side ? kPi - th0 : th0, lam = 2.0, eta = 18.0;
+                            const double ct = std::cos(th), st = std::sin(th), S = r * r + a * a * ct * ct, D = r * r - 2 * r + a * a;
+                            const double Rr = std::pow(r * r + a * a - a * lam, 2) - D * (eta + (lam - a) * (lam - a));
+                            const double Th = eta + a * a * ct * ct - lam * lam * ct * ct / (st * st);
+                            if (!(Rr > 0) || !(Th > 0)) continue;
+                            // the metric (BPT (2.1)) and its t-phi block's inverse
+                            const double gtt = -(1 - 2 * r / S), gtp = -2 * a * r * st * st / S, gpp = (r * r + a * a + 2 * a * a * r * st * st / S) * st * st;
+                            const double det = gtt * gpp - gtp * gtp, Itt = gpp / det, Itp = -gtp / det, Ipp = gtt / det;
+                            // the gas: Kepler's Omega at R = r sin theta, with or against the spin
+                            const double R = r * st, Om = pro / (R * std::sqrt(R) + pro * a);
+                            const double ut = 1 / std::sqrt(-(gtt + 2 * Om * gtp + Om * Om * gpp));
+                            // the photon: p_r with the radial sign, p_theta moving away from the plane for sM = +1 (decreasing theta above, increasing below)
+                            const double pr = sR * std::sqrt(Rr) / D, away = side ? 1.0 : -1.0, pth = away * sM * std::sqrt(Th);
+                            const double pt = -1, pp = lam;
+                            const double g = 1 / -(ut * (pt + Om * pp));   // E_inf / E_gas = 1 / (-p . u)
+                            (void)Itt; (void)Itp; (void)Ipp;
+                            // the surface's gradient by central differences
+                            const auto F = [&](double rr, double tt) { return rr * std::fabs(std::cos(tt)) - hOf(rr * std::sin(tt)); };
+                            const double e = 1e-5, Fr = (F(r + e, th) - F(r - e, th)) / (2 * e), Ft = (F(r, th + e) - F(r, th - e)) / (2 * e);
+                            const double N = std::sqrt((D * Fr * Fr + Ft * Ft) / S);
+                            const double pDotN = (D / S) * pr * Fr + (1 / S) * pth * Ft;   // p^r F_r + p^theta F_theta
+                            const double want = g * pDotN / N;
+                            if (!(want > 0.02 && want < 0.98)) continue;   // (the photon leaves the surface, away from the clamp)
+                            const double got = surfaceEmissionCos(g, a, lam, eta, r, std::fabs(ct), sR, sM, hpOf(R));
+                            worst = std::max(worst, std::fabs(got - want));
+                            sizeMin = std::min(sizeMin, want); sizeMax = std::max(sizeMax, want);
+                            n++;
+                        }
+    std::printf("surface emission (c): %d cases, mu from %.4f to %.4f, worst difference %.3g\n", n, sizeMin, sizeMax, worst);
+    check(n >= 40 && worst < 1e-8, "surface emission (c): the tilted surface's mu = the full metric's (p . n) / (-p . u) in the gas's frame (prograde, retrograde and spin 0, both faces; limit 1e-8)");
+    // (d) the tilt matters: the same ray on the tilted surface and on the plane through that point differ
+    {
+        const double a = 0.9, r = 8, th = 1.45, ct = std::cos(th), lam = 2, eta = 18, g = 0.9;
+        const double flat = surfaceEmissionCos(g, a, lam, eta, r, std::fabs(ct), 1, 1, 0.0), tilt = surfaceEmissionCos(g, a, lam, eta, r, std::fabs(ct), 1, 1, hpOf(r * std::sin(th)));
+        check(std::fabs(flat - tilt) > 1e-3, "surface emission (d): the tilt changes mu (" + f(flat) + " flat, " + f(tilt) + " tilted)");
+    }
+    // (e) the height table's slope: dh/dR of its line in ln R (HeightTable::at) between nodes
+    {
+        HeightTable t;
+        t.ln0 = std::log(2.0); t.dln = 0.1;
+        for (int i = 0; i < 30; i++) t.h.push_back(static_cast<float>(hOf(std::exp(t.ln0 + i * t.dln))));
+        double w = 0;
+        for (double R : {2.3, 4.1, 7.7, 15.2}) {
+            const double e = 1e-6, fd = (t.at(R * (1 + e)) - t.at(R * (1 - e))) / (2 * R * e);
+            w = std::max(w, std::fabs(t.slope(R) / fd - 1));
+        }
+        check(w < 1e-6 && t.slope(1.0) == 0 && t.slope(1e3) == 0, "surface emission (e): HeightTable::slope = d/dR of HeightTable::at (0 off the table)");
+    }
+    // (f) the light leaves the surface: at the thickest disc's surface hits (traceClosed, spin 0.99; discRayTable, spin 0) mu > 0 (the ray's signs right)
+    {
+        Settings s = settingsDefaults(); applyPreset(s, kFeedingKey); setSpin(s, kSpinTop); setMass(s, 1e11); setFeed(s, kThinMax);
+        const DiscGeom g = discGeom(s);
+        long hits = 0, zero = 0; double meanDiff = 0;
+        for (double camDeg : {60.0, 80.0, 86.0, 94.0})
+            for (int i = 0; i < 60; i++)
+                for (int j = 0; j < 60; j++) {
+                    const double th = 0.02 + 0.5 * i / 60.0, chi = 2 * kPi * j / 60.0;
+                    const ClosedEnd e = traceClosed(s.spin, Camera{20, camDeg * kPi / 180, 0}, lookAt(th, chi), kClosedCross, false, &g);
+                    for (int k = 0; k < kSurfaceOrders && k < e.nCross; k++) {
+                        if (!(e.uS[k] > 0)) continue;
+                        const double R = 1 / e.uS[k], ge = discShiftGas(R, e.b, s.spin, false);
+                        const double mu = closedEmissionCos(e, k, s.spin, ge, R, &g);
+                        hits++; if (!(mu > 0)) zero++;
+                        meanDiff += std::fabs(mu - emissionCos(ge, e.q, R));
+                        break;
+                    }
+                }
+        std::printf("surface emission (f): %ld surface hits at spin %g, %ld with mu = 0, mean |mu - the plane's mu| %.4f, h(8 M) %.4f\n", hits, s.spin, zero, hits ? meanDiff / hits : 0.0, g.height ? g.height->at(8) : 0.0);
+        check(hits >= 1000 && zero == 0, "surface emission (f): the light leaves the thickest disc's surface at every hit (mu > 0: the ray's signs at the hit right)");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------
+// 0.110.0: the returning light's torque (returning.h; Cunningham 1976 (5), (6d), (7b), (8b), (8c), (A7f), (A7g), (A11): the extract, typed from the scan).
+// Written before the code (0.109.0 has no returnCosPsi, ReturnFlux::s, rIn or dfg).
+// (a) T_s(y_o, y_e) (7b) against Tables 1 and 2 (T1S, T2S in the extract), as R11 (a) does T_f: the lab's rays (returnPsiChi, spinRayClosed, returnHitOf)
+//     with each ray's cos psi_o (returnCosPsi: the look's part along the gas's motion), the same bins, Richardson's rule and bound (half a printed unit + 3
+//     sigma), on the cells with r_o and r_e at or outside r_ms. This also checks the reading of psi_o: the opposite sign would miss the tables.
+// (b) the solve at a = 0.99: |s| <= f_o at every node (cos psi_o <= 1 on the same positive weights: (7a) against (7b)); s(r_ms) > 0 (p. 549: the light
+//     comes mostly from ahead and slows the gas); r_in by (A11) written here with (A7g); f_g by (8b) as Cunningham prints it, in y = (r / r+)^-2, by
+//     Simpson's rule on 4000 steps even in ln y (y^-1 dy = d ln y), against the lab's f_g (written in r, trapezoids in ln r) at every node outside r_in: within 1e-5 of f_g0's
+//     largest value; where s >= 0 everywhere below a node, f_g < f_g0 there (p. 549: "will decrease the net flux everywhere").
+// (c) the change grows with the spin: |f_g - f_g0| / f_g0 at 2 r_ms, and r_in - r_ms, at a = 0, 0.9, 0.99 (Cunningham: unimportant without spin).
+// (d) against the spin (a = -0.9): the iteration converges, |s| <= f_o, r_in >= r_ms; the sent flux (DiscPhys::fluxOut) is F + F* (f_o + f_g - f_g0)
+//     outside r_in and 0 between r_ms and r_in (the falling gas, dark).
+static void testReturningTorque0110() {
+    const std::string ex = readExtract("blackhole/scans/cunningham_1976_ApJ208_534.extract.txt");
+    check(ex.find("Ts(ro, re) = (2 pi)^-1 r+^-2 ro^3 Integral cos psio cos no g^4 l [d Omega / d(g, re)] dg . (7b)") != std::string::npos &&
+          ex.find("fg(yo) = fg0(yo) - fg0(yin) - (3/4)(r+/M)^-1/2 yo^1/4 C^-1 Integral_yo^yin D^1/2 s y^-1 dy , (8b)") != std::string::npos &&
+          ex.find("rin ~ rms + 4 pi M0dot^-1 M^-1/2 r^7/2 D^1/2 T(phi)(z) |rms . (A11)") != std::string::npos,
+          "torque: (7b), (8b) and (A11) are in the extract as typed from the scan");
+    // (a)
+    for (int tb = 1; tb <= 2; tb++) {
+        const double a = tb == 1 ? 0.9 : 0.99, rp = horizon(a), rms = innermostStable(a, true), yms = returnY(a, rms);
+        double T[10][10]; int rowsRead = 0;
+        {   std::istringstream in(ex);
+            std::string line;
+            const std::string key = std::string("T") + char('0' + tb) + "S ";
+            while (std::getline(in, line)) {
+                if (line.compare(0, key.size(), key) != 0) continue;
+                std::istringstream ls(line.substr(key.size()));
+                double yo, ro; ls >> yo >> ro;
+                const int i = static_cast<int>(std::lround((yo - 0.05) / 0.1));
+                for (int j = 0; j < 10; j++) ls >> T[i][j];
+                rowsRead++;
+            }
+        }
+        check(rowsRead == 10, "torque (a): Table " + std::to_string(tb) + ": 10 rows of T_s in the extract");
+        int cells = 0, over = 0; double worst = 0; std::string overList;
+        for (int i = 0; i < 10; i++) {
+            const double yo = 0.05 + 0.1 * i, ro = rp / std::sqrt(yo);
+            if (ro < rms) continue;
+            const int nMu = 200, nPsi = 4000;
+            std::vector<Vec3> looks(static_cast<std::size_t>(nMu) * nPsi);
+            std::uint64_t seed = 0x70e0110ULL + static_cast<std::uint64_t>(100 * tb + i);
+            for (std::size_t q = 0; q < looks.size(); q++) looks[q] = jitterLook(q, nMu, nPsi, seed);
+            const std::vector<double> pc = returnPsiChi(a, ro, looks), cp = returnCosPsi(a, looks);
+            const Camera cam{ro, kPi / 2, 0};
+            std::vector<std::pair<double, double>> smp(pc.size() / 2, {-1.0, 0.0});
+            std::atomic<std::size_t> next{0};
+            const auto work = [&] {
+                for (std::size_t k; (k = next.fetch_add(256)) < smp.size();)
+                    for (std::size_t q = k; q < std::min(smp.size(), k + 256); q++) {
+                        const SpinHit h = spinRayClosed(a, cam, pc[2 * q], pc[2 * q + 1], 1e-10);
+                        const ReturnHit rh = returnHitOf(a, ro, h.b, h.u, kSpinCross);
+                        if (rh.rE > 0) smp[q] = {returnY(a, rh.rE), cp[q] * ro * ro * ro * rh.g4 / (rh.rE * rh.rE * rh.rE)};
+                    }
+            };
+            std::vector<std::thread> th;
+            for (unsigned t = 1; t < std::max(1u, std::thread::hardware_concurrency()); t++) th.emplace_back(work);
+            work();
+            for (auto& t : th) t.join();
+            for (int j = 0; j < 10; j++) {
+                const double yc = 0.05 + 0.1 * j;
+                if (yc + 0.03 >= yms) continue;
+                const Cell c = cellOf(smp, smp.size(), yc);
+                const double d = std::fabs(c.est - T[i][j]), bound = 0.0005 + 3 * c.sig;
+                cells++; worst = std::max(worst, d / bound);
+                if (std::getenv("PL_BH_TSDUMP")) std::printf("TS a=%g yo=%.2f ye=%.2f lab=%.4f tab=%.3f sig=%.4f\n", a, yo, yc, c.est, T[i][j], c.sig);
+                if (d > bound) { over++; overList += " (" + f(yo) + "," + f(yc) + "): " + f(c.est) + " vs " + f(T[i][j]) + " +- " + f(bound) + ";"; }
+            }
+        }
+        check(cells > 10 && over == 0, "torque (a): Table " + std::to_string(tb) + " (a/M = " + f(a) + "), T_s from the lab's rays: " + std::to_string(cells) + " cells, " +
+              std::to_string(over) + " over the bound (worst " + f(worst) + " of it)" + overList);
+    }
+    // (b)
+    const ReturnFlux R = returnFluxCpu(0.99);
+    {   const double a = 0.99, rms = R.rms;
+        check(R.iterations < 500 && R.s.size() == R.fo.size() && !R.dfg.empty(), "torque (b): (8a), (8b), (8c) converged together at a = 0.99 (" + std::to_string(R.iterations) + " steps)");
+        bool bounded = true;
+        for (std::size_t k = 0; k < R.fo.size(); k++) bounded = bounded && std::fabs(R.s[k]) <= R.fo[k] * (1 + 1e-12);
+        check(bounded, "torque (b): |s| <= f_o at every node (|cos psi_o| <= 1)");
+        check(R.s.front() > 0, "torque (b): s(r_ms) = " + f(R.s.front()) + " > 0: the returning light slows the gas at the inner edge (p. 549)");
+        const double D = 1 - 2 / rms + a * a / (rms * rms), want = rms + 1.5 * std::sqrt(rms) * std::sqrt(D) * R.s.front();
+        check(std::fabs(R.rIn - want) < 1e-12 * rms && R.rIn > rms, "torque (b): r_in = " + f(R.rIn) + " = r_ms + (3/2) r^1/2 D^1/2 s at r_ms (A11 with T = s F*; r_ms " + f(rms) + ")");
+        // (8b) as printed, in y, by Simpson's rule (an independent quadrature and variable)
+        const double rp = horizon(a), yIn = returnY(a, R.rIn);
+        double fmax = 0;
+        for (double l = std::log(rms); l < std::log(2000.0); l += 0.01) fmax = std::max(fmax, returnFg(a, std::exp(l)));
+        double worst = 0; bool lower = true, sPos = true;
+        for (std::size_t k = 0; k < R.lr.size(); k++) {
+            const double ro = std::exp(R.lr[k]);
+            sPos = sPos && R.s[k] >= 0;
+            if (ro <= R.rIn || ro > 2000) continue;
+            const double yo = returnY(a, ro);
+            const int N = 4000;
+            double I = 0;
+            const double lo = std::log(yo), lh = std::log(yIn);              // (y^-1 dy = d ln y: Simpson's steps even in ln y, else 1/y near y_o is not followed)
+            for (int q = 0; q <= N; q++) {
+                const double y = std::exp(lo + (lh - lo) * q / N), r = rp / std::sqrt(y), Dr = 1 - 2 / r + a * a / (r * r);
+                const double g = std::sqrt(std::max(Dr, 0.0)) * R.sAt(r), wq = (q == 0 || q == N) ? 1 : (q % 2 ? 4 : 2);
+                I += wq * g;
+            }
+            I *= (lh - lo) / N / 3;
+            const double C = 1 - 3 / ro + 2 * a / (ro * std::sqrt(ro));
+            const double fg = returnFg(a, ro) - returnFg(a, R.rIn) - 0.75 / std::sqrt(rp) * std::pow(yo, 0.25) / C * I;
+            worst = std::max(worst, std::fabs(R.fgAt(ro) - fg));
+            if (sPos) lower = lower && R.fgAt(ro) < returnFg(a, ro);
+        }
+        check(worst < 1e-5 * fmax, "torque (b): the lab's f_g = (8b) as printed (y, Simpson) at every node outside r_in, within " + f(worst / fmax) + " of f_g0's largest (limit 1e-5)");
+        check(lower, "torque (b): f_g < f_g0 at every node outside r_in where s >= 0 below it (p. 549)");
+    }
+    // (c)
+    {   double lastC = -1, lastR = -1; bool grows = true; std::string t;
+        for (double a : {0.0, 0.9, 0.99}) {
+            const ReturnFlux& Q = a == 0.99 ? R : returnFluxCpu(a);
+            const double r2 = 2 * Q.rms, ch = std::fabs(Q.fgAt(r2) / returnFg(a, r2) - 1), dr = Q.rIn - Q.rms;
+            grows = grows && ch > lastC && dr >= lastR;
+            lastC = ch; lastR = dr;
+            t += " " + f(ch) + " (r_in - r_ms " + f(dr) + ")";
+        }
+        check(grows, "torque (c): the change of f_g at 2 r_ms grows with the spin (a = 0, 0.9, 0.99:" + t + ")");
+    }
+    // (d)
+    {   const ReturnFlux Q = returnFluxCpu(-0.9);
+        bool bounded = true;
+        for (std::size_t k = 0; k < Q.fo.size(); k++) bounded = bounded && std::fabs(Q.s[k]) <= Q.fo[k] * (1 + 1e-12);
+        check(Q.iterations < 500 && bounded && Q.rIn >= Q.rms && Q.rms > 8.7, "torque (d): against the spin (a = -0.9): converged (" + std::to_string(Q.iterations) + "), |s| <= f_o, r_in " + f(Q.rIn) + " >= r_ms " + f(Q.rms));
+        Settings st = settingsDefaults(); applyPreset(st, kFeedingKey); setSpin(st, 0.99);
+        const ReturnFlux* Rp = returnFluxNow(0.99);
+        const DiscPhys P = discPhys(st);
+        double w = 0;
+        for (double r : {R.rIn * 1.0001, 2.0, 3.0, 6.0, 20.0, 300.0}) {
+            const double want = P.flux(r) + P.fluxScale() * (Rp->fluxAt(r) + (Rp->fgAt(r) - returnFg(0.99, r)) * 3 / (8 * kPi * r * r * r));
+            w = std::max(w, std::fabs(P.fluxOut(r) / want - 1));
+        }
+        const double mid = 0.5 * (Rp->rms + Rp->rIn);
+        check(P.ret == Rp && w < 1e-12 && P.fluxOut(mid) == 0 && P.fluxOut(Rp->rms * 0.999) == P.flux(Rp->rms * 0.999),
+              "torque (d): the disc sends F + F* (f_o + f_g - f_g0) outside r_in (" + f(w) + "), nothing between r_ms and r_in");
     }
 }
 
@@ -5109,7 +5361,7 @@ static void testEquationsPaper0101() {
     check(oh && horizonOmega(0) == 0 && std::fabs(horizonOmega(1) - 0.5) < 1e-15, "eqpaper: Omega_H = J15 omega at r+ at every theta; 0 at a = 0, 1/2 at a = 1");
     // 3. paperFrame: ring i's phase is Omega_i T mod 2 pi; inner rings turn faster; the horizon's phase is Omega_H T mod 2 pi
     const double rows[9] = {1, 0, 0, 0, 0, 1, 0, -1, 0};
-    const PaperFrame f0 = paperFrame(0.9, 0, 0, 0, 0.1, rows), f1 = paperFrame(0.9, 37.5, 0, 0, 0.1, rows);
+    const PaperFrame f0 = paperFrame(0.9, 0.9, 0, 0, 0, 0.1, rows), f1 = paperFrame(0.9, 0.9, 37.5, 0, 0, 0.1, rows);
     bool ph = true;
     for (int i = 0; i < kPaperRings; i++) {
         const double want = std::fmod(keplerOmega(std::exp((i + 0.5) * kPaperRingLn), 0.9) * 37.5, 2 * kPi);
@@ -5131,6 +5383,34 @@ static void testEquationsPaper0101() {
     check(va == vb && std::fabs(va - (1.0 - std::log(6.5) / kPaperLnSpan)) < 1e-15 && std::fabs(dwrap(ub - ua - wr * 37.5 / (2 * kPi))) < 1e-6 && std::fabs((uc - ub) + wr * 10 / (2 * kPi)) < 1e-8 &&
           uRight > uLeft && vOut < vIn,   // (the frame holds the spin in float, as the GPU gets it)
           "eqpaper: the disc's ink reads left-to-right & right-side-up on the front, orbits prograde at Omega_i, and is read at emission time");
+    // 4a. 0.110.0 (the 0.109.0 fix in ROADMAP): gas against the spin (disc spin -0.9 round a hole of spin 0.9). The rings turn with the gas's signed Omega,
+    //     -1 / (r^(3/2) - 0.9) (BPT (2.16) mirrored: the prograde Omega of spin 0.9 with its sign flipped, as returning.cpp and disc.h take it), the opposite way
+    //     to the prograde rings; the horizon still turns with the hole (Omega_H of 0.9); at disc spin = hole spin the frame is the one of 0.109.0; spin 0 is unchanged.
+    {   const PaperFrame g0 = paperFrame(0.9, -0.9, 0, 0, 0, 0.1, rows), g1 = paperFrame(0.9, -0.9, 37.5, 0, 0, 0.1, rows);
+        bool rp = true, opp = true;
+        for (int i = 0; i < kPaperRings; i++) {
+            const double ri = paperRingRadius(i), om = -1 / (ri * std::sqrt(ri) - 0.9);
+            rp = rp && std::fabs(paperRingOmega(ri, -0.9) - om) <= 1e-14 * std::fabs(om) && std::fabs(paperRingOmega(ri, 0.9) - keplerOmega(ri, 0.9)) <= 1e-15 * keplerOmega(ri, 0.9);
+            const double want = std::fmod(om * 37.5, 2 * kPi) + (std::fmod(om * 37.5, 2 * kPi) < 0 ? 2 * kPi : 0);
+            rp = rp && g0.R[i] == 0 && std::fabs(std::remainder(g1.R[i] - want, 2 * kPi)) < 2e-6;
+            opp = opp && paperRingOmega(ri, -0.9) < 0 && paperRingOmega(ri, 0.9) > 0;
+        }
+        double ga, gva, gb, gvb, gc, gvc;
+        paperDiscUV(g0, 6.5, 1.0, -1, ga, gva);
+        paperDiscUV(g1, 6.5, 1.0, -1, gb, gvb);
+        paperDiscUV(g1, 6.5, 1.0, 10, gc, gvc);
+        const double wg = paperRingOmega(paperRingRadius(paperRingOf(6.5)), -0.9);
+        const auto dw = [](double d) { return d - std::floor(d + 0.5); };
+        check(rp && opp, "eqpaper 0.110.0: retrograde rings turn at the gas's signed Omega -1 / (r^1.5 - 0.9), opposite to the prograde rings");
+        check(std::fabs(dw(gb - ga - wg * 37.5 / (2 * kPi))) < 1e-6 && std::fabs(dw(ub - ua - wr * 37.5 / (2 * kPi))) < 1e-6 &&
+              std::fabs((gc - gb) + wg * 10 / (2 * kPi)) < 1e-8 && (gc - gb) * (uc - ub) < 0,
+              "eqpaper 0.110.0: the retrograde disc's ink moves against the prograde one's, in the far time and in the light's travel time");
+        check(g1.A[0] == f1.A[0] && g1.A[1] == f1.A[1] && g1.A[3] == -0.9f && f1.A[3] == 0.9f, "eqpaper 0.110.0: the horizon turns with the hole's own spin whatever the gas does");
+        const PaperFrame z0 = paperFrame(0, 0, 37.5, 0, 0, 0.1, rows);
+        bool z = true;
+        for (int i = 0; i < kPaperRings; i++) z = z && std::fabs(z0.R[i] - std::fmod(keplerOmega(paperRingRadius(i), 0) * 37.5, 2 * kPi)) < 2e-6;
+        check(z && z0.A[0] == 0 && z0.A[3] == 0, "eqpaper 0.110.0: spin 0 unchanged (rings at 1 / r^1.5, horizon still)");
+    }
     // 4b. the disc's ink fades into the paper where the writing is too small to read (the atlas's mip level 3 to 5: 8 to 32 texels a pixel), not a grey smear
     const double tx = 1.0 / kPaperW;
     check(paperInkFade(4 * tx, 0, 0, 4 * tx) == 1 && paperInkFade(8 * tx, 0, 0, tx) == 1 && std::fabs(paperInkFade(16 * tx, 0, 0, tx) - 0.5) < 1e-12 &&
@@ -5920,6 +6200,9 @@ int main() {
         if (!std::strcmp(only, "b01062")) testBlackHole01062();
         if (!std::strcmp(only, "b01063")) testBlackHole01063();
         if (!std::strcmp(only, "retro")) testRetroDisc0109();   // 0.109.0
+        if (!std::strcmp(only, "eqpaper")) testEquationsPaper0101();   // 0.110.0 (by hand)
+        if (!std::strcmp(only, "torque")) testReturningTorque0110();   // 0.110.0
+        if (!std::strcmp(only, "surfmu")) testSurfaceEmission0110();   // 0.110.0
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
@@ -5998,6 +6281,8 @@ int main() {
     testColourCorrection087();
     testLimb087();
     testReturning087();
+    testReturningTorque0110();   // 0.110.0
+    testSurfaceEmission0110();   // 0.110.0
     testEquationsPaper0101();
     testAsyncKeyed01030();
     testBlackHole01061();

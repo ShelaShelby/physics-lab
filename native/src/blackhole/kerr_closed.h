@@ -98,7 +98,14 @@ struct ClosedEnd {
     double slope[kClosedCross] = {};
     double uS[kClosedCross] = {}, zS[kClosedCross] = {}, tauS[kClosedCross] = {};
     int last = -1;               // 0.99.7: the entry (k = the crossings before it) that is THE LAST STRETCH's surface hit, not a crossing (u = uS: its R); -1: none
+    // 0.110.0: per surface hit (uS > 0) its m = |cos theta|, and the signs of dr and of d|cos theta| along the ray towards the camera (disc.h THE EMISSION
+    // ANGLE ON THE TILTED SURFACE): from the radial sign and the polar motion at tauS
+    double mS[kClosedCross] = {};
+    int sgR[kClosedCross] = {}, sgM[kClosedCross] = {};
 };
+// 0.110.0: the emission angle's cosine of entry k (disc.h): at a surface hit the tilted surface's (surfaceEmissionCos with the table's dh/dR at R), else the
+// plane's (emissionCos). g: the gas's shift; R: the entry's radius (1 / uS or 1 / u)
+double closedEmissionCos(const ClosedEnd& e, int k, double a, double g, double R, const DiscGeom* surf);
 
 // the ray the camera sees in direction look (KerrBL's launch), into its past; at most maxCross crossings (<= kClosedCross). timed (0.57.2): also phi and t at
 // the crossings (the moving gas; about five times the cost of the rest, so only where asked)

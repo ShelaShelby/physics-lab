@@ -168,7 +168,10 @@ SpinHit spinRayClosed(double a, const Camera& cam, double psi, double chi, doubl
 // kSurfaceOrders crossings meet the surface |z| = h(R) instead (0.99.7: disc.h surfaceHit's first root on the line through the crossing, its slope sl and
 // u+^(1/2) cn, up to kSurfLineEnd: the table has no path beyond the crossing, so no exact values and no last stretch), r = R there, z its height. The
 // card's table pass (kKerrFS) does the same in single precision.
-struct SpinDisc { int order = -1; double r = 0, g = 0, z = 0; };
+struct SpinDisc {
+    int order = -1; double r = 0, g = 0, z = 0;
+    bool surf = false; double m = 0; int sgR = 1, sgM = 1;   // 0.110.0: on the surface: |cos theta| there, the signs of dr (the line's) and d|cos theta| towards the camera
+};
 // 0.109.0: retro, the gas orbits against the spin (its g by spin.h discShiftGas; rIn, rOut and ht are the caller's, from lab.h discSpin)
 SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const HeightTable* ht = nullptr, bool retro = false);
 

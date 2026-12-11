@@ -169,7 +169,7 @@ struct BlackHoleView::ReturnJob {
     bool queued = false;
     std::vector<double> pc, par;
     std::vector<std::vector<ReturnHit>> hits;
-    std::vector<std::vector<double>> w;
+    std::vector<std::vector<double>> w, c;                                  // (0.110.0: c, each ray's cos psi_o, the torque: returning.h)
 };
 bool BlackHoleView::retQueued() const { return retJob_ && retJob_->queued; }
 void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool card) {
@@ -190,17 +190,19 @@ void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool ca
             if (J.at >= J.hits[std::size_t(J.node)].size()) { J.node++; J.at = 0; J.pc.clear(); }
         }
         if (J.node >= kReturnNodes) {
-            returnFluxStore(returnSolve(J.a, J.hits, J.w));
+            returnFluxStore(returnSolve(J.a, J.hits, J.w, J.c));
             retJob_.reset();
             return;
         }
         if (!card || !cardFill_ || !cardFill_->idle()) return;              // (the card's own table fill first)
         if (J.pc.empty()) {
             const double rO = returnNode(J.a, J.node, kReturnNodes), sh = returnShare(J.a, rO);
-            J.pc = returnPsiChi(J.a, rO, returnLooks(kReturnMu, kReturnPsi, sh));
+            const std::vector<Vec3> looks = returnLooks(kReturnMu, kReturnPsi, sh);
+            J.pc = returnPsiChi(J.a, rO, looks);
             J.par = cardParams(std::fabs(J.a), rO, kPi / 2);   // 0.109.0: J.a is the disc's signed spin (returning.h)
             J.hits[std::size_t(J.node)].assign(J.pc.size() / 2, ReturnHit{});
             J.w[std::size_t(J.node)] = returnWeights(kReturnMu, kReturnPsi, sh);
+            J.c[std::size_t(J.node)] = returnCosPsi(J.a, looks);
         }
         const std::size_t n = std::min<std::size_t>(render::IKerrCompute::kPiece, J.pc.size() / 2 - J.at);
         K->queueRays(J.par, std::vector<double>(J.pc.begin() + std::ptrdiff_t(2 * J.at), J.pc.begin() + std::ptrdiff_t(2 * (J.at + n))));
@@ -213,6 +215,7 @@ void BlackHoleView::pumpReturn(render::Renderer2D& R, const Settings& s, bool ca
         retJob_->a = discSpin(s);
         retJob_->hits.resize(kReturnNodes);
         retJob_->w.resize(kReturnNodes);
+        retJob_->c.resize(kReturnNodes);
         return;
     }
     if (retThread_.joinable()) retThread_.join();
@@ -237,15 +240,18 @@ void BlackHoleView::stopSpinWorker() {
     spinReady_.reset();
 }
 
-// 0.87.0 R11: the flux the disc sends, F + F_o (returning.h), for the GPU's temperature table (null: F alone)
+// 0.87.0 R11: the flux the disc sends, F + F_o (returning.h), for the GPU's temperature table (null: F alone); 0.110.0: with the torque's change (addedAt)
 static const ReturnFlux* retFor(double spin) { return discLightRules().returning ? returnFluxFor(spin) : nullptr; }
-static double fluxSent(double r, double spin, const ReturnFlux* ret) { return discFlux(r, spin) + (ret ? ret->fluxAt(r) : 0.0); }
+static double fluxSent(double r, double spin, const ReturnFlux* ret) { return discFlux(r, spin) + (ret ? ret->addedAt(r) : 0.0); }   // (0.110.0: with the torque, returning.h addedAt)
 void BlackHoleView::ensureDiscF(double spin) {
     const ReturnFlux* ret = retFor(spin);
     if (discFSpin_ == spin && discF_ && !discF_->empty() && discFRet_ == ret) return;
     discFRet_ = ret;
     // 0.57's grid kept point for point (1024 values from r_ms to 1000 M; the eye's picture bit for bit), continued with the same step past kOuterMax (0.58.0: 2000)
-    const double r0 = discInner(spin), l0 = std::log(r0), dl = (std::log(1000.0) - l0) / (1024 - 1);
+    // 0.110.0: with the returning light's torque the table starts at its r_in (returning.h, Cunningham (A11)): the shaders send no light below the table's
+    // first radius, as the CPU sends none between r_ms and r_in (addedAt = -F there). From r_ms the step from 0 to the full flux fell inside one interval
+    // of the table and was smeared over it (check_blackhole.py skyfull, spin99close: bleed pixels)
+    const double r0 = ret ? std::max(discInner(spin), ret->rIn) : discInner(spin), l0 = std::log(r0), dl = (std::log(1000.0) - l0) / (1024 - 1);
     const int n = 1024 + static_cast<int>(std::ceil((std::log(kOuterMax) - std::log(1000.0)) / dl)) + 1;
     auto f = std::make_shared<std::vector<float>>(static_cast<std::size_t>(n));
     for (int i = 0; i < n; i++) (*f)[static_cast<std::size_t>(i)] = static_cast<float>(std::pow(std::max(0.0, fluxSent(std::exp(l0 + i * dl), spin, ret)), 0.25));
@@ -345,7 +351,7 @@ DiscPixel BlackHoleView::spinPixel(const Settings& s, const HoleView& v, double 
     const SpinDisc sd = spinDisc(h, s.spin, g.rIn, g.rOut, surfaceOf(g), discRetroOn(s));
     o.hit.order = sd.order; o.hit.r = sd.r; o.hit.g = sd.g; o.hit.b = h.b; o.hit.Lz = h.b;
     if (sd.order < 0 || !light) return o;
-    discLightSeen(s, sd.r, sd.g, h.b, spinEmissionCos(s, th, chi, sd.g, sd.r), o);   // 0.55.3: by the look's rule (lab.h); 0.84.0: the camera's own shift for this ray's b
+    discLightSeen(s, sd.r, sd.g, h.b, spinEmissionCos(s, th, chi, sd.g, sd.r, &sd), o);   // 0.55.3: by the look's rule (lab.h); 0.84.0: the camera's own shift for this ray's b
     return o;
 }
 
@@ -364,7 +370,7 @@ DiscPixel spinPixelExact(const Settings& s, const HoleView& v, double X, double 
         const double r = k < kSurfaceOrders && e.uS[k] > 0 ? 1 / e.uS[k] : 1 / e.u[k];
         if (!(r >= g.rIn && r <= g.rOut)) continue;
         o.hit.order = k; o.hit.r = r; o.hit.b = e.b; o.hit.Lz = e.b; o.hit.g = discShiftGas(r, e.b, s.spin, discRetroOn(s));
-        if (light) discLightSeen(s, r, o.hit.g, e.b, emissionCos(o.hit.g, e.q, r), o);
+        if (light) discLightSeen(s, r, o.hit.g, e.b, closedEmissionCos(e, k, s.spin, o.hit.g, r, &g), o);   // (0.110.0: the tilted surface's angle)
         return o;
     }
     return o;
@@ -529,7 +535,7 @@ static void paperFieldsFor(render::Renderer2D::LensSky& L, const Settings& s, co
         rad = last.rad;
         L.gasCam = static_cast<float>(std::remainder(cameraPhi(v), 2 * kPi));
     }
-    const PaperFrame f = paperFrame(spinning ? s.spin : 0.0, T, cx, cy, rad, R9);
+    const PaperFrame f = paperFrame(spinning ? s.spin : 0.0, spinning ? discSpin(s) : 0.0, T, cx, cy, rad, R9);
     std::copy(f.A, f.A + 4, L.papA); std::copy(f.C, f.C + 2, L.papC); std::copy(f.M, f.M + 9, L.papM); std::copy(f.R, f.R + 16, L.papR);
     if (L.disc && !L.gas) { const DiscGeom g = discGeom(s); L.timeR[0] = static_cast<float>(0.8 * g.rIn); L.timeR[1] = static_cast<float>(1.25 * g.rOut); }
 }
@@ -677,7 +683,7 @@ render::Renderer2D::LensSky BlackHoleView::lensFor(const Settings& s, const Hole
                 const double r0 = discInner(0), l0 = std::log(r0), dl = (std::log(1000.0) - l0) / (1024 - 1);
                 const int n = 1024 + static_cast<int>(std::ceil((std::log(kOuterMax) - std::log(1000.0)) / dl)) + 1;
                 auto f = std::make_shared<std::vector<float>>(static_cast<std::size_t>(n));
-                for (int i = 0; i < n; i++) (*f)[static_cast<std::size_t>(i)] = static_cast<float>(ret->fluxAt(std::exp(l0 + i * dl)));
+                for (int i = 0; i < n; i++) (*f)[static_cast<std::size_t>(i)] = static_cast<float>(ret->addedAt(std::exp(l0 + i * dl)));   // (0.110.0: with the torque)
                 retF_ = std::move(f); retFOf_ = ret; retFLog0_ = l0; retFDl_ = dl; retFVer_ = nextVersion();
             }
             L.retF = retF_.get(); L.retN = static_cast<int>(retF_->size()); L.retLog0 = retFLog0_; L.retDl = retFDl_; L.retVersion = retFVer_;
@@ -1609,7 +1615,10 @@ void BlackHoleView::ensureSkyF(double spin) {
     if (skyFSpin_ == spin && skyF_ && skyFRet_ == ret) return;
     skyFRet_ = ret;
     // 0.57's grid kept point for point (1024 values from r_ms to 1000 M; the eye's picture bit for bit), continued with the same step past kOuterMax (0.58.0: 2000)
-    const double r0 = discInner(spin), l0 = std::log(r0), dl = (std::log(1000.0) - l0) / (1024 - 1);
+    // 0.110.0: with the returning light's torque the table starts at its r_in (returning.h, Cunningham (A11)): the shaders send no light below the table's
+    // first radius, as the CPU sends none between r_ms and r_in (addedAt = -F there). From r_ms the step from 0 to the full flux fell inside one interval
+    // of the table and was smeared over it (check_blackhole.py skyfull, spin99close: bleed pixels)
+    const double r0 = ret ? std::max(discInner(spin), ret->rIn) : discInner(spin), l0 = std::log(r0), dl = (std::log(1000.0) - l0) / (1024 - 1);
     const int n = 1024 + static_cast<int>(std::ceil((std::log(kOuterMax) - std::log(1000.0)) / dl)) + 1;
     auto f = std::make_shared<std::vector<float>>(static_cast<std::size_t>(n));
     for (int i = 0; i < n; i++) (*f)[static_cast<std::size_t>(i)] = static_cast<float>(std::pow(std::max(0.0, fluxSent(std::exp(l0 + i * dl), spin, ret)), 0.25));
@@ -1694,7 +1703,7 @@ void cardCompare(render::Renderer2D& R) {
         std::printf("PLBHCARDCHECK ok=%d edges=%d rays=%d ends=%d edge=%.2e dir=%.2e b=%.2e u=%.2e ms=%.1f\n", c.ok ? 1 : 0, c.edges, c.rays, c.endsDiffer, c.edge, c.dir, c.b, c.u, c.ms);
     }
     // 0.87.0 R11: the returning light's table made on the card against the processor's, the same rays (a smaller grid than the lab's, 8 nodes x 16 x 256
-    // rays, for the software renderer's time): the flux sent, F + F_o, at 400 radii from r_ms to 2000 M (the limit, 1 %, as test_blackhole.cpp R11 (c))
+    // rays, for the software renderer's time): the flux sent, F + F_o (0.110.0: with the torque), at 400 radii from r_ms to 2000 M (the limit, 1 %, as test_blackhole.cpp R11 (c))
     for (const double a : {0.0, kSpinTop}) {
         const auto t0 = std::chrono::steady_clock::now();
         int bad = 0;
@@ -1704,7 +1713,8 @@ void cardCompare(render::Renderer2D& R) {
         double w = 0;
         for (int k = 0; k <= 400; k++) {
             const double r = discInner(a) * std::exp(std::log(kOuterMax / discInner(a)) * k / 400) * (k == 0 ? 1.0001 : 1.0), fg = discFlux(r, a);
-            w = std::max(w, std::fabs((fg + G.fluxAt(r)) / (fg + C.fluxAt(r)) - 1));
+            const double gs = fg + G.addedAt(r), cs = fg + C.addedAt(r);   // (0.110.0: the flux sent with the torque; 0 between r_ms and r_in: against 1 % of F there)
+            w = std::max(w, std::fabs(gs - cs) / std::max(cs, 0.01 * fg));
         }
         std::printf("PLBHRET a=%g rel=%.3e unanswered=%d fo_card=%.5f fo_cpu=%.5f cardms=%.0f\n", a, w, bad, G.fo.front(), C.fo.front(), gms);
     }
@@ -2073,6 +2083,132 @@ void toneCompare(render::Renderer2D& R) {
                     n, over, share, maxd, holes, stray, bleed, spots, untimed);
         dropFbo(f);
     }
+}
+
+// 0.110.0: the card's whole exposure path at a manual exposure (your stops, Settings expEV) against the processor's. The card draws the disc with its own
+// exposure (renderer2d.h whiteMode 1): its samples (every expStep pixels from expStep/2), MaxDown to the brightest, kExpSumFS to the log-average, then
+// cardExposure with your 2^stops (render/shaders.h). The processor's reference is independent of the card's read-back: the same samples in double
+// (discPixel at spin 0, spinPixelExact at a spin), tone.cpp toneExposure at the same stops (lab.cpp finishLook), each disc pixel through toneRGB, encoded
+// as the shader does. The pixels next to another image or the disc's edge are left out (as toneCompare). Limit: at most 1 % over 8 levels of 255.
+std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R) {
+    std::vector<ExposureCheck> out;
+    const int W = 320, H = 200;
+    struct Ec { const char* name; double spin, dist, fov, tiltDeg, stops, mass = 0, feed = 0; bool table = false; };   // (tiltDeg -1: the camera rule's limit above the disc)
+    // 0.110.0: and the thickest disc (10^11 Suns at kThinMax), its tilted surface's emission angle (disc.h) on the lens pass (spin 0), the sky pass and the
+    // table pass (the top spin)
+    static const Ec kCases[] = {Ec{"near+3", 0, 20, 90, 0, 3}, Ec{"near-4", 0, 20, 90, 0, -4}, Ec{"spin+2", 0.9, 30, 60, 80, 2},
+                                Ec{"thick0", 0, 15, 90, -1, 1, 1e11, kThinMax}, Ec{"thick99sky", kSpinTop, 20, 60, 85, 0, 1e11, kThinMax},
+                                Ec{"thick99table", kSpinTop, 20, 60, 85, 0, 1e11, kThinMax, true}};
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1 / 2.4) - 0.055; };
+    // the lens programs (the exposure's MaxDown and kExpSumFS among them) and the sky pass's stages made first, as the app has them when you change the stops
+    for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    {
+        render::KerrSky& K = R.kerrSky();
+        struct NoSteps : render::KerrSteps { void begin(const std::string&) override {} void end(const std::string&, const std::string&) override {} } steps;
+        std::string why;
+        bool up = true;
+        for (int st = 0; up && st < render::KerrSky::kStages; st++)
+            for (int t = 0;; t++) {
+                if (!K.build(st, &steps, why) || t > 6000) { up = false; break; }
+                if (!K.building()) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        if (!up) std::printf("0.110.0 exposureCompare: the sky pass was not made (%s)\n", why.c_str());
+    }
+    const bool gasWas = g_gasHookOff;
+    g_gasHookOff = true;                                                  // (the still disc: the processor's reference has no moving gas)
+    for (const Ec& c : kCases) {
+        ExposureCheck r;
+        r.name = c.name; r.stops = c.stops;
+        BlackHoleView view;
+        Settings u = settingsDefaults();
+        applyPreset(u, kFeedingKey);
+        u.skyOurs = false; u.glare = false;
+        setDistance(u, c.dist); setFov(u, c.fov);
+        if (c.tiltDeg > 0) u.pitch = c.tiltDeg * kPi / 180;
+        setSpin(u, c.spin);
+        if (c.mass > 0) setMass(u, c.mass);
+        if (c.feed > 0) setFeed(u, c.feed);
+        if (c.tiltDeg == -1) u.pitch = camDiscPitch(u, c.dist, 1);
+        setExposure(u, c.stops);
+        const Settings s = shown(u);
+        returnFluxNow(discSpin(s));
+        view.exact_ = true;
+        if (s.spin > 0) view.ensureSpin(s, true);
+        view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        view.skyUse_ = s.spin > 0 && !c.table; view.lookUse_ = true;
+        if (s.spin > 0) view.ensureSkyF(discSpin(s));
+        render::Renderer2D::LensSky L = view.lensFor(s, v);
+        L.glareKeep = 0;
+        // (the card's own exposure at your stops; at a spin, the sky pass, or the table pass at the processor's exposure as the app draws it)
+        r.made = L.ev == c.stops && (c.table ? L.kerr && !L.kerrSky : L.whiteMode == 1 && (s.spin == 0 || L.kerrSky));
+        Fbo f = makeFbo(W, H, false);
+        R.skyWhiteWait();
+        R.begin(W, H); R.lensSky(L); endFbo(R, W, H, f);
+        R.skyWhiteWait();
+        // the processor's exposure: the card's samples, in double
+        const int step = static_cast<int>(L.expStep);
+        DiscLook cl;
+        std::vector<double> ys;
+        for (double Y = step / 2.0; Y < H; Y += step)
+            for (double X = step / 2.0; X < W; X += step) {
+                const DiscPixel q = s.spin > 0 ? (c.table ? view.spinPixel(s, v, X, Y) : spinPixelExact(s, v, X, Y, true)) : discPixel(*view.discTable(), s, v, X, Y);
+                if (q.hit.order < 0) continue;
+                cl.any = true;
+                cl.brightY = std::max(cl.brightY, q.Y);
+                cl.brightMax = std::max({cl.brightMax, q.rgb[0], q.rgb[1], q.rgb[2]});
+                ys.push_back(q.Y);
+            }
+        if (cl.brightY > 0) {
+            double sum = 0;
+            for (double y : ys) sum += std::log(kToneDelta * cl.brightY + y);
+            cl.logAvg = std::exp(sum / static_cast<double>(ys.size()));
+        }
+        bool ok = cl.any && finishLook(cl, s);
+        if (c.table) { cl = view.st_.look; ok = cl.any; }                 // (the table pass draws at the processor's own exposure: lab.cpp discLook on its table)
+        const DiscLook card = c.table ? cl : cardReadLook(R.skyStats());
+        r.logAvgRel = card.any && cl.logAvg > 0 ? card.logAvg / cl.logAvg - 1 : 1;
+        ToneExposure e; e.k = cl.k; e.lw = cl.lw; e.ok = ok;
+        std::vector<int> ord(static_cast<std::size_t>(W) * H, -1);
+        std::vector<double> rad(static_cast<std::size_t>(W) * H, 0);
+        std::vector<std::array<double, 3>> ref(static_cast<std::size_t>(W) * H);
+        for (int j = 0; j < H; j++)
+            for (int i = 0; i < W; i++) {
+                const double X = i + 0.5, Y = H - 1 - j + 0.5;
+                const DiscPixel q = s.spin > 0 ? (c.table ? view.spinPixel(s, v, X, Y) : spinPixelExact(s, v, X, Y, true)) : discPixel(*view.discTable(), s, v, X, Y);
+                const std::size_t at = static_cast<std::size_t>(j) * W + i;
+                ord[at] = q.hit.order;
+                rad[at] = q.hit.r;
+                if (q.hit.order >= 0) ref[at] = toneRGB(q.rgb, e);
+            }
+        const DiscGeom dg = discGeom(s);
+        for (int j = 1; j + 1 < H; j++)
+            for (int i = 1; i + 1 < W; i++) {
+                const std::size_t at = static_cast<std::size_t>(j) * W + i;
+                if (ord[at] < 0 || f.px.size() < at * 4 + 3) continue;
+                bool inner = true;
+                for (int dj = -1; dj <= 1; dj++) for (int di = -1; di <= 1; di++) inner = inner && ord[static_cast<std::size_t>(j + dj) * W + i + di] == ord[at];
+                if (!inner) continue;
+                const double w = 0.5 * (std::fabs(rad[at + 1] - rad[at - 1]) + std::fabs(rad[at + W] - rad[at - W]));
+                if (rad[at] - w < dg.rIn || rad[at] + w > dg.rOut) continue;
+                r.px++;
+                int d = 0, lit = 0;
+                for (int k = 0; k < 3; k++) {
+                    const int ref8 = static_cast<int>(std::lround(255 * enc(ref[at][static_cast<std::size_t>(k)])));
+                    d = std::max(d, std::abs(int(f.px[at * 4 + k]) - ref8));
+                    lit = std::max(lit, ref8);
+                }
+                r.maxd = std::max(r.maxd, d);
+                if (lit >= 32) r.lit++;
+                if (d > 8) r.over++;
+            }
+        r.made = r.made && ok;
+        dropFbo(f);
+        out.push_back(r);
+    }
+    g_gasHookOff = gasWas;
+    return out;
 }
 
 // 0.95.0 (PL_BH_COMPARE=skytime, PL_BH_SKYTIME="w,h,reps"): the spinning hole's sky pass alone timed by GPU timestamps (Renderer2D::skyTime), the median and
@@ -2473,7 +2609,7 @@ void compareHook(render::Renderer2D& R, const char* spec) {
                             if (!(r >= g.rIn && r <= g.rOut)) continue;
                             DiscPixel q;
                             const double ge = discShiftGas(r, ce.b, s.spin, discRetroOn(s));
-                            discLightSeen(s, r, ge, ce.b, emissionCos(ge, ce.q, r), q);   // (0.84.0: with the camera's own shift; 0.87.0: the emission angle)
+                            discLightSeen(s, r, ge, ce.b, closedEmissionCos(ce, k, s.spin, ge, r, &g), q);   // (0.84.0: with the camera's own shift; 0.87.0: the emission angle; 0.110.0: the tilted surface's)
                             ys.push_back(q.Y); ym = std::max(ym, q.Y);
                             break;
                         }

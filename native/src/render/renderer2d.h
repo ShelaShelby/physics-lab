@@ -324,7 +324,7 @@ public:
         int streakW = 0, streakH = 0;
         float gasTau = 0, gasCam = 0, gasE1[3] = {1, 0, 0}, gasE2[3] = {0, 1, 0}, timeR[2] = {0, 0};
         // 0.101.1: the Equations paper skin's numbers (eqPaper; blackhole/equations_paper.h PaperFrame): papA (Omega_H T mod 2 pi, a, the shadow sphere's
-        // radius (rad), 0), papC (its centre from the hole's direction, rad: right, up), papM (the view's axes on the hole's frame, row-major), papR (ring i's
+        // radius (rad), the disc's signed spin (0.110.0)), papC (its centre from the hole's direction, rad: right, up), papM (the view's axes on the hole's frame, row-major), papR (ring i's
         // Omega_i T mod 2 pi). The shaders get the angles in pixels (times uKpx).
         float papA[4] = {0, 0, 0, 0}, papC[2] = {0, 0}, papM[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, papR[16] = {};
         // 0.79.0: the disc's thickness at spin 0 (blackhole/disc.h HeightTable; kLensFS uHgt): its values, (ln r_0, d ln r, count, 1: drawn), a new number for a new table

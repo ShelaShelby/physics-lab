@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.109.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.110.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -640,9 +640,10 @@ if(PL_BUILD_APP)
     add_executable(vk_compare_tests tests/vk_compare.cpp src/atom/chart_draw.cpp src/render/renderer2d.cpp src/render/renderer2d_vk.cpp src/render/kerr_compute.cpp
                    src/render/kerr_sky.cpp src/render/atom_card.cpp src/render/porkchop_card.cpp src/render/collider_card.cpp src/render/molecule_card.cpp src/orbit/belt_layer.cpp src/orbit/tail_layer.cpp src/orbit/ring_check.cpp src/atom/classic_check.cpp
                    src/atom/nucdens_check.cpp src/orbit/orbit_lines.cpp src/orbit/lines_check.cpp src/render/vk_lines.cpp src/molecule/surface_check.cpp src/render/vk_surface.cpp
-                   src/render/vk_helper.cpp src/render/vk_card.cpp src/render/vk_draw2d.cpp src/render/vk_blackhole.cpp src/blackhole/spin_card.cpp src/blackhole/sky_card.cpp
+                   src/render/vk_helper.cpp src/render/vk_card.cpp src/render/vk_draw2d.cpp src/render/vk_blackhole.cpp src/blackhole/spin_card.cpp src/blackhole/sky_card.cpp src/blackhole/blackhole_view.cpp src/blackhole/equations_atlas.cpp ${CMAKE_BINARY_DIR}/embedded_fonts.cpp
                    ${PL_VK_SHADER_HEADERS})
     target_include_directories(vk_compare_tests PRIVATE src/render ${CMAKE_BINARY_DIR}/vk_shaders)
+    target_include_directories(vk_compare_tests SYSTEM PRIVATE ${imgui_SOURCE_DIR})   # 0.110.0: blackhole_view.cpp (its toneCompare) and the atlas's imstb_truetype
     target_link_libraries(vk_compare_tests PRIVATE atom_core maps_core app_core molecule_core blackhole_core collider_core orbit_core volk::volk)
     target_compile_options(vk_compare_tests PRIVATE ${PL_WARNINGS})
     # the card programs and the renderer's pictures on Vulkan against the processor (lavapipe here; validation on where the layers are installed)

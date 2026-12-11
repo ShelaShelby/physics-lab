@@ -454,10 +454,12 @@ def hottest_with_return(name, d, mass, feed, own_k):
     # The papers' ring (own light only) is checked exactly in the run with the returning light off. Here: the returning table was made (ret >= 0), the readout's T
     # is the papers' T at the readout's radius with that share added (1e-5, as before), the ring lies inside the papers' 9.551 (the share rises inward), the
     # readout is hotter than the papers' hottest ring, and the card's line gives the same share (2 digits).
-    ret, rh = float(d["ret"]), float(d["rhot9"])
-    want = ring_k(mass, feed, rh) * (1 + max(ret, 0.0)) ** 0.25
-    check(ret >= 0 and abs(float(d["thot"]) / want - 1) < 1e-5 and float(d["rin"]) == 6 and 6 < rh < 9.551 and float(d["thot"]) > own_k,
-          f"{name}: the readout's hottest ring {d['thot']} K = the papers' {want:.6g} K at its radius {rh:.6g} with the returning light (+{100 * ret:.3g} %; own light only {own_k:.6g} K at 9.551)")
+    # 0.110.0 (REPORT "References changed on purpose"): and the returning light's torque (Cunningham 1976 (8b), (8c); returning.h): T^4 = T_own(r)^4 (1 + F_o / F
+    # + F* (f_g - f_g0) / F), the torque's share tq from the readout (its value is tested against (8b) in test_blackhole.cpp testReturningTorque0110); tq < 0
+    ret, rh, tq = float(d["ret"]), float(d["rhot9"]), float(d.get("tq", "nan"))
+    want = ring_k(mass, feed, rh) * (1 + max(ret, 0.0) + tq) ** 0.25
+    check(ret >= 0 and tq < 0 and abs(float(d["thot"]) / want - 1) < 1e-5 and float(d["rin"]) == 6 and 6 < rh < 9.551 and float(d["thot"]) > own_k,
+          f"{name}: the readout's hottest ring {d['thot']} K = the papers' {want:.6g} K at its radius {rh:.6g} with the returning light (+{100 * ret:.3g} %) and its torque ({100 * tq:.3g} %; own light only {own_k:.6g} K at 9.551)")
 
 # 0.82.1, bugs the owner saw (a bug the owner has seen: the new checks are parts of "disc", the group ui_blackhole)
 def part_gasrow(binary, work):

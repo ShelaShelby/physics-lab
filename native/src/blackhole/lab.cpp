@@ -375,8 +375,8 @@ std::string discThicknessWords(const Settings& s) {
     if (discThickDrawn(s))
         return "The disc is drawn at its calculated thickness: its surface sits at the height h where the pressure of its light and gas holds it up against the hole's pull "
                "(Zhu et al. 2012, one zone in height; round a spinning hole with the spin's own term, Abramowicz and Fragile 2013). It thins to nothing at the "
-               "innermost stable orbit, where the gas stops making heat. Limits: one zone in height, the surface drawn opaque at h, its light leaving at the angle "
-               "it would leave the flat disc (the surface's tilt is left out), no light from inside the innermost orbit; the faint rings of light that circled "
+               "innermost stable orbit, where the gas stops making heat. Its light leaves at its angle to the tilted surface where each ray meets it. Limits: one "
+               "zone in height, the surface drawn opaque at h, the rim's walls lit as the face next to them, no light from inside the innermost orbit; the faint rings of light that circled "
                "the hole more than once are drawn where they cross the plane.";
     return "This look's disc has no thickness: it is drawn flat in its plane.";
 }
@@ -417,11 +417,14 @@ void discLightT(const Settings& s, double T, double g, double mu, DiscPixel& o) 
 double heldCameraShift(const Settings& s, double b) {
     return hoverShift(s.spin, s.dist, camTheta(s.pitch), b);            // J15 (A.16), beta = 0: (1 - b omega) / alpha at the camera (r = dist, theta = camTheta)
 }
-double spinEmissionCos(const Settings& s, double th, double chi, double g, double r) {
+double spinEmissionCos(const Settings& s, double th, double chi, double g, double r, const SpinDisc* sd) {
     const KerrBL ch(s.spin);
     const Camera cam{s.dist, camTheta(s.pitch), 0};
     Ray ray;
     if (!ch.launch(cam, lookAt(std::min(th, kPi), chi), ray)) return -1;
+    const DiscGeom dg = discGeom(s);
+    if (sd && sd->surf && dg.height && dg.height->on())
+        return surfaceEmissionCos(g, s.spin, ray.c[0], ray.c[1], r / std::sqrt(std::max(1 - sd->m * sd->m, 1e-300)), sd->m, sd->sgR, sd->sgM, dg.height->slope(r));
     return emissionCos(g, ray.c[1], r);
 }
 void discLightSeen(const Settings& s, double r, double g, double b, double mu, DiscPixel& o) { discLight(s, r, g * heldCameraShift(s, b), mu, o); }
@@ -472,7 +475,7 @@ DiscPixel discPixelG(const DiscTable& t, const Settings& s, const DiscGeom& g, c
     const Vec3 N = discAxisView(v);
     o.hit = discRayTable(t, x, N.z, nx * N.x + ny * N.y, ny * N.x - nx * N.y, g);
     if (o.hit.order < 0 || !light) return o;
-    const double mu = emissionCos(o.hit.g, o.hit.b * o.hit.b - o.hit.Lz * o.hit.Lz, o.hit.r);   // 0.87.0 R10: spin 0, q = b^2 - Lz^2 (disc.h)
+    const double mu = discHitEmissionCos(o.hit, g);                      // 0.87.0 R10: spin 0, q = b^2 - Lz^2 (disc.h); 0.110.0: on the tilted surface
     discLightSeen(s, o.hit.r, o.hit.g, o.hit.b, mu, o);                 // 0.84.0: with the camera's own shift (spin 0: one factor for all rays)
     return o;
 }
@@ -707,7 +710,10 @@ Readout readout(const Settings& s, bool latest) {
     // 0.106.2: the hottest ring's visible surface brightness as the picture draws it (disc.h, Done et al. 2012): a black body at f T, its light f^-4
     // (until 0.106.1 the plain black body at T, f left out)
     r.hotVsSun = visibleVsSun(r.fcolHot * r.tHot) / std::pow(r.fcolHot, 4);
-    if (dp.ret) r.retShare = dp.ret->fluxAt(r.rHot) / std::max(discFlux(r.rHot, aD), 1e-300);
+    if (dp.ret) {
+        r.retShare = dp.ret->fluxAt(r.rHot) / std::max(discFlux(r.rHot, aD), 1e-300);
+        r.torqueShare = (dp.ret->addedAt(r.rHot) - dp.ret->fluxAt(r.rHot)) / std::max(discFlux(r.rHot, aD), 1e-300);
+    }
     r.efficiency = discEfficiency(aD);
     r.lumW = s.feed * eddingtonLuminosity(s.massSun);
     r.look = s.look;

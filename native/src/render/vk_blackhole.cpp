@@ -975,7 +975,7 @@ void VkBlackHole::gasUniforms(VkUniforms& u, const LensSky& L) {
 // 0.101.1: the Equations paper's numbers (renderer2d.h LensSky papA ..; render/shaders.h kDiscLightPart): its angles in the pass's pixels (kpx per radian)
 void VkBlackHole::paperUniforms(int p, const LensSky& L, double kpx, double, double) {
     VkUniforms& u = prog_[p].u;
-    const float a[4] = {L.papA[0], L.papA[1], static_cast<float>(L.papA[2] * kpx), 0.0f};
+    const float a[4] = {L.papA[0], L.papA[1], static_cast<float>(L.papA[2] * kpx), L.papA[3]};   // (0.110.0: w the disc's signed spin)
     const float b[4] = {static_cast<float>(L.papC[0] * kpx), static_cast<float>(L.papC[1] * kpx), 0.0f, 0.0f};
     u.f("uPapA", a, 4);
     u.f("uPapB", b, 4);

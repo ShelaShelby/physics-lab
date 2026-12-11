@@ -513,6 +513,12 @@ double surfaceHitMino(double rk, double tauK, double drk, double C, double sq, d
     return dtau;
 }
 
+double closedEmissionCos(const ClosedEnd& e, int k, double a, double g, double R, const DiscGeom* surf) {
+    if (k < 0 || k >= kSurfaceOrders || !(e.uS[k] > 0) || !surf || !surf->height || !surf->height->on()) return emissionCos(g, e.q, R);
+    const double m = e.mS[k], r = R / std::sqrt(std::max(1 - m * m, 1e-300));   // (the hit's r from R = r sin theta)
+    return surfaceEmissionCos(g, a, e.b, e.q, r, m, e.sgR[k], e.sgM[k], surf->height->slope(R));
+}
+
 ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCross, bool timed, const DiscGeom* surf) {
     ClosedEnd out;
     out.timed = timed;
@@ -585,6 +591,9 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
                 if (R >= surf->rIn * 0.999 && R <= surf->rOut * 1.001 && std::fabs(zh) <= surf->height->at(std::clamp(R, surf->rIn, surf->rOut)) * 1.005) {
                     const double Rc = std::clamp(R, surf->rIn, surf->rOut);
                     out.uS[k] = 1 / Rc; out.zS[k] = zh; out.tauS[k] = taus[i] - dt;
+                    double mh, dmh, Gh;                                       // 0.110.0: the directions towards the camera (tau runs into the past)
+                    pol.at(out.tauS[k], std::sin(th), mh, dmh, Gh);
+                    out.mS[k] = std::fabs(zh) / rh; out.sgR[k] = rad.sign(out.tauS[k], Fc, nuR) > 0 ? -1 : 1; out.sgM[k] = mh * dmh > 0 ? -1 : 1;
                 }
             }
         }
@@ -628,6 +637,9 @@ ClosedEnd traceClosed(double a, const Camera& cam, const Vec3& look, int maxCros
                     const double Rc = std::clamp(R, surf->rIn, surf->rOut);
                     out.u[n] = out.uS[n] = 1 / Rc; out.zS[n] = rr * sz; out.slope[n] = 0;
                     out.tauS[n] = std::min(tv - ellFang(std::sin(phi), std::cos(phi), pol.kc2) / pol.sq, tau);
+                    double mh, dmh, Gh;                                       // 0.110.0 (as above)
+                    pol.at(out.tauS[n], std::sin(th), mh, dmh, Gh);
+                    out.mS[n] = std::fabs(sz); out.sgR[n] = rad.sign(out.tauS[n], Fc, nuR) > 0 ? -1 : 1; out.sgM[n] = mh * dmh > 0 ? -1 : 1;
                     if (timed) phiTimeAt(pol, rad, ci.sg != 0 ? ci : camInts(rad, Fc, nuR), a, lam, cam.phi, Fc, nuR, out.tauS[n], out.phi[n], out.t[n]);
                     out.last = n;
                     out.nCross++;

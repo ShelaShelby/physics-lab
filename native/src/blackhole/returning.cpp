@@ -1,4 +1,4 @@
-// Black Hole Lab (0.87.0): returning radiation (returning.h; Cunningham 1976 (7a), (8a) written as sums over rays)
+// Black Hole Lab (0.87.0): returning radiation (returning.h; Cunningham 1976 (7a), (8a) written as sums over rays; 0.110.0: (7b), (8b), (8c), (A11), the torque)
 #include "blackhole/returning.h"
 
 #include <algorithm>
@@ -24,6 +24,15 @@ double rmsOf(double a) { return a >= 0 ? innermostStable(a, true) : innermostSta
 double returnY(double a, double r) { const double q = horizon(std::fabs(a)) / r; return q * q; }
 double returnR(double a, double y) { return horizon(std::fabs(a)) / std::sqrt(y); }
 double returnFg(double a, double r) { return discFlux(r, a) / (3 / (8 * kPi * r * r * r)); }
+
+double returnC(double a, double r) { return 1 - 3 / r + 2 * a / (r * std::sqrt(r)); }   // (A7f), M = 1
+double returnD(double a, double r) { return 1 - 2 / r + a * a / (r * r); }               // (A7g)
+std::vector<double> returnCosPsi(double a, const std::vector<Vec3>& looks) {
+    std::vector<double> c;
+    c.reserve(looks.size());
+    for (const Vec3& N : looks) c.push_back(a < 0 ? -N.z : N.z);         // (the look's part along e_phi: the gas moves along +e_phi with the spin, -e_phi against it)
+    return c;
+}
 
 double returnShare(double a, double r) {
     const double rms = rmsOf(a);                                       // 0.109.0: the signed spin (PT (15k) = BPT (2.21))
@@ -124,12 +133,37 @@ double ReturnFlux::fluxAt(double r) const {
     if (!(r >= rms) || lr.empty()) return 0;
     return foAt(r) * 3 / (8 * kPi * r * r * r);
 }
+double ReturnFlux::sAt(double r) const {
+    if (lr.empty() || s.size() != lr.size()) return 0;
+    const double l = std::log(r);
+    if (l <= lr.front()) return s.front();
+    if (l >= lr.back()) return s.back();
+    const auto it = std::upper_bound(lr.begin(), lr.end(), l);
+    const std::size_t i = static_cast<std::size_t>(it - lr.begin()) - 1;
+    const double t = (l - lr[i]) / (lr[i + 1] - lr[i]);
+    return s[i] + t * (s[i + 1] - s[i]);
+}
+double ReturnFlux::dfgAt(double r) const {
+    if (dfg.empty() || !(r >= rIn)) return 0;
+    const double x = (std::log(r) - dfgL0) / dfgDl;
+    if (x >= static_cast<double>(dfg.size() - 1)) return dfg.back();
+    const std::size_t i = static_cast<std::size_t>(std::max(x, 0.0));
+    const double t = x - static_cast<double>(i);
+    return dfg[i] + t * (dfg[i + 1] - dfg[i]);
+}
+double ReturnFlux::fgAt(double r) const { return r >= rIn ? returnFg(a, r) + dfgAt(r) : 0.0; }
+double ReturnFlux::addedAt(double r) const {
+    if (!(r >= rms) || lr.empty()) return 0;
+    if (r < rIn) return -discFlux(r, a);                                    // (the falling gas between r_ms and r_in: dark)
+    return (foAt(r) + dfgAt(r)) * 3 / (8 * kPi * r * r * r);
+}
 
-ReturnFlux returnSolve(double a, const std::vector<std::vector<ReturnHit>>& hits, const std::vector<std::vector<double>>& weights, double tol) {
+ReturnFlux returnSolve(double a, const std::vector<std::vector<ReturnHit>>& hits, const std::vector<std::vector<double>>& weights,
+                       const std::vector<std::vector<double>>& cosPsi, double tol) {
     ReturnFlux F;
-    F.a = a; F.rp = horizon(std::fabs(a)); F.rms = rmsOf(a);
+    F.a = a; F.rp = horizon(std::fabs(a)); F.rms = rmsOf(a); F.rIn = F.rms;
     const int n = static_cast<int>(hits.size());
-    struct W { double w, r, fg; };
+    struct W { double w, c, r, fg; };
     std::vector<std::vector<W>> rays(hits.size());
     std::vector<double> r3(hits.size());
     for (int k = 0; k < n; k++) {
@@ -137,20 +171,46 @@ ReturnFlux returnSolve(double a, const std::vector<std::vector<ReturnHit>>& hits
         F.lr.push_back(std::log(r));
         r3[std::size_t(k)] = r * r * r / std::max<std::size_t>(1, hits[std::size_t(k)].size());   // r_o^3 / N
         const std::vector<ReturnHit>& H = hits[std::size_t(k)];
+        const std::vector<double>* C = std::size_t(k) < cosPsi.size() && cosPsi[std::size_t(k)].size() == H.size() ? &cosPsi[std::size_t(k)] : nullptr;
         for (std::size_t q = 0; q < H.size(); q++)
-            if (H[q].rE > 0) rays[std::size_t(k)].push_back(W{weights[std::size_t(k)][q] * H[q].g4 / (H[q].rE * H[q].rE * H[q].rE), H[q].rE, returnFg(a, H[q].rE)});
+            if (H[q].rE > 0) rays[std::size_t(k)].push_back(W{weights[std::size_t(k)][q] * H[q].g4 / (H[q].rE * H[q].rE * H[q].rE), C ? (*C)[q] : 0.0, H[q].rE, returnFg(a, H[q].rE)});
     }
     F.fo.assign(hits.size(), 0.0);
+    F.s.assign(hits.size(), 0.0);
+    // 0.110.0: (8b) on the fine grid from r_in (A11) with the current s: f_g - f_g0 = -f_g0(r_in) - (3/2) r^-1/2 C^-1 Int_rin^r D^1/2 s d ln r' (trapezoids)
+    const double lTop = std::log(1e5);
+    const auto torque = [&] {
+        const double sMs = F.s.empty() ? 0.0 : F.s.front();
+        // (A11); s(r_ms) < 0 would put the edge inside the last stable orbit, where no circular orbit holds: the edge stays at r_ms then
+        F.rIn = F.rms + std::max(0.0, 1.5 * std::sqrt(F.rms) * std::sqrt(std::max(returnD(a, F.rms), 0.0)) * sMs);
+        F.dfgL0 = std::log(F.rIn); F.dfgDl = (lTop - F.dfgL0) / (kReturnDfgN - 1);
+        F.dfg.assign(kReturnDfgN, 0.0);
+        const double fIn = returnFg(a, F.rIn);
+        double I = 0, prev = 0;
+        for (int i = 0; i < kReturnDfgN; i++) {
+            const double r = std::exp(F.dfgL0 + i * F.dfgDl), g = std::sqrt(std::max(returnD(a, r), 0.0)) * F.sAt(r);
+            if (i > 0) I += 0.5 * (prev + g) * F.dfgDl;
+            prev = g;
+            F.dfg[std::size_t(i)] = -fIn - 1.5 / (std::sqrt(r) * returnC(a, r)) * I;
+        }
+    };
+    torque();
     for (int it = 0; it < 500; it++) {
-        std::vector<double> nx(hits.size(), 0.0);
+        std::vector<double> nx(hits.size(), 0.0), ns(hits.size(), 0.0);
         double ch = 0;
         for (int k = 0; k < n; k++) {
-            double s = 0;
-            for (const W& w : rays[std::size_t(k)]) s += w.w * (w.fg + F.foAt(w.r));
+            double s = 0, sc = 0;
+            for (const W& w : rays[std::size_t(k)]) {
+                if (!(w.r >= F.rIn)) continue;                              // (0.110.0: the falling gas inside r_in sends nothing back)
+                const double x = w.w * (w.fg + F.dfgAt(w.r) + F.foAt(w.r));
+                s += x; sc += w.c * x;
+            }
             nx[std::size_t(k)] = r3[std::size_t(k)] * s;
-            ch = std::max(ch, std::fabs(nx[std::size_t(k)] - F.fo[std::size_t(k)]));
+            ns[std::size_t(k)] = r3[std::size_t(k)] * sc;
+            ch = std::max({ch, std::fabs(nx[std::size_t(k)] - F.fo[std::size_t(k)]), std::fabs(ns[std::size_t(k)] - F.s[std::size_t(k)])});
         }
-        F.fo = nx;
+        F.fo = nx; F.s = ns;
+        torque();
         F.iterations = it + 1;
         if (ch < tol) break;
     }
@@ -159,13 +219,14 @@ ReturnFlux returnSolve(double a, const std::vector<std::vector<ReturnHit>>& hits
 
 ReturnFlux returnFluxCpu(double a, int nodes, int nMu, int nPsi) {
     std::vector<std::vector<ReturnHit>> hits(static_cast<std::size_t>(nodes));
-    std::vector<std::vector<double>> w(static_cast<std::size_t>(nodes));
+    std::vector<std::vector<double>> w(static_cast<std::size_t>(nodes)), c(static_cast<std::size_t>(nodes));
     for (int k = 0; k < nodes; k++) {
         const double r = returnNode(a, k, nodes);
         hits[std::size_t(k)] = returnRaysCpu(a, r, nMu, nPsi);
         w[std::size_t(k)] = returnWeights(nMu, nPsi, returnShare(a, r));
+        c[std::size_t(k)] = returnCosPsi(a, returnLooks(nMu, nPsi, returnShare(a, r)));
     }
-    return returnSolve(a, hits, w);
+    return returnSolve(a, hits, w, c);
 }
 
 namespace {

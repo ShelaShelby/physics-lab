@@ -2,12 +2,12 @@
 # Original: data/blackhole/scans/cunningham_1976_ApJ208_534_typed.txt
 # Reference: C. Cunningham, "Returning radiation in accretion disks around black holes", Astrophys. J. 208, 534-549 (1976); the original here is the lines typed by hand from the page images of the scan data/blackhole/scans/cunningham_1976_ApJ208_534.pdf
 # URL: https://legacy.adsabs.harvard.edu/pdf/1976ApJ...208..534C
-# Date read: 2026-11-25 (Tables 1 and 2: 2026-11-26)
-# sha256 of the original: 3de8a630507798f9a0ce8cae899b2cd75c28220978ccc808d3efd74bd863905b
-# Place in the original: p. 534 (abstract), p. 536 ((6b), (7a), (8a)), pp. 537-538 (table captions), pp. 536-537 (isotropic emission), p. 537 (Tables 1 and 2, typed 2026-11-26)
+# Date read: 2026-11-25 (Tables 1 and 2: 2026-11-26; (4), (5), (7b), (8b), (8c), (A7c)-(A7g), (A8), (A10b), (A11): 2026-12-11)
+# sha256 of the original: 216cb8b3dd34906221d5b4734f0a34033f12a5a2c05dbbbf4afe73cc8407c00a
+# Place in the original: p. 534 (abstract), p. 536 ((6b), (7a), (8a)), pp. 537-538 (table captions), pp. 536-537 (isotropic emission), p. 537 (Tables 1 and 2, typed 2026-11-26), pp. 535, 536, 549 (the torque of the returning light, typed 2026-12-11)
 # Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
 # native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
-# Used by: native/PLAN_REVIEW.md (0.84.1 research); tests/test_blackhole.cpp testReturning087 (0.87.0: blackhole/returning.h, T_f against Tables 1 and 2)
+# Used by: native/PLAN_REVIEW.md (0.84.1 research); tests/test_blackhole.cpp testReturning087 (0.87.0: blackhole/returning.h, T_f against Tables 1 and 2), testReturningTorque0110 (0.110.0: T_s against Tables 1 and 2, (8b) with (A7f), (A7g), (A11))
 #--- begin p. 534 to p. 538
 p. 534, abstract
 Returning radiation is radiation emitted by an accretion disk which returns to its surface due to
@@ -86,4 +86,35 @@ T2S 0.65 1.42 0.256 0.173 0.108 0.066 0.035 0.011 -0.018 -0.061 -0.100 -0.003
 T2S 0.75 1.32 0.323 0.232 0.152 0.101 0.062 0.032 0.000 -0.058 -0.138 -0.007
 T2S 0.85 1.24 0.429 0.323 0.223 0.157 0.107 0.066 0.024 -0.042 -0.188 -0.017
 T2S 0.95 1.17 0.601 0.471 0.338 0.247 0.181 0.125 0.069 -0.024 -0.244 -0.040
+#--- end
+#--- begin pp. 535, 536 and 549, the torque of the returning light
+p. 535, Equations (4) and (5)
+Fg(re) = Fg0(re) - Fg0(rin) - (3/2)M^1/2 re^-7/2 C^-1 Integral_rin^re D^1/2 T(phi)(z) r^2 dr , (4)
+where rin is the radius of the inner edge of the disk and C and D are functions of r, which approach unity for
+r >> rms (eqs. [A7] of Appendix).
+T(phi)(z) = Integral cos psio cos no Io d Omega
+= Integral pi^-1 cos psio cos no g^4 l [Fg(re) + Fo(re)][d Omega / d(g, re)] dg dre , (5)
+
+p. 536, top, and Equations (7b), (8b), (8c)
+where psio is the angle between the direction of the incoming photons and the direction of motion e(phi), as measured
+by the observer at rest in the accreting gas.
+s = T(phi)(z) / F* , (6d)
+Ts(ro, re) = (2 pi)^-1 r+^-2 ro^3 Integral cos psio cos no g^4 l [d Omega / d(g, re)] dg . (7b)
+fg(yo) = fg0(yo) - fg0(yin) - (3/4)(r+/M)^-1/2 yo^1/4 C^-1 Integral_yo^yin D^1/2 s y^-1 dy , (8b)
+s(yo) = Integral_0^1 Ts(yo, ye) [fo(ye) + fg(ye)] dye . (8c)
+
+p. 549, Equations (A7c) to (A7g), (A8), (A10b), (A11)
+(ut + Omega uphi) = -B^-1 C^1/2 , (A7c)
+e(phi)phi = r B C^-1/2 D^1/2 , (A7d)
+B = 1 + a M^1/2 r^-3/2 , (A7e)
+C = 1 - 3M r^-1 + 2a M^1/2 r^-3/2 , (A7f)
+D = 1 - 2M r^-1 + a^2 r^-2 . (A7g)
+F(r) = F0(r) - F0(rin) - (3/2)M^1/2 r^-7/2 C^-1 Integral_rin^r D^1/2 T(phi)(z) r^2 dr . (A8)
+ut,rr = -M r^-3 C^-1/2 (at r = rms) . (A10b)
+rin ~ rms + 4 pi M0dot^-1 M^-1/2 r^7/2 D^1/2 T(phi)(z) |rms . (A11)
+We have the interesting results that (for T(phi)(z) > 0) the returning radiation will decrease the net flux every-
+where and will destroy the nearly circular flow of the disk at some radius outside the radius of marginal stability.
+Because of the large orbital velocity of the gas, most of the returning radiation would be seen by a local observer
+to come from the direction of motion. The torque of the returning radiation, thus, tends to slow down the rota-
+tion of the disk and thereby forces the gas to spiral into the hole faster than it would otherwise.
 #--- end

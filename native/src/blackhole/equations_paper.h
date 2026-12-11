@@ -42,21 +42,25 @@ void paperLinear(double out[3]);
 void paperAt(int grain, double out[3]);
 
 double keplerOmega(double r, double a);    // Omega = 1 / (r^(3/2) + a)
+// 0.110.0: the gas's signed Omega for the disc's signed spin aDisc (lab.h discSpin): sgn(aDisc) / (r^(3/2) + aDisc), BPT (2.16) with the lower sign
+// mirrored (as returning.cpp and the shaders' uDiscSgn). aDisc >= 0 gives keplerOmega.
+double paperRingOmega(double r, double aDisc);
 double horizonRadius(double a);            // r+ = 1 + (1 - a^2)^(1/2)
 double horizonOmega(double a);             // Omega_H = a / (2 r+)
 int paperRingOf(double r);                 // the ring whose band holds r (clamped to 0 .. kPaperRings - 1)
 double paperRingRadius(int i);             // r_i = exp((i + 1/2) kPaperRingLn)
 
-// The skin's numbers for the shaders (render/renderer2d.h LensSky papA, papC, papM, papR). a: the spin; T: the far time now (M); shadow: the sphere's centre
+// The skin's numbers for the shaders (render/renderer2d.h LensSky papA, papC, papM, papR). a: the hole's spin (the horizon turns with it); aDisc: the disc's
+// signed spin (0.110.0: the rings turn with the gas, against the hole's spin when the gas goes against it); T: the far time now (M); shadow: the sphere's centre
 // from the hole's direction (rad: right, up) and its radius (rad); rows: the view's right, up and towards-the-camera axes on the hole's frame (z: the spin
 // axis), rows[3 * k + i] = axis k's component i (blackhole_view.cpp viewRows).
 struct PaperFrame {
-    float A[4] = {0, 0, 0, 0};             // (Omega_H T mod 2 pi, a, the sphere's radius (rad), 0)
+    float A[4] = {0, 0, 0, 0};             // (Omega_H T mod 2 pi, a, the sphere's radius (rad), aDisc)
     float C[2] = {0, 0};                   // the sphere's centre (rad)
     float M[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // row-major: hole = M view
-    float R[kPaperRingSlots] = {};         // ring i: Omega_i T mod 2 pi
+    float R[kPaperRingSlots] = {};         // ring i: Omega_i T mod 2 pi (Omega_i = paperRingOmega(r_i, aDisc))
 };
-PaperFrame paperFrame(double a, double T, double cx, double cy, double rad, const double rows[9]);
+PaperFrame paperFrame(double a, double aDisc, double T, double cx, double cy, double rad, const double rows[9]);
 
 // The atlas read as the GPU reads it: mip levels by 2 x 2 means (the GPU's linear blit of even sizes), textureGrad's level from the larger footprint
 // (Vulkan spec 16.6.1: rho = max(|d/dx|, |d/dy|) in texels, lambda = log2 rho), trilinear between levels, u periodic, v clamped.

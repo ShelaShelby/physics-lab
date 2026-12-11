@@ -24,20 +24,22 @@ void paperAt(int grain, double out[3]) {
 }
 
 double keplerOmega(double r, double a) { return 1 / (r * std::sqrt(r) + a); }
+double paperRingOmega(double r, double aDisc) { return (aDisc < 0 ? -1.0 : 1.0) / (r * std::sqrt(r) + aDisc); }
 double horizonRadius(double a) { return 1 + std::sqrt(std::max(1 - a * a, 0.0)); }
 double horizonOmega(double a) { return a / (2 * horizonRadius(a)); }
 int paperRingOf(double r) { return std::clamp(static_cast<int>(std::floor(std::log(r) / kPaperRingLn)), 0, kPaperRings - 1); }
 double paperRingRadius(int i) { return std::exp((i + 0.5) * kPaperRingLn); }
 
-PaperFrame paperFrame(double a, double T, double cx, double cy, double rad, const double rows[9]) {
+PaperFrame paperFrame(double a, double aDisc, double T, double cx, double cy, double rad, const double rows[9]) {
     PaperFrame f;
     f.A[0] = wrap2pi(horizonOmega(a) * T);
     f.A[1] = static_cast<float>(a);
     f.A[2] = static_cast<float>(rad);
+    f.A[3] = static_cast<float>(aDisc);
     f.C[0] = static_cast<float>(cx); f.C[1] = static_cast<float>(cy);
     for (int i = 0; i < 3; i++)
         for (int k = 0; k < 3; k++) f.M[3 * i + k] = static_cast<float>(rows[3 * k + i]);   // hole_i = sum_k rows[k]_i view_k
-    for (int i = 0; i < kPaperRingSlots; i++) f.R[i] = i < kPaperRings ? wrap2pi(keplerOmega(paperRingRadius(i), a) * T) : 0.0f;
+    for (int i = 0; i < kPaperRingSlots; i++) f.R[i] = i < kPaperRings ? wrap2pi(paperRingOmega(paperRingRadius(i), aDisc) * T) : 0.0f;
     return f;
 }
 
@@ -112,7 +114,7 @@ double paperHorizonFade(double ox, double oy, double scx, double scy, double sr)
 void paperDiscUV(const PaperFrame& f, double r, double phi, double t, double& u, double& v) {
     const double lr = std::log(r);
     const int i = std::clamp(static_cast<int>(std::floor(lr / kPaperRingLn)), 0, kPaperRings - 1);
-    u = (f.R[i] - phi - keplerOmega(paperRingRadius(i), f.A[1]) * std::max(t, 0.0)) / (2 * kPi);   // 0.101.2: u against phi & v = 1 - ln r / 6 (un-mirrored)
+    u = (f.R[i] - phi - paperRingOmega(paperRingRadius(i), f.A[3]) * std::max(t, 0.0)) / (2 * kPi);   // 0.101.2: u against phi & v = 1 - ln r / 6 (un-mirrored)
     v = 1.0 - lr / kPaperLnSpan;
 }
 

@@ -233,7 +233,9 @@ inline void discLightSeen(const Settings& s, double r, double g, double b, DiscP
 // 0.87.0 R10: the emission angle's cosine (disc.h emissionCos) round a spinning hole, for the ray the held camera sees at th from the hole's direction and
 // azimuth chi (spin.h lookAt): its Carter constant q by KerrBL::launch at the camera (J15 (A.12); the shaders do the same in single precision, kKerrFS
 // emitCosK, kKerrSkyFS from traceRay's q); g the disc's own shift (without the camera's), r the crossing's radius
-double spinEmissionCos(const Settings& s, double th, double chi, double g, double r);
+// 0.110.0: sd on the surface (spin_sky.h SpinDisc surf): the tilted surface's angle (disc.h surfaceEmissionCos, dh/dR from the disc's height table)
+struct SpinDisc;
+double spinEmissionCos(const Settings& s, double th, double chi, double g, double r, const SpinDisc* sd = nullptr);
 // a catalogue star seen by the camera at factor f: its dot's colour (sRGB 0-255, largest channel 255 as the catalogue's colours) is that of a black body at
 // f x its colour temperature T (the catalogue colour times the black body's ratio at f T over T, channel by channel, in linear light); its V light by the
 // black body's eye's light at f T over T (vRatio; dmag = -2.5 log10 vRatio); its whole light by f^4 (boloRatio). f = 1: the catalogue's dot, unchanged.
@@ -281,6 +283,7 @@ struct Readout {
     double rIn = 0, rInKm = 0, rOut = 0, tHot = 0, rHot = 0, rHotKm = 0, efficiency = 0, lumW = 0, feed = 0, hotVsSun = 0;
     double fcolHot = 1;                      // 0.87.0 R9: the colour-correction factor at the hottest ring (disc.h colourCorrection; 1 when off)
     double retShare = -1;                    // 0.87.0 R11: the returning flux over the disc's own at the hottest ring; -1: its table not made yet (or off)
+    double torqueShare = 0;                  // 0.110.0: the returning light's torque there, F* (f_g - f_g0) over the disc's own flux (returning.h; <= 0 outside r_in)
     // 0.55.2, spin: the spin; the shadow's width (left-right) and height (up-down) on the camera's sky by the closed test (spin.h shadowEdge) and the share of the
     // sky inside its edge; the camera (a FIDO, J15 (A.3)) is carried round the axis by the dragged space at omega (J15 (A.2)): one turn in dragDays days of
     // far-away time (2 pi / omega, in GM/c^3 times the mass's GM/c^3); the disc's inner edge, efficiency and hottest ring above are at this spin.

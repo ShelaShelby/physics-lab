@@ -392,7 +392,9 @@ SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const Hei
     gm.rIn = rIn; gm.rOut = rOut; gm.height = ht;
     for (int k = 0; k < kSpinCross; k++) {
         if (!(h.u[k] > 0)) continue;
-        double r = 1 / h.u[k], z = 0;
+        double r = 1 / h.u[k], z = 0, mh = 0;
+        bool on = false;
+        int sR = 1, sM = 1;
         if (ht && ht->on() && k < kSurfaceOrders && h.cn > 0) {           // 0.95.0: the surface on the line through the crossing (spin_sky.h)
             SurfModel m;                                                   // 0.99.7: the first root on the line (disc.h THE SURFACE'S ROOT)
             m.u0 = 1 / r; m.d0 = h.sl[k] / (r * r); m.pE = kSurfLineEnd;
@@ -400,9 +402,15 @@ SpinDisc spinDisc(const SpinHit& h, double a, double rIn, double rOut, const Hei
             if (surfaceHit(m, h.cn, *ht, gm, nullptr, nullptr, delta, rl) && rl * kSurfLineSpan >= r && rl <= r * kSurfLineSpan) {   // (0.100.2: kSurfLineSpan)
                 z = rl * h.cn * std::sin(delta);
                 r = std::sqrt(std::max(rl * rl - z * z, 0.0));
+                on = true; mh = std::fabs(z) / rl;                         // 0.110.0: the line's dr/ddelta = -sl towards the camera; |cos theta| = cn sin(delta)
+                sR = h.sl[k] > 0 ? -1 : 1; sM = std::cos(delta) < 0 ? -1 : 1;
             }
         }
-        if (r >= rIn && r <= rOut) { d.order = k; d.r = r; d.z = z; d.g = discShiftGas(r, h.b, a, retro); return d; }
+        if (r >= rIn && r <= rOut) {
+            d.order = k; d.r = r; d.z = z; d.g = discShiftGas(r, h.b, a, retro);
+            d.surf = on; d.m = mh; d.sgR = sR; d.sgM = sM;
+            return d;
+        }
     }
     return d;
 }

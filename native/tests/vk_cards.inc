@@ -12,6 +12,7 @@
 #include "render/vk_blackhole.h"
 #include "blackhole/sky_card.h"
 #include "blackhole/spin_card.h"
+#include "blackhole/blackhole_view.h"
 #include "blackhole/disc.h"
 #include "blackhole/lab.h"
 #include "blackhole/light.h"
@@ -339,8 +340,10 @@ static void vkGlowGrid(render::VkCards& cards) {
 //     8 degrees from either pole at 20 GM/c^2. The probe's direction frame is turned so that each pixel's ray lies in the camera's meridian plane
 //     (uKO = (0, 1, 0, 0): chi = 0, lambda exactly 0 on the card and in traceClosed). Each first disc image at a surface hit, 2 pixels or more from its edge:
 //     the card's phi and t (uMode 5) against traceClosed's at the hit (sky_card.h kSkyPhiLimit, kSkyTLimit). 0.107.1 counted the pole passages at the
-//     crossing's j pi, not at the hit's j pi - phi. (These hits have phi < pi / 2, where both counts agree: 0.107.1 passes this check too. The thickest
-//     disc, 1e11 Suns at 30 % of the Eddington limit, is off by up to 0.9 % in t at any lambda: ROADMAP, not this check.)
+//     crossing's j pi, not at the hit's j pi - phi. (These hits have phi < pi / 2, where both counts agree: 0.107.1 passes this check too.)
+//     0.110.0: also the thickest disc (1e11 Suns at 30 % of the Eddington limit). 0.107.2 saw it off by up to 0.9 % in t: the card had kept the first
+//     disc's table, as both had the same hgtVersion (the card uploads a table only when its version changes). Its surface root then lay inside the real
+//     slab (phi 0.011 against traceClosed's 0.033 at 8.4 M). With its own version the card matches within kSkyTLimit and kSkyPhiLimit (no shader change).
 // (3) The eye's glare veil on the card (kGlareLevelFS, kGlareSumFS through VkBlackHole::veilTest) against light.cpp glareVeil with the source scaled by
 //     2^50 (the manual exposure's top): within check_blackhole.py's limits (the largest difference 1e-4 of the peak, 1e-3 relative where over 1 % of it).
 static void vkGlareTables01072(int W, int H, double cx, double cy, double K, std::vector<float>& nearW, std::vector<float>& corr, double eye[2]) {
@@ -369,12 +372,15 @@ static void vkBlackHole01072(render::VkBlackHole& bh) {
         check("0.107.2 C2: the card's camera curve past float's largest = tone.cpp's (every pixel finite, within 1e-5; infinite light white, not NaN)",
               t.px == long(w) * h && t.bad == 0 && finite == t.px && inf > 0 && past > 0 && white == past);
     }
-    {   // (2)
+    // (2) 0.110.0: also the thickest disc (1e11 Suns, kThinMax), the ROADMAP fix of 0.107.2 (its t was up to 0.9 % off)
+    for (int thick = 0; thick < 2; thick++) {
         blackhole::Settings s = blackhole::settingsDefaults();
         blackhole::applyPreset(s, blackhole::kFeedingKey);
         blackhole::setSpin(s, blackhole::kSpinTop);
+        if (thick) { blackhole::setMass(s, 1e11); blackhole::setFeed(s, blackhole::kThinMax); }
         blackhole::DiscPhys P; P.massSun = s.massSun; P.lEdd = s.feed; P.aSigned = s.spin;
         const blackhole::HeightTable ht = blackhole::heightTable(P);
+        std::printf("0.110.0 the disc's thickness h(8 M) = %.4f M (%g Suns, L/L_Edd %g)\n", ht.at(8.0), s.massSun, s.feed);
         for (const double thDeg : {8.0, 172.0}) {
             const int w = 96, h = 64;
             const blackhole::SkyCase c{"pole0", s.spin, 20, thDeg * 3.14159265358979323846 / 180, w, h, h / (100 * 3.14159265358979323846 / 180),
@@ -386,7 +392,7 @@ static void vkBlackHole01072(render::VkBlackHole& bh) {
             L.hgt = &ht.h;
             L.hgtR[0] = static_cast<float>(ht.ln0); L.hgtR[1] = static_cast<float>(ht.dln); L.hgtR[2] = static_cast<float>(ht.h.size()); L.hgtR[3] = 1;
             L.hgtC = static_cast<float>(ht.cosMax);
-            L.hgtVersion = 0x1072u;                                           // (even: never a lab table's)
+            L.hgtVersion = 0x1072u + 2u * static_cast<unsigned>(thick);        // (even: never a lab table's; 0.110.0: one per disc, else the card keeps the first table)
             std::vector<float> pr;
             bh.probe(L, w, h, false, &pr);
             long hits = 0, over = 0, nanPx = 0, poleHits = 0;
@@ -418,9 +424,10 @@ static void vkBlackHole01072(render::VkBlackHole& bh) {
                         if (std::fabs(std::remainder(e.phi[ro], 2 * 3.14159265358979323846)) > 1.0) poleHits++;   // (phi near pi: over the pole)
                         if (dT > blackhole::kSkyTLimit || dP > blackhole::kSkyPhiLimit) over++;
                     }
-            std::printf("0.107.2 Vulkan lambda = 0 thick disc (L/L_Edd %g), spin %g, %g deg: %ld surface hits (%ld over the pole), worst t %.3g phi %.3g, %ld over the limits, %ld values not finite\n",
-                        s.feed, c.a, thDeg, hits, poleHits, worstT, worstPhi, over, nanPx);
-            check("0.107.2 M11: lambda = 0 rays to the thick disc at spin 0.99, " + std::to_string(int(thDeg)) + " deg: the card's phi and t = traceClosed's at the surface hit",
+            std::printf("0.107.2 Vulkan lambda = 0 thick disc (L/L_Edd %g, %g Suns), spin %g, %g deg: %ld surface hits (%ld over the pole), worst t %.3g phi %.3g, %ld over the limits, %ld values not finite\n",
+                        s.feed, s.massSun, c.a, thDeg, hits, poleHits, worstT, worstPhi, over, nanPx);
+            check(std::string(thick ? "0.110.0 (the thickest disc, 1e11 Suns at kThinMax)" : "0.107.2 M11") + ": lambda = 0 rays to the thick disc at spin 0.99, " + std::to_string(int(thDeg)) +
+                  " deg: the card's phi and t = traceClosed's at the surface hit",
                   hits >= 20 && over == 0 && nanPx == 0);
         }
     }
@@ -454,6 +461,21 @@ static void vkBlackHole01072(render::VkBlackHole& bh) {
         check("0.107.2 M12: the card's glare veil at +50 stops = light.cpp glareVeil (1e-4 of the peak, 1e-3 relative)",
               card.size() == cpu.size() && notFinite == 0 && peak > 0 && worst <= 1e-4 * peak && worstRel <= 1e-3);
     }
+}
+
+// 0.110.0: the lens picture's whole exposure path at a manual exposure (kExpSumFS, then cardExposure with the card's white and your 2^stops) against the
+// processor's (blackhole_view.cpp exposureCompare: the same samples in double, tone.cpp at the same stops), and the thickest disc's tilted surface (its
+// emission angle, disc.h) on the lens, sky and table passes. The Vulkan picture limit: at most 1 % of the
+// disc's pixels over 8 levels of 255 in each view. The picture is read back through blackhole::testShot (vk_compare.cpp readOut).
+static void vkLensExposure0110(render::Renderer2D& R) {
+    const std::vector<blackhole::ExposureCheck> cs = blackhole::exposureCompare(R);
+    for (const blackhole::ExposureCheck& c : cs) {
+        std::printf("0.110.0 Vulkan lens exposure %s (%+g stops): made %d, %ld disc pixels (%ld lit), %ld over 8 levels, worst %d; the card's log-average %+.3g of the processor's\n",
+                    c.name, c.stops, c.made ? 1 : 0, c.px, c.lit, c.over, c.maxd, c.logAvgRel);
+        check(std::string("0.110.0: the card's exposure path at a manual exposure (") + c.name + ") = the processor's (at most 1 % of the disc pixels over 8 levels)",
+              c.made && c.px >= 1000 && c.lit >= c.px / 2 && c.over * 100 <= c.px);
+    }
+    check("0.110.0: the manual-exposure and thick-disc views were drawn (6)", cs.size() == 6);
 }
 
 static void vkBlackHole(render::VkCards& cards, bool f64) {

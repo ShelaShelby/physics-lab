@@ -683,7 +683,7 @@ float limbOf(float mu) {                              // (off: every node 1)
 }
 // 0.101.1, the Equations paper skin (uSky 2; blackhole/equations_paper.h, Option B: DECISIONS.md 1 Dec 2026), shared by the three shaders, read only when uSky
 // is 2. Its atlas tx (kEqPaperSlot): r the disc's ink at (phi / 2 pi, ln r / 6), g the horizon's white ink at (phi_H / 2 pi, theta_H / pi), b the paper's grain
-// per screen pixel. uPapA: (Omega_H T mod 2 pi, a, the shadow sphere's radius (px), 0); uPapB: (its centre from uCentre (px), 0, 0); uPapM: the view's
+// per screen pixel. uPapA: (Omega_H T mod 2 pi, a, the shadow sphere's radius (px), the disc's signed spin aDisc (0.110.0)); uPapB: (its centre from uCentre (px), 0, 0); uPapM: the view's
 // (right, up, towards the camera) on the hole's frame; uPapR: ring i's Omega_i T mod 2 pi. The CPU twins: equations_paper.cpp (paperAt, paperHorizonUV,
 // paperDiscUV, paperFinal).
 uniform vec4 uPapA;
@@ -709,7 +709,8 @@ float papDisc(sampler2D tx, float r, float ph, float t, vec2 gph, vec2 glr) {   
     int i = clamp(int(floor(lr / 0.4)), 0, 14);
     float ri = exp((float(i) + 0.5) * 0.4);
     // 0.101.2: u against phi and v = 1 - ln r / 6 so front-of-disc equations read left-to-right & right-side-up (un-mirrored everywhere) while orbiting prograde
-    vec2 uv = vec2((uPapR[i >> 2][i & 3] - ph - max(t, 0.0) / (ri * sqrt(ri) + uPapA.y)) * 0.15915494, 1.0 - lr / 6.0);
+    // 0.110.0: the ring's Omega is the gas's signed one (equations_paper.cpp paperRingOmega): against the spin when the gas goes against it
+    vec2 uv = vec2((uPapR[i >> 2][i & 3] - ph - max(t, 0.0) * (uPapA.w < 0.0 ? -1.0 : 1.0) / (ri * sqrt(ri) + uPapA.w)) * 0.15915494, 1.0 - lr / 6.0);
     glr = clamp(glr, vec2(-0.5), vec2(0.5));
     vec2 gx = vec2(-gph.x * 0.15915494, -glr.x / 6.0), gy = vec2(-gph.y * 0.15915494, -glr.y / 6.0);
     float rho = max(length(gx * vec2(4096.0, 2048.0)), length(gy * vec2(4096.0, 2048.0)));   // (equations_paper.cpp paperInkFade: too small to read fades out)
@@ -751,6 +752,17 @@ vec3 papFinal(vec3 paper, float xpx, float hInk, float a, float dInk, vec3 acc) 
 // inside the rim's wall (kSurfWall 0.98), 6 halvings (kSurfBisect) and a secant step.
 static const char* const kSurfRootPart = R"(
 float hgtAt(float r);
+float hgtSlope(float r);
+// 0.110.0 (disc.h THE EMISSION ANGLE ON THE TILTED SURFACE, surfaceEmissionCos): mu on the surface |z| = h(R) for the gas's shift g, the hole's spin a, the
+// ray's lambda and eta, the hit's r and m = |cos theta|, the signs sR, sM of dr and d|cos theta| towards the camera and hp = dh/dR there
+float surfCos(float g, float a, float lam, float eta, float r, float m, float sR, float sM, float hp) {
+    float c2 = max(1.0 - m * m, 0.0), sn = sqrt(c2), Fm = r + (sn > 0.0 ? hp * r * m / sn : 0.0);
+    float k = Fm > 0.0 ? (m - hp * sn) / Fm : 0.0;
+    float D = r * r - 2.0 * r + a * a, S = r * r + a * a * m * m, P = r * r + a * a - a * lam;
+    float Rr = max(P * P - D * (eta + (lam - a) * (lam - a)), 0.0), M = max(eta * c2 + a * a * m * m * c2 - lam * lam * m * m, 0.0);
+    float mu = g * (k * sR * sqrt(Rr) + sM * sqrt(M)) / (sqrt(S) * sqrt(max(D * k * k + c2, 1e-30)));
+    return (isnan(mu) || isinf(mu)) ? 0.0 : clamp(mu, 0.0, 1.0);
+}
 uniform float uHgtC;                                  // 0.99.7: the bound on |cos theta| inside the slab (disc.h HeightTable::cosMax)
 // 0.99.7: the pixel's width in r for the disc's coverage (r +- w/2 on [rIn, rOut]): |dr/dx| + |dr/dy| over the 2 x 2 block, a neighbour more than a quarter
 // of r away (a miss at 1e9, a fold, the thick disc's silhouette) left out. fwidth took it in: one neighbour's miss made w huge and the coverage of a pixel
@@ -947,10 +959,18 @@ float hgtAt(float r) {                                // disc.h HeightTable::at
     float a = texelFetch(uHgt, ivec2(i, 0), 0).r, b = texelFetch(uHgt, ivec2(i + 1, 0), 0).r;
     return a + (q - float(i)) * (b - a);
 }
+float hgtSlope(float r) {                             // 0.110.0: disc.h HeightTable::slope, dh/dR of hgtAt (0 off the table)
+    if (!(r > 0.0)) return 0.0;
+    float q = (log(r) - uHgtR.x) / uHgtR.y;
+    int n = int(uHgtR.z);
+    if (q <= 0.0 || q >= float(n - 1)) return 0.0;
+    int i = int(q);
+    return (texelFetch(uHgt, ivec2(i + 1, 0), 0).r - texelFetch(uHgt, ivec2(i, 0), 0).r) / (uHgtR.y * r);
+}
 // 0.99.7 (disc.cpp discRayTable's surf, disc.h THE SURFACE'S ROOT): the surface's first root for the crossing at swept angle pk (delta = pk - psi), between
 // the near end pN (0: the crossing, u and du/ddelta there; or the ray's end: THE LAST STRETCH) and the far end (k 0: the camera; else the crossing
 // before): u of the hit's R and its psi (unchanged where there is none)
-bool lensSurf(int row0, vec4 wr, float P, int k, float pk, float pN, float uN, float dN, float Cn, inout float u, inout float psi) {
+bool lensSurf(int row0, vec4 wr, float P, int k, float pk, float pN, float uN, float dN, float Cn, inout float u, inout float psi, inout vec3 sm) {
     float dE = 0.0, pE = k == 0 ? pk : PI, d1 = 0.0, d2 = 0.0;
     if (!(pE > pN)) return false;
     float uE = uLookD(row0, wr, pk - pE, P, dE);
@@ -968,6 +988,9 @@ bool lensSurf(int row0, vec4 wr, float P, int k, float pk, float pN, float uN, f
     float R = sqrt(max(1.0 - sl * sl, 1e-30)) / u2;           // 0.106.1: kept only on the slab, as kerr_closed.cpp's surface hits (disc.cpp discRayTable)
     if (!(R >= uDR.z * 0.999 && R <= uDR.w * 1.001 && abs(sl / u2) <= hgtAt(clamp(R, uDR.z, uDR.w)) * 1.005)) return false;
     u = 1.0 / R; psi = pk - d2;
+    float dh = 0.0;                                      // 0.110.0 (disc.cpp discRayTable): m = |cos theta| and the signs of dr and d|cos theta| towards the camera
+    uLookD(row0, wr, psi, P, dh);
+    sm = vec3(sl, dh < 0.0 ? -1.0 : 1.0, cos(d2) < 0.0 ? -1.0 : 1.0);
     return true;
 }
 uniform float uAll;                                   // 0.58.0: 0 the eye's light; > 0 All light, 1 / T_sun (blackhole/disc.h allLightLinear)
@@ -1000,6 +1023,11 @@ vec3 discColourRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the 
 }
 // 0.87.0 R10 (disc.h emissionCos): spin 0, the ray's Carter constant on the equator q = b^2 - Lz^2 = b^2 (1 - (Lz/b)^2), mu = g q^(1/2) / r
 float emitCos0(float g, float b, float LzB, float r) { return clamp(g * abs(b) * sqrt(max(1.0 - LzB * LzB, 0.0)) / r, 0.0, 1.0); }
+// 0.110.0 (disc.cpp discHitEmissionCos): on the surface the tilted surface's mu (spin 0: lambda = Lz = b LzB, eta = b^2 (1 - LzB^2); r = R / (1 - m^2)^(1/2))
+float lensMu(bool on, vec3 sm, float g, float b, float LzB, float r) {
+    if (!on) return emitCos0(g, b, LzB, r);
+    return surfCos(g, 0.0, b * LzB, b * b * max(1.0 - LzB * LzB, 0.0), r / sqrt(max(1.0 - sm.x * sm.x, 1e-30)), sm.x, sm.y, sm.z, hgtSlope(r));
+}
 vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? c / m : c; }   // (a colour brighter than the screen: scaled down, its hue kept)
 void main() {
     discOut = vec4(0.0); skyOut = vec4(0.0);
@@ -1048,8 +1076,10 @@ void main() {
     float Cn = length(vec2(A, B));                       // 0.79.0: |z| = r Cn sin(delta) a swept angle delta before a crossing (disc.h)
     bool onB = false;
     bvec2 sHit = bvec2(false);
+    vec3 sm[2] = vec3[2](vec3(0.0), vec3(0.0));          // 0.110.0: the surface hits' m and signs (lensSurf)
     for (int k = 0; k < 4; k++) {
         float phi = phi0 + float(k) * PI, rr = 1e9, psi = phi;
+        vec3 smk = vec3(0.0);
         bool cross = phi <= P && th <= PI;
         // 0.99.7, THE LAST STRETCH (disc.cpp discRayTable): the first order past the ray's end, below 2, with no crossing on the disc before it
         bool last = !cross && th <= PI && uHgtR.w > 0.5 && k < 2 && !onB && Cn > 0.0 && (k == 0 || phi - PI <= P);
@@ -1059,15 +1089,15 @@ void main() {
             if (cross) {
                 u = uLookD(row0, wr, phi, P, du);
                 bool whole = k == 1 && (sHit[0] || (rk[0] * 0.75 >= uDR.z && rk[0] * 1.25 <= uDR.w));   // (as kKerrSkyFS: order 0 covers the pixel whole)
-                if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0 && !whole) sh = lensSurf(row0, wr, P, k, phi, 0.0, u, -du, Cn, u, psi);   // the surface (orders 0 and 1)
+                if (uHgtR.w > 0.5 && k < 2 && u > 0.0 && Cn > 0.0 && !whole) sh = lensSurf(row0, wr, P, k, phi, 0.0, u, -du, Cn, u, psi, smk);   // the surface (orders 0 and 1)
             } else {
                 float uN = uLookD(row0, wr, P, P, du);
-                sh = lensSurf(row0, wr, P, k, phi, phi - P, max(uN, 0.0), -du, Cn, u, psi);
+                sh = lensSurf(row0, wr, P, k, phi, phi - P, max(uN, 0.0), -du, Cn, u, psi, smk);
                 if (!sh) u = 0.0;
             }
             if (u > 0.0) {
                 rr = 1.0 / u;
-                if (sh && rr >= uDR.z * 0.999 && rr <= uDR.w * 1.001) { rr = clamp(rr, uDR.z, uDR.w); if (k < 2) sHit[k] = true; }
+                if (sh && rr >= uDR.z * 0.999 && rr <= uDR.w * 1.001) { rr = clamp(rr, uDR.z, uDR.w); if (k < 2) { sHit[k] = true; sm[k] = smk; } }
             }
             vec3 nk = vec3(sin(psi) * dn, cos(psi));
             pk[k] = atan(dot(nk, uGasE2), dot(nk, uGasE1));
@@ -1088,7 +1118,7 @@ void main() {
         for (int k = 0; k < 4; k++)
             if (rk[k] >= uDR.z && rk[k] <= uDR.w) {
                 float ge = sqrt(1.0 - 3.0 / rk[k]) / (1.0 - pow(rk[k], -1.5) * b * LzB);
-                vec3 c = discColourRaw(rk[k], ge, 1.0, emitCos0(ge, b, LzB, rk[k]));
+                vec3 c = discColourRaw(rk[k], ge, 1.0, lensMu(k < 2 && sHit[k], k < 2 ? sm[k] : vec3(0.0), ge, b, LzB, rk[k]));
                 float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
                 fragColor = vec4(max(c.r, max(c.g, c.b)), y, y, 1.0);   // (0.70.0: Y again for the log-average, kExpSumFS)
                 return;
@@ -1121,7 +1151,7 @@ void main() {
             if (isnan(gf) || isinf(gf)) gf = 1.0;
         }
         if (uDebug == 3) { fragColor = vec4(0.0, -1.0, 0.0, 0.0); return; }
-        vec3 cr = discColourRaw(rc, g, gf, emitCos0(g, b, LzB, rc));
+        vec3 cr = discColourRaw(rc, g, gf, lensMu(k < 2 && sHit[k], k < 2 ? sm[k] : vec3(0.0), g, b, LzB, rc));   // (0.110.0: the tilted surface's angle on it)
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
         if (uSky == 2) dInk += tr * cov * papDisc(uTex, rc, pk[k], tk[k], vec2(pdx[k], pdy[k]), vec2(lrx[k], lry[k]));
@@ -1231,6 +1261,14 @@ float hgtAt(float r) {                                // disc.h HeightTable::at
     float a = texelFetch(uHgt, ivec2(i, 0), 0).r, b = texelFetch(uHgt, ivec2(i + 1, 0), 0).r;
     return a + (q - float(i)) * (b - a);
 }
+float hgtSlope(float r) {                             // 0.110.0: disc.h HeightTable::slope, dh/dR of hgtAt (0 off the table)
+    if (!(r > 0.0)) return 0.0;
+    float q = (log(r) - uHgtR.x) / uHgtR.y;
+    int n = int(uHgtR.z);
+    if (q <= 0.0 || q >= float(n - 1)) return 0.0;
+    int i = int(q);
+    return (texelFetch(uHgt, ivec2(i + 1, 0), 0).r - texelFetch(uHgt, ivec2(i, 0), 0).r) / (uHgtR.y * r);
+}
 vec2 mapUV(vec3 v) {
     vec3 g = uKs * v;
     float l = atan(g.y, g.x), b = asin(clamp(g.z, -1.0, 1.0));
@@ -1276,12 +1314,17 @@ vec3 discColourRaw(float r, float g, float mu) {      // 0.87.0: mu, the cosine 
 // table's b as lambda; on the equator mu = g q^(1/2) / r
 uniform vec4 uCam;
 uniform vec4 uMet;
-float emitCosK(float th, float chi, float lam, float g, float r) {
+float etaK(float th, float chi, float lam) {
     float a = uCam.x, cth = uCam.z, sth = max(uCam.w, 1e-6);
     float nth = -sin(th) * cos(chi), nph = -sin(th) * sin(chi);
     float EF = 1.0 / (uMet.x + uMet.y * uMet.z * nph), pth = EF * uMet.w * nth;
-    float eta = pth * pth + cth * cth * (lam * lam / (sth * sth) - a * a);
-    return clamp(g * sqrt(max(eta, 0.0)) / r, 0.0, 1.0);
+    return pth * pth + cth * cth * (lam * lam / (sth * sth) - a * a);
+}
+float emitCosK(float th, float chi, float lam, float g, float r) { return clamp(g * sqrt(max(etaK(th, chi, lam), 0.0)) / r, 0.0, 1.0); }
+// 0.110.0 (lab.cpp spinEmissionCos with spin_sky.cpp's SpinDisc): on the surface the tilted surface's mu (sm: m, the signs; r = R / (1 - m^2)^(1/2))
+float kerrMu(bool on, vec3 sm, float th, float chi, float lam, float g, float r) {
+    if (!on) return emitCosK(th, chi, lam, g, r);
+    return surfCos(g, uCam.x, lam, etaK(th, chi, lam), r / sqrt(max(1.0 - sm.x * sm.x, 1e-30)), sm.x, sm.y, sm.z, hgtSlope(r));
 }
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
 uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
@@ -1336,6 +1379,7 @@ void main() {
     // 0.95.0: the disc's surface on the line through each of the first two crossings (blackhole/spin_sky.cpp spinDisc): R at |z| = h(R). 0.99.7: the
     // first root on the line (disc.h THE SURFACE'S ROOT, range kSurfLineEnd 1.2), not 0.95.0's fixed-point steps
     bvec2 sHit = bvec2(false);
+    vec3 sm[2] = vec3[2](vec3(0.0), vec3(0.0));          // 0.110.0: m and the signs of dr (the line's: -Cs[k]) and d|cos theta| towards the camera
     for (int k = 0; k < 2; k++) {
         if (!(uHgtR.w > 0.5 && Cs.z > 0.0 && rk[k] < 1e8)) continue;
         vec4 mA = vec4(0.0, 1.0 / rk[k], Cs[k] / (rk[k] * rk[k]), 1.2), mB = vec4(0.0);
@@ -1343,7 +1387,10 @@ void main() {
         if (sfRoot(mA, mB, false, 0.0, 1.2, 8, Cs.z, uDR.xy, d)) {
             float ul = sfU(mA, mB, false, d), sl = Cs.z * sin(d);
             // 0.100.2 (disc.h kSurfLineSpan 2): the hit within a factor 2 of the crossing's radius, or the plane crossing
-            if (ul > 0.0 && ul * rk[k] <= 2.0 && ul * rk[k] * 2.0 >= 1.0) { rk[k] = clamp(sqrt(max(1.0 - sl * sl, 0.0)) / ul, uDR.x, uDR.y); sHit[k] = true; }
+            if (ul > 0.0 && ul * rk[k] <= 2.0 && ul * rk[k] * 2.0 >= 1.0) {
+                rk[k] = clamp(sqrt(max(1.0 - sl * sl, 0.0)) / ul, uDR.x, uDR.y); sHit[k] = true;
+                sm[k] = vec3(sl, Cs[k] > 0.0 ? -1.0 : 1.0, cos(d) < 0.0 ? -1.0 : 1.0);
+            }
         }
     }
     vec4 cw = covW(vec4(rk[0], rk[1], rk[2], rk[3]));   // 0.99.7 (kSurfRootPart covW)
@@ -1365,7 +1412,7 @@ void main() {
         if (cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.x, uDR.y);
         float ge = shiftKerr(rc, b);
-        vec3 cr = discColourRaw(rc, ge * (uFido.x - b * uFido.y), emitCosK(min(th, PI), chi, b, ge, rc));   // 0.84.0: times the held camera's own f_c/f' for this ray's b
+        vec3 cr = discColourRaw(rc, ge * (uFido.x - b * uFido.y), kerrMu(k < 2 && sHit[k], k < 2 ? sm[k] : vec3(0.0), min(th, PI), chi, b, ge, rc));   // 0.84.0: times the held camera's own f_c/f' for this ray's b; 0.110.0: the tilted surface's angle
         acc += tr * cov * scaledColour(cr);
         accRaw += tr * cov * cr;
         tr *= 1.0 - cov;
@@ -2576,7 +2623,7 @@ void main() {
 // kind: 1 sky, 2 horizon, 0 lost. f: a quantity that changes sign at the shadow's edge and is linear across it (the radial discriminant -A/2 - z^2 - B/(4z):
 // r3 = r4 = z on the edge's spherical orbits; GLa (95)), signed + on the sky's side, used only where its sign agrees with the ray's end (else +-1e30).
 static const char* const kKerrSkyTracePart = R"(
-struct SkyRay { int kind; vec3 dir; float b; float q; vec4 u; float f; int sub; vec4 ph; vec4 tt; bvec2 sHit; };
+struct SkyRay { int kind; vec3 dir; float b; float q; vec4 u; float f; int sub; vec4 ph; vec4 tt; bvec2 sHit; vec3 sm0; vec3 sm1; };   // (0.110.0: sm, the surface hits' m and signs)
 uniform vec4 uCam;
 uniform vec4 uMet;
 uniform vec4 uMet2;
@@ -2594,9 +2641,17 @@ float hgtAt(float r) {                                // disc.h HeightTable::at
     float a = texelFetch(uHgt, ivec2(i, 0), 0).r, b = texelFetch(uHgt, ivec2(i + 1, 0), 0).r;
     return a + (q - float(i)) * (b - a);
 }
+float hgtSlope(float r) {                             // 0.110.0: disc.h HeightTable::slope, dh/dR of hgtAt (0 off the table)
+    if (!(r > 0.0)) return 0.0;
+    float q = (log(r) - uHgtR.x) / uHgtR.y;
+    int n = int(uHgtR.z);
+    if (q <= 0.0 || q >= float(n - 1)) return 0.0;
+    int i = int(q);
+    return (texelFetch(uHgt, ivec2(i + 1, 0), 0).r - texelFetch(uHgt, ivec2(i, 0), 0).r) / (uHgtR.y * r);
+}
 SkyRay traceRay(vec3 look) {
     SkyRay o;
-    o.kind = 0; o.dir = vec3(0.0); o.b = 0.0; o.q = 0.0; o.u = vec4(0.0); o.f = 1e30; o.sub = 0; o.ph = vec4(0.0); o.tt = vec4(-1.0); o.sHit = bvec2(false);
+    o.kind = 0; o.dir = vec3(0.0); o.b = 0.0; o.q = 0.0; o.u = vec4(0.0); o.f = 1e30; o.sub = 0; o.ph = vec4(0.0); o.tt = vec4(-1.0); o.sHit = bvec2(false); o.sm0 = vec3(0.0); o.sm1 = vec3(0.0);
     float a = uCam.x, rc = uCam.y, cth = uCam.z, sth = uCam.w;
     float rp = uMet2.y, rm = uMet2.z, rEnd = uMet2.w;
     // the launch (KerrBL::launch: n_F = -N for the hovering camera; J15 (A.11), (A.12))
@@ -2780,6 +2835,7 @@ SkyRay traceRay(vec3 look) {
     // STRETCH: sLast), the exact r at its root (rq1); sl0 crossing 0's du/dphi; sMv: the second stage moved the root (else no second exact value)
     // amS, tS: the radial amplitude and the Mino time at the exact point taken (the moving gas's radial part, below)
     // 0.106.3: sDp, sPi: the polar D and Pi(u+) at the surface's phi (the hit's polar amplitude is j pi - phi): the moving gas's G_t and G_phi at the hit (traceClosed)
+    vec3 smS[2]; smS[0] = vec3(0.0); smS[1] = vec3(0.0);
     float phiS[2]; bool sOn[2]; float rS[4]; vec4 sA[2]; vec4 sB[2]; float sT[2]; float rq1[2]; bool sLast[2]; float amS[2]; float tS[2]; float sDp[2]; float sPi[2];
     float dtS = 0.0, sl0 = 0.0;
     bool sMv = false;
@@ -2930,7 +2986,14 @@ SkyRay traceRay(vec3 look) {
         }
         if ((it == 10 || it == 12) && sOn[sc]) {
             float sz = Cs * sin(phiS[sc]), R = rq1[sc] * sqrt(max(1.0 - sz * sz, 0.0));
-            if (R >= uDR.x * 0.999 && R <= uDR.y * 1.001 && abs(rq1[sc] * sz) <= hgtAt(clamp(R, uDR.x, uDR.y)) * 1.005) rS[sc] = clamp(R, uDR.x, uDR.y);
+            if (R >= uDR.x * 0.999 && R <= uDR.y * 1.001 && abs(rq1[sc] * sz) <= hgtAt(clamp(R, uDR.x, uDR.y)) * 1.005) {
+                rS[sc] = clamp(R, uDR.x, uDR.y);
+                // 0.110.0 (kerr_closed.cpp traceClosed's mS, sgR, sgM): m = |cos theta|, dr towards the camera against the ray's sign of dr/dtau at the hit's
+                // Mino time (Radial::sign), d|cos theta| = Cs cos(phi) (phi grows towards the camera)
+                float tq = tS[sc];
+                float sgr = (sub == 2 && nuR < 0.0) ? (tq < pref * Fc ? -1.0 : 1.0) : ((sub == 1 && nuR > 0.0) ? (tq < pref * (Kr - Fc) ? 1.0 : -1.0) : nuR);
+                smS[sc] = vec3(sz, sgr > 0.0 ? -1.0 : 1.0, cos(phiS[sc]) < 0.0 ? -1.0 : 1.0);
+            }
             else sOn[sc] = false;
         }   // (0.99.8: the hit's R; reject false Hermite hits outside the slab)
         // 0.99.1: timed by rS after the surface's sets (0.99.0: at it 8 by the plane crossing's r: a grazing ray whose surface hit is on the disc but whose
@@ -3052,6 +3115,7 @@ SkyRay traceRay(vec3 look) {
     int nCross = 0;
     for (int i = 0; i < 4; i++) if (((i < nx && rx[i] > 0.0) || (i < 2 && sLast[i] && sOn[i] && rS[i] > 0.0)) && nCross == i) { u[i] = 1.0 / rS[i]; nCross++; }   // (0.95.0: R at the surface; 0.99.7: THE LAST STRETCH's hit after the crossings)
     o.sHit = bvec2(sOn[0] && nCross > 0, sOn[1] && nCross > 1);
+    o.sm0 = smS[0]; o.sm1 = smS[1];
     if (sky) {
         float Ip = ipC[1] + sg * ipC[0], Im = imC[1] + sg * imC[0];   // (the camera's and the end's, sets 3 and 4)
         float Iphi = 2.0 * a / (rp - rm) * ((rp - a * lam * 0.5) * Ip - (rm - a * lam * 0.5) * Im);
@@ -3337,7 +3401,9 @@ void main() {
             if (isnan(gf) || isinf(gf)) gf = 1.0;
         }
         if (uMode == 5) { fragColor = vec4(0.0, -1.0, 0.0, 0.0); return; }
-        vec3 raw = discLightRaw(rc, g * fc, gf, g * sqrt(max(R.q, 0.0)) / rc);   // 0.87.0 R10: mu = g q^(1/2) / r (disc.h emissionCos; limbOf holds it to [0, 1])
+        vec3 smk = k == 0 ? R.sm0 : R.sm1;
+        float muE = (k < 2 && R.sHit[k]) ? surfCos(g, uCam.x, R.b, R.q, rc / sqrt(max(1.0 - smk.x * smk.x, 1e-30)), smk.x, smk.y, smk.z, hgtSlope(rc)) : g * sqrt(max(R.q, 0.0)) / rc;
+        vec3 raw = discLightRaw(rc, g * fc, gf, muE);   // 0.87.0 R10: mu = g q^(1/2) / r (disc.h emissionCos; limbOf holds it to [0, 1]); 0.110.0: the tilted surface's on it
         if (uMode == 2) { fragColor = vec4(float(k), rk[k], g, xpx); return; }
         if (uMode == 10) { float y = dot(raw, vec3(0.2126, 0.7152, 0.0722)); fragColor = vec4(max(raw.r, max(raw.g, raw.b)), y, y, 1.0); return; }   // (0.70.0: Y again, kExpSumFS)
         vec3 cr = (raw * inv) * gEvF;                    // (0.107.2: the stops last, cardExposure)

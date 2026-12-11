@@ -75,7 +75,12 @@ struct ViewStats {
 };
 float catalogueBrightestMag();   // 0.55.4: the brightest catalogue star seen without the hole (the cap of a drawn image), V magnitude
 
+// 0.110.0 (vk_compare, exposureCompare): one view of the card's exposure path at a manual exposure against the processor's
+struct ExposureCheck { const char* name = ""; double stops = 0; bool made = false; long px = 0, lit = 0, over = 0; int maxd = 0; double logAvgRel = 1; };
+std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R);
+
 class BlackHoleView {
+    friend std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R);
     friend void compareHook(render::Renderer2D& R, const char* spec);
     friend void toneCompare(render::Renderer2D& R);
     friend void eqPaperCompare(render::Renderer2D& R);

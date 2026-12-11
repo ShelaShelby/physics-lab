@@ -218,10 +218,10 @@ void blackholeCard(AppState& app, Panel& p) {
             std::snprintf(gq, sizeof gq, "bhglare share=%.9g", blackhole::glareShare());
             auditNote(gq);
         }
-        char d[320];
-        std::snprintf(d, sizeof d, "bhdisc on=1 feed=%.6g outer=%.6g rin=%.6g thot=%.6g rhot=%.6g bright=%.6g white=%.6g any=%d auto=%d edgein=%.6g edgeout=%.6g ret=%.9g rhot9=%.9g fcol=%.9g",
+        char d[360];
+        std::snprintf(d, sizeof d, "bhdisc on=1 feed=%.6g outer=%.6g rin=%.6g thot=%.9g rhot=%.6g bright=%.6g white=%.6g any=%d auto=%d edgein=%.6g edgeout=%.6g ret=%.9g rhot9=%.9g fcol=%.9g tq=%.9g",
                       r.feed, r.rOut, r.rIn, r.tHot, r.rHot, L.brightY, L.white, L.any ? 1 : 0, app.blackhole.expAuto ? 1 : 0, r.discEdgeIn, r.discEdgeOut,
-                      r.retShare, r.rHot, r.fcolHot);   // (0.89.0: the returning share and the colour correction at the hottest ring, as the card says them)
+                      r.retShare, r.rHot, r.fcolHot, r.torqueShare);   // (0.89.0: the returning share and the colour correction at the hottest ring, as the card says them; 0.110.0: the torque's share, thot to 9 digits)
         auditNote(d);
     } else auditNote("bhdisc on=0");
     if (r.hasPreset && r.realPreset) {
@@ -420,34 +420,9 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
         if (s.showRadii && !s.bend) pCaption(p, "Gravity bends light: Off: the special radii are drawn only on the bent picture.", false);
         if (pButton(p, "blackhole.guide", "What is real in this picture")) { app.bhLearn = 1; app.bhLearnJump = "top"; }
     }
-    if (section("camera", "Camera", true)) {
-        pStat(p, "Distance", distText(s.dist) + "  ·  " + kmText(blackhole::readout(s, true).distKm));
-        float t = static_cast<float>(blackhole::distToSlider(s.dist));
-        if (pSlider(p, "blackhole.dist", &t, 0.0f, 1.0f)) {
-            const double v = blackhole::sliderToDist(t), q = std::pow(10.0, std::floor(std::log10(v)) - 2);
-            blackhole::setDistance(s, std::round(v / q) * q);
-        }
-        {   char b[64];
-            std::snprintf(b, sizeof b, "%.0f° across the picture's height", s.fovDeg);
-            pStat(p, "Field of view", b);
-            float f = static_cast<float>(s.fovDeg);
-            if (pSlider(p, "blackhole.fov", &f, static_cast<float>(blackhole::kFovMin), static_cast<float>(blackhole::kFovMax))) blackhole::setFov(s, std::round(f));
-        }
-        {   // the shadow fills the picture (close in, a narrow view): say how to see the sky round it
-            const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;
-            if (blackhole::shadowFillsPicture(s, app.canvasW, app.canvasH, cx, cy, true)) pCaption(p, "The shadow fills the whole picture: widen the field of view to see the sky round it.", false);
-        }
-        if (pButton(p, "blackhole.reset", "Reset view", Face::Quiet)) { blackhole::resetView(s); blackhole::stopMotion(app.bhCam); }
-        pCaption(p, "Drag to circle the hole, as round a planet in the Orbit Lab: left and right go round it, up and down go over or under it. Let go and it glides "
-                    "a little. The wheel or + − move you closer or farther.");
-        if (shownSpin > 0) pCaption(p, "The camera is held at each place you put it and carried round by the turning space: it is not falling or orbiting (a moving camera sees a different sky).");
-        else pCaption(p, "The camera hovers at each place you put it: it is not falling or orbiting (a moving camera sees a different sky).");
-        // 0.94.1 (the owner's decision, 27 Nov 2026): the camera stops at the disc's surface (lab.h keepOutsideDisc)
-        if (blackhole::cameraAtDisc(s)) {
-            pCaption(p, "The camera stops at the disc's surface: the gas is opaque, and the lab has no model of the view from inside it.", false);
-            if (shellLogOn()) auditNote("bhcamdisc 1");
-        }
-    }
+    // 0.110.0: the Gas disc section comes before the Camera section. 0.109.0's "Show special radii" row pushed the Streaks and clump row (and its Pause /
+    // Play row) under the bottom of the Controls panel at 1280 x 800 (check_blackhole.py gasrow failed on GitHub): the disc's rows are the ones a user
+    // changes while watching, the camera's long captions read once.
     if (section("disc", "Gas disc (model)", true)) {                       // 0.55.1
         int on = s.disc ? 1 : 0;
         const std::vector<std::string> dn{"blackhole.disc.off", "blackhole.disc.on"};
@@ -495,6 +470,34 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                 if (ImGui::IsItemHovered()) ui::SetTooltip("How fast the gas moves: %s (More settings: real time, the clump, the streaks)", rateText(blackhole::gasRateOf(s)).c_str());
                 p.y += ch + static_cast<float>(m.s4); p.gap = static_cast<float>(m.s4);
             } else pCaption(p, s.gasMoving ? "Off: the clump and the streaks are both off in More settings, so the disc is still." : "Off: the disc is still. On sets the streaks and the clump moving.");
+        }
+    }
+    if (section("camera", "Camera", true)) {
+        pStat(p, "Distance", distText(s.dist) + "  ·  " + kmText(blackhole::readout(s, true).distKm));
+        float t = static_cast<float>(blackhole::distToSlider(s.dist));
+        if (pSlider(p, "blackhole.dist", &t, 0.0f, 1.0f)) {
+            const double v = blackhole::sliderToDist(t), q = std::pow(10.0, std::floor(std::log10(v)) - 2);
+            blackhole::setDistance(s, std::round(v / q) * q);
+        }
+        {   char b[64];
+            std::snprintf(b, sizeof b, "%.0f° across the picture's height", s.fovDeg);
+            pStat(p, "Field of view", b);
+            float f = static_cast<float>(s.fovDeg);
+            if (pSlider(p, "blackhole.fov", &f, static_cast<float>(blackhole::kFovMin), static_cast<float>(blackhole::kFovMax))) blackhole::setFov(s, std::round(f));
+        }
+        {   // the shadow fills the picture (close in, a narrow view): say how to see the sky round it
+            const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;
+            if (blackhole::shadowFillsPicture(s, app.canvasW, app.canvasH, cx, cy, true)) pCaption(p, "The shadow fills the whole picture: widen the field of view to see the sky round it.", false);
+        }
+        if (pButton(p, "blackhole.reset", "Reset view", Face::Quiet)) { blackhole::resetView(s); blackhole::stopMotion(app.bhCam); }
+        pCaption(p, "Drag to circle the hole, as round a planet in the Orbit Lab: left and right go round it, up and down go over or under it. Let go and it glides "
+                    "a little. The wheel or + − move you closer or farther.");
+        if (shownSpin > 0) pCaption(p, "The camera is held at each place you put it and carried round by the turning space: it is not falling or orbiting (a moving camera sees a different sky).");
+        else pCaption(p, "The camera hovers at each place you put it: it is not falling or orbiting (a moving camera sees a different sky).");
+        // 0.94.1 (the owner's decision, 27 Nov 2026): the camera stops at the disc's surface (lab.h keepOutsideDisc)
+        if (blackhole::cameraAtDisc(s)) {
+            pCaption(p, "The camera stops at the disc's surface: the gas is opaque, and the lab has no model of the view from inside it.", false);
+            if (shellLogOn()) auditNote("bhcamdisc 1");
         }
     }
     if (section("more", "More settings", false)) {                         // 0.71.0: everything else, with its full explanations, grouped by what the user wants to do

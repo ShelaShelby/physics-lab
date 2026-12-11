@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.110.0", "Black Hole Lab: the returning light's push, the thick disc's tilted face, and fixes",
+     "Black Hole Lab: the light that gravity bends back onto the disc now also pushes on the gas. That light carries angular momentum, which the gas takes "
+     "in (Cunningham 1976, equations 7b and 8b), so near the inner edge the disc makes a little less heat and its inner edge moves a little outward (at "
+     "spin 0.99 from 1.455 to about 1.464 GM/c²), for a disc with or against the spin. On a thick disc the darkening towards the edge now follows the "
+     "disc's tilted face where each ray meets it, not a flat plane. In the Equations paper look the disc's ink rings now turn the other way when the gas "
+     "goes against the spin; the horizon still turns with the hole. The Gas disc settings now come before the Camera settings, so Streaks and clump and "
+     "its Pause / Play stay inside the Controls panel on smaller windows."},
     {"0.109.0", "Black Hole Lab: gas against the spin, the special radii, and three tables",
      "Black Hole Lab: round a spinning hole the gas disc can now go round against the spin (Controls › Gas disc › Against the spin). The hole and its "
      "shadow stay the same. The disc's inner edge moves out to the innermost stable orbit for that direction (8.72 GM/c² at spin 0.9, against 2.32 with "
