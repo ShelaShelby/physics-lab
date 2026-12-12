@@ -108,6 +108,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - Moving: first turning around the hole and moving closer or farther; later orbiting at speed and falling in. The foundation must not block those.
 - Looks as options, like the other labs: "Real" (the closest to reality, with the dot) and "Film" (labelled as the film's choices).
 - It must run on low-end graphics cards too, not only the owner's (a Radeon RX 9060 XT); how low is proposed by the research (PLAN_BLACKHOLE.md, section 6).
+- 12 Dec 2026: the app has to run on a GeForce GT 1030 DDR4 and on Intel UHD Graphics 600, and be as fast as it can on every card. (No accuracy is given up for it.)
 - The skin (corrected 15 Nov 2026; replaces the earlier "white curved surface" line): the whole picture becomes white paper in place of black space and stars;
   black handwritten-style calculations, the real equations the lab uses, cover it and run across it; near the hole the writing stretches, curls into arcs
   and wraps around it, bent by the same light-path calculation as the real view. It comes after the real view works. No embedding diagram.

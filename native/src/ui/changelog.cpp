@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.110.3", "Black Hole Lab: a spinning hole is drawn in about a third less time",
+     "Black Hole Lab: the graphics card draws the sky and the disc round a spinning hole in about a third less time, so moving the view is smoother. "
+     "After an update the card's program for it is also ready sooner: it is smaller and is made once, not twice. Slow graphics cards get up to three "
+     "minutes to make it before the app gives up on it (it was 30 seconds). Every start is also up to two seconds shorter on Windows, where the app repeated "
+     "a check it had already passed. Nothing in the picture or the physics changes."},
     {"0.110.2", "Black Hole Lab: its graphics-card picture comes much sooner after an update",
      "Black Hole Lab: after an update, the first start makes the graphics card's programs again. The Black Hole Lab's are made first now when it is the lab "
      "you open, and they are made only once: the app reuses what its safe helper already made instead of making them a second time. The card's "

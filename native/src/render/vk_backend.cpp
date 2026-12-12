@@ -432,6 +432,7 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
     // PL_VK_PRETEND_API=1.2 (tests): every card is taken to offer that version, as an older driver would
     uint32_t pretend = 0;
     if (const char* pa = std::getenv("PL_VK_PRETEND_API")) { unsigned ma = 0, mi = 0; if (std::sscanf(pa, "%u.%u", &ma, &mi) == 2) pretend = VK_MAKE_API_VERSION(0, ma, mi, 0); }
+    const char* only = std::getenv("PL_VK_CARD");                          // 0.110.3 (tests): discrete or integrated: only a card of that kind is taken (a slow card's check on a PC with both)
     std::string oldCard;                                                  // the newest version a card that cannot be used offers (the reason when no card is left)
     uint32_t oldVersion = 0;
     bool oldKhr[2] = {false, false};                                      // 0.69.0: that card's VK_KHR_dynamic_rendering, VK_KHR_synchronization2
@@ -469,6 +470,7 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
         guard.log(std::string("card ") + std::to_string(i) + ": " + p.deviceName + " (" + typeName(p.deviceType) + ", Vulkan " + versionText(api) + (pretend ? " (PL_VK_PRETEND_API)" : "") +
                   ", driver " + driverVersionText(p.vendorID, p.driverVersion) + (new13 ? "" : std::string(", VK_KHR_dynamic_rendering ") + (khrDr ? "yes" : "no") + ", VK_KHR_synchronization2 " + (khrS2 ? "yes" : "no")) + ")" +
                   (usable ? (khr12 ? ": Vulkan 1.2 with the two extensions" : "") : family < 0 ? ": cannot draw on this window" : !swap ? ": no swapchain" : ": cannot be used (" + kNeeded + ")"));
+        if (only && std::strcmp(only, typeName(p.deviceType)) != 0) continue;
         if (usable && typeScore(p.deviceType) > bestScore) { best = static_cast<int>(i); bestScore = typeScore(p.deviceType); bestFamily = static_cast<uint32_t>(family); bestKhr = khr12; }
     }
     if (forced("device")) return fail("device", "made to fail on purpose (PL_VK_FAIL=device)");

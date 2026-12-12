@@ -4598,6 +4598,45 @@ static void testCarlsonStop095() {
     std::printf("Carlson stop 095: eps %.3g on %d argument sets: R_F %.3e (bound %.3e), R_J %.3e (bound %.3e)\n", eps, n, wF, bF, wJ, bJ);
     check(n > 300 && wF <= bF && wJ <= bJ, "Carlson's stop at 0.03: R_F within " + f(bF) + " (" + f(wF) + ") and R_J within " + f(bJ) + " (" + f(wJ) + "), below single precision");
 }
+// 0.110.3: the sky shader's Jacobi amplitude (shaders.h amAGM) in single precision, the same steps: it ends at c <= 1e-5 a (kAgmStop). The bounds: at most 8
+// steps for every positive single-precision kc2 (its array holds 9; the old stop 3e-8 is below single precision's rounding and ran all 15 steps on many kc2),
+// and what the stop leaves out, below single precision's rounding: the same steps in double, against elliptic.cpp jacobiAm
+template <class T> static T agmStopAm(T u, T kc2, T stop, int most, int& N) {
+    std::vector<T> q(static_cast<std::size_t>(most), T(0));
+    T a = 1, b = std::sqrt(kc2), c = std::sqrt(T(1) - kc2);
+    N = 0;
+    for (int i = 0; i < most; i++) {
+        if (std::fabs(c) <= stop * a) break;
+        const T a1 = (a + b) * T(0.5);
+        c = (a - b) * T(0.5); b = std::sqrt(a * b); a = a1;
+        q[static_cast<std::size_t>(i)] = c / a; N = i + 1;
+    }
+    T phi = std::ldexp(a * u, N);
+    for (int j = N - 1; j >= 0; j--) phi = (phi + std::asin(std::clamp(q[static_cast<std::size_t>(j)] * std::sin(phi), T(-1), T(1)))) * T(0.5);
+    return phi;
+}
+static void testAgmStop1103() {
+    int most = 0, oldStalled = 0, n = 0;
+    double worst = 0, worstF = 0, worstFOld = 0;
+    for (int e = 0; e <= 126; e++)                                        // (down to 2^-126, the smallest normal single)
+        for (int m = 0; m < 400; m++) {
+            const float kc2 = static_cast<float>(std::ldexp(1.0 - 0.5 * (m + 0.37) / 400, -e));
+            const double u = 6.0 * ((m * 37 + e * 11) % 400 + 0.5) / 400;
+            int N = 0, Nd = 0, No = 0;
+            const float pf = agmStopAm(static_cast<float>(u), kc2, 1e-5f, 9, N);
+            const float po = agmStopAm(static_cast<float>(u), kc2, 3e-8f, 15, No);
+            const double uf = static_cast<float>(u), pd = agmStopAm(uf, static_cast<double>(kc2), 1e-5, 9, Nd), ref = jacobiAm(uf, kc2);
+            n++;
+            most = std::max(most, std::max(N, Nd));
+            if (No == 15) oldStalled++;
+            worst = std::max(worst, std::fabs(pd - ref));
+            worstF = std::max(worstF, std::fabs(pf - ref)); worstFOld = std::max(worstFOld, std::fabs(po - ref));
+        }
+    std::printf("AGM stop 1103: %d arguments, at most %d steps (the old stop ran 15 on %d); in double the stop leaves %.3e rad; in single %.3e, the old stop %.3e\n", n, most, oldStalled, worst, worstF, worstFOld);
+    check(most <= 8 && oldStalled > 0, "the sky shader's amplitude ends within 8 steps (" + std::to_string(most) + ")");
+    check(worst < 6e-9, "the sky shader's AGM stop leaves " + f(worst) + " rad, a tenth of single precision's rounding at most");
+    check(worstF <= 1.01 * worstFOld, "the sky shader's amplitude in single precision is no further from elliptic.cpp (" + f(worstF) + ") than with the old stop (" + f(worstFOld) + ")");
+}
 // 0.100.2: the spin table's line through a crossing (spin_sky.cpp spinDisc, kKerrFS) from the owner's view under the disc at the closest distance
 // (spin 0.99, the feeding preset, 2.2 M, pitch 1.6301 rad). Crossings near the tangent (slopes 250 to 1100 beside 3) put surface hits far inside along
 // the line (r 1.58 M for a crossing at 27 M, g 61.7): the bright blocks. Reference: the exact closed forms with the surface (traceClosed) on a grid of
@@ -6192,7 +6231,7 @@ int main() {
         if (!std::strcmp(only, "spinsurface")) testSpinSurface095();
         if (!std::strcmp(only, "tableline")) testSpinTableLine0100();
         if (!std::strcmp(only, "discspin")) testDiscSpin095();
-        if (!std::strcmp(only, "carlson")) testCarlsonStop095();
+        if (!std::strcmp(only, "carlson")) { testCarlsonStop095(); testAgmStop1103(); }
         if (!std::strcmp(only, "b0990")) { testTone(); testBlackHole0990(); }
         if (!std::strcmp(only, "b0998")) testBlackHole0998();
         if (!std::strcmp(only, "b0999")) testBlackHole0999();
@@ -6261,6 +6300,7 @@ int main() {
     testStreaks();
     testDiscSurface();
     testCarlsonStop095();
+    testAgmStop1103();
     testSpinSurface095();
     testSpinTableLine0100();
     testDiscSpin095();

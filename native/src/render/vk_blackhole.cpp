@@ -77,15 +77,15 @@ Code codeOf(int p) {
     }
 }
 constexpr VkFormat kRgba8 = VK_FORMAT_R8G8B8A8_UNORM, kF32 = VK_FORMAT_R32G32B32A32_SFLOAT, kR8 = VK_FORMAT_R8_UNORM, kR32 = VK_FORMAT_R32_SFLOAT;
-// each program's targets: variant 0 its own set, 1 one RGBA32F target, 2 one R8 target (the mask's stretch); UNDEFINED: not made
+// each program's targets: variant 0 its own set, 1 one RGBA32F target (not the lens and the sky since 0.110.3: beginFloat), 2 one R8 target (the mask's stretch); UNDEFINED: not made
 struct Variants { VkFormat v[3][4]; int n[3]; };
 Variants variantsOf(int p) {
     Variants o{};
     const auto set = [&](int k, std::initializer_list<VkFormat> f) { int i = 0; for (VkFormat x : f) o.v[k][i++] = x; o.n[k] = i; };
     switch (p) {
-    case VkBlackHole::pLens: set(0, {kRgba8, kF32, kF32}); set(1, {kF32}); break;   // (1: the exposure's samples at spin 0)
+    case VkBlackHole::pLens: set(0, {kRgba8, kF32, kF32}); break;   // (0.110.3: its float outputs too: beginFloat)
     case VkBlackHole::pKerr: set(0, {kRgba8, kF32, kF32}); if (std::getenv("PL_BH_COMPARE")) set(1, {kF32}); break;   // (1: the tests' float outputs only)
-    case VkBlackHole::pSky: set(0, {kRgba8, kF32, kF32, kR8}); set(1, {kF32}); break;   // (1: the exposure's samples, the probe)
+    case VkBlackHole::pSky: set(0, {kRgba8, kF32, kF32, kR8}); break;   // (0.110.3: its float outputs too: beginFloat)
     case VkBlackHole::pSkyTiny: case VkBlackHole::pSkyMath: case VkBlackHole::pMaxDown: case VkBlackHole::pExpSum:
     case VkBlackHole::pGlareDown: case VkBlackHole::pGlareSum: set(1, {kF32}); break;
     case VkBlackHole::pGlareLevel: set(0, {kF32, kF32, kF32, kF32}); break;   // 0.100.2: E, D, M1, M2 in one pass
@@ -223,7 +223,7 @@ void VkBlackHole::destroy() {
     vkDeviceWaitIdle(dev_);
     writeCache();
     for (Tex* t : {&lensTex_, &layer_[0], &layer_[1], &mask_, &out_, &low_[0], &low_[1], &low_[2], &low_[3], &glareSrc_, &glareVeil_, &glareNear_, &glareCorr_, &probe_,
-                   &debug_, &args_, &mathOut_, &table_, &discU_, &discP_, &discC_, &discTt_, &streak_, &hgt_, &ret_, &kA_, &kB_, &kC_, &kE_, &kT_, &kF_, &white_, &cpuTex_}) dropTex(*t);
+                   &spare_[0], &spare_[1], &spare_[2], &debug_, &args_, &mathOut_, &table_, &discU_, &discP_, &discC_, &discTt_, &streak_, &hgt_, &ret_, &kA_, &kB_, &kC_, &kE_, &kT_, &kF_, &white_, &cpuTex_}) dropTex(*t);
     cpuVer_ = 0;   // 0.104.0: cpuTex_ is freed above (the 0.103.1 ui_smoke validation error)
     for (Tex& t : exp_) dropTex(t);
     exp_.clear();
@@ -469,7 +469,9 @@ void VkBlackHole::startWorker(int p, KerrSteps* steps, const std::string& step) 
         const char* known = p == pSky ? "; kKerrSkyFS linked at 103.5 / 64.7 KB plain / inlined on the owner's card (0.55.9)" : p == pKerr ? "; kKerrFS linked at 28.4 / 20.1 KB plain / inlined on the owner's card (0.55.9)" : "";
         std::snprintf(b, sizeof b, "%s in %.0f ms (SPIR-V %zu bytes%s%s)", ok ? "made" : "FAILED", Q.ms, codeOf(p).bytes, cache_ ? ", with the pipeline cache" : "", known);
         if (steps) steps->end(step, ok ? std::string(b) : std::string(b) + ": " + w);
-        std::printf("PLVKBH pipeline %s %s ms=%.1f spirv=%zu\n", progName(p), ok ? "made" : "FAILED", Q.ms, codeOf(p).bytes);
+        int pipes = 0;
+        for (const VkPipeline q : Q.pipe) pipes += q ? 1 : 0;
+        std::printf("PLVKBH pipeline %s %s ms=%.1f spirv=%zu pipes=%d\n", progName(p), ok ? "made" : "FAILED", Q.ms, codeOf(p).bytes, pipes);
         std::fflush(stdout);
         if (ok) writeCache();
         // 0.103.1 (tests: PL_VK_LENS_HOLD_MS=<ms>): the lens pass's pipeline counts as made only that long after it was begun, as on a cold driver cache
@@ -523,6 +525,7 @@ void VkBlackHole::begin(VkCommandBuffer cb, std::initializer_list<Tex*> targets,
         at[n].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         passFmt_[n] = t->fmt;
         if (n == 0) { w = t->w; h = t->h; }
+        w = std::min(w, t->w); h = std::min(h, t->h);                 // (0.110.3: the area every target has: beginFloat's spare targets may be larger)
         n++;
     }
     passN_ = n;
@@ -538,8 +541,25 @@ void VkBlackHole::begin(VkCommandBuffer cb, std::initializer_list<Tex*> targets,
 
 void VkBlackHole::end(VkCommandBuffer cb) { vkCmdEndRendering(cb); passN_ = 0; }
 
+// 0.110.3: a pass of program p into one float picture t (the exposure's samples, the probe, the tests). The lens and sky shaders draw it with the picture's own
+// pipeline: t stands in the place of discOut (uOut1: the shader writes its output there) and small spare targets take the others. Until 0.110.2 they had a second
+// pipeline with one target, and the driver compiled the whole shader once more for it: half of a cold start (native/docs/hardware/pc_0.110.3.md)
+bool VkBlackHole::beginFloat(VkCommandBuffer cb, int p, Tex& t, bool clear) {
+    if (p != pLens && p != pSky) { begin(cb, {&t}, 0, 0, t.w, t.h, clear); return true; }
+    const VkFormat fmt[3] = {kRgba8, kF32, kR8};
+    if (!spare_[0].img || !spare_[1].img || !spare_[2].img || spare_[0].w < t.w || spare_[0].h < t.h) {
+        const int w = std::max(t.w, spare_[0].w), h = std::max(t.h, spare_[0].h);
+        for (int k = 0; k < 3; k++)
+            if (!makeTex(spare_[k], w, h, fmt[k], VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "the float pictures' spare targets")) return false;
+    }
+    if (p == pSky) begin(cb, {&spare_[0], &t, &spare_[1], &spare_[2]}, 0, 0, t.w, t.h, clear);
+    else begin(cb, {&spare_[0], &t, &spare_[1]}, 0, 0, t.w, t.h, clear);
+    return true;
+}
+
 void VkBlackHole::draw(VkCommandBuffer cb, int p, int variant, std::initializer_list<Bind> tex, int vx, int vy, int vw, int vh) {
     Program& P = prog_[p];
+    if (variant == 1 && (p == pLens || p == pSky)) variant = 0;        // (0.110.3: beginFloat)
     const VkPipeline pipe = P.state == 2 && variant >= 0 && variant < 3 ? P.pipe[variant] : VK_NULL_HANDLE;
     if (!pipe || vw <= 0 || vh <= 0) return;
     const VkDescriptorSet set = c_->descriptorSet(P.dsl);
@@ -783,6 +803,7 @@ void VkBlackHole::lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fb
     i1("uSky", L.eqPaper ? 2 : (L.sky ? 1 : 0));
     i1("uDisc", disc ? 1 : 0);
     i1("uRaw", raw ? 1 : 0);
+    i1("uOut1", variant == 1 ? 1 : 0);
     gasUniforms(u, L);
     if (L.eqPaper) paperUniforms(p, L, Kpx, 0, 0);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.79.0: the surface (no table on the card: the plane)
@@ -910,6 +931,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
     const float samp[4] = {static_cast<float>(ox + 0.5 * st), static_cast<float>(st), static_cast<float>(oy + fbH - 0.5 * st), static_cast<float>(st)};
     u.f("uSamp", samp, 4);
     i1("uRaw", raw ? 1 : 0);
+    i1("uOut1", variant == 1 ? 1 : 0);
     gasUniforms(u, L);
     if (L.eqPaper) paperUniforms(p, L, Kpx * scale, 0, 0);
     const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};   // 0.95.0: the surface (none on the card: the plane)
@@ -923,7 +945,7 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
 }
 
 // 0.56.0's skyExposure: the samples into the chain's first level, 4 x 4 blocks to their largest down to one texel, read back without waiting
-void VkBlackHole::exposure(VkCommandBuffer cb, const LensSky& L, const std::function<void(int, int)>& sample) {
+void VkBlackHole::exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int, int)>& sample) {
     if (prog_[pMaxDown].state != 2 || prog_[pExpSum].state != 2) return;
     int nx = 0, ny = 0;
     for (double X = L.expStep / 2; X < ptW_; X += L.expStep) nx++;
@@ -943,7 +965,7 @@ void VkBlackHole::exposure(VkCommandBuffer cb, const LensSky& L, const std::func
                          "the log-average's chain")) { exp_.clear(); sum_.clear(); expW_.clear(); return; }
         expW_ = w; expH_ = h;
     }
-    begin(cb, {&exp_[0]}, 0, 0, nx, ny, false);
+    if (!beginFloat(cb, p, exp_[0], false)) return;
     sample(nx, ny);
     end(cb);
     VkUniforms& u = prog_[pMaxDown].u;
@@ -1066,7 +1088,7 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
     const bool disc = L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
     if (L.whiteMode == 1 && disc) {
         const auto e0 = std::chrono::steady_clock::now();
-        exposure(cb, L, [&](int nx, int ny) { skyPass(cb, L, fbW, fbH, 0, 0, 1, 10, false, 1, 0, 0, nx, ny); });
+        exposure(cb, pSky, L, [&](int nx, int ny) { skyPass(cb, L, fbW, fbH, 0, 0, 1, 10, false, 1, 0, 0, nx, ny); });
         skyStats_.expMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - e0).count();
     }
     passStamp(cb, 1);
@@ -1458,7 +1480,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
         if (ksky) skyPicture(cb, L, fbW, fbH, glareOn);
         else {
             if (L.whiteMode == 1 && disc) {
-                exposure(cb, L, [&](int, int) { lensPass(cb, L, fbW, fbH, 0, 0, disc, bend, true, glareOn, 1); });
+                exposure(cb, pLens, L, [&](int, int) { lensPass(cb, L, fbW, fbH, 0, 0, disc, bend, true, glareOn, 1); });
             }
             begin(cb, {&lensTex_, &layer_[0], &layer_[1]}, 0, 0, fbW, fbH, false);
             if (kerr) kerrPass(cb, L, fbW, fbH, kdisc, glareOn);
@@ -1553,7 +1575,7 @@ void VkBlackHole::probe(const LensSky& L, int w, int h, bool queue, std::vector<
     gasTextures(cb, L);
     const double w0 = ptW_, h0 = ptH_;
     ptW_ = w; ptH_ = h;
-    begin(cb, {&probe_}, 0, 0, 4 * w, 2 * h, true);
+    if (!beginFloat(cb, pSky, probe_, true)) { ptW_ = w0; ptH_ = h0; return; }
     for (int m = 1; m <= 4; m++) skyPass(cb, L, w, h, (m - 1) * w, 0, 1, m, false, 1, (m - 1) * w, 0, w, h);
     if (L.discCol && L.discC >= 2) {
         for (int m = 0; m < 2; m++) {
@@ -1596,7 +1618,7 @@ void VkBlackHole::debugPicture(const LensSky& L, double ptW, double ptH, int sky
     const bool kerr = L.kerr && prog_[pKerr].state == 2 && prog_[pKerr].pipe[1] && L.bend && L.kA && L.kB && L.kEdge && L.kTau && L.kChi >= 4 && L.kS >= 4 && L.kEdgeN >= 4;
     const bool kdisc = kerr && L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
     const bool ksky = L.kerrSky && skyReady() && L.bend;
-    begin(cb, {&debug_}, 0, 0, fbW, fbH, true);
+    if (!beginFloat(cb, ksky ? pSky : kerr ? pKerr : pLens, debug_, true)) return;
     if (ksky) skyPass(cb, L, fbW, fbH, 0, 0, 1, L.skyMode, false, 1, 0, 0, fbW, fbH);
     else if (kerr) kerrPass(cb, L, fbW, fbH, kdisc, false, 1);
     else if (!L.kerr) lensPass(cb, L, fbW, fbH, 0, 0, disc, bend, false, false, 1);
@@ -1622,8 +1644,8 @@ void VkBlackHole::skyTime(const LensSky& L, int fbW, int fbH, int skyTexW, int r
         if (!cb) return;
         vkCmdResetQueryPool(cb, queries_, 0, 2);
         vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, 0);
-        begin(cb, {&debug_}, 0, 0, fbW, fbH, true);
-        skyPass(cb, L, fbW, fbH, 0, 0, 1, 0, false, 1, 0, 0, fbW, fbH);
+        if (!beginFloat(cb, pSky, debug_, true)) return;
+        skyPass(cb, L, fbW, fbH, 0, 0, 1, 0, false, 0, 0, 0, fbW, fbH);   // (0.110.3: the picture itself into its four targets; until 0.110.2 one float target)
         end(cb);
         vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, 1);
         c_->flush(true);

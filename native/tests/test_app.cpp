@@ -2622,6 +2622,8 @@ static void testGpuHelperColdStart() {
     std::string list;
     for (const std::string& n : all) list += (list.empty() ? "" : ",") + n;
     checkStr("helpers: the lens and the sky make the five Black Hole pipelines, none twice", list, "elliptic,kKerrFS,kKerrSkyFS,kKerrSkyTinyFS,kLensFS");
+    // 0.110.3: the two large shaders get a longer time limit (a slow PC's cold compile is not a hang)
+    checkTrue("helpers: the lens and the sky may take 180 s, the others 30 s", app::gpuHelperLimitSeconds("lens") == 180.0 && app::gpuHelperLimitSeconds("sky") == 180.0 && app::gpuHelperLimitSeconds("rocks") == 30.0);
     checkTrue("helpers: the lens makes kLensFS and kKerrFS", lens.size() == 2 && std::find(lens.begin(), lens.end(), "kLensFS") != lens.end() && std::find(lens.begin(), lens.end(), "kKerrFS") != lens.end());
     checkTrue("helpers: the sky makes no lens or kKerrFS pipeline", std::find(sky.begin(), sky.end(), "kLensFS") == sky.end() && std::find(sky.begin(), sky.end(), "kKerrFS") == sky.end());
     checkTrue("helpers: other programs make no Black Hole pipeline", app::gpuHelperBlackHolePipelines("lightpaths").empty() && app::gpuHelperBlackHolePipelines("groups").empty());

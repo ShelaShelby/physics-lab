@@ -48,7 +48,9 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 
 | Part | Seconds | Group | Test | Reason |
 |---|---|---|---|---|
-| check_shell.py:gpuhelper | about 160 (0.110.2, build machine, with gh_bhcold; was 300) | KEEP | ui_shell | the crash-safe helper (trimmed: the hang and silent-helper cases of 0.68.1 deleted, old fixed bugs); 0.110.2, a bug the owner saw (pc_0.110.0.md, ~41 s cold start): opening into the Black Hole Lab from a fresh settings folder with validation, the lens and sky helpers follow the start-up four, the sky's helper makes only its own pipelines, the helpers' cache merged once per finished helper and before the app makes the lens's and sky's pipelines, the card's sky drawn, 0 validation errors |
+| check_shell.py:gpuhelper | GitHub: 235 in 0.110.0, over 300 in 0.110.2 (with gpuhelper_two and gpuhelper_bh); the owner's PC: 47 (0.110.3) | KEEP | ui_shell | the crash-safe helper: a helper that dies turns its own program off and no other, the five variants of kKerrTableCS run once per driver (trimmed: the hang and silent-helper cases of 0.68.1 deleted, old fixed bugs) |
+| check_shell.py:gpuhelper_two | the owner's PC: 17 (0.110.3) | KEEP | ui_shell | 0.110.3: split from gpuhelper (the 300 s part limit): two programs whose helpers die, only those two off |
+| check_shell.py:gpuhelper_bh | the owner's PC: 17 (0.110.3) | KEEP | ui_shell | 0.110.3: split from gpuhelper; 0.110.2, a bug the owner saw (pc_0.110.0.md, ~41 s cold start): opening into the Black Hole Lab from a fresh settings folder with validation, the lens and sky helpers follow the start-up four, the sky's helper makes only its own pipelines, the helpers' cache merged once per finished helper and before the app makes the lens's and sky's pipelines, the card's sky drawn, one pipeline each for the lens and the sky (0.110.3), 0 validation errors |
 | check_shell.py | 300 | DELETE | - | text sizes at six scale pairs, window layout, keys, the reading view: pixel-exact layout; keys are in check_022 keys |
 | check_controls.py | 300 | DELETE | - | panel geometry, halos in 11 themes, readout contrast per theme: layout and theme repeats |
 | check_6b.py:benchscenes | 300 | DELETE | - | every scene's set-up and moving picture: the owner's benchmark shows them |
@@ -216,6 +218,7 @@ The checks that need real hardware. They run on the owner's PC (AMD Radeon RX 90
   planet_picture.exe and blackhole_picture.exe (the CPU twins), the UI check scripts (tests\, they need Python 3) and pc_tests.ps1.
 - The runner: native/tools/pc_tests.ps1. Windows PowerShell 5.1 only, nothing installed. Unzip both zips into one folder and run
   `powershell -ExecutionPolicy Bypass -File pc_tests.ps1` (or `-Parts smoke,bh`). Results: results\pc-results.txt, one PASS, FAIL or INFO line per check.
+  A slow card's check (0.110.3): PL_VK_CARD=integrated starts the app on the two-core Radeon chip in his processor, PL_VK_CARD=discrete on the RX 9060 XT.
   The app runs with its own settings file in results\ (PL_SETTINGS), so the owner's settings stay untouched. Each app start stops after 14 minutes, the benchmark after 20.
 
 | Part | What | From |

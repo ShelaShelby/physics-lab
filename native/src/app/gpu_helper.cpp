@@ -57,10 +57,13 @@ pid_t g_pid = -1;
 long long g_exit = -1;                                // the exit code as an unsigned value (0.68.1: Windows' crash codes such as 0xC0000005 are above INT_MAX)
 // 0.68.1: a helper that never ends used to keep g_running true for the whole session (no other helper started, nothing logged). Each helper now has a time
 // limit: 30 s, a design choice of about 100 x the slowest helper seen on the owner's PC (the lines: about 320 ms from start to result in his 0.68.0 log).
-// PL_GPU_HELPER_LIMIT (seconds) sets another limit for the tests only; the app's value stays 30 s.
-double helperLimitSeconds() {
+// PL_GPU_HELPER_LIMIT (seconds) sets another limit for the tests only.
+// 0.110.3: the Black Hole Lab's lens and sky helpers get 180 s (gpuHelperLimitSeconds). Their shaders take seconds to compile on a cold driver cache even on the
+// owner's PC (4.6 s and 1.7 s, native/docs/hardware/pc_0.110.3.md). The slowest cards the app has to run on (Intel UHD Graphics 600, GeForce GT 1030: DECISIONS.md)
+// sit beside processors several times slower: at 30 s a compile still at work would count as hung, and the program would stay off on that PC
+double helperLimitSeconds(const std::string& name) {
     if (const char* e = std::getenv("PL_GPU_HELPER_LIMIT")) { const double v = std::atof(e); if (v > 0) return v; }
-    return 30.0;
+    return gpuHelperLimitSeconds(name);
 }
 std::chrono::steady_clock::time_point g_started;
 bool g_hung = false;                                  // the helper now being read was ended at the limit
@@ -86,6 +89,7 @@ unsigned long selfPid() {
 #endif
 }
 std::string resultFile() { return g_folder + "gpu-helper-result-" + std::to_string(selfPid()) + ".txt"; }
+// 0.110.3: written as binary, like the read: in Windows' text mode its lines ended in CR LF, the driver's line never matched, and the five variants ran again at every start
 std::string variantsFile() { return g_folder + "gpu-helper-variants.txt"; }
 std::string readAll(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
 
@@ -116,12 +120,12 @@ void finish() {
     GpuGuard* G = g_now.guard;
     if (g_hung) {                                         // 0.68.1: ended at the time limit: the step it was in (else the program's or variant's name) is recorded
         char lim[32];
-        std::snprintf(lim, sizeof lim, "%g s", helperLimitSeconds());
+        std::snprintf(lim, sizeof lim, "%g s", helperLimitSeconds(g_now.name));
         const std::string step = !open.empty() ? open : g_now.name;
         const std::string how = std::string("no answer after ") + lim;
         if (g_now.variant) {
             const std::string line = "variant " + g_now.name + ": hung making it (" + how + ")";
-            std::ofstream(variantsFile(), std::ios::app) << line << "\n";
+            std::ofstream(variantsFile(), std::ios::app | std::ios::binary) << line << "\n";
             if (G) { G->log("the helper hung making " + step + " (" + how + ")"); G->log("the helper's detective work, kKerrTableCS " + line); }
             std::printf("PLGPUHELPER %s\n", line.c_str());
         } else {
@@ -141,7 +145,7 @@ void finish() {
         else if (done && !made.empty()) line += "made: " + made;
         else if (noResult) line += std::string("ended without a result (") + code + ")";
         else line += std::string("not tried (the helper could not start its Vulkan device: ") + code + ")";
-        std::ofstream(variantsFile(), std::ios::app) << line << "\n";
+        std::ofstream(variantsFile(), std::ios::app | std::ios::binary) << line << "\n";
         if (G) G->log("the helper's detective work, kKerrTableCS " + line);
         std::printf("PLGPUHELPER %s\n", line.c_str());
     } else {
@@ -285,9 +289,11 @@ void gpuHelperVariants(GpuGuard* lightpaths, const std::string& folder, const st
         if (lightpaths) lightpaths->log("the helper's detective work was done with this driver already (" + variantsFile() + ")");
         return;
     }
-    if (!same) std::ofstream(variantsFile(), std::ios::trunc) << head << "\n";
+    if (!same) std::ofstream(variantsFile(), std::ios::trunc | std::ios::binary) << head << "\n";
     for (const char* v : todo) g_queue.push_back({v, lightpaths, true});
 }
+
+double gpuHelperLimitSeconds(const std::string& name) { return name == "lens" || name == "sky" ? 180.0 : 30.0; }
 
 bool HelperMergeGate::pump(long finished, const std::function<bool()>& merge) {
     if (finished == merged) return true;                 // (idle frames: nothing new to merge)
@@ -301,7 +307,7 @@ bool gpuHelperPump() {
     if (g_running) {
         const long long c = gpuHelperExitCode();
         if (c >= 0) { g_running = false; finish(); }
-        else if (std::chrono::duration<double>(std::chrono::steady_clock::now() - g_started).count() > helperLimitSeconds()) {
+        else if (std::chrono::duration<double>(std::chrono::steady_clock::now() - g_started).count() > helperLimitSeconds(g_now.name)) {
             gpuHelperKill();
             g_running = false; g_hung = true; finish();      // 0.68.1: the next helper starts below
         }

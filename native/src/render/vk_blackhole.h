@@ -115,7 +115,7 @@ private:
         VkShaderModule fs = VK_NULL_HANDLE;
         VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
         VkPipelineLayout pl = VK_NULL_HANDLE;
-        VkPipeline pipe[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};   // [0] its full set of targets, [1] one RGBA32F target (the exposure, the probe), [2] one R8
+        VkPipeline pipe[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};   // [0] its full set of targets, [1] one RGBA32F target (not the lens and the sky: beginFloat), [2] one R8
         std::atomic<int> state{0};                       // 0 not asked, 1 being made, 2 made, -1 failed
         std::string why;
         double ms = 0;
@@ -133,6 +133,7 @@ private:
     // one pass: targets (their views and formats; variant 1 = one RGBA32F target), the viewport in the targets' pixels, the textures by name
     void begin(VkCommandBuffer cb, std::initializer_list<Tex*> targets, int vx, int vy, int vw, int vh, bool clear);
     void draw(VkCommandBuffer cb, int p, int variant, std::initializer_list<Bind> tex, int vx, int vy, int vw, int vh);
+    bool beginFloat(VkCommandBuffer cb, int p, Tex& t, bool clear);   // 0.110.3: one float picture t by program p (the lens, the sky: with the picture's own pipeline)
     void end(VkCommandBuffer cb);
     void upload(VkCommandBuffer cb, Tex& t, int w, int h, VkFormat f, const float* data, int comps, const char* what);
     void readBack(VkCommandBuffer cb, Tex& t, int x, int y, int w, int h, HostBuf& hb);
@@ -142,7 +143,7 @@ private:
     void lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, int ox, int oy, bool disc, bool bend, bool exp, bool raw, int variant);
     void kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool kdisc, bool raw, int variant = 0);
     void skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, int ox, int oy, double scale, int mode, bool raw, int variant, int vx, int vy, int vw, int vh);
-    void exposure(VkCommandBuffer cb, const LensSky& L, const std::function<void(int nx, int ny)>& sample);
+    void exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int nx, int ny)>& sample);
     void times();
     void skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool raw);
     void glareDown(VkCommandBuffer cb, int fbW, int fbH, int b, int nx, int ny);
@@ -179,7 +180,7 @@ private:
     std::vector<std::thread> workers_;
     std::atomic<int> skyStage_[3] = {{0}, {0}, {0}};    // per KerrSky stage: as Program::state
     // the textures
-    Tex lensTex_, layer_[2], mask_, out_, low_[4], glareSrc_, glareVeil_, probe_, debug_, args_, mathOut_;   // (0.69.0: the tests' three)
+    Tex lensTex_, layer_[2], mask_, out_, low_[4], glareSrc_, glareVeil_, probe_, spare_[3], debug_, args_, mathOut_;   // (0.69.0: the tests' three)
     void toneUniforms(VkUniforms& u, const LensSky& L);   // 0.70.0
     void gasTextures(VkCommandBuffer cb, const LensSky& L);   // 0.79.0: the streaks' field and the thickness table to the card when new
     void gasUniforms(VkUniforms& u, const LensSky& L);    // 0.72.0

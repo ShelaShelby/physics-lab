@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.110.2 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.110.3 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -666,7 +666,7 @@ if(PL_BUILD_APP)
       set_tests_properties(ui_smoke PROPERTIES TIMEOUT 900 COST 30)
       # ui_shell: the app's start on Vulkan, the message without Vulkan, the GPU guards and the crash-safe helper; the Collider Lab (0.104.0); the calculator, the Data panel, About and the changelog
       add_test(NAME ui_shell COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_shell
-               check_shell.py:vulkan check_shell.py:novulkan check_shell.py:guardturn check_shell.py:gpuhelper check_shell.py:collider check_5k.py:calc check_5k.py:data check_5k.py:about check_5k.py:log check_5k.py:celestial)
+               check_shell.py:vulkan check_shell.py:novulkan check_shell.py:guardturn check_shell.py:gpuhelper check_shell.py:gpuhelper_two check_shell.py:gpuhelper_bh check_shell.py:collider check_5k.py:calc check_5k.py:data check_5k.py:about check_5k.py:log check_5k.py:celestial)
       set_tests_properties(ui_shell PROPERTIES TIMEOUT 900 COST 232)
       # ui_screens: Settings, the Benchmark window, search in every lab, the look of the themes
       add_test(NAME ui_screens COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_screens

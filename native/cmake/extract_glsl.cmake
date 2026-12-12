@@ -26,7 +26,7 @@ endforeach()
 string(REPLACE "\r" "" all "${all}")
 # 0.100.0: the spinning hole's sets of integrals (kKerrSkyTracePart: the loop "for (int it = 0; it < 20; it++)" up to "}   // SKY_SETS_END") as five
 # loops, each the same body: sets 0..4, 5..8 (none after a bad set 4), 9..10, 11..12, 13..19 (only where a crossing is timed). The loop's own breaks
-# at set 4 and set 12 end their part; the guards keep the later parts from running, as the one loop's break did. Fewer values live at once: 183
+# at set 4 and set 12 end their part; the guards keep the later parts from running, as the one loop's break did. Fewer values live at once: 183 (0.110.3: 191)
 # registers in place of 256 and spills on the owner's card (shaders.h, the comment above the loop)
 set(setsHead "    for (int it = 0; it < 20; it++) {")
 set(setsEnd "}   // SKY_SETS_END")
@@ -47,7 +47,8 @@ if(setsAt GREATER -1 AND setsStop GREATER setsAt AND NOT "${VARIANT}" STREQUAL "
     list(GET part 1 hi)
     list(GET part 2 guard)
     string(REPLACE "${setsHead}" "    for (int it = ${lo}; it < ${hi}; it++) {" one "${setsLoop}")
-    string(APPEND setsNew "    if (${guard}) {\n${one}\n    }\n")
+    # (0.110.3: SKY_LO and SKY_HI, the copy's own sets: the body's parts for other sets are left out, shaders.h SKY_SETS)
+    string(APPEND setsNew "#undef SKY_LO\n#undef SKY_HI\n#define SKY_LO ${lo}\n#define SKY_HI ${hi}\n    if (${guard}) {\n${one}\n    }\n")
   endforeach()
   set(all "${setsPre}${setsNew}${setsPost}")
 endif()

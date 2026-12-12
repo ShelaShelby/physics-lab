@@ -860,6 +860,7 @@ layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 discOut;                    // 0.55.4: the disc's own light (linear; uRaw 1: before its colour is scaled into the screen) and the sky
 layout(location = 2) out vec4 skyOut;                     // behind it (linear, its covered part), for the eye's glare (unused otherwise)
 uniform int uRaw;
+uniform int uOut1;                                    // 0.110.3: 1 the float outputs (the exposure, the tests) go to discOut: main()
 uniform int uExp;                                     // 0.56.0: the exposure's sample at (uSamp.x + i uSamp.y, uSamp.z - j uSamp.w): (the first disc image's
 uniform vec4 uSamp;                                   // brightest channel, its Y) before the white; uWhiteMode 1: the white from uWhite (the card's own)
 uniform sampler2D uWhite;
@@ -1029,7 +1030,7 @@ float lensMu(bool on, vec3 sm, float g, float b, float LzB, float r) {
     return surfCos(g, 0.0, b * LzB, b * b * max(1.0 - LzB * LzB, 0.0), r / sqrt(max(1.0 - sm.x * sm.x, 1e-30)), sm.x, sm.y, sm.z, hgtSlope(r));
 }
 vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? c / m : c; }   // (a colour brighter than the screen: scaled down, its hue kept)
-void main() {
+void pixel() {
     discOut = vec4(0.0); skyOut = vec4(0.0);
     float gLw = uLw;                                     // 0.70.0: a card's exposure with no light keeps the processor's (uDT.y, uLw), never 1
     gInv = uDT.y;
@@ -1163,6 +1164,12 @@ void main() {
     fragColor = vec4(encS(finalLin), 1.0);              // (laid over each other in linear light; the map's colours are sRGB-encoded)
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
+}
+// 0.110.3: one pipeline for the picture and the float outputs: discOut is RGBA32F in the picture's targets, so an output of its own goes there. The float outputs
+// had a pipeline of their own (one RGBA32F target), and the driver compiled the whole shader twice (render/vk_blackhole.cpp beginFloat)
+void main() {
+    pixel();
+    if (uOut1 == 1) discOut = fragColor;
 }
 )";
 
@@ -2452,7 +2459,7 @@ static const char* const kKerrSkyHeadPart = R"(#version 330 core
 // fifth-order series then leaves about 4e-15). ellFP: (F, Pi) or (F, E) for any amplitude in (-pi, pi] given by its sine and cosine (ellFang, ellPiang with
 // n > 1 past the pole by G, kerr_closed.cpp's nearR2 for E); nc = 1 - n given (no rounding near n = 1); dv (0.56.2): for n < 1 (Pi - F) / n in place of Pi
 // (its R_J term alone: no cancellation for small n). amAGM: the Jacobi amplitude by the AGM (elliptic.cpp
-// amAGM; ends when c_N < 3e-8 a_N; 0.56.2: am(u + kf K(m)), K from the AGM's own a_N); amAny: also for m < 0 by the transformation of elliptic.h
+// amAGM; ends when c_N <= 1e-5 a_N since 0.110.3; 0.56.2: am(u + kf K(m)), K from the AGM's own a_N); amAny: also for m < 0 by the transformation of elliptic.h
 // (am(K(mu) - u sqrt(kc2) | mu), K(mu) from the same AGM).
 static const char* const kEllipticPart = R"(
 const float PI = 3.14159265358979;
@@ -2496,7 +2503,9 @@ float carlsonRCf(float x, float y) {
 // 0.95.0: R_F(x, y, z) and R_J(x, y, z, p_i) for the nJ values p_i (up to four) by ONE duplication: x, y, z take the same steps for every R_J of the same
 // amplitude (Carlson 1995, the algorithms of R_F and R_J; the steps of each p_i and its sum of R_C as before). Each stops on its own at kCarlsonStop
 // (kEllipticPart's comment above: the bound).
-float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, out vec4 rj) {
+// 0.110.3: nS (a constant at every call): the slots the call can use at all, nJ <= nS. The loops stop there, so a copy of these functions keeps no
+// registers for slots its sets never ask for (each slot is its p, its sum, its result and its flag, alive through the whole duplication)
+float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, const int nS, out vec4 rj) {
     float x = x0, y = y0, z = z0, fac = 1.0, rf = 0.0;
     vec4 p = p0, sum = vec4(0.0);
     rj = vec4(0.0);
@@ -2511,7 +2520,7 @@ float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, out vec4 rj) {
                 hasF = true;
             }
         }
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < nS; i++) {
             if (has[i]) continue;
             float A = (x + y + z + p[i] + p[i]) / 5.0, dx = (A - x) / A, dy = (A - y) / A, dz = (A - z) / A, dp = (A - p[i]) / A;
             if (max(max(abs(dx), abs(dy)), max(abs(dz), abs(dp))) < kCarlsonStop) {
@@ -2523,7 +2532,7 @@ float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, out vec4 rj) {
         }
         if (hasF && all(has)) break;
         float sx = sqrt(x), sy = sqrt(y), sz = sqrt(z), l = sx * sy + sy * sz + sz * sx;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < nS; i++) {
             if (has[i]) continue;
             float al = p[i] * (sx + sy + sz) + sx * sy * sz, be = p[i] * (p[i] + l) * (p[i] + l);
             sum[i] += fac * carlsonRCf(al * al, be);
@@ -2536,7 +2545,7 @@ float carlsonFJ(float x0, float y0, float z0, vec4 p0, int nJ, out vec4 rj) {
 }
 // 0.95.0: F and the nJ integrals of slots i of ONE amplitude given by its sine and cosine (one duplication for all, carlsonFJ): slot i Pi(n_i; phi | m)
 // (nc_i = 1 - n_i), E(phi | m) where eM_i, (Pi - F) / n where dv_i (as 0.56.2's ellFP slot by slot). Returns F; P the slots.
-float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, int nJ, out vec4 P) {
+float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, int nJ, const int nS, out vec4 P) {
     float as = abs(s), ac = abs(c), m = 1.0 - kc2, F = 0.0;
     vec4 nE = vec4(not(eM));                          // (0.95.0: the slots as vectors, selects in place of a loop: the size limit, tests/check_shaders.py)
     // (0.99.9: n > 1 read from nc = 1 - n < 0, and n - 1 taken as -nc: case (3)'s n = alpha^2 / (alpha^2 - 1) of r+- at |alpha| over about 4000 rounds to
@@ -2550,11 +2559,11 @@ float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, in
         if (k == 1 && c >= 0.0) break;
         float ss = k == 0 ? as : 1.0, cc = k == 0 ? ac : 0.0, w = k == 1 ? 2.0 : (c >= 0.0 ? 1.0 : -1.0);   // (past pi/2: 2 K - F(pi - phi))
         vec4 rj = vec4(0.0), p = mix(nnc + nn * cc * cc, vec4(1.0), eM);
-        float rf = carlsonFJ(cc * cc, cc * cc + kc2 * ss * ss, 1.0, p, nJ, rj);
+        float rf = carlsonFJ(cc * cc, cc * cc + kc2 * ss * ss, 1.0, p, nJ, nS, rj);
         F += w * ss * rf;
         P += w * (mix(vec4(ss * rf), vec4(0.0), dn) + cj * ss * ss * ss * rj);
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < nS; i++) {
         if (i >= nJ) break;
         if (beyond[i]) {
             float Pp = sqrt(-nc[i] * nnc[i]), d = sqrt(c * c + kc2 * s * s);
@@ -2571,19 +2580,25 @@ float ellFP(vec4 n, vec4 nc, float s, float c, float kc2, bvec4 eM, bvec4 dv, in
     if (s < 0.0) { F = -F; P = -P; }
     return F;
 }
+// 0.110.3: stops at c <= 1e-5 a (kAgmStop), was 3e-8. c / a of one step is (c / a)^2 / 4 of the next (1 - b^2 / a^2), so the next c is below 3e-11 a, far below
+// single precision's rounding (6e-8). 3e-8 was below that rounding: (a - b) / 2 stuck at one unit in the last place, and a quarter of the amplitudes ran all 15
+// steps (and so nearly every group of pixels the card runs together). At most 8 steps for every positive single-precision kc2 (tests/test_blackhole.cpp
+// testAgmStop1103: the steps, and the amplitude against elliptic.cpp). Only c / a is kept per step: 9 values in place of 32
+const float kAgmStop = 1e-5;
 float amAGM(float u, float kc2, float kf) {
     if (kc2 >= 1.0) return u + kf * 0.5 * PI;
-    float a[16];
-    float c[16];
-    float b = sqrt(kc2);
-    a[0] = 1.0; c[0] = sqrt(1.0 - kc2);
+    float q[9];
+    for (int i = 0; i < 9; i++) q[i] = 0.0;
+    float a = 1.0, b = sqrt(kc2), c = sqrt(1.0 - kc2);
     int N = 0;
-    for (int i = 0; i < 15; i++) {
-        if (abs(c[i]) <= 3e-8 * a[i]) break;
-        a[i + 1] = (a[i] + b) * 0.5; c[i + 1] = (a[i] - b) * 0.5; b = sqrt(a[i] * b); N = i + 1;
+    for (int i = 0; i < 9; i++) {
+        if (abs(c) <= kAgmStop * a) break;
+        float a1 = (a + b) * 0.5;
+        c = (a - b) * 0.5; b = sqrt(a * b); a = a1;
+        q[i] = c / a; N = i + 1;
     }
-    float phi = exp2(float(N)) * (a[N] * u + kf * 0.5 * PI);   // (am(u + kf K): a_N K = pi/2)
-    for (int j = 15; j >= 1; j--) if (j <= N) phi = (phi + asinS(clamp(c[j] * sin(phi) / a[j], -1.0, 1.0))) * 0.5;
+    float phi = exp2(float(N)) * (a * u + kf * 0.5 * PI);   // (am(u + kf K): a_N K = pi/2)
+    for (int j = N - 1; j >= 0; j--) phi = (phi + asinS(clamp(q[j] * sin(phi), -1.0, 1.0))) * 0.5;
     return phi;
 }
 float amAny(float u, float kc2) {
@@ -2604,12 +2619,12 @@ void main() {
     float kc2 = C.x, u = C.y;
     if (int(gl_FragCoord.y) == 0) {
         vec4 rj;
-        float rf = carlsonFJ(A.x, A.y, A.z, vec4(A.w), 1, rj);
+        float rf = carlsonFJ(A.x, A.y, A.z, vec4(A.w), 1, 1, rj);
         fragColor = vec4(rf, rj.x, carlsonRCf(A.x, A.y), amAny(u, kc2));
     } else {
         vec4 P, Pk;                                       // (0.95.0: Pi and E of the same amplitude in one call, as the sky shader takes them)
-        float F = ellFP(vec4(B.x, 0.0, 0.0, 0.0), vec4(B.y, 1.0, 1.0, 1.0), B.z, B.w, kc2, bvec4(false, true, false, false), bvec4(false), 2, P);
-        fragColor = vec4(F, P.x, P.y, ellFP(vec4(0.0), vec4(1.0), 1.0, 0.0, kc2, bvec4(false), bvec4(false), 0, Pk));
+        float F = ellFP(vec4(B.x, 0.0, 0.0, 0.0), vec4(B.y, 1.0, 1.0, 1.0), B.z, B.w, kc2, bvec4(false, true, false, false), bvec4(false), 2, 2, P);
+        fragColor = vec4(F, P.x, P.y, ellFP(vec4(0.0), vec4(1.0), 1.0, 0.0, kc2, bvec4(false), bvec4(false), 0, 1, Pk));
     }
 }
 )";
@@ -2707,7 +2722,17 @@ SkyRay traceRay(vec3 look) {
     if (d12 >= 0.0 && abs(d34) < d34e) d34 = d34 >= 0.0 ? d34e : -d34e;   // 0.99.8: avoid rk = 0 double-root singularity along the vertical prograde shadow edge
     int sub = 0;
     float r1 = 0.0, r2 = 0.0, r3 = 0.0, r4 = 0.0, r21 = 0.0, r31 = 0.0, r41 = 0.0, r32 = 0.0, r42 = 0.0, r43 = 0.0;
-    float rk = 1.0, pref = 1.0, AA = 0.0, BB = 0.0, b1 = 0.0, a2 = 0.0, g0 = 0.0;
+    float rk = 1.0, pref = 1.0;
+    // 0.110.3: what only the cases (3) and (4) use (A, B, b1, a2, g0, the alphas of r+ and r-) lies in the variables only the cases (1), (2) and (5) use
+    // (four real roots). A ray is in one case, so no value changes. Apart, they held 7 registers more through the whole ray: 199 in place of 191 on the
+    // owner's RX 9060 XT, where 192 is the most that lets 4 groups of pixels run at once in place of 3 (native/docs/hardware/pc_0.110.3.md)
+#define AA r31
+#define BB r42
+#define b1 r3
+#define a2 r4
+#define g0 r43
+#define al0 r32
+#define al1 r41
     if (d12 < 0.0) {
         sub = 4;
         b1 = z; a2 = sqrt(-d12);
@@ -2785,29 +2810,30 @@ SkyRay traceRay(vec3 look) {
         as_[k] = s; ac_[k] = c;
     }
     // the third kind's n of r+ and r- (u = 0, 1; their alpha in case (3), (4); case (3) near r2: E in place of Pi; case (1): the time integrals' (B19))
-    float rN[2]; float rNc[2]; bool rE[2]; float al[2];
+    float rN[2]; float rNc[2]; bool rE[2];
     for (int u = 0; u < 2; u++) {
         float rr = u == 0 ? rp : rm, n = 0.0, nc = 1.0;
         bool e = false;
-        al[u] = 0.0;
+        float au = 0.0;                                    // (alpha in case (3), (4))
         if (two) {
             float r3_ = rr - r3, r4_ = rr - r4;
             e = abs(r4_) < 1e-3 * max(r43, 1e-3);              // 0.101.0: r4 near r- (or r+) in sub 5/2: avoid 1/r4_^2 and huge n blow-up (spin99under)
             n = e ? 0.0 : r3_ * r41 / (r4_ * r31); nc = e ? 1.0 : -(rr - r1) * r43 / (r4_ * r31);
         } else if (sub == 3) {
             float q1 = rr - r1, q2 = rr - r2;
-            al[u] = (BB * q2 + AA * q1) / (BB * q2 - AA * q1);
-            e = abs(al[u] * al[u] - 1.0) < 1e-3;
-            n = al[u] * al[u] / (al[u] * al[u] - 1.0); nc = -1.0 / (al[u] * al[u] - 1.0);
+            au = (BB * q2 + AA * q1) / (BB * q2 - AA * q1);
+            e = abs(au * au - 1.0) < 1e-3;
+            n = au * au / (au * au - 1.0); nc = -1.0 / (au * au - 1.0);
         } else if (sub == 4) {
             float x = (rr + b1) / a2;
-            al[u] = (g0 * x - 1.0) / (g0 + x);
-            n = 1.0 + al[u] * al[u]; nc = -al[u] * al[u];
+            au = (g0 * x - 1.0) / (g0 + x);
+            n = 1.0 + au * au; nc = -au * au;
         } else if (sub == 1) {
             if (abs(rr - r2) < 1e-3 * r31) rr = r2 + (rr >= r2 ? 1e-3 : -1e-3) * r31;   // 0.106.2: r-+ = r2 (lambda = 2 r-+ / a): q2 = 0, n infinite (kerr_closed.cpp Ipm); taken 1e-3 r31 off
             float q1 = rr - r1, q2 = rr - r2;
             n = q1 * r32 / (q2 * r31); nc = (rr - r3) * r21 / (q2 * r31);
         }
+        if (sub == 3 || sub == 4) { if (u == 0) al0 = au; else al1 = au; }
         rN[u] = n; rNc[u] = nc; rE[u] = e;
     }
     // the substitution's own n (the time integrals' I1: (B17), (B37), (B68) with R1 of alpha0, (B98) with S1 of g0)
@@ -2858,15 +2884,28 @@ SkyRay traceRay(vec3 look) {
     // 0.100.0: the Vulkan build runs this loop as five loops over the sets 0..4, 5..8, 9..10, 11..12 and 13..19, each a copy of this one body
     // (cmake/extract_glsl.cmake, up to SKY_SETS_END). The same sets in the same order: a loop after the ray's bad set 4 does not run, and the moving gas's
     // loop runs only where a crossing is timed (the break at set 12). One loop over all 20 kept every set's values live at once: 256 registers and spills on
-    // the owner's RX 9060 XT; the five loops need 183, and the pass takes a third less time (native/docs/hardware/pc_0.100.0.md)
+    // the owner's RX 9060 XT; the five loops need 183 (191 in 0.110.3), and the pass takes a third less time (native/docs/hardware/pc_0.100.0.md)
+    // 0.110.3: each part of the body that only some sets use stands under SKY_SETS(a, b) (the loop has a set of a..b), so a copy holds its own sets' code
+    // alone. The drivers do not drop it by the loop's bounds: each of the five copies held the surface's search and the moving gas's integrals
+#ifndef SKY_LO
+#define SKY_LO 0
+#define SKY_HI 20
+#endif
+#define SKY_SETS(a, b) (SKY_LO <= (b) && SKY_HI > (a))
     for (int it = 0; it < 20; it++) {
         bool run = true;
         int nJ = 0;
         float es = 1.0, ec = 0.0, ek = rk;
         vec4 en = vec4(0.0), enc = vec4(1.0);
         bvec4 eE = bvec4(false), eD = bvec4(false);
-        int ia = it - 15, sc = (it - 9) / 2, sst = (it - 9) - 2 * sc;
+#if SKY_LO >= 9 && SKY_HI - SKY_LO == 2
+        const int sc = (SKY_LO - 9) / 2;                  // (0.110.3: a copy for one crossing knows it: no indexed arrays there)
+#else
+        int sc = (it - 9) / 2;
+#endif
+        int ia = it - 15, sst = (it - 9) - 2 * sc;
         float amp = 0.0;
+#if SKY_SETS(0, 4)
         if (it <= 1) {
             run = !eq0; ek = pk; es = it == 0 ? ps0 : 1.0; ec = it == 0 ? pc0 : 0.0;
             if (sky) { nJ = 1; en.x = pn; enc.x = pnc; }
@@ -2874,12 +2913,17 @@ SkyRay traceRay(vec3 look) {
         else if (it <= 4) {
             es = as_[it - 3]; ec = ac_[it - 3];
             if (sky && sub != 1) { nJ = 2; en.xy = vec2(rN[0], rN[1]); enc.xy = vec2(rNc[0], rNc[1]); eE.xy = bvec2(rE[0], rE[1]); eD.xy = bvec2(two && !rE[0], two && !rE[1]); }
-        } else if (it == 5) {
+        }
+#endif
+#if SKY_SETS(5, 8)
+        if (it == 5) {
             run = sky && !eq0 && !noG;
             float jj = floor(ps / PI + 0.5), pp = ps - jj * PI;
             es = sin(pp); ec = cos(pp); ek = pk; nJ = 1; en.x = pn; enc.x = pnc;
-        } else if (it <= 8) run = false;
-        else if (it <= 12) {                              // 0.99.7: the surface of crossing sc (or THE LAST STRETCH), stage sst (see above)
+        } else if (it >= 6 && it <= 8) run = false;
+#endif
+#if SKY_SETS(9, 12)
+        if (it >= 9 && it <= 12) {                        // 0.99.7: the surface of crossing sc (or THE LAST STRETCH), stage sst (see above)
             if (sst == 0) {
                 bool onB = false;
                 for (int i = 0; i < 2; i++) if (i < sc) onB = onB || (rS[i] >= uDR.x && rS[i] <= uDR.y);
@@ -2922,11 +2966,14 @@ SkyRay traceRay(vec3 look) {
             }
             run = sOn[sc] && (sst == 0 || sMv); ek = pk; es = sin(phiS[sc]); ec = cos(phiS[sc]);
             if (uTimeR.y > uTimeR.x) { nJ = noG ? 1 : 2; eD.x = true; en.y = pn; enc.y = pnc; }   // 0.106.3: D and Pi(u+) at phi (the moving gas's polar part at the hit)
-        } else if (it <= 14) {
+        }
+#endif
+#if SKY_SETS(13, 19)
+        if (it == 13 || it == 14) {
             run = tUse; ek = pk; es = it == 13 ? ps0 : 1.0; ec = it == 13 ? pc0 : 0.0;
             nJ = 1; eD.x = true;
             if (!sky && !noG) { nJ = 2; en.y = pn; enc.y = pnc; }
-        } else {
+        } else if (it >= 15) {
             run = tUse && (ia == 0 || tOn[ia - 1]);
             amp = ia == 0 ? nuR : amc[ia - 1];              // (the camera's amplitude nuR phi_c: only its sign is used, kerr_closed.cpp camInts)
             float pa = sub == 4 ? amp : abs(amp);
@@ -2935,9 +2982,18 @@ SkyRay traceRay(vec3 look) {
             en = vec4(oN, 0.0, rN[0], rN[1]); enc = vec4(oNc, 1.0, rNc[0], rNc[1]);
             eE = bvec4(false, true, (sub == 3 || two) && rE[0], (sub == 3 || two) && rE[1]); eD = bvec4(false, false, two && !rE[0], two && !rE[1]);
         }
+#endif
         float F = 0.0;
         vec4 P = vec4(0.0);
-        if (run) F = ellFP(en, enc, es, ec, ek, eE, eD, nJ, P);
+#undef SKY_SLOTS
+#if SKY_SETS(15, 19)
+#define SKY_SLOTS 4
+#elif SKY_SETS(0, 4) || SKY_SETS(9, 14)
+#define SKY_SLOTS 2
+#else
+#define SKY_SLOTS 1
+#endif
+        if (run) F = ellFP(en, enc, es, ec, ek, eE, eD, nJ, SKY_SLOTS, P);
         if (it == 0) { F0 = F; G0 = noG ? 0.0 : P.x; }
         else if (it == 1) { Kp = F; PiFull = P.x; }
         else if (it == 2) Kr = F;
@@ -2947,6 +3003,7 @@ SkyRay traceRay(vec3 look) {
         else if (it <= 12 && it >= 9 && run) { dtS = F / sq; sDp[sc] = P.x; sPi[sc] = noG ? 0.0 : P.y; }   // (0.99.7: the root lies between the ends: never behind the camera, no fall back to the plane)
         else if (it == 13) { D0 = P.x; if (!sky && !noG) G0 = P.y; }
         else if (it == 14) { Dh = P.x; if (!sky && !noG) PiFull = P.y; }
+#if SKY_SETS(4, 4)
         if (it == 4) {
             Pe = P.xy;
             // the set-up's results; the Mino time to the end (traceClosed) and the crossings' times
@@ -2963,7 +3020,9 @@ SkyRay traceRay(vec3 look) {
                 }
             }
         }
+#endif
         // the amplitude (one a set): after set 4 the polar end's, after sets 5..8 the crossings', after the surface's sets the radius at tau_k - dtau
+#if SKY_SETS(4, 12)
         bool srf = it >= 9 && it <= 12 && run;
         if ((it >= 4 && it <= 8 && (it == 4 || it - 5 < nx)) || srf) {
             bool pol = it == 4;
@@ -2984,6 +3043,8 @@ SkyRay traceRay(vec3 look) {
                 }
             }
         }
+#endif
+#if SKY_SETS(9, 12)
         if ((it == 10 || it == 12) && sOn[sc]) {
             float sz = Cs * sin(phiS[sc]), R = rq1[sc] * sqrt(max(1.0 - sz * sz, 0.0));
             if (R >= uDR.x * 0.999 && R <= uDR.y * 1.001 && abs(rq1[sc] * sz) <= hgtAt(clamp(R, uDR.x, uDR.y)) * 1.005) {
@@ -3004,6 +3065,8 @@ SkyRay traceRay(vec3 look) {
         if (it == 12) for (int i = 0; i < 2; i++) if (sOn[i]) { amc[i] = amS[i]; taus[i] = tS[i]; }
         if (it == 12) { for (int i = 0; i < 4; i++) { tOn[i] = ((i < nx && rx[i] > 0.0) || (i < 2 && sLast[i] && sOn[i])) && rS[i] >= uTimeR.x && rS[i] <= uTimeR.y; tUse = tUse || tOn[i]; }
                         if (!tUse) break; }
+#endif
+#if SKY_SETS(3, 4) || SKY_SETS(15, 19)
         bool ipSet = (it == 3 || it == 4) && sky && sub != 1;   // 0.95.0: also the camera's and the end's I+- of a ray to the sky (sets 3, 4: P = (Pi of r+, of r-))
         if (!ipSet && (it < 15 || !run)) continue;               // (one copy of the formulas: the size limit, tests/check_shaders.py)
         // the amplitude's antiderivatives (Radial::timeInts): I1, I2, I+, I- at (s, c) = (es, ec); P = (Pi of the own n, E, Pi of r+, of r-)
@@ -3023,7 +3086,7 @@ SkyRay traceRay(vec3 look) {
         for (int u = 0; u < 3; u++) {
             if (sub != 3 && sub != 4) break;
             if (ipSet && u == 0) continue;
-            float rr = u == 1 ? rp : rm, l = u == 0 ? (sub == 3 ? (BB + AA) / (BB - AA) : g0) : al[u - 1], l2 = l * l, Pv = u == 0 ? P.x : (u == 1 ? Pr.x : Pr.y);
+            float rr = u == 1 ? rp : rm, l = u == 0 ? (sub == 3 ? (BB + AA) / (BB - AA) : g0) : (u == 1 ? al0 : al1), l2 = l * l, Pv = u == 0 ? P.x : (u == 1 ? Pr.x : Pr.y);
             float q1 = rr - r1, q2 = rr - r2, x = (rr + b1) / a2, R = 0.0;
             if (sub == 3) {
                 if (u > 0 && abs(l2 - 1.0) < 1e-3) {           // near r2 (kerr_closed.cpp nearR2): E in place of Pi
@@ -3066,7 +3129,10 @@ SkyRay traceRay(vec3 look) {
                 float q1 = rr - r1, q2 = rr - r2; ipm[u] = -Fr / q1 - pref * r21 / (q1 * q2) * Pv;
             }
         }
+#if SKY_SETS(3, 4)
         if (ipSet) { ipC[it - 3] = ipm[0]; imC[it - 3] = ipm[1]; continue; }
+#endif
+#if SKY_SETS(15, 19)
         float sgn = sub != 4 && amp < 0.0 ? -1.0 : 1.0;
         i1 *= sgn; i2 *= sgn; ipm[0] *= sgn; ipm[1] *= sgn;
         if (ia == 0) { ca1 = i1; ca2 = i2; cap = ipm[0]; cam = ipm[1]; continue; }
@@ -3086,6 +3152,8 @@ SkyRay traceRay(vec3 look) {
         o.ph[ia - 1] = -Iphi - lam * Gc + PI * npc;
         o.tt[ia - 1] = It + a * a * up / sq * (2.0 * fj * Dh - hD - D0);
         if (isnan(o.ph[ia - 1] + o.tt[ia - 1]) || isinf(o.ph[ia - 1] + o.tt[ia - 1])) o.tt[ia - 1] = -1.0;   // (none: the still disc's light there)
+#endif
+#endif
     }   // SKY_SETS_END
     if (bad) return o;
 #if defined(SKY_STOP) && SKY_STOP == 3
@@ -3142,6 +3210,13 @@ SkyRay traceRay(vec3 look) {
     if (isnan(o.dir.x + o.dir.y + o.dir.z) || isinf(o.dir.x + o.dir.y + o.dir.z)) o.kind = 0;
     return o;
 }
+#undef AA
+#undef BB
+#undef b1
+#undef a2
+#undef g0
+#undef al0
+#undef al1
 )";
 
 static const char* const kGasPart = R"(
@@ -3254,6 +3329,7 @@ uniform int uWhiteMode;
 uniform float uWhiteSet;
 uniform vec4 uSamp;
 uniform int uRaw;
+uniform int uOut1;                                    // 0.110.3: 1 the float outputs (the exposure, the probe, the tests) go to discOut: main()
 uniform int uTone;                                    // 0.70.0 (blackhole/tone.h): 1 the Real look's camera curve (Reinhard et al. 2002 eq. (4)) on luminance,
 uniform float uEV;                                    // its chromaticity kept; 0 the screen's white (the start-up check's probes). uEV: stops from automatic; uKey: a of eq. (2); uLw: the
 uniform float uKey;                                   // burn-out white in L (the processor's, or the last good: used where the card's exposure has no light)
@@ -3325,7 +3401,7 @@ vec3 discLightRaw(float r, float g, float gf, float mu) {   // 0.87.0: mu, the c
 }
 vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? c / m : c; }
 uniform int uGasFoot;                                 // 0.81.0 (tests): 0 the streaks read with no footprint (as kLensFS's uGasFoot)
-void main() {
+void pixel() {
     discOut = vec4(0.0); skyOut = vec4(0.0); maskOut = vec4(0.0);
     vec3 acc = vec3(0.0), accRaw = vec3(0.0), back = vec3(0.0);
     float tr = 1.0, lw = uLw, cover = 0.0, x12 = 0.0;
@@ -3421,6 +3497,12 @@ void main() {
     discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
     skyOut = vec4(tr * back, 1.0);
     maskOut = vec4(tr * cover);
+}
+// 0.110.3: one pipeline for the picture and the float outputs: discOut is RGBA32F in the picture's targets, so an output of its own goes there. The float outputs
+// had a pipeline of their own (one RGBA32F target), and the driver compiled the whole shader twice (render/vk_blackhole.cpp beginFloat)
+void main() {
+    pixel();
+    if (uOut1 == 1) discOut = fragColor;
 }
 )";
 

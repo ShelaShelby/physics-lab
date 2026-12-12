@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # The app's start and its GPU guards, in the REAL app (Linux, headless on Mesa's software Vulkan, lavapipe; not Windows, not a GPU). tests/TESTS.md lists every part.
-#   check_shell.py <PhysicsLab binary> <work folder> <part>      parts: smoke, collider (0.104.0), vulkan, novulkan, guardturn, gpuhelper
+#   check_shell.py <PhysicsLab binary> <work folder> <part>      parts: smoke, collider (0.104.0), vulkan, novulkan, guardturn, gpuhelper, gpuhelper_two, gpuhelper_bh
 # 0.76.0: the parts on text sizes, window layout, keys, the reading view and the Vulkan coverage views (vulkan2d, vulkancards, vulkanbh) were deleted (git keeps them).
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -112,6 +112,7 @@ def part_guardturn(binary, work):
 # on to its last frame, that program off and the log names the step ("the helper died making ..."), the settings keep it; the next start does not try it
 # again (no helper for it, still off). The light paths killed the same way: the next start runs the five kKerrTableCS variants in helpers and logs each;
 # the start after that does not run them again (once per driver).
+# 0.110.3: three parts. The one part reached the 300 s limit of run_group.py on GitHub (235 s before 0.110.2's Black Hole run joined it).
 def part_gpuhelper(binary, work):
     nd = {"PL_ATOM": "1", "PL_ATOM_BENCHSCENE": "38", "PL_ATOM_BENCHSTOP": "40", "PL_NO_GPU_HELPER": "0"}   # (0.68.0: the helpers on: shell_lib turns them off)
     home = os.path.join(os.path.abspath(work), "home_gh"); subprocess.run(["rm", "-rf", home]); os.makedirs(home, exist_ok=True)
@@ -138,6 +139,8 @@ def part_gpuhelper(binary, work):
     e = run_app(binary, work, "gh_var2", dict(nd, HOME=home2), frames=60, timeout=1200)
     check("PLGPUHELPER variant" not in e.out, "helper: the variants are not run again with the same driver")
     # (0.76.0: the helper's time limit (a hung or silent helper, 0.68.1's fixes) is no longer run here: git keeps it)
+
+def part_gpuhelper_two(binary, work):
     # 0.68.0: every guarded program's pipelines and first small run made by a helper first; two programs whose helpers die (the lines' first small run, the
     # surface's pipelines): the app runs on, only those two off (the settings keep them, the log names their steps), the rest passed in their helpers
     home3 = os.path.join(os.path.abspath(work), "home_gh3"); subprocess.run(["rm", "-rf", home3]); os.makedirs(home3, exist_ok=True)
@@ -156,6 +159,8 @@ def part_gpuhelper(binary, work):
     offs = sorted(re.findall(r"gpuvk(\w+)=off ", cfg5))
     check(offs == ["lines", "surface"], f"helper: only those two kept off in the settings ({offs})")
     check("PLLINESCARD state=-1" in t.out, "helper: the Orbit Lab draws its lines on the processor")
+
+def part_gpuhelper_bh(binary, work):
     # 0.110.2: the Black Hole Lab's cold start (native/docs/hardware/pc_0.110.0.md; the owner's ~41 s). Opening into it from a fresh settings folder: its lens
     # and sky helpers run right after the four start-up ones; the sky's helper makes no lens or kKerrFS pipeline; the helpers' cache is merged once per
     # finished helper, before the app makes the lens's and the sky's pipelines; the card's sky is drawn; zero validation errors.
@@ -179,6 +184,9 @@ def part_gpuhelper(binary, work):
     b_lens = at(lambda l: l.startswith("[vulkan] [lens] ") and "begin the lens pass's pipeline" in l)
     b_sky = at(lambda l: l.startswith("[vulkan] [sky] ") and "begin the tiny shader's pipeline" in l)
     check(0 <= m_lens < b_lens and 0 <= m_sky < b_sky, f"helper: the cache merged before the app makes the lens's and the sky's pipelines (lines {m_lens} < {b_lens}, {m_sky} < {b_sky})")
+    # 0.110.3: the lens's and the sky's shaders compiled once each (a second pipeline for the exposure's one target doubled the cold start: pc_0.110.3.md)
+    pipes = dict(re.findall(r"PLVKBH pipeline (lens|the whole sky shader) \(\w+\) made [^\n]*pipes=(\d+)", u.out))
+    check(pipes == {"lens": "1", "the whole sky shader": "1"}, f"helper: the lens and the sky make one pipeline each ({pipes})")
     check("PLBHSKY state=1" in u.out and re.search(r"PLBHLENSPATH frame=\d+ path=3", u.out) is not None, "helper: the card's sky drawn by the lens pass")
     check("PLVK validation errors=0 " in u.out, "helper: zero Vulkan validation errors (the cache's merges and the workers' pipelines)")
 
@@ -278,7 +286,8 @@ def part_collider(binary, work):
 def main():
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]
     os.makedirs(work, exist_ok=True)
-    {"smoke": part_smoke, "collider": part_collider, "vulkan": part_vulkan, "novulkan": part_novulkan, "guardturn": part_guardturn, "gpuhelper": part_gpuhelper}[part](binary, work)
+    {"smoke": part_smoke, "collider": part_collider, "vulkan": part_vulkan, "novulkan": part_novulkan, "guardturn": part_guardturn, "gpuhelper": part_gpuhelper,
+     "gpuhelper_two": part_gpuhelper_two, "gpuhelper_bh": part_gpuhelper_bh}[part](binary, work)
     print(f"{checks} checks, {fails} failed")
     return 1 if fails else 0
 
