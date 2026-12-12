@@ -41,6 +41,7 @@ struct ViewStats {
     long discFills = 0;
     DiscLook look;
     int hidden = 0;
+    bool skyPending = false;                                    // 0.111.0: the card's exact sky is wanted and still starting: the picture is the coarse one
     // 0.55.2, spin: the shown table (fine or coarse), its last coarse and fine fills (processor time, ms), how many, and the star images' inversion
     bool spinFine = false;
     double spinCoarseMs = 0, spinFineMs = 0, spinStarsMs = 0;

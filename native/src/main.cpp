@@ -28,6 +28,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "orbit/lines_check.h"
+#include "orbit/ring_check.h"
 #include "molecule/surface_check.h"
 #include "orbit/format.h"
 #include "orbit/units.h"
@@ -865,6 +866,7 @@ int main(int argc, char** argv) {
         struct Busy { bool& f; explicit Busy(bool& x) : f(x) { f = true; } ~Busy() { f = false; } } busyGuard(live.busy);
 
         orbit::linesFrameEnd(renderer); molecule::surfaceFrameEnd(renderer);   // 0.68.0
+        orbit::ringsFrame(renderer, app.lab == 0);      // 0.111.0: Saturn's rings' start-up, before you get there
         ui::benchmarkTestHook(app);
         if (frame == 0) if (const char* bc = SDL_getenv("PL_BH_COMPARE")) blackhole::compareHook(renderer, bc);   // 0.55.0: the Black Hole Lab's card against its reference (tests; 0.69.0: on Vulkan)
         if (const char* at = SDL_getenv("PL_SAVE_IMAGE")) { static int n = 0; if (++n == std::atoi(at)) app.shot.requested = true; }   // for automatic checks: press 📷 Save image at frame n
@@ -928,7 +930,7 @@ int main(int argc, char** argv) {
             }
         }
         ui::celestialTick(app);                         // 0.94.1: the porkchop grid's worker and card polled each frame, not only while the Data panel draws
-        ui::colliderRunner().poll();                    // 0.105.0: Collider Discovery Mode GPU/CPU bursts and scans polled each frame
+        ui::colliderRunner().poll(app.lab == collider::kLabIndex);                    // 0.105.0: Collider Discovery Mode GPU/CPU bursts and scans polled each frame
         fpsFrames++; fpsTime += frameDt;
         sectMark(0);
         if (fpsTime >= 0.5) { fps = fpsFrames / fpsTime; fpsFrames = 0; fpsTime = 0; }
@@ -1190,10 +1192,15 @@ int main(int argc, char** argv) {
         static int vkSettleFrom = -1, vkSettleN = 0, vkSettled = 0;
         if (vkSettleFrom < 0) { vkSettleFrom = 0; if (const char* q = SDL_getenv("PL_VK_SETTLE")) std::sscanf(q, "%d:%d", &vkSettleFrom, &vkSettleN); }
         vkSettled = vkSettleN > 0 && frame >= vkSettleFrom && vkFirst >= 2 ? vkSettled + 1 : 0;
+        // 0.111.0 (automatic checks): PL_GUARD_SETTLE="from:n": end once no card program's start-up step is open or waiting for n frames in a row, from frame
+        // `from` (pc_tests.ps1 smoke: with an empty driver cache the programs were still being made at frame 30, so the picture was half drawn).
+        static int gdSettleFrom = -1, gdSettleN = 0, gdSettled = 0;
+        if (gdSettleFrom < 0) { gdSettleFrom = 0; if (const char* q = SDL_getenv("PL_GUARD_SETTLE")) std::sscanf(q, "%d:%d", &gdSettleFrom, &gdSettleN); }
+        gdSettled = gdSettleN > 0 && frame >= gdSettleFrom && vkFirst >= 2 && !app::gpuGuardBusy() ? gdSettled + 1 : 0;
         // 0.85.3: the frame counter counts always. It counted only with PL_EXIT_AFTER_FRAMES, so outside tests frame stayed 0 and the Orbit Lab
         // never used its kept picture, which needs frame > 0 (native/docs/hardware/pc_0.85.2.md C3). It stops at its largest value.
         if (frame < std::numeric_limits<int>::max()) ++frame;
-        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
+        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (gdSettleN > 0 && gdSettled >= gdSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
             running = false;
             if (screenshot) {                           // 0.59.0: read back from the swapchain's image (RGBA, top row first)
                 std::vector<uint8_t> px;

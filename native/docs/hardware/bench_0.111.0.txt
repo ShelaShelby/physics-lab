@@ -1,0 +1,580 @@
+Physics Lab benchmark
+Version: 0.111.0
+Date: 2026-12-12 13:58:16
+Run: Hard scenes
+Processor: AMD Ryzen 5 7500X3D 6-Core Processor, 6 cores, 12 threads
+Memory installed: 32.0 GB; the app's peak during the run: 909 MB
+Start-up: 2120 ms from the start of the app to its first finished picture
+The benchmark's own start: 83 ms from Start to the first scene's warm-up (settings kept and the run made 2 ms; two frames showing "Preparing the benchmark ..."; the GPU timer's check 70 ms, 18 known loads; the first scene set up 2 ms); then the swapchain made again for VSync off 21 ms
+Worst single frame: 54.7 ms, in ui.resize_blackhole
+GPU: AMD Radeon RX 9060 XT
+Graphics: Vulkan 1.4.359, FIFO (waits for the screen)
+Atom Lab superposition and jumps: Vulkan: GPU superposition on
+Atom Lab 90 % outline: Vulkan: GPU outline on
+Orbit Lab rocks: Vulkan: GPU rocks on
+Driver / vendor: AMD proprietary driver 2.0.416 (26.11.2 (LLPC))
+Window: 2560 x 1369 pixels, not full screen
+Picture area: 2560 x 1369 pixels
+Display refresh rate: 255 Hz
+Text size: normal, theme: auto
+Windows power throttling: switched off for this app (accepted)
+VSync: off during the scenes, on during the waits and while the labs are left alone. Each scene: 1.3 s warm-up (not counted), then 5.2 s counted.
+GPU timer (Vulkan timestamp queries): available
+GPU timer check: reliable, self-check with a known load: timer 2.10 ms, clock 2.20 ms
+GPU time covers the whole drawing of a frame (the frame's command buffer: picture, panels and text; and the card programs' batches submitted for it, summed; a worker thread's batches, such as the light paths' fill, are not the frame's), up to just before the present. A frame's timestamps are read once its fence has signalled; a zero or backwards pair is thrown away (the timer check's line counts them).
+Input during the test: blocked
+WARNING: in 22 scene(s) the window lost focus or was minimised; those numbers may be lower than this PC can do (they are marked below).
+
+SCENES, slowest first
+id                          avg fps   1 % low   pictures/s  lag        reaches    limited by     name
+ui.resize_blackhole         105.3     21.5      105.3       143.6 ms   no         processor      Panels, the window resized over the Black Hole Lab
+blackhole.real_move         129.3     29.3      172.1       219.8 ms   no         graphics card  Black Hole Lab, the spinning hole's sky and disc while the view moves
+blackhole.thick_spin        90.0      53.6      97.6        167.8 ms   no         graphics card  Black Hole Lab, the top spin's thick disc from the closest place at its surface
+blackhole.extreme           102.0     56.1      101.9       198.8 ms   no         graphics card  Black Hole Lab, the top spin, the closest distance and the widest view
+ui.settings_over_blackhole  100.5     57.7      100.5       66.3 ms    no         graphics card  Panels, Settings over the Black Hole Lab's moving gas, scrolled
+blackhole.everything        92.6      58.0      92.6        232.6 ms   no         graphics card  Black Hole Lab, every heavy option at once, turning
+blackhole.dolly_spin        123.0     60.7      123.0       75.7 ms    no         graphics card  Black Hole Lab, the wheel moving the camera in and out at spin 0.9
+blackhole.circle_spin       126.7     64.6      137.3       79.1 ms    no         graphics card  Black Hole Lab, circling the spinning hole and its disc as a user drags, with the glide
+blackhole.equations         128.1     67.0      128.1       15.1 ms    no         graphics card  Black Hole Lab, Equations paper skin with spinning hole and black-ink disc
+blackhole.all_light         147.9     76.2      147.9       81.1 ms    no         graphics card  Black Hole Lab, Light: All light on the spinning hole while the view moves
+blackhole.retro_radii       153.0     87.6      166.3       65.7 ms    no         graphics card  Black Hole Lab, the disc against the top spin with the special radii, circled
+orbit.porkchop              363.2     240.2     363.2       -          no         processor      Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+orbit.true_light_stars      369.3     254.3     369.3       -          no         processor      Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+atom.nucleus_zoom           318.4     255.2     318.4       -          yes        graphics card  Atom Lab, the nucleus at full zoom, the camera turning
+atom.nucleon                390.3     264.1     390.3       -          yes        graphics card  Atom Lab, one nucleon
+atom.emit_all               598.6     277.0     598.6       -          yes        both           Atom Lab, Emit and Absorb in turn with every electron
+orbit.sun_surface           402.1     306.5     402.1       -          yes        graphics card  Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+atom.stark_drag             424.1     318.0     424.1       -          yes        processor      Atom Lab, the electric field dragged at n = 5
+atom.side_all_glow          482.6     332.1     482.6       -          yes        both           Atom Lab, the side view with every electron, Glow
+orbit.saturn_real_fast      648.8     335.6     648.8       -          yes        both           Orbit Lab, a fly-by of Saturn with Real physics at the fastest time
+ui.settings_open            876.4     340.9     876.4       -          yes        both           Panels, Settings over the heaviest Orbit view, Pick a body open and scrolled
+collider.orbit              805.3     567.5     805.3       -          yes        processor      Collider Lab, tau pairs at 10 GeV, the detector turning, the field dragged
+Rules: "reaches" is yes when the 1 % low and the new pictures a second are both at least the display's refresh rate (255 Hz), and, for a Black Hole Lab scene, its lag (the worst time the shown picture was behind the settings) is at most 2 frames at that rate (7.8 ms; "-": not a Black Hole Lab scene). "Limited by" compares the frame's CPU work c with the GPU's busy time g: processor when c >= 1.5 g, graphics card when g >= 1.5 c, else both (no reliable GPU time: "processor?" when c is 80 % of the frame or more); where the new pictures a second fall under 90 % of the frames a second it names what makes the pictures off the frame. Slowest first by the lower of the 1 % low and the new pictures a second.
+
+WAITS (each done 3 times unless its line below says once: the middle and the worst, until the finished picture)
+id                                      middle      worst       worst frame  name
+response.lab_switch.orbit_atom          3122 ms     3126 ms     5.3 ms       From the Orbit Lab to the Atom Lab
+response.lab_switch.atom_molecule       11 ms       20 ms       4.1 ms       From the Atom Lab to the Molecule Lab
+response.lab_switch.molecule_blackhole  8 ms        12 ms       8.6 ms       From the Molecule Lab to the Black Hole Lab
+response.lab_switch.blackhole_orbit     4 ms        4 ms        3.9 ms       From the Black Hole Lab to the Orbit Lab
+response.atom_element                   3127 ms     3135 ms     8.9 ms       Carbon to the heaviest atom, every electron
+response.atom_density                   3131 ms     3132 ms     9.2 ms       Cloud density Normal to Ultra, every electron
+response.molecule_pick                  14 ms       23 ms       4.1 ms       Another molecule in the Density style
+response.blackhole_spin                 623 ms      658 ms      20.0 ms      A new spin and distance typed in
+response.blackhole_return               690 ms      690 ms      20.3 ms      The returning light at a new spin
+response.blackhole_streaks              223 ms      239 ms      11.9 ms      The disc's streaks made
+response.blackhole_tilt                 441 ms      447 ms      16.0 ms      The fine picture after a tilt
+response.blackhole_dolly                616 ms      631 ms      20.0 ms      The sharp picture after a wheel step
+response.blackhole_radii                439 ms      455 ms      16.1 ms      The special radii after a tilt
+response.sunspot_table                  14 ms       > 15000 ms  4.4 ms       The Sun's first close view (the sunspot table read)
+response.sun_photo.network              3868 ms     3868 ms     4.3 ms       NASA's photo of the Sun, downloaded
+response.sun_photo.cache                15000 ms    > 15000 ms  5.0 ms       NASA's photo of the Sun, from the cache
+response.porkchop_grid                  12 ms       12 ms       4.9 ms       A new porkchop grid
+response.collider_burst                 8 ms        8 ms        6.5 ms       A Collider Discovery burst (10,000 events)
+response.collider_isr_scan              13 ms       13 ms       5.1 ms       A Collider energy scan with initial-state radiation
+response.orbit_date                     437 ms      1642 ms     11.8 ms      A jump to a far date in Real physics
+  response.lab_switch.orbit_atom: each lab at its defaults, the Most realistic settings a first start opens with (0.96.0); the time to the new lab's first finished picture (the Molecule Lab's: its Density cloud and surface made)
+  response.atom_element: Cloud 3D, every electron, Ultra: from carbon to oganesson; until its cloud has all its dots
+  response.atom_density: oganesson, Cloud 3D, every electron: Cloud density from Normal (60,000 dots) to Ultra (240,000); until the cloud is complete
+  response.molecule_pick: Density style, 100,000 dots, cloud and surface: water to benzene, benzene to methanol, methanol to ethylene; until its cloud and surface are made
+  response.blackhole_spin: a feeding hole, Real look: from spin 0.5 at 20 GM/c² to 0.8, 0.85, 0.9 at 15, 18, 21 GM/c²; until the sharp picture
+  response.blackhole_return: a feeding hole, Real look, spin 0.9 at 20 GM/c²: the spin typed in as 0.95 (0.87.0: the light the disc sends back to itself is worked out once per spin, on the card's light paths or the processor, and kept; so done once, a spin new to the run); until the picture with it
+  response.blackhole_streaks: a feeding hole, Real look, the streaks off: their field (gas.h, made once at start-up on a worker) made again from nothing and the streaks turned on; until the picture with them
+  response.blackhole_tilt: a feeding hole spinning at 0.9 (the disc on), from 20 GM/c², 10° above the disc: the camera turned and tilted 0.1 rad, as a drag leaves it (0.82.0); until the fine picture of the new tilt
+  response.blackhole_dolly: a feeding hole spinning at 0.9 (the disc on), at 20 GM/c²: one wheel notch closer, with the eased step (0.83.0); until the sharp picture of the new distance
+  response.blackhole_radii: a feeding hole spinning at 0.9, the disc against the spin, Show special radii on, from 20 GM/c², 10° above the disc: the camera turned and tilted 0.1 rad (0.109.0: the five curves are found on a worker for each view); until the picture with the new view's curves
+  response.sunspot_table: the Orbit Lab at its defaults, the built-in sunspot table not read yet (orbit/sunspots.h, 255,250 rows): the Sun picked, close up on 10 May 2024; until the picture with its spots (0.94.0: filled)
+  response.sun_photo.network: the Orbit Lab at its defaults on 10 May 2024, that day's photo removed from the cache and from memory: the Sun picked, close up; until NASA SDO/HMI's photo is downloaded on its worker, read and drawn (a build or a PC without the download: until the drawn surface is settled)
+  response.sun_photo.cache: the same, the photo saved by the line above: the Sun picked, close up; until it is read from the disk on its worker and drawn
+  response.porkchop_grid: the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)
+  response.collider_burst: the Collider Lab at the Z0 peak, Discovery Mode open: a 10,000-event burst fired into the invariant-mass histogram; until the burst finishes and draws (GPU once its start-up check has passed, else CPU fallback)
+  response.collider_isr_scan: the Collider Lab, Discovery Mode open: a 41-point Z0 energy scan with ISR (2,048 radiator points per energy); until the scan finishes and draws (GPU once its start-up check has passed, else CPU fallback)
+  response.orbit_date: Planet physics Real: from today to 1850-06-01, 2095-01-01 and 1805-03-01; until the picture of that date is drawn
+
+AT REST (each lab left alone 3 s after its picture is finished, VSync on)
+id                    verdict  processor               GPU a frame  drawn anew          worker  name
+rest.orbit            quiet    1.3 % (16 % of a thread)  0.10 ms      no                  idle    Orbit Lab at its defaults, time stopped
+rest.atom             quiet    2.0 % (23 % of a thread)  0.35 ms      every frame (this lab)  idle    Atom Lab at its defaults
+rest.molecule         quiet    2.0 % (23 % of a thread)  0.28 ms      every frame (this lab)  idle    Molecule Lab at its defaults
+rest.blackhole        quiet    1.6 % (19 % of a thread)  0.43 ms      no                  idle    Black Hole Lab at its defaults
+rest.blackhole_spin   quiet    1.6 % (19 % of a thread)  0.45 ms      no                  idle    Black Hole Lab, the hole spinning at 0.9
+rest.blackhole_glare  busy     1.3 % (16 % of a thread)  4.40 ms      457 times           idle    Black Hole Lab, a feeding hole with the eye's glare
+Rule: busy when a worker thread was busy, or a lab that keeps its picture drew it anew, or the app used more than 25 % of one processor thread (all its threads together); else quiet. The processor share is of the whole processor (12 threads).
+
+DETAILS
+blackhole.real_move  Black Hole Lab, the spinning hole's sky and disc while the view moves
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9, seen from 20 GM/c², 10° above its disc, a 90° view, our sky, Real look with the glare: the camera turns, tilts and comes closer (0.65 s each, with rests), then the same at spin 0 going back. The sky and disc per pixel on the graphics card where its check passed.
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (start-up check passed: far direction 2.9e-06 / 1.6e-06 rad, disc r 3.5e-06 / 3.5e-06, benchmark / far view)
+  Frames counted: 673
+  Average: 7.73 ms per frame = 129.3 fps
+  1 % low: 29.3 fps (average of the slowest 1 % of the frames)
+  New pictures: 503 in the 2.92 s the view moved (172.1 a second; 5.2 s counted)
+  Worst frame: 47.58 ms
+  Frames slower than 16.7 ms: 41 of 673
+  CPU work per frame: 1.48 ms (the waits for the card taken out)
+  Waited for the card per frame: 5.94 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 47.6 ms: frame thread 5.8 ms, waited for the card 0.0 ms, acquire 41.6 ms, present 0.1 ms, 1 guarded step(s) deferred
+  Worst frame 2: 33.3 ms: frame thread 5.9 ms, waited for the card 0.0 ms, acquire 27.2 ms, present 0.1 ms
+  Worst frame 3: 32.5 ms: frame thread 7.4 ms, waited for the card 0.0 ms, acquire 24.8 ms, present 0.2 ms, 1 guarded step(s) deferred
+  GPU time per frame: 7.34 ms
+  GPU span per frame: 7.42 ms (from the first to the last GPU command of the frame, waiting included)
+  Black Hole Lab: the frame's own thread draws the last finished picture; the tables, star bins, stars' images and exposure are worked out on a worker thread, the glare's veil and the fine spin table on threads of their own (below normal priority).
+  Black Hole Lab, the spinning hole's light paths: the processor, because the whole fill would take at least 1794 ms (more than 1000 ms, timed on its first 5440 rays): the processor's table is faster on this card; the card's fills not needed
+  Black Hole Lab, the spinning hole's sky and disc: the graphics card, every pixel from the closed formulas (start-up check passed: far direction 2.9e-06 / 1.6e-06 rad, disc r 3.5e-06 / 3.5e-06, benchmark / far view); the pass on the card 7.6 ms average, 45.7 ms worst (395x) for the whole picture; the exposure: the graphics card (reduced in the same frame)
+  Black Hole Lab, spin 0.9, turning round the axis: frame thread 1.28 ms average, 25.21 ms worst; picture behind the settings in 47 of 47 frames, at most 684 ms; 24 new pictures in 0.6 s (37 a second)
+    worker: coarse table not needed; star bins 22.2 ms average, 22.2 ms worst (1x); stars' images 22.8 ms average, 48.0 ms worst (27x); exposure 0.0 ms average, 0.0 ms worst (27x)
+    the card: sky and disc 47 new pictures in 0.6 s (73 a second), 100 % of the picture's width in 36 of 47 moved frames, 50 % at the lowest; the stars: 24 new pictures (37 a second)
+    at rest: the sharp picture (the fine table) 214 ms after the stop
+  Black Hole Lab, spin 0.9, tilting: frame thread 0.07 ms average, 0.57 ms worst; picture behind the settings in 64 of 64 frames, at most 744 ms; 14 new pictures in 0.7 s (21 a second)
+    worker: coarse table 13.0 ms average, 36.2 ms worst (16x); star bins 8.7 ms average, 24.6 ms worst (17x); stars' images 26.1 ms average, 129.0 ms worst (18x); exposure 0.0 ms average, 0.0 ms worst (18x)
+    the card: sky and disc 64 new pictures in 0.7 s (98 a second), 100 % of the picture's width in 64 of 64 moved frames; the stars: 14 new pictures (21 a second)
+    at rest: the sharp picture (the fine table) 469 ms after the stop
+  Black Hole Lab, spin 0.9, changing distance: frame thread 0.06 ms average, 0.14 ms worst; picture behind the settings in 70 of 70 frames, at most 690 ms; 15 new pictures in 0.7 s (23 a second)
+    worker: coarse table 12.4 ms average, 17.1 ms worst (17x); star bins 8.4 ms average, 18.2 ms worst (18x); stars' images 20.7 ms average, 28.9 ms worst (19x); exposure 0.0 ms average, 0.0 ms worst (19x)
+    the card: sky and disc 70 new pictures in 0.7 s (107 a second), 100 % of the picture's width in 70 of 70 moved frames; the stars: 15 new pictures (23 a second)
+    at rest: the sharp picture (the fine table) 450 ms after the stop
+  Black Hole Lab, spin 0, turning round the axis: frame thread 0.01 ms average, 0.17 ms worst; picture behind the settings in 67 of 67 frames, at most 321 ms; 32 new pictures in 0.3 s (97 a second)
+    worker: coarse table 0.5 ms average, 0.5 ms worst (1x); star bins not needed; stars' images 3.2 ms average, 13.7 ms worst (33x); exposure 0.0 ms average, 0.0 ms worst (33x); disc table 23.0 ms average, 23.0 ms worst (1x)
+  Black Hole Lab, spin 0, tilting: frame thread 0.03 ms average, 1.37 ms worst; picture behind the settings in 76 of 76 frames, at most 313 ms; 48 new pictures in 0.3 s (147 a second)
+    worker: coarse table not needed; star bins not needed; stars' images 3.0 ms average, 16.4 ms worst (49x); exposure 0.0 ms average, 0.0 ms worst (49x)
+  Black Hole Lab, spin 0, changing distance: frame thread 0.01 ms average, 0.15 ms worst; picture behind the settings in 78 of 78 frames, at most 342 ms; 24 new pictures in 0.3 s (74 a second)
+    worker: coarse table 0.5 ms average, 0.7 ms worst (26x); star bins not needed; stars' images 1.2 ms average, 1.7 ms worst (26x); exposure 0.0 ms average, 0.0 ms worst (26x); disc table 11.5 ms average, 13.6 ms worst (26x)
+  Black Hole Lab, at rest: glare 0.0 ms average, 0.0 ms worst (650x), shown 12 ms after its picture at most; fine spin table 103.4 ms average, 116.2 ms worst (3x); the fine spin table made at the scene's start (all cores) 0 ms
+blackhole.extreme  Black Hole Lab, the top spin, the closest distance and the widest view
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole, Real look: the spin dragged from 0 to 0.99 (the control's top) and back, then at 0.99 the camera at 2.2 GM/c² (the closest the control allows) with a 360° view (the widest), turning and tilting.
+  Black Hole Lab: distance 50.0 GM/c², field of view 45°, pitch 1.745 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 531
+  Average: 9.80 ms per frame = 102.0 fps
+  1 % low: 56.1 fps (average of the slowest 1 % of the frames)
+  New pictures: 530 in the 5.20 s the view moved (101.9 a second; 5.2 s counted)
+  Worst frame: 19.42 ms
+  Frames slower than 16.7 ms: 9 of 531
+  CPU work per frame: 2.25 ms (the waits for the card taken out)
+  Waited for the card per frame: 7.44 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 19.4 ms: frame thread 13.8 ms, waited for the card 0.0 ms, acquire 5.5 ms, present 0.1 ms
+  Worst frame 2: 19.0 ms: frame thread 1.3 ms, waited for the card 0.0 ms, acquire 17.6 ms, present 0.1 ms
+  Worst frame 3: 17.8 ms: frame thread 1.4 ms, waited for the card 0.0 ms, acquire 16.3 ms, present 0.1 ms
+  GPU time per frame: 9.64 ms
+  GPU span per frame: 9.67 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.all_light  Black Hole Lab, Light: All light on the spinning hole while the view moves
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9 with its disc out to 2000 GM/c², Real look, Light: All light, from 20 GM/c² with a 90° view (the hardest of five views tried, REPORT 0.58.0): the camera turns round the axis and tilts through the disc's plane and back, as a drag does. The sky and disc per pixel on the graphics card where its check passed.
+  Black Hole Lab: distance 20.0 GM/c², field of view 90°, pitch 1.396 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 770
+  Average: 6.76 ms per frame = 147.9 fps
+  1 % low: 76.2 fps (average of the slowest 1 % of the frames)
+  New pictures: 770 in the 5.20 s the view moved (147.9 a second; 5.2 s counted)
+  Worst frame: 13.52 ms
+  Frames slower than 16.7 ms: 0 of 770
+  CPU work per frame: 1.33 ms (the waits for the card taken out)
+  Waited for the card per frame: 5.30 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 13.5 ms: frame thread 1.8 ms, waited for the card 0.0 ms, acquire 11.6 ms, present 0.1 ms
+  Worst frame 2: 13.2 ms: frame thread 1.3 ms, waited for the card 0.0 ms, acquire 11.9 ms, present 0.1 ms
+  Worst frame 3: 13.2 ms: frame thread 1.4 ms, waited for the card 0.0 ms, acquire 11.7 ms, present 0.1 ms
+  GPU time per frame: 6.17 ms
+  GPU span per frame: 6.64 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.circle_spin  Black Hole Lab, circling the spinning hole and its disc as a user drags, with the glide
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9, Real, the disc on, a 45° view, at the closest distance where the shadow does not fill the picture: dragged round 2 rad a second and up or down through the disc's plane for 0.6 s, then let go to glide 0.6 s, over and over. Each tilt needs new light paths.
+  Black Hole Lab: distance 5.1 GM/c², field of view 45°, pitch 1.396 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 661
+  Average: 7.89 ms per frame = 126.7 fps
+  1 % low: 64.6 fps (average of the slowest 1 % of the frames)
+  New pictures: 661 in the 4.81 s the view moved (137.3 a second; 5.2 s counted)
+  Worst frame: 19.17 ms
+  Frames slower than 16.7 ms: 2 of 661
+  CPU work per frame: 1.37 ms (the waits for the card taken out)
+  Waited for the card per frame: 6.38 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 19.2 ms: frame thread 1.3 ms, waited for the card 0.0 ms, acquire 6.1 ms, present 11.8 ms
+  Worst frame 2: 17.7 ms: frame thread 1.3 ms, waited for the card 0.0 ms, acquire 7.1 ms, present 0.1 ms, events 9.2 ms
+  Worst frame 3: 14.5 ms: frame thread 1.6 ms, waited for the card 0.0 ms, acquire 12.8 ms, present 0.1 ms
+  GPU time per frame: 7.72 ms
+  GPU span per frame: 7.76 ms (from the first to the last GPU command of the frame, waiting included)
+atom.nucleus_zoom  Atom Lab, the nucleus at full zoom, the camera turning
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: lawrencium-266, Orbit view, Accurate quarks, + Sea, Nucleons, the largest zoom (x10,000,000; log10 7), the camera turning 0.15 rad every frame as a fast drag does.
+  Atom Lab: Lr-266, Orbit, Nucleons, Accurate, + Sea, zoom 7.00
+  Frames counted: 1656
+  Average: 3.14 ms per frame = 318.4 fps
+  1 % low: 255.2 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 4.26 ms
+  Frames slower than 16.7 ms: 0 of 1656
+  CPU work per frame: 0.93 ms (the waits for the card taken out)
+  Waited for the card per frame: 2.14 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 4.3 ms: frame thread 1.1 ms, waited for the card 0.0 ms, acquire 3.1 ms, present 0.1 ms
+  Worst frame 2: 4.1 ms: frame thread 0.9 ms, waited for the card 0.0 ms, acquire 3.0 ms, present 0.2 ms
+  Worst frame 3: 4.0 ms: frame thread 1.1 ms, waited for the card 0.0 ms, acquire 2.8 ms, present 0.1 ms
+  GPU time per frame: 2.84 ms
+  GPU span per frame: 2.84 ms (from the first to the last GPU command of the frame, waiting included)
+atom.nucleon  Atom Lab, one nucleon
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: uranium-238, Accurate quarks, + Sea detail, zoomed all the way into the first nucleon: its quarks and the sea, drawn every frame.
+  Atom Lab: U-238, Orbit, Nucleons, Accurate, + Sea, zoom 2.84
+  Frames counted: 2030
+  Average: 2.56 ms per frame = 390.3 fps
+  1 % low: 264.1 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 6.63 ms
+  Frames slower than 16.7 ms: 0 of 2030
+  CPU work per frame: 1.20 ms (the waits for the card taken out)
+  Waited for the card per frame: 1.30 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 6.6 ms: frame thread 1.2 ms, waited for the card 0.0 ms, acquire 5.4 ms, present 0.1 ms
+  Worst frame 2: 5.2 ms: frame thread 1.2 ms, waited for the card 0.0 ms, acquire 3.9 ms, present 0.1 ms
+  Worst frame 3: 4.2 ms: frame thread 1.4 ms, waited for the card 0.0 ms, acquire 2.8 ms, present 0.1 ms
+  GPU time per frame: 2.24 ms
+  GPU span per frame: 2.24 ms (from the first to the last GPU command of the frame, waiting included)
+ui.settings_open  Panels, Settings over the heaviest Orbit view, Pick a body open and scrolled
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: The heaviest Orbit view (orbit.heaviest) with the Settings page open over it, and the Controls panel's Pick a body list open and scrolled down and up.
+  Path: the belts' rocks: the graphics card (Vulkan rock compute); the trails' and orbits' lines: the graphics card (Vulkan; its start-up check passed: the heavy view's camera (3D, zoom x1, 1280 x 800): 32 runs, 7181 points: 0 over the limit, 0 runs with another number of points; the largest difference 0.063 of its limit (0.0031 point); 7 pieces cut at the near plane, 172 behind it, 0 on its edge; 400 dashed pieces, 0 over their limit (the largest 0.0014 of it); the closest zoom in 2D, following the 1 AU body: 32 runs, 30880 points: 0 over the limit, 0 runs with another number of points; the largest difference 0.24 of its limit (1.6e+02 point); 0 pieces cut at the near plane, 0 behind it, 0 on its edge; 400 dashed pieces, 0 over their limit (the largest 0 of it); a 3D close-up following the 5.2 AU body (zoom 3): 32 runs, 7986 points: 0 over the limit, 0 runs with another number of points; the largest difference 0.5 of its limit (0.096 point); 18 pieces cut at the near plane, 18677 behind it, 1 on its edge; 400 dashed pieces, 0 over their limit (the largest 3.3e-05 of it); the Alpha Centauri scene's ellipses (2D, zoom 2.5, following a planet 12,000 au out): 131 runs, 2892 points: 0 over the limit, 0 runs with another number of points; the largest difference 0.027 of its limit (55 point); 0 pieces cut at the near plane, 0 behind it, 0 on its edge; 0 dashed pieces, 0 over their limit (the largest 0 of it); 3D at zoom 5.5 following the 1 AU body, looking back along its orbit (the orbit passes the camera and goes behind it): 32 runs, 5946 points: 0 over the limit, 0 runs with another number of points; the largest difference 5.9e-05 of its limit (0.0031 point); 27 pieces cut at the near plane, 16789 behind it, 0 on its edge; 400 dashed pieces, 0 over their limit (the largest 3.6e-09 of it); 3D at zoom 5.5 following the 1 AU body, looking ahead along its orbit (its trail passes the camera and goes behind it): 32 runs, 4980 points: 0 over the limit, 0 runs with another number of points; the largest difference 0.0078 of its limit (1.3 point); 28 pieces cut at the near plane, 28152 behind it, 0 on its edge; 400 dashed pieces, 0 over their limit (the largest 0 of it))
+  Frames counted: 4558
+  Average: 1.14 ms per frame = 876.4 fps
+  1 % low: 340.9 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 3.88 ms
+  Frames slower than 16.7 ms: 0 of 4558
+  CPU work per frame: 0.84 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.23 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 3.9 ms: frame thread 3.8 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 2: 3.7 ms: frame thread 3.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 3: 3.6 ms: frame thread 3.5 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  GPU time per frame: 0.59 ms
+  GPU span per frame: 0.60 ms (from the first to the last GPU command of the frame, waiting included)
+atom.side_all_glow  Atom Lab, the side view with every electron, Glow
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: oganesson-294, every electron, Whole atom, Shells enlarged, Cloud (the side view), Glow, Ultra (240,000 dots), zoom -0.5, zoomed in to +0.5 and back as a wheel does.
+  Atom Lab: Og-294, Cloud, every electron, Whole atom, Shells enlarged, Glow, 240000 dots, zoom -0.30
+  Path: the side view's dots: the graphics card (Vulkan; its start-up check passed: Cloud 3D 6000 dots, 5837 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 3.1e-05), 0 keys out of order, 0 squares wrong | the side view, Classic 6000 dots, 5502 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong | the side view, Glow 6000 dots, 5502 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong; 2028 cells, 0 beyond their limit (0 differ by a dot at a cell's edge) | the Slice, Classic 6000 dots, 5020 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 2.1e-05), 0 keys out of order, 0 squares wrong | the Slice, Glow 6000 dots, 4996 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong; 2028 cells, 0 beyond their limit (0 differ by a dot at a cell's edge))
+  Frames counted: 2510
+  Average: 2.07 ms per frame = 482.6 fps
+  1 % low: 332.1 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 3.15 ms
+  Frames slower than 16.7 ms: 0 of 2510
+  CPU work per frame: 1.15 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.85 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 3.1 ms: frame thread 1.5 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, 1 batch(es) waited for 1.6 ms (the longest: the exposure grids (Glow or Density cloud))
+  Worst frame 2: 3.1 ms: frame thread 1.4 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, 1 batch(es) waited for 1.6 ms (the longest: the exposure grids (Glow or Density cloud))
+  Worst frame 3: 3.1 ms: frame thread 1.5 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, 1 batch(es) waited for 1.5 ms (the longest: the exposure grids (Glow or Density cloud))
+  GPU time per frame: 1.53 ms
+  GPU span per frame: 1.97 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.dolly_spin  Black Hole Lab, the wheel moving the camera in and out at spin 0.9
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9, the disc on, Real: the wheel turned a notch every 0.06 s, the camera moving in eased steps with the glide from 1000 GM/c² (the farthest) to 2.2 (the closest) and back, over and over. Every step needs new light paths.
+  Black Hole Lab: distance 1000.0 GM/c², field of view 45°, pitch 1.745 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 640
+  Average: 8.13 ms per frame = 123.0 fps
+  1 % low: 60.7 fps (average of the slowest 1 % of the frames)
+  New pictures: 640 in the 5.20 s the view moved (123.0 a second; 5.2 s counted)
+  Worst frame: 16.75 ms
+  Frames slower than 16.7 ms: 1 of 640
+  CPU work per frame: 1.35 ms (the waits for the card taken out)
+  Waited for the card per frame: 6.67 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 16.8 ms: frame thread 1.5 ms, waited for the card 0.0 ms, acquire 15.2 ms, present 0.1 ms
+  Worst frame 2: 16.7 ms: frame thread 1.4 ms, waited for the card 0.0 ms, acquire 15.2 ms, present 0.1 ms
+  Worst frame 3: 16.5 ms: frame thread 1.5 ms, waited for the card 0.0 ms, acquire 14.9 ms, present 0.1 ms
+  GPU time per frame: 7.98 ms
+  GPU span per frame: 8.02 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.everything  Black Hole Lab, every heavy option at once, turning
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole at spin 0.99, Real, the disc out to 2000 GM/c², the streaks and the clump at the fastest rate (10^7), the camera at 2.2 GM/c² (the closest) with a 360° view (the widest), the eye's glare (heavier here than All light, REPORT 0.83.0), turning 0.15 rad a second.
+  Black Hole Lab: distance 2.2 GM/c², field of view 360°, pitch 1.745 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 482
+  Average: 10.80 ms per frame = 92.6 fps
+  1 % low: 58.0 fps (average of the slowest 1 % of the frames)
+  New pictures: 482 in the 5.21 s the view moved (92.6 a second; 5.2 s counted)
+  Worst frame: 17.71 ms
+  Frames slower than 16.7 ms: 13 of 482
+  CPU work per frame: 1.58 ms (the waits for the card taken out)
+  Waited for the card per frame: 9.13 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 17.7 ms: frame thread 2.8 ms, waited for the card 0.0 ms, acquire 14.8 ms, present 0.1 ms
+  Worst frame 2: 17.3 ms: frame thread 1.0 ms, waited for the card 0.0 ms, acquire 16.2 ms, present 0.1 ms
+  Worst frame 3: 17.1 ms: frame thread 1.0 ms, waited for the card 0.0 ms, acquire 16.0 ms, present 0.1 ms
+  GPU time per frame: 10.67 ms
+  GPU span per frame: 10.69 ms (from the first to the last GPU command of the frame, waiting included)
+orbit.saturn_real_fast  Orbit Lab, a fly-by of Saturn with Real physics at the fastest time
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: orbit.flyby (Saturn followed from the closest zoom, every extra on, Stars Full with constellations) with Planet physics Real, relativity on and the fastest time; the camera turning 0.5 rad a second and tilting through the ring plane.
+  Orbit Lab: zoom 4.17 (log10), Planet physics Real, relativity on, picture 2560 x 1369 points
+  Frames counted: 3374
+  Average: 1.54 ms per frame = 648.8 fps
+  1 % low: 335.6 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 3.87 ms
+  Frames slower than 16.7 ms: 0 of 3374
+  CPU work per frame: 1.32 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.15 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 3.9 ms: frame thread 3.8 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 2: 3.4 ms: frame thread 3.3 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 3: 3.3 ms: frame thread 3.1 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms
+  GPU time per frame: 1.23 ms
+  GPU span per frame: 1.41 ms (from the first to the last GPU command of the frame, waiting included)
+atom.emit_all  Atom Lab, Emit and Absorb in turn with every electron
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: The heaviest atom with level clouds (radium-226), Cloud 3D, every electron, Shells enlarged, Glow, Ultra, zoom 0: Emit and Absorb pressed in turn every 0.5 s; a jump still in flight is ended and an absorbed photon lands at once, so each press starts a jump. The camera turning 0.8 rad a second.
+  Atom Lab: Ra-226, Cloud 3D, every electron, Whole atom, Shells enlarged, Glow, 240000 dots, zoom 0.00
+  Path: the every-electron cloud: drawn from a buffer on the graphics card; the jump's groups: the graphics card (its start-up check passed: 3 cases, 80014 dots' groups against the processor's: 0 differ (the test is exact))
+  Frames counted: 3113
+  Average: 1.67 ms per frame = 598.6 fps
+  1 % low: 277.0 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 8.53 ms
+  Frames slower than 16.7 ms: 0 of 3113
+  CPU work per frame: 1.31 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.29 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 8.5 ms: frame thread 7.7 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the benchmark's own step 0.7 ms
+  Worst frame 2: 8.3 ms: frame thread 7.6 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms, the benchmark's own step 0.6 ms
+  Worst frame 3: 7.2 ms: frame thread 6.4 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the benchmark's own step 0.8 ms
+  GPU time per frame: 1.35 ms
+  GPU span per frame: 1.56 ms (from the first to the last GPU command of the frame, waiting included)
+  Emit and Absorb: 13 presses, 13 jumps started
+atom.stark_drag  Atom Lab, the electric field dragged at n = 5
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: Hydrogen-1, Cloud 3D, 5s as the parabolic state (4, 0, 0) (its dots made on the card), Glow, Ultra, zoom 0, levels up to n = 5: the field slider moves from 0 to its top (the saddle-point field of n = 5) and back every 240 frames. The data sheet open on Spectrum draws the Stark levels and lines each frame. The camera turning 0.8 rad a second.
+  Atom Lab: H-1, Cloud 3D, one electron, 5s, Glow, 48000 dots, zoom 0.00
+  Path: the Slice's new dots: the graphics card (its start-up check passed: 17 planes, 69632 attempts against the processor's: 41772 kept by both, 0 answered differently (0 within the rounding there), 0 points beyond their limit, the largest difference 0.15 of its limit) (the Stark cloud's sampler); drawn: the graphics card (Vulkan; its start-up check passed: Cloud 3D 6000 dots, 5837 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 3.1e-05), 0 keys out of order, 0 squares wrong | the side view, Classic 6000 dots, 5502 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong | the side view, Glow 6000 dots, 5502 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong; 2028 cells, 0 beyond their limit (0 differ by a dot at a cell's edge) | the Slice, Classic 6000 dots, 5020 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 2.1e-05), 0 keys out of order, 0 squares wrong | the Slice, Glow 6000 dots, 4996 shown: 0 in another group, 0 in another band (0 at a band's edge within the rounding), 0 places beyond 2e-3 points (the largest 0), 0 keys out of order, 0 squares wrong; 2028 cells, 0 beyond their limit (0 differ by a dot at a cell's edge))
+  Frames counted: 2206
+  Average: 2.36 ms per frame = 424.1 fps
+  1 % low: 318.0 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 3.82 ms
+  Frames slower than 16.7 ms: 0 of 2206
+  CPU work per frame: 2.24 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.04 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 3.8 ms: frame thread 3.7 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms
+  Worst frame 2: 3.4 ms: frame thread 3.3 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 3: 3.4 ms: frame thread 3.3 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  GPU time per frame: 0.92 ms
+  GPU span per frame: 1.50 ms (from the first to the last GPU command of the frame, waiting included)
+ui.settings_over_blackhole  Panels, Settings over the Black Hole Lab's moving gas, scrolled
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: blackhole.moving_gas's view (spin 0.9, the streaks and the clump at the fastest rate, 10 GM/c², 60°, turning) with the Settings page open over it and scrolled down and up every 2.6 s. The picture keeps drawing behind Settings.
+  Black Hole Lab: distance 10.0 GM/c², field of view 60°, pitch 1.396 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 523
+  Average: 9.95 ms per frame = 100.5 fps
+  1 % low: 57.7 fps (average of the slowest 1 % of the frames)
+  New pictures: 523 in the 5.20 s the view moved (100.5 a second; 5.2 s counted)
+  Worst frame: 17.42 ms
+  Frames slower than 16.7 ms: 45 of 523
+  CPU work per frame: 1.77 ms (the waits for the card taken out)
+  Waited for the card per frame: 8.09 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 17.4 ms: frame thread 1.6 ms, waited for the card 0.0 ms, acquire 15.7 ms, present 0.1 ms
+  Worst frame 2: 17.4 ms: frame thread 1.6 ms, waited for the card 0.0 ms, acquire 15.7 ms, present 0.1 ms
+  Worst frame 3: 17.3 ms: frame thread 1.7 ms, waited for the card 0.0 ms, acquire 15.5 ms, present 0.1 ms
+  GPU time per frame: 9.78 ms
+  GPU span per frame: 9.82 ms (from the first to the last GPU command of the frame, waiting included)
+ui.resize_blackhole  Panels, the window resized over the Black Hole Lab
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9, the disc on, the streaks and the clump: the window's size changed every 4 frames from its size at the start down to the smallest window and back, as a corner is dragged. Each size makes the swapchain and the pictures again. The window is put back after.
+  the window from 2560 x 1369 (maximised) down to 880 x 560 and back, a new size every 4 frames
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 549
+  Average: 9.50 ms per frame = 105.3 fps
+  1 % low: 21.5 fps (average of the slowest 1 % of the frames)
+  New pictures: 549 in the 5.21 s the view moved (105.3 a second; 5.2 s counted)
+  Worst frame: 54.66 ms
+  Frames slower than 16.7 ms: 79 of 549
+  CPU work per frame: 7.94 ms (the waits for the card taken out)
+  Waited for the card per frame: 1.09 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Swapchain made again: 137 times in the counted frames, 15.95 ms on average, 52.25 ms the longest
+  Worst frame 1: 54.7 ms: frame thread 54.5 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms, the swapchain made again 52.2 ms
+  Worst frame 2: 53.0 ms: frame thread 52.8 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms, the swapchain made again 50.5 ms
+  Worst frame 3: 45.7 ms: frame thread 45.5 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the swapchain made again 43.6 ms
+  GPU time per frame: 5.15 ms
+  GPU span per frame: 5.98 ms (from the first to the last GPU command of the frame, waiting included)
+  168 new sizes; the window put back to 2560 x 1369 (exactly as at the start: 2560 x 1369)
+  New picture memory (1 MB or more) asked for while counted: 0 times
+blackhole.thick_spin  Black Hole Lab, the top spin's thick disc from the closest place at its surface
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole at spin 0.99 (the top), the disc on at its calculated thickness, Real, the camera at 2.2 GM/cÂ² (the closest) just above the disc's surface with a 360Â° view (the widest): dragged round 2 rad a second and down onto the surface and up again for 0.6 s, then let go to glide 0.6 s.
+  Black Hole Lab: distance 2.2 GM/c², field of view 360°, pitch 1.513 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 468
+  Average: 11.12 ms per frame = 90.0 fps
+  1 % low: 53.6 fps (average of the slowest 1 % of the frames)
+  New pictures: 468 in the 4.80 s the view moved (97.6 a second; 5.2 s counted)
+  Worst frame: 21.88 ms
+  Frames slower than 16.7 ms: 19 of 468
+  CPU work per frame: 1.59 ms (the waits for the card taken out)
+  Waited for the card per frame: 9.43 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 21.9 ms: frame thread 1.7 ms, waited for the card 0.0 ms, acquire 19.8 ms, present 0.3 ms
+  Worst frame 2: 18.1 ms: frame thread 1.6 ms, waited for the card 0.0 ms, acquire 16.4 ms, present 0.1 ms
+  Worst frame 3: 18.0 ms: frame thread 1.9 ms, waited for the card 0.0 ms, acquire 16.1 ms, present 0.1 ms
+  GPU time per frame: 10.95 ms
+  GPU span per frame: 10.98 ms (from the first to the last GPU command of the frame, waiting included)
+orbit.true_light_stars  Orbit Lab, True sunlight with the stars on Neptune's exposure, turning
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: Lighting True sunlight, Stars Full, 3D, true scale, Neptune followed from the closest zoom (1.5 of its radii): the exposure set for Neptune shows the most stars (about 2,900 of the catalogue's; their number does not depend on the zoom), each by its true light. The camera turns 0.5 rad a second as a user drags.
+  Orbit Lab: zoom 4.55 (log10), picture 2560 x 1369 points
+  Frames counted: 1921
+  Average: 2.71 ms per frame = 369.3 fps
+  1 % low: 254.3 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 4.75 ms
+  Frames slower than 16.7 ms: 0 of 1921
+  CPU work per frame: 2.60 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.04 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 4.7 ms: frame thread 4.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 2: 4.7 ms: frame thread 4.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  Worst frame 3: 4.7 ms: frame thread 4.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  GPU time per frame: 1.32 ms
+  GPU span per frame: 1.33 ms (from the first to the last GPU command of the frame, waiting included)
+orbit.porkchop  Orbit Lab, the Data panel's porkchop plot, Earth to Mars, the dates dragged
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: The Data panel open on the transfer planner over the Orbit Lab's default view (the Solar System today, 0.100.3), Earth to Mars, the largest grid the controls reach (256 x 256 = 65,536 cells, each one Lambert's problem): the departure window slides back and forth as a drag moves it, so a new grid is solved every frame (on the card once its start-up check has passed) and drawn.
+  Path: the porkchop grid (Lambert's problem per cell): the graphics card (its start-up check passed: 2 grids of 576 cells against the processor's double precision: 1087 solved by both, 0 by one side only, 0 beyond the derived bound (the largest miss 0.6 of it)); the plot: a picture on the graphics card, one pixel a cell (its colours are made on the processor once a grid)
+  Frames counted: 1889
+  Average: 2.75 ms per frame = 363.2 fps
+  1 % low: 240.2 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 4.85 ms
+  Frames slower than 16.7 ms: 0 of 1889
+  CPU work per frame: 1.74 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.04 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 4.8 ms: frame thread 3.9 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the benchmark's own step 0.8 ms
+  Worst frame 2: 4.5 ms: frame thread 3.6 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms, the benchmark's own step 0.8 ms
+  Worst frame 3: 4.5 ms: frame thread 3.5 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms, the benchmark's own step 0.9 ms
+  GPU time per frame: 1.08 ms
+  GPU span per frame: 2.40 ms (from the first to the last GPU command of the frame, waiting included)
+orbit.sun_surface  Orbit Lab, the Sun's surface at the closest zoom, turning, time running
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: The Sun in 3D at true scale from the closest the camera may come (1.5 radii), 10 May 2024 (7 groups filled, region 3664 the darkest), the granulation in every pixel (NASA's photo held off), time at 1 minute a second, the camera turning 0.5 rad a second as a drag does.
+  Orbit Lab: zoom 3.10 (log10), picture 2560 x 1369 points
+  Frames counted: 2091
+  Average: 2.49 ms per frame = 402.1 fps
+  1 % low: 306.5 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 3.61 ms
+  Frames slower than 16.7 ms: 0 of 2091
+  CPU work per frame: 0.95 ms (the waits for the card taken out)
+  Waited for the card per frame: 1.48 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 3.6 ms: frame thread 1.0 ms, waited for the card 0.0 ms, acquire 2.4 ms, present 0.2 ms
+  Worst frame 2: 3.4 ms: frame thread 0.9 ms, waited for the card 0.0 ms, acquire 2.4 ms, present 0.1 ms
+  Worst frame 3: 3.4 ms: frame thread 1.0 ms, waited for the card 0.0 ms, acquire 2.3 ms, present 0.1 ms
+  GPU time per frame: 2.19 ms
+  GPU span per frame: 2.39 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.equations  Black Hole Lab, Equations paper skin with spinning hole and black-ink disc
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole spinning at 0.9 with Equations paper on (clean paper; the disc engraved in rings of the lab's real equations that turn with the gas; white horizon equations turning in the shadow), gas disc on (moving streaks and clump at the fastest rate), from 10 GM/c² with a 60° view, turning slowly round the axis.
+  Black Hole Lab: distance 10.0 GM/c², field of view 60°, pitch 1.396 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 667
+  Average: 7.81 ms per frame = 128.1 fps
+  1 % low: 67.0 fps (average of the slowest 1 % of the frames)
+  New pictures: 667 in the 5.21 s the view moved (128.1 a second; 5.2 s counted)
+  Worst frame: 15.16 ms
+  Frames slower than 16.7 ms: 0 of 667
+  CPU work per frame: 0.79 ms (the waits for the card taken out)
+  Waited for the card per frame: 6.94 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 15.2 ms: frame thread 1.0 ms, waited for the card 0.0 ms, acquire 14.1 ms, present 0.1 ms
+  Worst frame 2: 15.0 ms: frame thread 0.7 ms, waited for the card 0.0 ms, acquire 14.1 ms, present 0.0 ms
+  Worst frame 3: 14.9 ms: frame thread 0.8 ms, waited for the card 0.0 ms, acquire 14.0 ms, present 0.1 ms
+  GPU time per frame: 7.30 ms
+  GPU span per frame: 7.71 ms (from the first to the last GPU command of the frame, waiting included)
+collider.orbit  Collider Lab, tau pairs at 10 GeV, the detector turning, the field dragged
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: e+e- -> tau+ tau- at 10 GeV, 3D view (perspective, lit cut-away walls, tracker staves, 3D calorimeter towers, depth-sorted), every layer, zoom 1, turning 0.5 rad/s and tilting, the field dragged 0.5-4 T (event curved again each step), Collide every 0.4 s shown whole (no flight), the card's Cherenkov ring diagram in a new radiator each Collide.
+  Collider Lab: e⁺e⁻ → μ⁺μ⁻ at 10 GeV, field 4.00 T, 0 tracks, 0 lines, picture 2560 x 1369 points
+  Path: the detector and tracks: the graphics card (the 2D renderer's lines and triangles); each event's tracking on the processor when it changes
+  Frames counted: 4188
+  Average: 1.24 ms per frame = 805.3 fps
+  1 % low: 567.5 fps (average of the slowest 1 % of the frames)
+  New pictures: every frame
+  Worst frame: 1.92 ms
+  Frames slower than 16.7 ms: 0 of 4188
+  CPU work per frame: 1.13 ms (the waits for the card taken out)
+  Waited for the card per frame: 0.04 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 1.9 ms: frame thread 1.8 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms
+  Worst frame 2: 1.9 ms: frame thread 1.8 ms, waited for the card 0.0 ms, acquire 0.1 ms, present 0.1 ms
+  Worst frame 3: 1.9 ms: frame thread 1.8 ms, waited for the card 0.0 ms, acquire 0.0 ms, present 0.1 ms
+  GPU time per frame: 0.40 ms
+  GPU span per frame: 0.40 ms (from the first to the last GPU command of the frame, waiting included)
+blackhole.retro_radii  Black Hole Lab, the disc against the top spin with the special radii, circled
+  WARNING: the window lost focus or was minimised during this scene.
+  What it tests: A feeding hole at the top spin (0.99), the gas disc going round against the spin (retrograde), Show special radii on, the moving gas at the fastest rate, at the closest distance with the widest view; dragged round as blackhole.circle_spin (each new view finds the radii's curves again).
+  Black Hole Lab: distance 2.2 GM/c², field of view 360°, pitch 1.745 rad (at the set-up)
+  Path: the sky and disc: the graphics card, every pixel from the closed formulas (its start-up check passed)
+  Frames counted: 796
+  Average: 6.53 ms per frame = 153.0 fps
+  1 % low: 87.6 fps (average of the slowest 1 % of the frames)
+  New pictures: 796 in the 4.79 s the view moved (166.3 a second; 5.2 s counted)
+  Worst frame: 11.91 ms
+  Frames slower than 16.7 ms: 0 of 796
+  CPU work per frame: 2.17 ms (the waits for the card taken out)
+  Waited for the card per frame: 4.28 ms (the swapchain image's fence, its acquire, card batches waited for)
+  Worst frame 1: 11.9 ms: frame thread 2.1 ms, waited for the card 0.0 ms, acquire 9.8 ms, present 0.1 ms
+  Worst frame 2: 11.6 ms: frame thread 2.1 ms, waited for the card 0.0 ms, acquire 9.4 ms, present 0.1 ms
+  Worst frame 3: 11.5 ms: frame thread 2.1 ms, waited for the card 0.0 ms, acquire 9.4 ms, present 0.1 ms
+  GPU time per frame: 6.38 ms
+  GPU span per frame: 6.43 ms (from the first to the last GPU command of the frame, waiting included)
+
+The graphics card's light paths, the last 40 lines of <projects>\pct\w\results\home_bench\gpu-paths-log.txt:
+[vulkan] [  95019.7 ms] swapchain made again: 1489 x 853, IMMEDIATE (does not wait)
+[vulkan] [  95072.1 ms] swapchain made again: 1546 x 881, IMMEDIATE (does not wait)
+[vulkan] [  95116.4 ms] swapchain made again: 1597 x 905, IMMEDIATE (does not wait)
+[vulkan] [porkchop] [ 111560.5 ms] begin compile the porkchop grid shader
+[vulkan] [porkchop] [ 111561.0 ms] end compile the porkchop grid shader: the SPIR-V read in 0 ms (20432 bytes, made at build time from shaders.h)
+[vulkan] [porkchop] [ 111562.5 ms] begin link the porkchop grid shader
+[vulkan] [porkchop] [ 111563.2 ms] end link the porkchop grid shader: the pipeline made in 0 ms
+[vulkan] [porkchop] [ 111564.7 ms] begin the porkchop grid's first small run
+[vulkan] [porkchop] [ 111573.2 ms] end the porkchop grid's first small run: read back after 9 ms
+[vulkan] [porkchop] [ 111574.7 ms] begin the porkchop grid's check
+[vulkan] [porkchop] [ 111577.7 ms] end the porkchop grid's check: passed after 4 ms: 2 grids of 576 cells against the processor's double precision: 1087 solved by both, 0 by one side only, 0 beyond the derived bound (the largest miss 0.6 of it)
+[vulkan] [porkchop] [ 111580.6 ms] begin the porkchop grid's first full use
+[vulkan] [porkchop] [ 112355.6 ms] end the porkchop grid's first full use: a grid taken from the card after 775 ms
+[vulkan] [porkchop] [ 112356.6 ms] The porkchop grid on Vulkan: the whole path succeeded (kept: no markers any more for this version)
+[vulkan] [ 113557.2 ms] panel pictures: 6 images of 256 x 256 RGBA made
+[vulkan] [surface] [ 158119.8 ms] begin the surface's pipelines
+[vulkan] [surface] [ 158120.9 ms] end the surface's pipelines: kSurfaceCS and kSurfaceVS as SPIR-V, kSurfaceMakeCS too, made after 1 ms
+[vulkan] [molcloud] [ 158123.2 ms] the next step waits for its turn (moved to a later frame): The Density surface on Vulkan (its step 'the surface's pipelines') is open
+[vulkan] [surface] [ 158134.3 ms] begin the surface's check
+[vulkan] [molcloud] [ 158146.5 ms] the next step waits for its turn (moved to a later frame): The Density surface on Vulkan (its step 'the surface's check') is open
+[vulkan] [surface] [ 158155.2 ms] end the surface's check: passed after 23 ms: benzene (C6H6): 7066 vertices, 14128 triangles: 0 places over 2.8e-03 point (the largest 6.1e-05), 0 colours over 1e-4 (the largest 1.2e-07), 0 out of order (the largest fall 0.0e+00 angstrom, limit 4.4e-05); water (H2O): 2470 vertices, 4936 triangles: 0 places over 2.5e-03 point (the largest 6.1e-05), 0 colours over 1e-4 (the largest 1.2e-07), 0 out of order (the largest fall 0.0e+00 angstrom, limit 2.4e-05); water vibrating (its first mode with a density, at 0.7 of the swing): 2500 vertices, 4996 triangles: 0 places over 2.5e-03 point (the largest 6.1e-05), 0 colours over 1e-4 (the largest 1.2e-07), 0 out of order (the largest fall 0.0e+00 angstrom, limit 2.4e-05); made on the card, water (H2O) vibrating at -1 of its swing: 2528 vertices and 5052 triangles (the card: 2528 and 5052): 0 triangles missing, 0 extra, 0 out of order, 0 places over their limits (the largest difference 1.4e-06 angstrom, limits 1.5e-06 to 2.5e-05), 0 corners within rounding of the isovalue; potential: 2528 of 2528 compared (0 NaN), 0 NaN on one side only, 0 over the limit (the largest difference 1.1e-07 au, 0.12 of its limit); normals: 0 over the limit (the largest difference 1.2e-06, 0.011 of its limit); made on the card, water (H2O) vibrating at 0.7 of its swing: 2500 vertices and 4996 triangles (the card: 2500 and 4996): 0 triangles missing, 0 extra, 0 out of order, 0 places over their limits (the largest difference 3.5e-06 angstrom, limits 1.5e-06 to 2.3e-05), 0 corners within rounding of the isovalue; potential: 2500 of 2500 compared (0 NaN), 0 NaN on one side only, 0 over the limit (the largest difference 6.4e-08 au, 0.093 of its limit); normals: 0 over the limit (the largest difference 1.1e-06, 0.013 of its limit)
+[vulkan] [surface] [ 158156.9 ms] begin the surface's first full use
+[vulkan] [molcloud] [ 158159.1 ms] the next step waits for its turn (moved to a later frame): The Density surface on Vulkan (its step 'the surface's first full use') is open
+[vulkan] [surface] [ 158179.9 ms] end the surface's first full use: drawn in 3 frames after 22 ms
+[vulkan] [surface] [ 158180.7 ms] The Density surface on Vulkan: the whole path succeeded (kept: no markers any more for this version)
+[vulkan] [molcloud] [ 158183.6 ms] begin compile the Density cloud's shaders
+[vulkan] [molcloud] [ 158184.2 ms] end compile the Density cloud's shaders: the SPIR-V read in 0 ms (made at build time from shaders.h)
+[vulkan] [molcloud] [ 158185.6 ms] begin link the Density cloud's shaders
+[vulkan] [molcloud] [ 158186.6 ms] end link the Density cloud's shaders: the pipelines made in 0 ms
+[vulkan] [molcloud] [ 158192.2 ms] begin the Density cloud's first small run
+[vulkan] [molcloud] [ 158197.6 ms] end the Density cloud's first small run: read back after 6 ms
+[vulkan] [molcloud] [ 158199.0 ms] begin the Density cloud's check
+[vulkan] [molcloud] [ 158211.9 ms] end the Density cloud's check: passed after 13 ms: 12 cases, 73728 dots: 45000 drawn by both, 0 drawn by one side only (0 within the rounding at the picture's edge); 0 beyond their limit, the largest difference 0.65 of its limit
+[vulkan] [molcloud] [ 158213.7 ms] begin the Density cloud's first full use
+[vulkan] [molcloud] [ 158217.1 ms] end the Density cloud's first full use: drawn after 3 ms
+[vulkan] [molcloud] [ 158217.7 ms] The Density cloud on Vulkan: the whole path succeeded (kept: no markers any more for this version)
+[vulkan] [lines] [ 227419.5 ms] the Orbit Lab's picture was drawn anew for 30 frames in a row at rest; the key's parts that changed (frames of 30): the selection, follow and camera (yaw, pitch, the held place, the glide) 30; the view settings (zoom, switches, time speed) 1; the theme and the text and panel insets 2; the system's time and state 1; the bodies' places, trails and moons 1
+[vulkan] [collider] [ 264482.5 ms] begin the collider discovery shader's first full use
+[vulkan] [collider] [ 264486.0 ms] end the collider discovery shader's first full use: done after 3 ms
+[vulkan] [collider] [ 264486.7 ms] The Collider Discovery shader on Vulkan: the whole path succeeded (kept: no markers any more for this version)
+
+The card programs' guards (Vulkan):
+  vulkan: passed (ok)
+  groups: allowed, guarded (it has not passed yet with this version and driver)
+  outline: allowed, guarded (it has not passed yet with this version and driver)
+  rocks: passed (ok)
+  cloud: passed (ok)
+  slice: passed (ok)
+  jump: passed (ok)
+  molcloud: passed (ok)
+  lightpaths: off: The light paths on Vulkan did not finish a step in time last time ('the whole fill would take at least 1794 ms (more than 1000 ms, timed on its first 5440 rays): the processor's table is faster on this card').
+  sky: passed (ok)
+  lens: passed (ok)
+  rings: passed (ok)
+  classic: passed (ok)
+  nucdensity: allowed, guarded (it has not passed yet with this version and driver)
+  lines: passed (ok)
+  surface: passed (ok)
+  porkchop: passed (ok)
+  collider: passed (ok)

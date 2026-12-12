@@ -439,6 +439,7 @@ public:
     double skyWhiteWait();
     // 0.85.3: the lens pass's pipeline (render/vk_blackhole.h lensState): 2 made, -1 failed, 0 or 1 not yet. 2 without Vulkan's Black Hole programs.
     int skyLensState() const;
+    long lensImageAllocs() const;   // 0.111.0: how often the Black Hole Lab's pictures asked for image memory of 1 MB or more (VkBlackHole::texAllocs)
     // 0.103.1: what drew the Black Hole Lab's picture in the last frame (VkBlackHole::lensPath): 0 nothing, 1 the CPU's picture, 2 the table pass, 3 the lens pass
     int lensPath() const;
     // 0.110.2: the helpers' pipeline cache merged into the Black Hole Lab's (app::gpuHelperOnFinished, the frame's thread, once per finished helper):

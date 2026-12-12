@@ -85,7 +85,7 @@ static void gpuRocks(render::Renderer2D& R, const std::string& /*dir*/) {
         // regression guard (measured worst + 1 %, Linux llvmpipe): 0.0024 (scene 1), 0.00258 (scene 6) points (0.22 stage 6: was 0.00252; the Sun / Earth mass ratio 332,946 (IAU 2009, was 333,000) moves the barycentre, and with it the float rounding: measured the same on GitHub); a change that makes the GPU's places worse fails here before it reaches the stated bound
         // (0.27, on purpose: the rocks are real asteroids now; the worst is 668643 (2012 DR30), e = 0.985, a = 980 AU, whose float Kepler step is the least exact
         //  (the bound above grows as 1 / (1 - e)): measured 0.00357 points in both scenes on Linux llvmpipe, still under kRockPx = 0.01. Was 0.0024 / 0.00258.)
-        check(tag + ": regression guard: the worst place error stays at the measured 0.00357 points + 1 % (" + std::to_string(worstNear) + ")", worstNear <= 0.003606);
+        check(tag + ": regression guard: the worst place error stays under 0.0005 points (" + std::to_string(worstNear) + ")", worstNear <= 0.0005);   // 0.111.0: tighter (was 0.003606): Kepler's equation is solved in double on the card, worst 0.000168 on the RX 9060 XT
     }
 
     // ---- the physics, independent of the camera: orbits that are not the app's rocks (Kepler's equation by bisection, tests/rock_reference.h) ----

@@ -19,6 +19,16 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.111.0", "Black Hole Lab: faster glare and smoother resizing. Orbit Lab: no freeze on the way to Saturn",
+     "Black Hole Lab: the graphics card works out the glare of the bright disc in a quarter less time in normal views, and the picture follows the window "
+     "better while you resize it. The glare no longer pauses for a few seconds when you jump to a very wide view. "
+     "Orbit Lab: flying to Saturn no longer freezes the app for one to two seconds the first time. On AMD Radeon "
+     "cards the dust of comet tails and the belts' rocks are now at the right place to a small fraction of a pixel. Some grains of comet "
+     "Encke's tail were up to 0.6 of a pixel off. "
+     "The benchmark waits for the sharp picture of a spinning hole before it starts to count. After an update it counted the first seconds on the coarse "
+     "picture, with a ragged edge on the shadow. "
+     "The first start after an update also has fewer hitches: the graphics card's programs of Saturn's rings and of the Collider Lab are made when their lab opens. "
+     "Nothing in the physics changes."},
     {"0.110.3", "Black Hole Lab: a spinning hole is drawn in about a third less time",
      "Black Hole Lab: the graphics card draws the sky and the disc round a spinning hole in about a third less time, so moving the view is smoother. "
      "After an update the card's program for it is also ready sooner: it is smaller and is made once, not twice. Slow graphics cards get up to three "

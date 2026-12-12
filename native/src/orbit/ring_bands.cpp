@@ -8,14 +8,11 @@
 
 namespace orbit {
 
-const std::vector<RingBand>& saturnDrawnBands(double eqKm, double r) {
-    static std::vector<RingBand> drawn;
-    static double kEq = -1, kR = -1;
-    if (eqKm == kEq && r == kR) return drawn;
-    kEq = eqKm; kR = r;
+namespace {
+void makeSaturnBands(std::vector<RingBand>& drawn, double eqKm, double r, int maxBins) {
     drawn.clear();
     const double kmPx = eqKm / r, span = rings::saturnProfileKm(rings::saturnProfileCount() - 1) - rings::saturnProfileKm(0);
-    for (const rings::ProfileGroup& g : rings::saturnProfileGroups(std::max({10.0, kmPx, span / 700}))) {
+    for (const rings::ProfileGroup& g : rings::saturnProfileGroups(std::max({10.0, kmPx, span / maxBins}))) {
         const double rin = g.innerKm / eqKm, rout = g.outerKm / eqKm, mid = 0.5 * (rin + rout);
         const double wPx = (rout - rin) * r, drawPx = std::max(wPx, 1.0);
         RingBand b;
@@ -27,6 +24,24 @@ const std::vector<RingBand>& saturnDrawnBands(double eqKm, double r) {
     // card's per-pixel bands, one band a pixel, did not draw): each band starts where the one before it ends
     for (std::size_t i = 1; i < drawn.size(); i++) drawn[i].a0 = std::max(drawn[i].a0, drawn[i - 1].a1);
     drawn.erase(std::remove_if(drawn.begin(), drawn.end(), [](const RingBand& b) { return !(b.a1 > b.a0); }), drawn.end());
+}
+}  // namespace
+
+const std::vector<RingBand>& saturnDrawnBands(double eqKm, double r) {
+    static std::vector<RingBand> drawn;
+    static double kEq = -1, kR = -1;
+    if (eqKm == kEq && r == kR) return drawn;
+    kEq = eqKm; kR = r;
+    makeSaturnBands(drawn, eqKm, r, 700);
+    return drawn;
+}
+
+const std::vector<RingBand>& saturnWaitBands(double eqKm, double r) {
+    static std::vector<RingBand> drawn;
+    static double kEq = -1, kR = -1;
+    if (eqKm == kEq && r == kR) return drawn;
+    kEq = eqKm; kR = r;
+    makeSaturnBands(drawn, eqKm, r, 70);
     return drawn;
 }
 

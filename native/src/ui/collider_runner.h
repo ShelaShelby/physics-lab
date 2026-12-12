@@ -22,7 +22,7 @@ public:
     void startScan(const collider::ScanInput& in);
     void clearBurst();
     void clearScan();
-    void poll();                                         // called once per frame
+    void poll(bool labOpen);                             // called once per frame; 0.111.0: its program is made once its lab is open (0.4 s after an update)
 
     bool busy() const { return gpuJob_ != 0 || cpuBurst_.valid() || cpuScan_.valid(); }
     bool stepping() const { return state_ == 2; }

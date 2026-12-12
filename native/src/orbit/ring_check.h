@@ -1,6 +1,6 @@
 // 0.64.0: Saturn's rings on the graphics card (Vulkan; render/ring_card.h, render/shaders.h kRingsFS), made and checked step by step within their own guard
-// (app/gpu_guard.h gpuVkRingsGuard), the pattern of the Atom Lab's card programs (atom/atom_card_paths.h): nothing before Saturn's rings are on screen for 3
-// frames; then a step a frame, each logged with its time and guarded by a marker: the pipelines (the drawing's and the probe's), the check against the
+// (app/gpu_guard.h gpuVkRingsGuard), the pattern of the Atom Lab's card programs (atom/atom_card_paths.h): from the Orbit Lab's first frames (ringsFrame, 0.111.0;
+// until then once the rings were on screen: the processor drew them meanwhile, 0.3 s a frame close up); then a step a frame, each logged with its time and guarded by a marker: the pipelines (the drawing's and the probe's), the check against the
 // processor (it must pass, or the processor's triangles are kept and Settings, Performance says why), the first full use (3 frames drawn by the card).
 // A step that does not finish within 10 s switches it off.
 //
@@ -35,6 +35,8 @@ std::vector<RingCheckView> ringCheckViews(int w, int h);
 // what the card is given for one half
 render::RingsDraw ringsDraw(const RingFrame& f, const std::vector<RingBand>& bands, bool back, double W, double H);
 
+// 0.111.0: once a frame, before the labs draw: the start-up's next step, so it is done before you get to Saturn
+void ringsFrame(render::Renderer2D& R, bool orbitLab);
 // once per frame where Saturn's rings are drawn (both halves call it; it moves on once a frame): true when this half was given to the card
 bool drawRingsOnCard(render::Renderer2D& R, const RingFrame& f, const std::vector<RingBand>& bands, bool back, double W, double H, double lightK = 1.0);   // 0.85.0: lightK the sunlight factor
 // 1 the card (its check passed), 0 not decided yet, -1 the processor; one line for the benchmark and Settings

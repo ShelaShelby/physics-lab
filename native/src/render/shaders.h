@@ -833,7 +833,7 @@ bool sfRoot(vec4 mA, vec4 mB, bool herm, float lo, float hi, int n, float C, vec
 // (uGasE1, uGasE2: the sky frame's x and y on the view frame: phi as the spinning hole's), and its light's travel time t from the processor's table uDTt
 // (the same rows and columns as uDU, the same cubic; blackhole/disc.h DiscTable::tValues). uDebug 3 (tests): (phi, t, gasLight with no footprint) at the
 // first crossing on the disc (t = -1: none).
-static const char* const kLensHeadPart = R"(#version 330 core
+static const char* const kLensHeadPart = R"(#version 400 core
 in vec2 vUV;
 uniform sampler2D uTex;
 uniform sampler2D uTable;
@@ -1048,7 +1048,11 @@ void pixel() {
         fragColor = vec4(encS(skyOut.rgb), 1.0);
         return;
     }
-    float xpx = (d2 - uEdge.y - uEdge.z) / (r + uEdge.x);
+    // 0.111.0: precise: the order of the two subtractions is the point of the split e^2 = hi + lo. Without it a driver may form hi + lo first, which rounds lo
+    // away: on the owner's Radeon the bent sky at 27 GM/c^2 was 2.8e-5 rad off 0.1 pixel from the edge (limit 1e-5; pc_0.85.1 to pc_0.110.3)
+    precise float dHi = d2 - uEdge.y;
+    precise float dLo = dHi - uEdge.z;
+    float xpx = dLo / (r + uEdge.x);
     float D = bendAt(max(xpx, 1e-3));
     vec3 v = vec3(sin(D) * dn.x, sin(D) * dn.y, cos(D));
     if (uDebug == 1) { fragColor = xpx > 0.0 ? vec4(v, xpx) : vec4(0.0, 0.0, 0.0, xpx); return; }
@@ -1442,10 +1446,19 @@ static const char* const kGlareDownFS = R"(#version 330 core
 uniform sampler2D uTex;
 uniform ivec2 uSize;
 uniform int uB;
+uniform int uPairs;                                   // 0.111.0: 1: four pixels in one filtered read at their shared corner (an even block, a filterable format)
 out vec4 fragColor;
 void main() {
     ivec2 b = ivec2(gl_FragCoord.xy);
     vec3 acc = vec3(0.0);
+    if (uPairs == 1 && (b.x + 1) * uB <= uSize.x && (b.y + 1) * uB <= uSize.y) {
+        vec2 px = 1.0 / vec2(textureSize(uTex, 0));
+        int h = uB / 2;
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < h; i++) acc += textureLod(uTex, vec2(b * uB + 2 * ivec2(i, j) + 1) * px, 0.0).rgb;
+        fragColor = vec4(acc / float(h * h), 1.0);
+        return;
+    }
     int n = 0;
     for (int j = 0; j < uB; j++)
         for (int i = 0; i < uB; i++) {
@@ -1552,50 +1565,59 @@ float solidAngle(int i, int j) {                      // light.cpp glareBlockSol
     return float((sx.y - sx.x) * (sy.y - sy.x)) * (th > 1e-9 ? sin(th) / th : 1.0) / (uK * uK);
 }
 )";
+// 0.111.0: what the finest level needs beside its light depends on the picture's geometry alone (its size and middle, pixels per radian, the block): each
+// block's direction (xyz) and solid angle (w), and its place in light.cpp's near-weight table (nearWeight's u and v). Made once per geometry
+// (vk_blackhole.cpp glareOnCard), not with every picture. Its spreads follow from these two in closed form (kGlareLevelPart), so they are not stored.
+static const char* const kGlareGeoPart = R"(
+layout(location = 0) out vec4 oD;
+layout(location = 1) out vec2 oUV;
+const int kNfL = 9, kNpL = 16;                        // (kGlareSumPart's kNf, kNp, kFmin: light.cpp's near table)
+const float kFminL = 0.05;
+void main() {
+    ivec2 q = ivec2(gl_FragCoord.xy);
+    ivec2 sx = spanOf(q.x, 1, uSize.x), sy = spanOf(q.y, 1, uSize.y);
+    float X = 0.5 * float(sx.x + sx.y), Y = 0.5 * float(sy.x + sy.y);
+    oD = vec4(dirAt(X, Y), solidAngle(q.x, q.y));
+    float th = length(vec2(X - uC.x, Y - uC.y)) / uK, phi = atan(Y - uC.y, X - uC.x), f = th > 1e-9 ? sin(th) / th : 1.0;
+    float nu = clamp((f - kFminL) / (1.0 - kFminL) * float(kNfL - 1), 0.0, float(kNfL - 1)), nv = phi / PI * float(kNpL);
+    nv -= float(kNpL) * floor(nv / float(kNpL));
+    oUV = vec2(nu, nv);
+}
+)";
 static const char* const kGlareLevelPart = R"(
+// 0.111.0: the levels above the finest only. The first of them (uF 4) reads the blocks' mean light (uSrc) and the finest level's geometry (uCD: xyz the
+// direction, w the solid angle): its light is mean x solid angle, its spread that of a square of that solid angle, om / 12 along each of its two sides.
 // 0.100.2: one pass per level writes all four textures (until 0.100.1 four passes, uWhat 0..3, each reading the level below again). The same sums in the
 // same order: the light and the directions in one loop over the parts, then the spreads about this level's direction in a second.
 layout(location = 0) out vec4 oE;
 layout(location = 1) out vec4 oD;
 layout(location = 2) out vec4 oM1;
-layout(location = 3) out vec4 oM2;
-uniform sampler2D uSrc;                               // the finest level: the blocks' mean light; above: the level below's E
+layout(location = 3) out vec2 oM2;
+uniform sampler2D uSrc;                               // uF 4: the blocks' mean light; above: the level below's E
 uniform sampler2D uCD;                                // the level below's directions
 uniform sampler2D uCM1;                               // the level below's spreads
 uniform sampler2D uCM2;
 uniform ivec2 uNc;                                    // the level below's blocks
-const int kNfL = 9, kNpL = 16;                        // (kGlareSumPart's kNf, kNp, kFmin: light.cpp's near table)
-const float kFminL = 0.05;
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
     float X = 0.5 * float(sx.x + sx.y), Y = 0.5 * float(sy.x + sy.y);
-    if (uF == 1) {
-        float om = solidAngle(q.x, q.y);
-        vec3 c = dirAt(X, Y);
-        vec3 e = texelFetch(uSrc, q, 0).rgb * om;
-        oE = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
-        oD = vec4(c, 0.0);
-        float s2 = om / 12.0;                         // a square of solid angle om: om / 12 along each of its two sides
-        oM1 = vec4(s2 * (1.0 - c.x * c.x), s2 * (1.0 - c.y * c.y), s2 * (1.0 - c.z * c.z), -s2 * c.x * c.y);
-        // 0.100.3: zw, the block's place in light.cpp's near-weight table (nearWeight's u and v, made here once instead of in each of its 25 pairs)
-        float th = length(vec2(X - uC.x, Y - uC.y)) / uK, phi = atan(Y - uC.y, X - uC.x), f = th > 1e-9 ? sin(th) / th : 1.0;
-        float nu = clamp((f - kFminL) / (1.0 - kFminL) * float(kNfL - 1), 0.0, float(kNfL - 1)), nv = phi / PI * float(kNpL);
-        nv -= float(kNpL) * floor(nv / float(kNpL));
-        oM2 = vec4(-s2 * c.x * c.z, -s2 * c.y * c.z, nu, nv);
-        return;
-    }
+    bool first = uF == 4;
     ivec2 lo = 4 * q, hi = min(4 * q + 4, uNc);
     vec3 e = vec3(0.0), s = vec3(0.0);
     for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
         vec3 ec = texelFetch(uSrc, ivec2(ii, jj), 0).rgb;
+        if (!(ec.r > 0.0 || ec.g > 0.0 || ec.b > 0.0)) continue;   // (dark: adds nothing)
+        vec4 dc = texelFetch(uCD, ivec2(ii, jj), 0);
+        if (first) ec *= dc.w;
         e += ec;
-        s += (ec.r + ec.g + ec.b) * texelFetch(uCD, ivec2(ii, jj), 0).xyz;   // the light-weighted mean of its parts' directions (none: its middle's)
+        s += (ec.r + ec.g + ec.b) * dc.xyz;   // the light-weighted mean of its parts' directions (none: its middle's)
     }
     oE = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
     float m = length(s);
     vec3 c0 = m > 0.0 ? s / m : dirAt(X, Y);
     oD = vec4(c0, 0.0);
+    if (!(oE.a > 0.5)) { oM1 = vec4(0.0); oM2 = vec2(0.0); return; }
     float W = 0.0;                                    // the parts' spreads and their places about the centre, light-weighted
     vec4 a = vec4(0.0);
     vec2 b = vec2(0.0);
@@ -1604,30 +1626,47 @@ void main() {
         vec3 e3 = texelFetch(uSrc, r, 0).rgb;
         float w = e3.r + e3.g + e3.b;
         if (!(w > 0.0)) continue;
-        vec3 ex = texelFetch(uCD, r, 0).xyz - c0;
-        a += w * (texelFetch(uCM1, r, 0) + vec4(ex.x * ex.x, ex.y * ex.y, ex.z * ex.z, ex.x * ex.y));
-        b += w * (texelFetch(uCM2, r, 0).xy + vec2(ex.x * ex.z, ex.y * ex.z));
+        vec4 dc = texelFetch(uCD, r, 0);
+        vec4 m1 = vec4(0.0);
+        vec2 m2 = vec2(0.0);
+        if (first) {                                  // a square of solid angle om: om / 12 along each of its two sides
+            w *= dc.w;
+            float s2 = dc.w / 12.0;
+            m1 = vec4(s2 * (1.0 - dc.x * dc.x), s2 * (1.0 - dc.y * dc.y), s2 * (1.0 - dc.z * dc.z), -s2 * dc.x * dc.y);
+            m2 = vec2(-s2 * dc.x * dc.z, -s2 * dc.y * dc.z);
+        } else { m1 = texelFetch(uCM1, r, 0); m2 = texelFetch(uCM2, r, 0).xy; }
+        vec3 ex = dc.xyz - c0;
+        a += w * (m1 + vec4(ex.x * ex.x, ex.y * ex.y, ex.z * ex.z, ex.x * ex.y));
+        b += w * (m2 + vec2(ex.x * ex.z, ex.y * ex.z));
         W += w;
     }
     oM1 = W > 0.0 ? a / W : vec4(0.0);
-    oM2 = W > 0.0 ? vec4(b / W, 0.0, 0.0) : vec4(0.0);
+    oM2 = W > 0.0 ? b / W : vec2(0.0);
 }
 )";
+// 0.111.0: the sum is two programs: the finest level's (near table, flat ratios) and the coarser levels' (second-order spread). Each holds its own code only, and
+// declares its own textures only: glslang gives a texture that is never read binding 0, another one's place
+static const char* const kGlareFinePart = R"(
+#define GLARE_FINE 1
+)";
+static const char* const kGlareCoarsePart = R"(
+#define GLARE_FINE 0
+)";
 static const char* const kGlareSumPart = R"(
+const bool fine = GLARE_FINE == 1;
 out vec4 fragColor;
-uniform sampler2D uE;                                 // this level: light x solid angle (.a: has light), directions, spreads
+uniform sampler2D uE;                                 // this level: light x solid angle (.a: has light), directions, spreads (0.111.0: the finest: the mean light, uD.w the solid angle, uM2 the near table's place)
 uniform sampler2D uD;
-uniform sampler2D uM1;
 uniform sampler2D uM2;
 uniform sampler2D uPS;                                // the level above's veil at its 3 x 3 points per block
 uniform sampler2D uPE;                                // 0.100.3: the level above's light (.a: a child has light)
-uniform sampler2D uNear;                              // light.cpp's near weights (kNf x kNp x 5 x 5, one row)
-uniform sampler2D uCorr;                              // light.cpp's flat ratios (23 x 23, from -11)
 uniform int uTop;                                     // 1: the top level (every block a source; no level above)
-uniform int uLevel;                                   // 0: the finest
 const int kNear = 2, kCorrR = 11, kNf = 9, kNp = 16;
 const float kFmin = 0.05;
-float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight (0.100.3: u, v from the finest level's M2.zw, kGlareLevelPart)
+#if GLARE_FINE == 1
+uniform sampler2D uNear;                              // light.cpp's near weights (kNf x kNp x 5 x 5, one row)
+uniform sampler2D uCorr;                              // light.cpp's flat ratios (23 x 23, from -11)
+float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight (0.100.3: u, v made once a block: kGlareGeoPart)
     int i0 = min(int(u), kNf - 2), j0 = int(v) % kNp, j1 = (j0 + 1) % kNp;
     float fu = u - float(i0), fv = v - floor(v);
     int o = (dj + kNear) * 5 + (di + kNear);
@@ -1635,6 +1674,8 @@ float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight 
     float w10 = texelFetch(uNear, ivec2(((i0 + 1) * kNp + j0) * 25 + o, 0), 0).r, w11 = texelFetch(uNear, ivec2(((i0 + 1) * kNp + j1) * 25 + o, 0), 0).r;
     return (1.0 - fu) * ((1.0 - fv) * w00 + fv * w01) + fu * ((1.0 - fv) * w10 + fv * w11);
 }
+#else
+uniform sampler2D uM1;
 float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Psi at the light's centre plus the second-order term of its spread
     float th = angleDeg(t, c), w = psf(th);
     if (!(w > 0.0) || !(m1.x + m1.y + m1.z > 0.0)) return w;
@@ -1650,9 +1691,9 @@ float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Ps
     float d2 = u2 * u * (120.0 * u2 + (30.0 * u + 0.2 * uEye.y) * a4);
     return max(0.0, w + 0.5 * (d2 * mrr + d1 * u * mtt));
 }
+#endif
 void main() {
     ivec2 t = ivec2(gl_FragCoord.xy);
-    bool fine = uLevel == 0;
     ivec2 q = fine ? t : t / 3, k = fine ? ivec2(1) : t - 3 * (t / 3);
     ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
     float fr[3] = float[3](0.125, 0.5, 0.875);
@@ -1690,20 +1731,36 @@ void main() {
         for (int ii = a0.x; ii <= a1.x; ii++) {
             if (uTop == 0 && (rowLit & (1 << (ii / 4 - p0.x))) == 0) { ii = min(a1.x, (ii / 4) * 4 + 3); continue; }
             int di = q.x - ii, dj = q.y - jj, cd = max(abs(di), abs(dj));
-            if (cd <= kNear && !fine) continue;       // near pairs belong to a finer level (the finest keeps them, the block itself too)
+            if (cd <= kNear) continue;                // near pairs belong to a finer level (the finest has them below, the block itself too)
             ivec2 r = ivec2(ii, jj);
             vec4 e = texelFetch(uE, r, 0);
-            if (!(e.a > 0.5)) continue;
-            float w = 0.0;
-            if (cd <= kNear) {                        // the source's own local map
-                vec2 uv = texelFetch(uM2, r, 0).zw;
-                w = nearWeight(uv.x, uv.y, di, dj);
-            } else if (fine) w = psf(angleDeg(d, texelFetch(uD, r, 0).xyz)) * (cd <= kCorrR ? texelFetch(uCorr, ivec2(di + kCorrR, dj + kCorrR), 0).r : 1.0);
-            else w = psiSpread(d, texelFetch(uD, r, 0).xyz, texelFetch(uM1, r, 0), texelFetch(uM2, r, 0).xy);
+            if (!(e.r > 0.0 || e.g > 0.0 || e.b > 0.0)) continue;
+            vec4 dr = texelFetch(uD, r, 0);
+            if (fine) e.rgb *= dr.w;
+#if GLARE_FINE == 1
+            float w = psf(angleDeg(d, dr.xyz)) * (cd <= kCorrR ? texelFetch(uCorr, ivec2(di + kCorrR, dj + kCorrR), 0).r : 1.0);
+#else
+            float w = psiSpread(d, dr.xyz, texelFetch(uM1, r, 0), texelFetch(uM2, r, 0).xy);
+#endif
             if (w <= 0.0) continue;
             acc += w * e.rgb;
         }
     }
+    // 0.111.0: the finest level's near sources in a loop of their own, each by its own local map. In the loop above neighbouring pixels reached them at
+    // different steps, and the card ran the near table's four reads for all of them at each
+#if GLARE_FINE == 1
+    {
+        ivec2 n0 = max(ivec2(0), q - kNear), n1 = min(uN - 1, q + kNear);
+        for (int jj = n0.y; jj <= n1.y; jj++)
+            for (int ii = n0.x; ii <= n1.x; ii++) {
+                ivec2 r = ivec2(ii, jj);
+                vec3 e = texelFetch(uE, r, 0).rgb;
+                if (!(e.r > 0.0 || e.g > 0.0 || e.b > 0.0)) continue;
+                vec2 uv = texelFetch(uM2, r, 0).xy;
+                acc += nearWeight(uv.x, uv.y, q.x - ii, q.y - jj) * texelFetch(uD, r, 0).w * e;
+            }
+    }
+#endif
     fragColor = vec4(S + acc, 1.0);
 }
 )";
@@ -1957,7 +2014,7 @@ void main() {
 // ---- the Orbit Lab's belt rocks (0.13 stage 4 part A) ----
 // One thread a rock: its place on its Kepler ellipse and on the picture. Each part is a direct port of its C++ twin (orbit/belts.cpp, orbit/belts.h), named in its comment; the C++ functions stay
 // the reference (tests/vk_compare.cpp compares every rock of scenes 1 and 6 with them). Times and angles that grow without limit are DOUBLE (GLSL 4.00 double precision): M = M0 + n t is formed and
-// brought into -pi..pi in double, and only that small angle goes into float. The Kepler equation and the position are float (a rock's place is then good to about 1e-7 of its distance).
+// brought into -pi..pi in double. 0.111.0: the Kepler equation starts in float and is finished in double, and so is the position (until 0.110.3 float, with the driver's sine and cosine).
 static const char* const kRocksCS = R"(#version 430 core
 layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer Elements { float el[]; };          // 12 floats a rock: M0, a (AU), e, libA, libPh, P (3), Q (3), 0; a still rock: x, y, z (m) in the P slots
@@ -1976,7 +2033,6 @@ uniform dvec4 uCam;                                                            /
 uniform dvec4 uView;                                                           // px (points per metre), sx, sy (points), d (m)
 uniform dvec4 uOff;                                                            // cd (m), lx, ly (m: the camera's axis), F (points: the focal length)
 const float PI = 3.14159265358979;
-const float AU = 1.495978707e11;                                               // units::kAU, the IAU astronomical unit, m
 
 // twin: orbit::solveKepler (belts.cpp). M is already in -pi..pi. At least 3 steps, stopped when a step moves E by less than 5e-7 (one float step: E is below 3.2, its spacing 2.4e-7),
 // at most 20 (a float cannot go below its own rounding for e near 1, so the limit keeps the loop finite). The C++ twin's bisection safety net is not ported: from +-pi, Newton's method
@@ -1991,10 +2047,24 @@ float solveKepler(float e, float M) {
     return E;
 }
 
-// twin: orbit::beltPoint (belts.cpp): a point on the ellipse, in the ecliptic (m, Sun at the origin)
-vec3 rockPoint(uint i) {
+// 0.111.0: sine and cosine in double, |x| up to a few turns (as kKerrTableCS dsincos: reduced by pi/2 in two parts, then Taylor's series to x^17 and x^18).
+// GLSL has no double ones, and leaves the float ones' precision to the driver: the Radeon's put 2012 DR30 (e = 0.985) 0.0058 points off, llvmpipe's 0.0036.
+void dsincos(double x, out double s, out double c) {
+    double k = floor(x * 0.6366197723675814LF + 0.5LF);
+    double r = (x - k * 1.5707963267948966LF) - k * 6.123233995736766e-17LF, z = r * r;
+    double ps = r + r * z * (-0.16666666666666666LF + z * (0.008333333333333333LF + z * (-0.0001984126984126984LF + z * (2.7557319223985893e-06LF
+                + z * (-2.505210838544172e-08LF + z * (1.6059043836821613e-10LF + z * (-7.647163731819816e-13LF + z * 2.8114572543455206e-15LF)))))));
+    double pc = 1.0LF + z * (-0.5LF + z * (0.041666666666666664LF + z * (-0.001388888888888889LF + z * (2.48015873015873e-05LF + z * (-2.755731922398589e-07LF
+                + z * (2.08767569878681e-09LF + z * (-1.1470745597729725e-11LF + z * (4.779477332387385e-14LF + z * -1.5619206968586225e-16LF))))))));
+    int n = int(k - 4.0LF * floor(k * 0.25LF));
+    if (n == 0) { s = ps; c = pc; } else if (n == 1) { s = pc; c = -ps; } else if (n == 2) { s = -ps; c = -pc; } else { s = -pc; c = ps; }
+}
+
+// twin: orbit::beltPoint (belts.cpp): a point on the ellipse, in the ecliptic (m, Sun at the origin). 0.111.0: the float Newton only starts the double one,
+// whose steps double the digits (orbit::solveKepler stops at 1e-9 too); the place is then the CPU's but for its last rounding.
+dvec3 rockPoint(uint i) {
     uint b = i * 12u;
-    if (uStatic != 0) return vec3(el[b + 5u], el[b + 6u], el[b + 7u]);
+    if (uStatic != 0) return dvec3(el[b + 5u], el[b + 6u], el[b + 7u]);
     double t = double(uT.x) + double(uT.y);
     double M = double(el[b]) + nn[i] * t;                                      // M = M0 + n t (double: t reaches 1e11 s and more)
     float libA = el[b + 3u];
@@ -2002,16 +2072,23 @@ vec3 rockPoint(uint i) {
     const double TWO_PI = 6.283185307179586LF;
     M -= TWO_PI * floor(M / TWO_PI + 0.5LF);                                   // -pi .. pi, in double
     float e = el[b + 2u];
-    float E = solveKepler(e, float(M));
-    float a = el[b + 1u] * AU;
-    float xp = a * (cos(E) - e), yp = a * sqrt(1.0 - e * e) * sin(E);
+    double ed = double(e), E = double(solveKepler(e, float(M))), sE = 0.0LF, cE = 1.0LF;
+    for (int k = 0; k < 12; k++) {
+        dsincos(E, sE, cE);
+        double dE = (M - (E - ed * sE)) / (1.0LF - ed * cE);
+        E += dE;
+        if (abs(dE) < 1.0e-9LF) break;
+    }
+    dsincos(E, sE, cE);
+    double a = double(el[b + 1u]) * 1.495978707e11LF;                          // units::kAU, the IAU astronomical unit, m
+    double xp = a * (cE - ed), yp = a * sqrt(1.0LF - ed * ed) * sE;
     vec3 P = vec3(el[b + 5u], el[b + 6u], el[b + 7u]), Q = vec3(el[b + 8u], el[b + 9u], el[b + 10u]);
-    return xp * P + yp * Q;
+    return xp * dvec3(P) + yp * dvec3(Q);
 }
 
 // twin: orbit::beltScreen (belts.cpp), the camera of OrbitView::draw (orbit/camera.h ViewCam::proj); behind the camera: -1e9, -1e9 (off the picture)
-vec2 screenOf(vec3 pf) {
-    dvec3 p = dvec3(pf) - uBc.xyz;
+vec2 screenOf(dvec3 pf) {
+    dvec3 p = pf - uBc.xyz;
     double ca = uCam.x, sa = uCam.y, cb = uCam.z, sb = uCam.w;
     double x1 = p.x * ca - p.y * sa, y1 = p.x * sa + p.y * ca, y2 = y1 * cb - p.z * sb, dep = y1 * sb + p.z * cb;
     if (uD3 != 0) {
@@ -2033,7 +2110,7 @@ void main() {
 // ---- 0.78.0: the comets' dust grains (orbit/comet_tail.h) ----
 // One thread a grain: a grain left the nucleus at its release time t0 with the nucleus' velocity and moves on a Kepler orbit around a Sun of GM (1 - beta) GM
 // (Finson & Probstein 1968). Each part is a port of its C++ twin, named in its comment (orbit/comet_tail.cpp: stumpff, propagate). The age t - t0 is formed in
-// DOUBLE (t reaches 1e4 days and more); the age itself (0 to 40 days) and the orbit are float, in AU and days (the numbers stay near 1). The camera part is
+// DOUBLE (t reaches 1e4 days and more), in AU and days (the numbers stay near 1). 0.111.0: the orbit too, started in float. The camera part is
 // kRocksCS's screenOf. A grain's place is then good to about 1e-6 of its distance from the Sun (tests/vk_compare.cpp measures it against the CPU's double).
 static const char* const kGrainsCS = R"(#version 430 core
 layout(local_size_x = 64) in;
@@ -2069,14 +2146,13 @@ void stumpff(float z, out float C, out float S) {
     }
 }
 
-// twin: orbit::tail::propagate (comet_tail.cpp), the place only (dt >= 0: a grain's age). At most 40 Newton steps kept inside the bracket [0, B] (0.98.2, as
+// the universal anomaly chi of a grain of age dt >= 0 in float, the start of grainPoint's double solution. At most 40 Newton steps kept inside the bracket [0, B] (0.98.2, as
 // propagate; a hyperbola cut at sqrt(-z) = 40, where cosh and sinh stay finite in float; 0.101.5: alpha precomputed in double in el[b+7] and hi capped at 1e6
 // for near-parabolic orbits so bisection cannot overflow x^3 in float32), stopped when a step moves chi by less than 1e-6 of it.
-vec3 grainPoint(uint i, float dt) {
+float grainChi(uint i, float dt) {
     uint b = i * 8u;
     vec3 r0 = vec3(el[b], el[b + 1u], el[b + 2u]), v0 = vec3(el[b + 3u], el[b + 4u], el[b + 5u]);
     float mu = el[b + 6u];
-    if (!(mu > 0.0)) return r0 + v0 * dt;
     float R0 = length(r0), vr0 = dot(r0, v0) / R0, al = el[b + 7u], sm = sqrt(mu);
     float x = sm * dt / R0, C = 0.5, S = 1.0 / 6.0, lo = 0.0;
     float hi = al > 0.0 ? min(sm * dt * al + 2.5 / sqrt(al), sm * dt * al + 1.0e6) : min(40.0 / sqrt(max(-al, 1.0e-30)), 1.0e6);
@@ -2097,9 +2173,58 @@ vec3 grainPoint(uint i, float dt) {
         x = xn;
         if (abs(d) <= 1e-6 * max(1.0, abs(x))) break;
     }
-    stumpff(al * x * x, C, S);
-    float f = 1.0 - x * x / R0 * C, g = dt - x * x * x * S / sm;
-    return f * r0 + g * v0;
+    return x;
+}
+
+// 0.111.0: Stumpff's functions in double without sine, cosine or their hyperbolic forms, which GLSL has in float only and to the driver's precision: the series at
+// z / 4^n (|z| <= 0.1 there, as comet_tail.cpp's), then n doublings of the angle: C(4z) = c1^2 / 2, S(4z) = (C + c0 S) / 4 with c0 = 1 - z C, c1 = 1 - z S
+// (from sin 2q = 2 sin q cos q and cos 2q = 1 - 2 sin^2 q).
+void dstumpff(double z, out double C, out double S) {
+    int n = 0;
+    for (; n < 16 && abs(z) > 0.1LF; n++) z *= 0.25LF;
+    double c = 0.5LF, s = 1.0LF / 6.0LF, tc = c, ts = s;
+    for (int k = 1; k <= 8; k++) {
+        double dk = double(k);
+        tc *= -z / ((2.0LF * dk + 1.0LF) * (2.0LF * dk + 2.0LF));
+        ts *= -z / ((2.0LF * dk + 2.0LF) * (2.0LF * dk + 3.0LF));
+        c += tc; s += ts;
+    }
+    for (int k = 0; k < n; k++) {
+        double c0 = 1.0LF - z * c, c1 = 1.0LF - z * s;
+        s = (c + c0 * s) * 0.25LF;
+        c = 0.5LF * c1 * c1;
+        z *= 4.0LF;
+    }
+    C = c; S = s;
+}
+
+// twin: orbit::tail::propagate (comet_tail.cpp), the place only. 0.111.0: the float solution (grainChi) only starts this one: Newton in double inside the same
+// bracket. On the owner's Radeon the float one alone put grains of Encke 0.61 and of Hale-Bopp 0.036 points off (its sine and cosine near z = 1 to 40, divided
+// by q^3), on llvmpipe 0.001.
+dvec3 grainPoint(uint i, double dt) {
+    uint b = i * 8u;
+    dvec3 r0 = dvec3(el[b], el[b + 1u], el[b + 2u]), v0 = dvec3(el[b + 3u], el[b + 4u], el[b + 5u]);
+    double mu = double(el[b + 6u]);
+    if (!(mu > 0.0LF)) return r0 + v0 * dt;
+    double R0 = sqrt(dot(r0, r0)), sm = sqrt(mu), al = double(el[b + 7u]), sg = dot(r0, v0) / sm;   // sg = R0 vr0 / sqrt(mu)
+    double lo = 0.0LF, hi = 1.0e6LF;
+    if (al > 0.0LF) hi = min(sm * dt * al + 2.5LF / sqrt(al), sm * dt * al + 1.0e6LF);
+    else if (al < 0.0LF) hi = min(40.0LF / sqrt(-al), 1.0e6LF);
+    double x = clamp(double(grainChi(i, float(dt))), lo, hi), C = 0.5LF, S = 1.0LF / 6.0LF;
+    for (int it = 0; it < 60; it++) {
+        double z = al * x * x;
+        dstumpff(z, C, S);
+        double F = sg * x * x * C + (1.0LF - al * R0) * x * x * x * S + R0 * x - sm * dt;
+        double Fp = sg * x * (1.0LF - z * S) + (1.0LF - al * R0) * x * x * C + R0;
+        if (F < 0.0LF) lo = x; else hi = x;
+        double xn = x - F / Fp;
+        if (!(xn > lo && xn < hi)) xn = 0.5LF * (lo + hi);
+        double d = xn - x;
+        x = xn;
+        if (abs(d) <= 1.0e-12LF * max(1.0LF, abs(x))) break;
+    }
+    dstumpff(al * x * x, C, S);
+    return (1.0LF - x * x / R0 * C) * r0 + (dt - x * x * x * S / sm) * v0;
 }
 
 // twin: kRocksCS screenOf (orbit/belts.cpp beltScreen, orbit/camera.h ViewCam::proj); behind the camera: -1e9, -1e9 (off the picture)
@@ -2120,8 +2245,8 @@ void main() {
     if (i >= uint(uCount)) return;
     vec2 s = vec2(-1.0e9, -1.0e9);
     if (el[i * 8u + 6u] >= 0.0) {
-        float dt = float((double(uT.x) + double(uT.y)) - t0[i]);              // the grain's age, days
-        s = screenOf(dvec3(grainPoint(i, dt)) * AU);
+        double dt = (double(uT.x) + double(uT.y)) - t0[i];                    // the grain's age, days
+        s = screenOf(grainPoint(i, dt) * AU);
     }
     pos[2u * i] = s.x; pos[2u * i + 1u] = s.y;
 }

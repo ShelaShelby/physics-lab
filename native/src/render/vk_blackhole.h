@@ -16,6 +16,7 @@
 // the driver's data, whose own header must name this card) makes later starts fast. A file that does not pass is ignored, never trusted.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -42,7 +43,7 @@ class VkBlackHole {
 public:
     using LensSky = Renderer2D::LensSky;
     // the programs (each its SPIR-V from shaders.h's text); the first six are made on the worker thread
-    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pProgCount };
+    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pGlareGeo, pGlareFine, pProgCount };
     static const char* progName(int p);
     static std::size_t spirvBytes(int p);
 
@@ -88,6 +89,7 @@ public:
     const Renderer2D::SkyStats& skyStats() const { return skyStats_; }
     const Renderer2D::GlareStats& glareStats() const { return glareStats_; }
     long redraws() const { return redraws_; }
+    long texAllocs() const { return texAllocs_; }        // 0.111.0: allocations of 1 MB or more for images so far (a window made smaller or as large as before: none)
     // 0.85.3: the lens pass's pipeline: 0 not asked, 1 being made, 2 made, -1 failed. The sky's first full picture needs it made.
     int lensState() const { return prog_[pLens].state.load(); }
     // 0.103.1: what drew the last picture: 0 nothing, 1 the CPU's picture (LensSky::cpuPic, no pipeline for this view yet), 2 the table pass, 3 the lens pass
@@ -106,6 +108,7 @@ private:
     struct Tex {
         VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE;
         VkFormat fmt = VK_FORMAT_UNDEFINED; int w = 0, h = 0;
+        VkDeviceSize cap = 0; std::uint32_t memType = 0;  // 0.111.0: the memory's size and type (makeTex: kept for the next size)
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED; VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_NONE; VkAccessFlags2 access = VK_ACCESS_2_NONE;
     };
     struct Program {
@@ -218,7 +221,7 @@ private:
     int skyTexW_ = 1;
     bool lensValid_ = false, skyDrawn_ = false, maskValid_ = false, glareValid_ = false, composed_ = false;
     VkImageView pictureView_ = VK_NULL_HANDLE;
-    long redraws_ = 0;
+    long redraws_ = 0, texAllocs_ = 0;
     std::atomic<bool> quitting_{false};                  // 0.103.1: destroy() began (the tests' PL_VK_LENS_HOLD_MS hold ends)
     Tex cpuTex_;                                         // 0.103.1: the CPU's picture (LensSky::cpuPic) while the pass for the view has no pipeline
     std::uint64_t cpuVer_ = 0;
@@ -260,7 +263,13 @@ private:
     float glareEye_[2] = {0, 0};                         // the eye's age and pigmentation (light.h), from the tables' call
     // the veil on the card from glareSrc_ (kGlareLevelFS, kGlareSumFS) into gL_[0].S, recorded into cb; false: it cannot be made (the processor's then)
     bool glareOnCard(VkCommandBuffer cb, const GlareJob& j);
-    bool glareCard() const { return prog_[pGlareLevel].state == 2 && prog_[pGlareSum].state == 2; }
+    GlareTabKey glareTabKey(const GlareJob& j) const;                   // 0.111.0: the tables' parts of glareOnCard
+    bool glareTabsHere(const GlareJob& j) const;
+    const GlareTabs* glareTabsAsk(const GlareJob& j);
+    static constexpr long kGlareCpuBlocks = 120000;                     // 0.111.0: a grid up to this is the processor's to veil while the tables are made (tens of ms)
+    std::array<double, 7> glareGeo_{};                                  // 0.111.0: the geometry gL_[0].D and .M2 were made for
+    bool glareGeoOk_ = false;
+    bool glareCard() const { return prog_[pGlareGeo].state == 2 && prog_[pGlareLevel].state == 2 && prog_[pGlareSum].state == 2 && prog_[pGlareFine].state == 2; }
     // the frame's pass state
     VkCommandBuffer cb_ = VK_NULL_HANDLE;
     VkFormat passFmt_[4] = {};

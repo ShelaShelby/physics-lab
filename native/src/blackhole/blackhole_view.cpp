@@ -1471,6 +1471,7 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     st_.picture = shownSeq_;
     std::copy(made_, made_ + 4, st_.made);
     const render::Renderer2D::SkyStats& ks = R.skyStats();
+    st_.skyPending = skyFirst || (sky && ks.draws == 0);                   // (0.111.0: set here: install() above replaces the whole st_)
     st_.skyCard = sky; st_.skyGpuMs = ks.fullMs; st_.skyScale = ks.scale; st_.skyPictures = ks.draws; st_.starPictures = installs_;
     st_.lookCard = cardLook && s.disc;
     if (st_.lookCard) { DiscLook c = cardReadLook(ks); if (c.any && finishLook(c, s)) st_.look = c; }   // (0.70.0: the whole exposure, your stops too)

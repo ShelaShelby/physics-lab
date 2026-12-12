@@ -1414,7 +1414,7 @@ static void cardFillQueue() {
     s.spin = 0.9; s.dist = 20; s.bend = true;
     F.start(s, 2560, 1369, 1280, 684, blackhole::kSpinChiFine, blackhole::kSpinSFine, blackhole::kSpinEdge);
     const auto now = [] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
-    double worst = 0, sum = 0;
+    double worst = 0, sum = 0, worstGap = 0;          // 0.111.0: worstGap: in the slowest batch, the longest time this thread did not run between two looks at its fence
     int probes = 0;
     const double t0 = now();
     while (now() - t0 < 30000) {
@@ -1425,12 +1425,16 @@ static void cardFillQueue() {
         frame.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, render::VkCards::kToCompute);   // (a frame's batch: opened, one barrier, submitted)
         const std::uint64_t t = frame.flush(false);
         const double a = now();
-        while (t && !frame.done(t) && now() - a < 5000) std::this_thread::yield();   // (not a sleep: one on Windows lasts a 15.6 ms timer tick)
+        double gap = 0, last = a;
+        while (t && !frame.done(t) && now() - a < 5000) { std::this_thread::yield(); const double n = now(); gap = std::max(gap, n - last); last = n; }   // (not a sleep: one on Windows lasts a 15.6 ms timer tick)
         const double ms = now() - a;
+        gap = std::max(gap, now() - last);
+        if (ms > worst) worstGap = gap;
         worst = std::max(worst, ms); sum += ms; probes++;                     // (each submitted while a piece was on the card)
     }
     std::printf("card fill queue: %d frame batches while a piece ran: worst %.2f ms, mean %.2f ms; fill %s after %.0f ms\n", probes, worst, probes ? sum / probes : 0.0,
                 F.projectedSlowMs() > 0 ? "dropped by the early check" : "finished", now() - t0);
+    std::printf("card fill queue: in the slowest batch this thread did not run for %.2f ms at a stretch\n", worstGap);
     if (family) check("0.103.1 card fill on its own queue: a frame's batch submitted while a piece runs finishes within two frames at 255 Hz (7.8 ms; worst " +
                       std::to_string(worst) + " ms over " + std::to_string(probes) + ")", probes > 0 && worst <= 7.8);
     else std::printf("card fill queue: the check skipped (this card has no compute-only queue family: the fill shares the frames' queue)\n");

@@ -1,0 +1,202 @@
+# 0.111.0, the owner's PC, 12 Dec 2026. Local Release build. Parts run one after the other.
+
+## device, smoke, vkcards (before the last change: Saturn's rings' and the Collider's start-up)
+Physics Lab hardware checks, 2026-12-12 14:15:00
+INFO setup  PhysicsLab.exe , 2026-12-12 14:10
+INFO device  Windows: AMD Radeon RX 9060 XT, driver 32.0.32029.2010, 2560 x 1440 at 255 Hz
+INFO device  Windows: AMD Radeon(TM) Graphics, driver 32.0.21045.29003, no screen
+INFO device  vulkaninfo: apiVersion         = 1.4.359
+INFO device  vulkaninfo: driverVersion      = 2.0.416
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon RX 9060 XT
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (LLPC)
+INFO device  vulkaninfo: driverVersion      = 2.0.353
+INFO device  vulkaninfo: deviceName         = AMD Radeon(TM) Graphics
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: apiVersion         = 1.4.315
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (AMD proprietary shader compiler)
+INFO device  python --version: none
+PASS 3b.smoke.orbit.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.2 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.orbit.draws  the frame is not empty (1116 colours, 3547 of 35840 places away from the main colour)
+PASS 3b.smoke.atom.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.1 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.atom.draws  the frame is not empty (724 colours, 17132 of 35840 places away from the main colour)
+PASS 3b.smoke.molecule.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.1 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.molecule.draws  the frame is not empty (4540 colours, 33240 of 35840 places away from the main colour)
+PASS 3b.smoke.blackhole.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.blackhole.draws  the frame is not empty (6228 colours, 21501 of 35840 places away from the main colour)
+INFO 3c.vkcards  Vulkan: AMD Radeon RX 9060 XT (Vulkan 1.4), double precision in shaders: yes, validation on
+INFO 3c.vkcards  FAIL: 0.103.1 card fill on its own queue: a frame's batch submitted while a piece runs finishes within two frames at 255 Hz (7.8 ms; worst 12.524100 ms over 2598)
+INFO 3c.vkcards  last part begun: vulkanTwins
+FAIL 3c.vkcards  vk_compare_tests: 905 Vulkan checks, 1 failed (exit 1, 38.2 s)
+DONE  8 passed, 1 failed
+Physics Lab hardware checks, 2026-12-12 14:15:48
+INFO setup  PhysicsLab.exe , 2026-12-12 14:10
+PASS 3c.bh.sky.run  the sky comparison ran (exit 0, 36.2 s)
+PASS 3c.bh.sky.startup  the sky's start-up check passes on this driver
+PASS 3c.bh.sky.tonecheck  the start-up check's camera curve: every probe pixel within its limit (0 of 3840 over)
+PASS 3c.bh.tone.near  the camera curve's picture: 0 of 169862 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.far  the camera curve's picture: 0 of 191670 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.close  the camera curve's picture: 0 of 4146 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.streaks  the camera curve's picture: 0 of 216798 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closespin  the camera curve's picture: 0 of 145188 disc pixels over 8 levels (max 2)
+PASS 3c.bh.tone.pole  the camera curve's picture: 0 of 142137 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.closetable  the camera curve's picture: 0 of 145795 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.hot  the camera curve's picture: 0 of 235390 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.edgesky  the camera curve's picture: 0 of 186998 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.edgetable  the camera curve's picture: 3 of 186815 disc pixels over 8 levels (max 33)
+PASS 3c.bh.tone.thick05  the camera curve's picture: 0 of 194300 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick99  the camera curve's picture: 0 of 204174 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick99table  the camera curve's picture: 6 of 203823 disc pixels over 8 levels (max 62)
+PASS 3c.bh.tone.thick30close  the camera curve's picture: 0 of 160217 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30edge  the camera curve's picture: 0 of 177610 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.thick30edge.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.thick30streaks  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 160217 disc pixels (holes 190: the streaks' own dark lanes)
+PASS 3c.bh.tone.spin99rim  the camera curve's picture: 0 of 39322 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99rim.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.spin99close  the camera curve's picture: 0 of 211621 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99close.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.upside0  the camera curve's picture: 0 of 198052 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.upside9  the camera curve's picture: 0 of 205641 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99gasclose  the camera curve's picture (moving gas, no reference for its light): 0 stray, 0 untimed of 200142 disc pixels (holes 3411: the streaks' own dark lanes)
+PASS 3c.bh.tone.spin99under  the camera curve's picture: 0 of 146205 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.spin99under.clean  no hole, stray, bleed or spot pixel (0 holes, 0 stray, 0 bleed, 0 spots)
+PASS 3c.bh.tone.retrosky  the camera curve's picture: 0 of 190901 disc pixels over 8 levels (max 1)
+PASS 3c.bh.tone.retrotable  the camera curve's picture: 3 of 190343 disc pixels over 8 levels (max 48)
+INFO 3c.bh.skypic.film  a=0.6 b=8.29e-06 case=film dir=1.06e-05 dirbad=0 dirbadfar=0.0 dirnear=1.16e-01 discpx=4126 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=74.1 ends=0 endsfar=0 endsfarpx=0.0 g=4.29e-06 gas=3.86e-05 gasbad=0 gaspx=4126 lost=0 phi=1.05e-05 px=64000 r=2.98e-05 rbad=0 reflost=0 sky=61858 t=1.86e-05 th=1.51076 timebad=0 timepx=4061 u=2.98e-05 ubad=0
+INFO 3c.bh.skypic.benchmark  a=0.9 b=6.47e-06 case=benchmark dir=1.21e-05 dirbad=0 dirbadfar=0.0 dirnear=3.05e-04 discpx=38458 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=2.81e-06 gas=6.76e-05 gasbad=0 gaspx=38458 lost=0 phi=7.39e-04 px=64000 r=9.92e-06 rbad=0 reflost=0 sky=61030 t=2.25e-04 th=1.39626 timebad=0 timepx=37690 u=1.68e-05 ubad=0
+INFO 3c.bh.skypic.top  a=0.99 b=2.79e-06 case=top dir=9.06e-04 dirbad=0 dirbadfar=0.0 dirnear=5.61e-03 discpx=44885 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=6 ends=0 endsfar=0 endsfarpx=0.0 g=1.94e-04 gas=4.79e-05 gasbad=0 gaspx=44885 lost=0 phi=9.63e-04 px=64000 r=1.25e-03 rbad=1 reflost=0 sky=48012 t=9.87e-04 th=1.40000 timebad=0 timepx=43003 u=1.25e-03 ubad=1
+INFO 3c.bh.skypic.plane  a=0.9 b=4.58e-06 case=plane dir=1.71e-05 dirbad=0 dirbadfar=0.0 dirnear=7.65e-04 discpx=39414 discwrong=0 discwrongedge=1.00e+00 discwrongfar=0.0 discwrongout=0 dist=20 ends=0 endsfar=0 endsfarpx=0.0 g=4.40e-06 gas=5.09e-05 gasbad=0 gaspx=33640 lost=0 phi=1.05e-05 px=64000 r=2.94e-05 rbad=0 reflost=0 sky=57314 t=7.06e-04 th=1.57080 timebad=0 timepx=32740 u=2.94e-05 ubad=0
+PASS 3c.bh.precision.1000  the shadow's edge 5.031e-07 px, 0 on the wrong side, the bent sky 2.111e-06 rad, from 0.1 px of the edge 1.433e-06 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3c.bh.precision.27  the shadow's edge 3.025e-07 px, 0 on the wrong side, the bent sky 2.521e-06 rad, from 0.1 px of the edge 2.214e-06 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3c.bh.precision.2.5  the shadow's edge 4.177e-07 px, 0 on the wrong side, the bent sky 4.577e-06 rad, from 0.1 px of the edge 2.551e-06 rad (limits 1e-3 px, 1e-5 rad)
+PASS 3e.edgeon.count  the edge-on views were compared (16 of 16; exit 0)
+PASS 3e.edgeon.57.5@1.575000  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019136 over 8 levels)
+PASS 3e.edgeon.1000@1.575000  the card = the double lookup (0 of 523400 differ), the near disc smooth (0 of 505466 over 8 levels)
+PASS 3e.edgeon.1000@1.570796  the card = the double lookup (4 of 1019614 differ), the near disc smooth (0 of 1008540 over 8 levels)
+PASS 3e.edgeon.57.5@1.570796  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018568 over 8 levels)
+PASS 3e.edgeon.57.5@1.567296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.57.5@1.568996  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019014 over 8 levels)
+PASS 3e.edgeon.57.5@1.570096  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018804 over 8 levels)
+PASS 3e.edgeon.57.5@1.571496  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1018804 over 8 levels)
+PASS 3e.edgeon.57.5@1.572596  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019014 over 8 levels)
+PASS 3e.edgeon.57.5@1.574296  the card = the double lookup (0 of 1024000 differ), the near disc smooth (0 of 1019144 over 8 levels)
+PASS 3e.edgeon.1000@1.567296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.568996  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3e.edgeon.1000@1.574296  the card = the double lookup (0 of 522652 differ), the near disc smooth (0 of 509806 over 8 levels)
+PASS 3e.edgeon.1000@1.570096  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3e.edgeon.1000@1.571496  the card = the double lookup (0 of 1015928 differ), the near disc smooth (0 of 1002874 over 8 levels)
+PASS 3e.edgeon.1000@1.572596  the card = the double lookup (0 of 1004560 differ), the near disc smooth (0 of 991300 over 8 levels)
+PASS 3c.bh.skytime.0  the sky pass timed, cut at 0 (5 views; exit 0)
+INFO 3c.bh.skytime.0.spin  median 4.969 ms, fastest 4.821 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.0.spingas  median 7.166 ms, fastest 6.734 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick  median 6.422 ms, fastest 6.022 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30close  median 6.133 ms, fastest 5.869 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.0.thick30edge  median 6.720 ms, fastest 6.402 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.1  the sky pass timed, cut at 1 (5 views; exit 0)
+INFO 3c.bh.skytime.1.spin  median 0.430 ms, fastest 0.409 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.1.spingas  median 0.421 ms, fastest 0.409 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick  median 0.437 ms, fastest 0.423 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30close  median 0.630 ms, fastest 0.581 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.1.thick30edge  median 0.432 ms, fastest 0.431 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.2  the sky pass timed, cut at 2 (5 views; exit 0)
+INFO 3c.bh.skytime.2.spin  median 0.758 ms, fastest 0.513 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.2.spingas  median 0.506 ms, fastest 0.490 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick  median 0.506 ms, fastest 0.486 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30close  median 0.497 ms, fastest 0.481 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.2.thick30edge  median 0.507 ms, fastest 0.481 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.3  the sky pass timed, cut at 3 (5 views; exit 0)
+INFO 3c.bh.skytime.3.spin  median 4.412 ms, fastest 4.174 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.3.spingas  median 6.204 ms, fastest 5.913 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick  median 5.615 ms, fastest 5.304 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30close  median 5.357 ms, fastest 5.075 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.3.thick30edge  median 5.941 ms, fastest 5.666 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.4  the sky pass timed, cut at 4 (5 views; exit 0)
+INFO 3c.bh.skytime.4.spin  median 4.215 ms, fastest 4.036 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.4.spingas  median 5.992 ms, fastest 5.678 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick  median 5.354 ms, fastest 5.015 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30close  median 5.183 ms, fastest 4.882 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.4.thick30edge  median 5.699 ms, fastest 5.439 ms (2560 x 1369, moving gas 1)
+PASS 3c.bh.skytime.5  the sky pass timed, cut at 5 (5 views; exit 0)
+INFO 3c.bh.skytime.5.spin  median 0.407 ms, fastest 0.398 ms (2560 x 1369, moving gas 0)
+INFO 3c.bh.skytime.5.spingas  median 0.408 ms, fastest 0.407 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick  median 0.600 ms, fastest 0.403 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30close  median 0.407 ms, fastest 0.406 ms (2560 x 1369, moving gas 1)
+INFO 3c.bh.skytime.5.thick30edge  median 0.408 ms, fastest 0.406 ms (2560 x 1369, moving gas 1)
+DONE  59 passed, 0 failed
+Physics Lab hardware checks, 2026-12-12 14:19:22
+INFO setup  PhysicsLab.exe , 2026-12-12 14:10
+PASS 3c.planets.true_Earth  GPU against CPU: 274 of 68469 pixels over 8 levels (at most 1 %; largest 214); radius 148.9882 px
+PASS 3c.planets.true_Jupiter  GPU against CPU: 234 of 51336 pixels over 8 levels (at most 1 %; largest 214); radius 132.3273 px
+PASS 3c.planets.true_Neptune  GPU against CPU: 441 of 64175 pixels over 8 levels (at most 1 %; largest 214); radius 145.2209 px
+PASS 3c.planets.eclipse_Earth  GPU against CPU: 348 of 68469 pixels over 8 levels (at most 1 %; largest 219); radius 148.9882 px
+PASS 3f.sun_groups  the Sun on 10 May 2024: the record's 7 groups drawn (7)
+PASS 3c.planets.sun  the Sun's edge and groups, GPU against CPU: 500 of 121204 pixels over 8 levels (largest 140)
+PASS 3f.sun_photo_download  the photo of 10 May 2024 downloaded and saved (1.24 MB)
+PASS 3f.sun_photo_shown  the last frame drew the photo (1)
+PASS 3c.planets.sunphoto  the Sun with NASA's photo, GPU against CPU: 500 of 121204 pixels over 8 levels (largest 140)
+DONE  9 passed, 0 failed
+Physics Lab hardware checks, 2026-12-12 14:19:51
+INFO setup  PhysicsLab.exe , 2026-12-12 14:10
+PASS 3g.validation.orbit  no validation message (0; first: )
+PASS 3g.validation.atom  no validation message (0; first: )
+PASS 3g.validation.molecule  no validation message (0; first: )
+PASS 3g.validation.blackhole  no validation message (0; first: )
+PASS 3g.validation.resize  no validation message while the window is resized (0; first: )
+PASS 3g.resize.memory  image memory is kept while the window is resized (34 allocations of 1 MB or more in 126 new sizes)
+DONE  6 passed, 0 failed
+
+## smoke, planets, validation again, after the rings' start-up change
+-- pct/final2_device_smoke.txt
+Physics Lab hardware checks, 2026-12-12 14:33:50
+INFO setup  PhysicsLab.exe , 2026-12-12 14:28
+INFO device  Windows: AMD Radeon RX 9060 XT, driver 32.0.32029.2010, 2560 x 1440 at 255 Hz
+INFO device  Windows: AMD Radeon(TM) Graphics, driver 32.0.21045.29003, no screen
+INFO device  vulkaninfo: driverVersion      = 2.0.416
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon RX 9060 XT
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (LLPC)
+INFO device  vulkaninfo: apiVersion         = 1.4.359
+INFO device  vulkaninfo: deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+INFO device  vulkaninfo: deviceName         = AMD Radeon(TM) Graphics
+INFO device  vulkaninfo: driverName         = AMD proprietary driver
+INFO device  vulkaninfo: driverInfo         = 26.11.2 (AMD proprietary shader compiler)
+INFO device  vulkaninfo: apiVersion         = 1.4.315
+INFO device  vulkaninfo: driverVersion      = 2.0.353
+INFO device  python --version: none
+PASS 3b.smoke.orbit.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.2 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.orbit.draws  the frame is not empty (1116 colours, 3547 of 35840 places away from the main colour)
+PASS 3b.smoke.atom.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.1 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.atom.draws  the frame is not empty (724 colours, 17132 of 35840 places away from the main colour)
+PASS 3b.smoke.molecule.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.2 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.molecule.draws  the frame is not empty (4540 colours, 33240 of 35840 places away from the main colour)
+PASS 3b.smoke.blackhole.start  the app started on Vulkan and ended with exit code 0 (exit 0, 2.1 s): Vulkan: AMD Radeon RX 9060 XT | driver AMD proprietary driver 2.0.416 (26.11.2 (LLPC)) | Vulkan 1.4.359 | FIFO (waits for the screen)
+PASS 3b.smoke.blackhole.draws  the frame is not empty (6228 colours, 21501 of 35840 places away from the main colour)
+DONE  8 passed, 0 failed
+-- pct/final2_planets.txt
+Physics Lab hardware checks, 2026-12-12 14:33:59
+INFO setup  PhysicsLab.exe , 2026-12-12 14:28
+PASS 3c.planets.true_Earth  GPU against CPU: 274 of 68469 pixels over 8 levels (at most 1 %; largest 214); radius 148.9882 px
+PASS 3c.planets.true_Jupiter  GPU against CPU: 234 of 51336 pixels over 8 levels (at most 1 %; largest 214); radius 132.3273 px
+PASS 3c.planets.true_Neptune  GPU against CPU: 441 of 64175 pixels over 8 levels (at most 1 %; largest 214); radius 145.2209 px
+PASS 3c.planets.eclipse_Earth  GPU against CPU: 348 of 68469 pixels over 8 levels (at most 1 %; largest 219); radius 148.9882 px
+PASS 3f.sun_groups  the Sun on 10 May 2024: the record's 7 groups drawn (7)
+PASS 3c.planets.sun  the Sun's edge and groups, GPU against CPU: 500 of 121204 pixels over 8 levels (largest 140)
+PASS 3f.sun_photo_download  the photo of 10 May 2024 downloaded and saved (1.24 MB)
+PASS 3f.sun_photo_shown  the last frame drew the photo (1)
+PASS 3c.planets.sunphoto  the Sun with NASA's photo, GPU against CPU: 500 of 121204 pixels over 8 levels (largest 140)
+DONE  9 passed, 0 failed
+-- pct/final2_validation.txt
+Physics Lab hardware checks, 2026-12-12 14:34:29
+INFO setup  PhysicsLab.exe , 2026-12-12 14:28
+PASS 3g.validation.orbit  no validation message (0; first: )
+PASS 3g.validation.atom  no validation message (0; first: )
+PASS 3g.validation.molecule  no validation message (0; first: )
+PASS 3g.validation.blackhole  no validation message (0; first: )
+PASS 3g.validation.resize  no validation message while the window is resized (0; first: )
+PASS 3g.resize.memory  image memory is kept while the window is resized (34 allocations of 1 MB or more in 124 new sizes)
+DONE  6 passed, 0 failed

@@ -971,8 +971,11 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         // 0.98.0 (28 Nov review): the processor's triangles in linear light as the card's rings (orbit/ring_light.h): each corner's colour is its own light
         // (premultiplied, linear) and its opacity, drawn between beginLinearLight and endLinearLight (the picture's sRGB view, premultiplied blend), so the
         // picture is E + (1 - alpha) I_bg in linear light
+        // 0.111.0: while the card's rings are still being checked, or wait for another program's step: ten times fewer bands and chords within half a pixel (the full ones took 0.3 s a frame close up)
+        const bool waiting = rs.profile && R.vulkan() && ringCardState() >= 0;
+        const double sag = waiting ? 0.5 : 0.05;
         R.beginLinearLight();
-        for (const RingBand& b : drawn) {
+        for (const RingBand& b : waiting ? saturnWaitBands(rs.eqKm, r) : drawn) {
             // 0.50 (review item 7): ONE drawn tint (0.91, 0.83, 0.66) for every ring system (Saturn's, Jupiter's, Uranus's, Neptune's): not measured. The Cassini VIMS
             // papers found (Filacchione et al. 2012, arXiv:1203.6230; Hedman et al. 2013, arXiv:1210.4727) only plot the spectra; no table to compute a colour from.
             // Learn says so; ROADMAP: source needed. 0.98.0: its luminance divided out (ringTintLinear): the light sets the brightness, the tint the hue.
@@ -991,7 +994,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                         cc[c] = colourOf(v.alpha, v.light, lit);
                     }
                     if (!faint) R.triangle(x0, y0, cc[0], x1, y1, cc[1], x2, y2, cc[2]);
-                });
+                }, sag);
                 continue;
             }
             const Color litC = colourOf(b.alpha, b.light, true), darkC = colourOf(b.alpha, b.light, false);

@@ -30,7 +30,8 @@ ASSEMBLED = {"kKerrSkyMathFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyMa
              # 0.64.0: Saturn's rings per pixel (Vulkan) and their probe (the start-up check)
              "kRingsFS": ["kRingsHeadFSPart", "kRingsPart", "kRingsMainFSPart"], "kRingsProbeCS": ["kRingsHeadCSPart", "kRingsPart", "kRingsMainCSPart"],
              "kLinesCS": ["kLinesHeadCSPart", "kLinesPart", "kLinesMainCSPart"],   # 0.68.0: the Orbit Lab's lines
-             "kGlareLevelFS": ["kGlareHeadPart", "kGlareLevelPart"], "kGlareSumFS": ["kGlareHeadPart", "kGlareSumPart"]}   # 0.85.5: the glare veil on the GPU
+             "kGlareLevelFS": ["kGlareHeadPart", "kGlareLevelPart"], "kGlareSumFS": ["kGlareHeadPart", "kGlareCoarsePart", "kGlareSumPart"],
+             "kGlareFineFS": ["kGlareHeadPart", "kGlareFinePart", "kGlareSumPart"], "kGlareGeoFS": ["kGlareHeadPart", "kGlareGeoPart"]}   # 0.85.5: the glare veil on the GPU
 # 0.68.0: shaders written for Vulkan only (GLSL 450 with descriptor sets), compiled here as the build does (glslang -V, relaxed rules, the loose uniforms in a block)
 VULKAN_ONLY = {"kLinesVS": ["kLinesHeadVSPart", "kLinesPart", "kLinesMainVSPart"], "kSurfaceVS": ["kSurfaceVSHeadPart", "kSurfaceVSMainPart"]}
 # 0.56.0, SIZE: every shader's SPIR-V (glslang's OpenGL target) is measured as glslang writes it and with its size optimiser (-Os: every function inlined, as
@@ -73,7 +74,8 @@ def main():
         paths = {}
         for n in names:
             kind = "comp" if n.endswith("CS") else "vert" if n.endswith("VS") or n == "kVertexShader" else "frag"
-            want = "#version 430 core\n" if kind == "comp" else "#version 330 core\n"
+            # 0.111.0: the lens pass is 400: its shadow edge needs `precise`, or the Radeon driver joins the edge's two parts and loses the second
+            want = "#version 430 core\n" if kind == "comp" else "#version 400 core\n" if "precise float" in shaders[n] else "#version 330 core\n"
             if not shaders[n].startswith(want):
                 print("FAIL %s: does not start with '%s'" % (n, want.strip())); failed += 1
             p = os.path.join(d, n + "." + kind)

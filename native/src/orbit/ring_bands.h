@@ -14,6 +14,8 @@ namespace orbit {
 // drawn width that is its own (cover). 0.75.1: no opacity and light here: those are the means over the measurements at each point's own slant (ringBandValue);
 // kept while the two inputs stay the same
 const std::vector<RingBand>& saturnDrawnBands(double eqKm, double r);
+// 0.111.0: the same profile in at most 70 bins: for the processor's triangles in the moment before the card's rings have passed their start-up check
+const std::vector<RingBand>& saturnWaitBands(double eqKm, double r);
 // 0.75.0's bands, for the tests: the opacity and light at one slant for the whole system (mu, mu0, the face), neighbours that look the same merged
 const std::vector<RingBand>& saturnDrawnBandsFlat(double eqKm, double r, double mu, double mu0, bool sunlitFace);
 // 0.75.2: the drawn bands of Jupiter's, Uranus's or Neptune's rings for a planet of r points (giant_rings.h; a narrow ring widened to a pixel, a band too faint to show left out):

@@ -13,7 +13,7 @@ namespace app {
 // 0.56.1: the default run ("Hard scenes") takes about four minutes: every scene's warm-up and counted time are 0.65 of 0.56.0's 2 s and 8 s (bench_scenes.cpp
 // holds the whole run's planned length with a static_assert; app/bench.h kBenchPlannedS)
 constexpr double kBenchWarmupS = 1.3;      // not counted
-// 0.92.0: the warm-up goes on, at most this long, while the Molecule Lab's Density cloud or surface program has not passed or failed its start-up check. The two texts are the
+// 0.92.0: the warm-up goes on, at most this long, while the Molecule Lab's Density cloud or surface program has not passed or failed its start-up check (0.111.0: or the Black Hole Lab's exact sky). The two texts are the
 // undecided wording of molecule/molecule_card_paths.cpp and molecule/surface_check.cpp pathText.
 constexpr double kBenchHoldMaxS = 30.0;
 constexpr const char* kPathUndecidedCloud = "(made when the Density style's cloud is first shown)";

@@ -224,13 +224,13 @@ The checks that need real hardware. They run on the owner's PC (AMD Radeon RX 90
 | Part | What | From |
 |---|---|---|
 | device | the GPUs, drivers, Vulkan version and refresh rate (Windows and vulkaninfo); Python present or not | new |
-| smoke | the app starts on Vulkan, each of the four labs draws a frame that is not empty, exit code 0 | check_shell.py:smoke |
+| smoke | the app starts on Vulkan, each of the four labs draws a frame that is not empty, exit code 0 (0.111.0: taken once the card programs are made, PL_GUARD_SETTLE, and counted on 224 x 160 places, so the window's size does not matter; PL_SMOKE_EMPTY=1 must fail) | check_shell.py:smoke |
 | vkcards | vk_compare_tests on the real driver: every comparison within its limit | vk_cards |
 | bh | the sky's start-up checks, the camera curve (near, far, spin, streaks, close, closespin, pole, closetable, hot, edgesky, edgetable, thick05, thick99, thick99table, thick30close, thick30edge, thick30streaks, retrosky, retrotable), the full picture at 2560 x 1369, the shadow's edge, the edge-on views near pitch 90 degrees | check_blackhole.py:sky, precision, edgeon |
 | planets | True sunlight (Earth, Jupiter, Neptune), the 2024 eclipse, the Sun with its 7 sunspot groups, against planet_picture | check_orbit_ui.py:review085 |
 | planets | the Sun's surface: granulation, NASA's photo (a made-up one in the cache), against planet_picture | check_orbit_ui.py:sun094 |
 | bench | the full benchmark (PL_BENCH=start), its result file kept | new |
 | logs | every [vulkan] line of each run's gpu-paths-log.txt and of the owner's own (read only); a path off, died or drawn anew is a FAIL | new |
-| validation | the four labs with the Khronos validation layers, if installed | check_shell.py:smoke |
+| validation | the four labs with the Khronos validation layers, if installed (0.111.0: and the Black Hole Lab's window resized all the time, its images' memory kept) | check_shell.py:smoke |
 
 Not in the runner: the light paths' card comparison (check_blackhole.py:precisioncard). The light paths' pipeline crashes the owner's driver (ROADMAP, Black Hole Lab).

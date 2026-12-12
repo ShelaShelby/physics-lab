@@ -609,6 +609,7 @@ struct BenchState {
     double nextPress = 0;                     //   the scene's clock of the next wheel notch or Emit / Absorb press
     int presses = 0, jumpsStarted = 0;        //   atom.emit_all: the presses and the jumps they started
     bool pressPending = false;
+    long resizeAllocs = -1;                   // 0.111.0: the image memory allocations when its counted time began (Renderer2D::lensImageAllocs)
     int resizeRun = -1;                       //   ui.resize_blackhole: the run's scene index while the window is resized
     Uint64 dollyT = 0;                        //   response.blackhole_dolly: the last frame's clock (the eased step's ticks)
     blackhole::CameraMotion bhCam;            // 0.82.0: blackhole.circle_spin's drag and glide (the app's own is stopped while the benchmark runs)
@@ -1535,7 +1536,11 @@ void saveAndCopy(AppState& app, BenchState& b) {
 void resizeDone(BenchState& b) {
     if (!g_resize.on) return;
     resizeEnd();
-    if (b.resizeRun >= 0 && b.resizeRun < int(b.notes.size())) b.notes[std::size_t(b.resizeRun)].push_back(g_resize.note);
+    if (b.resizeRun >= 0 && b.resizeRun < int(b.notes.size())) {
+        b.notes[std::size_t(b.resizeRun)].push_back(g_resize.note);
+        if (b.R && b.resizeAllocs >= 0) b.notes[std::size_t(b.resizeRun)].push_back("New picture memory (1 MB or more) asked for while counted: " + std::to_string(b.R->lensImageAllocs() - b.resizeAllocs) + " times");
+    }
+    b.resizeAllocs = -1;
     b.resizeRun = -1;
 }
 
@@ -1840,6 +1845,7 @@ void benchmarkBeginFrame(AppState& app, render::Renderer2D& renderer, int fbW, i
     if (b.run->sceneToSetUp() < 0 && b.run->scene() < int(b.list.size())) {      // what moves in the scene
         const int idx = b.list[std::size_t(b.run->scene())];
         b.measFrame = b.run->measuring() ? b.measFrame + 1 : -1;
+        if (g_resize.on && b.measFrame == 0) b.resizeAllocs = renderer.lensImageAllocs();
         // 0.84.0: the checks that compare two runs at a frame (PL_BENCH_SHOT_FRAME with PL_FIXED_DT): the moves follow the frame count, not the frames' real
         // times. By the real times the card's run and the processor's turned atom.all_classic to different angles by frame 30 on a loaded machine (0.83.0's
         // full run on GitHub: 5402 of 256000 pixels over 8 levels).
@@ -2006,7 +2012,9 @@ void benchmarkEndFrame(AppState& app, double frameMs, double cpuMs, const app::B
     bool hold = false;
     if (!b.run->measuring() && sc < int(b.list.size()) && b.run->sceneElapsedS() + frameMs / 1000 >= b.run->warmupS()) {
         if (b.holdScene != sc) { b.holdScene = sc; b.holdS = 0; }
-        if (b.holdS < app::kBenchHoldMaxS && [&] { const std::string pt = scenePath(app, b, b.list[std::size_t(sc)], sc); return pt.find(app::kPathUndecidedCloud) != std::string::npos || pt.find(app::kPathUndecidedSurface) != std::string::npos; }()) { hold = true; b.holdS += frameMs / 1000; }
+        // 0.111.0: the same for the Black Hole Lab's exact sky: until the driver has made its program the picture is a coarse one that costs far less
+        const bool skyWait = isBlackHoleKind(sceneText(b.list[std::size_t(sc)]).kind) && app.blackholeView.stats().skyPending;
+        if (b.holdS < app::kBenchHoldMaxS && (skyWait || [&] { const std::string pt = scenePath(app, b, b.list[std::size_t(sc)], sc); return pt.find(app::kPathUndecidedCloud) != std::string::npos || pt.find(app::kPathUndecidedSurface) != std::string::npos; }())) { hold = true; b.holdS += frameMs / 1000; }
     }
     b.run->frame(frameMs, cpuMs, !grabbed, last, hold);
     settle(!grabbed);

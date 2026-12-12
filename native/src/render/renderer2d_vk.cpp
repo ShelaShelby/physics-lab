@@ -251,6 +251,7 @@ void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int
     if (vkbh_) vkbh_->veilTest(W, H, cx, cy, K, b, src, out, tables);
 }
 int Renderer2D::skyLensState() const { return vkbh_ ? vkbh_->lensState() : 2; }
+long Renderer2D::lensImageAllocs() const { return vkbh_ ? vkbh_->texAllocs() : 0; }
 int Renderer2D::lensPath() const { return vkbh_ ? vkbh_->lensPath() : 0; }
 bool Renderer2D::mergeHelperCache(long finished) {
     const std::string folder = app::gpuVulkanGuard().folder();

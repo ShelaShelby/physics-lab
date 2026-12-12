@@ -48,22 +48,30 @@ public class PlBmp {
         return D[Off + row * Stride + x * Bpp + (2 - c)];
     }
     // ui_smoke's test (check_shell.py part_smoke): the middle of the picture, every second pixel; colours and samples away from the main colour
+    // 0.111.0: counted on a fixed grid of 224 x 160 cells (at 1280 x 800 one sample each, the old rule): a 1-pixel line covers a smaller share of a larger
+    // window's pixels, so the correct Orbit Lab picture had 6.3 % at 2560 x 1369 against 9.9 % at 1280 x 800. A cell counts when a sample in it is away.
     public static int[] Smoke(string path) {
         PlBmp b = new PlBmp(path);
-        Dictionary<int, int> counts = new Dictionary<int, int>(); List<int> px = new List<int>();
-        for (int y = (int)(0.3 * b.H); y < (int)(0.7 * b.H); y += 2)
-            for (int x = (int)(0.25 * b.W); x < (int)(0.6 * b.W); x += 2) {
+        const int NX = 224, NY = 160;
+        Dictionary<int, int> counts = new Dictionary<int, int>(); List<int> px = new List<int>(), cell = new List<int>();
+        int x0 = (int)(0.25 * b.W), x1 = (int)(0.6 * b.W), y0 = (int)(0.3 * b.H), y1 = (int)(0.7 * b.H);
+        for (int y = y0; y < y1; y += 2)
+            for (int x = x0; x < x1; x += 2) {
                 int c = (b.Px(x, y, 0) << 16) | (b.Px(x, y, 1) << 8) | b.Px(x, y, 2);
-                px.Add(c); int n; counts.TryGetValue(c, out n); counts[c] = n + 1;
+                px.Add(c); cell.Add((int)((long)(y - y0) * NY / (y1 - y0)) * NX + (int)((long)(x - x0) * NX / (x1 - x0)));
+                int n; counts.TryGetValue(c, out n); counts[c] = n + 1;
             }
         int mode = 0, best = -1;
         foreach (KeyValuePair<int, int> kv in counts) if (kv.Value > best) { best = kv.Value; mode = kv.Key; }
-        int off = 0;
-        foreach (int c in px) {
+        bool[] seen = new bool[NX * NY], away = new bool[NX * NY];
+        for (int i = 0; i < px.Count; i++) {
+            int c = px[i]; seen[cell[i]] = true;
             int d = Math.Max(Math.Abs(((c >> 16) & 255) - ((mode >> 16) & 255)), Math.Max(Math.Abs(((c >> 8) & 255) - ((mode >> 8) & 255)), Math.Abs((c & 255) - (mode & 255))));
-            if (d > 24) off++;
+            if (d > 24) away[cell[i]] = true;
         }
-        return new int[] { counts.Count, off, px.Count };
+        int off = 0, all = 0;
+        for (int i = 0; i < seen.Length; i++) { if (seen[i]) all++; if (away[i]) off++; }
+        return new int[] { counts.Count, off, all };
     }
     // check_orbit_ui.py compare_cpu: the GPU's picture against planet_picture's (a text header "x w h x0 y0", then RGBA); pixels over 8 levels in a channel
     public static int[] CompareCpu(string bin, string bmp) {
@@ -164,7 +172,7 @@ if ($Parts -contains 'device') {
         $r = Invoke-Tool $vi @('--summary') 'vulkaninfo' @{} 120 $res
         foreach ($ln in ($r.Out -split "`r?`n")) { if ($ln -match '^\s*(deviceName|deviceType|apiVersion|driverVersion|driverName|driverInfo)\s*=') { Add-Info 'device' ("vulkaninfo: " + $ln.Trim()) } }
     } else { Add-Info 'device' 'vulkaninfo.exe not found' }
-    try { $py = (& python --version) 2>&1 } catch { $py = 'none' }
+    try { $py = (& python.exe --version) 2>&1 } catch { $py = 'none' }   # (0.111.0: .exe: a shell script named python in PATH opened Windows' "Select an app" window)
     Add-Info 'device' ("python --version: $py")
 }
 
@@ -173,12 +181,16 @@ if ($Parts -contains 'device') {
 $labs = [ordered]@{ orbit = @{}; atom = @{ PL_ATOM = '1'; PL_ATOM_SET = 'zoom=1.2' }; molecule = @{ PL_MOLECULE = 'H2O' }; blackhole = @{ PL_BLACKHOLE = '1' } }
 if ($Parts -contains 'smoke') {
     foreach ($lab in $labs.Keys) {
-        $r = Invoke-App "smoke_$lab" $labs[$lab] 30 300
+        # (0.111.0: the picture once the card programs are made, not after a fixed 30 frames: an empty driver cache made this fail; at most 6000 frames.
+        # PL_SMOKE_EMPTY=1, by hand: no picture is drawn, and the "draws" checks must then FAIL)
+        $se = @{ PL_GUARD_SETTLE = '30:60' }; foreach ($k in $labs[$lab].Keys) { $se[$k] = $labs[$lab][$k] }
+        if ($env:PL_SMOKE_EMPTY) { $se['PL_NO_PICTURE'] = '1' }
+        $r = Invoke-App "smoke_$lab" $se 6000 300
         $vk = ($r.Out -split "`r?`n" | Where-Object { $_.StartsWith('Vulkan: ') } | Select-Object -First 1)
         Add-Check "3b.smoke.$lab.start" ($r.Code -eq 0 -and $vk) "the app started on Vulkan and ended with exit code 0 (exit $($r.Code), $([math]::Round($r.Seconds,1)) s): $vk"
         if (Test-Path $r.Bmp) {
             $s = [PlBmp]::Smoke($r.Bmp)
-            Add-Check "3b.smoke.$lab.draws" ($s[0] -ge 20 -and $s[1] -ge 0.08 * $s[2]) "the frame is not empty ($($s[0]) colours, $($s[1]) of $($s[2]) samples away from the main colour)"
+            Add-Check "3b.smoke.$lab.draws" ($s[0] -ge 20 -and $s[1] -ge 0.08 * $s[2]) "the frame is not empty ($($s[0]) colours, $($s[1]) of $($s[2]) places away from the main colour)"
         } else { Add-Check "3b.smoke.$lab.draws" $false 'the frame was read back (no picture saved)' }
     }
 }
@@ -433,11 +445,22 @@ if ($Parts -contains 'validation') {
     }
     if (-not $have) { Add-Info '3g.validation' 'the Khronos validation layers are not installed: skipped' }
     else {
+        # 0.111.0: the Vulkan loader's own notes on layers other programs installed (OBS, AMD's switchable graphics) come the same way: not about the app's calls
+        $otherLayers = '^PLVKVALIDATION warning: (Removing layer|Layer) VK_LAYER_(?!KHRONOS)\w+ .*(because it is a duplicate of|uses API version)'
         foreach ($lab in $labs.Keys) {
             $r = Invoke-App "validation_$lab" (Merge $labs[$lab] @{ PL_VK_VALIDATION = '1' }) 30 300
-            $msgs = @($r.Err -split "`r?`n" | Where-Object { $_.StartsWith('PLVKVALIDATION') })
-            Add-Check "3g.validation.$lab" ($msgs.Count -eq 0 -and $r.Out -match 'PLVK validation errors=0 warnings=0') "no validation message ($($msgs.Count); first: $($msgs | Select-Object -First 1))"
+            $all = @($r.Err -split "`r?`n" | Where-Object { $_.StartsWith('PLVKVALIDATION') })
+            $msgs = @($all | Where-Object { $_ -notmatch $otherLayers })
+            Add-Check "3g.validation.$lab" ($msgs.Count -eq 0 -and $r.Out -match "PLVK validation errors=0 warnings=$($all.Count)\b") "no validation message ($($msgs.Count); first: $($msgs | Select-Object -First 1))"
         }
+        # 0.111.0: the same while the Black Hole Lab's window changes size all the time. The images keep their memory, so it is asked for only as the window
+        # grows past its largest size yet: less than one image a size (before: six or more images at every size)
+        $r = Invoke-BenchOnly 'validation_resize' 'ui.resize_blackhole' @{ PL_VK_VALIDATION = '1' }
+        $msgs = @($r.Err -split "`r?`n" | Where-Object { $_.StartsWith('PLVKVALIDATION') -and $_ -notmatch $otherLayers })
+        Add-Check '3g.validation.resize' ($r.File -and $msgs.Count -eq 0) "no validation message while the window is resized ($($msgs.Count); first: $($msgs | Select-Object -First 1))"
+        $mem = [regex]::Match($(if ($r.File) { Get-Content $r.File.FullName -Raw } else { '' }), 'New picture memory \(1 MB or more\) asked for while counted: (\d+) times')
+        $sz = [regex]::Match($(if ($r.File) { Get-Content $r.File.FullName -Raw } else { '' }), 'Swapchain made again: (\d+) times')
+        Add-Check '3g.resize.memory' ($mem.Success -and $sz.Success -and [int]$mem.Groups[1].Value -lt [int]$sz.Groups[1].Value) "image memory is kept while the window is resized ($($mem.Groups[1].Value) allocations of 1 MB or more in $($sz.Groups[1].Value) new sizes)"
     }
 }
 

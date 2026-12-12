@@ -229,8 +229,8 @@ void ColliderRunner::clearScan() {
     dataGen_++;
 }
 
-void ColliderRunner::poll() {
-    advance();
+void ColliderRunner::poll(bool labOpen) {
+    if (labOpen || state_ != 0) advance();
     if (gpuJob_ && g_renderer) {
         render::ColliderOut o;
         const render::JobState st = g_renderer->colliderCard().poll(gpuJob_, o);

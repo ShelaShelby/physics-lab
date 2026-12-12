@@ -5,8 +5,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 
 #include "app/gpu_guard.h"
+#include "app/gpu_helper.h"
+#include "blackhole/low_priority.h"
 #include "orbit/camera.h"
 #include "orbit/saturn_profile.h"
 #include "orbit/saturn_rings.h"
@@ -191,6 +194,7 @@ struct Path {
     int jobs[2 * kViews] = {};                // a job a half of each view
     std::vector<float> res[2 * kViews];
     std::string why, check;
+    std::future<std::vector<std::vector<float>>> cpu;   // 0.111.0: the processor's pictures of the views, made on a thread of their own
 };
 Path g_p;
 const char* kPipe = "the rings' pipelines";
@@ -248,12 +252,13 @@ void advance(render::Renderer2D& R) {
             if (now - g_p.stepAt > 10) { for (int& j : g_p.jobs) if (j) { C->cancel(j); j = 0; } G.timedOut(kCheck); off("a step of the rings on the card did not finish in time (the check)"); }
             return;
         }
+        const std::vector<std::vector<float>> cpuPics = g_p.cpu.get();   // (ready: startUp takes the guards' turn only then)
         const std::vector<RingCheckView> views = ringCheckViews(kCheckW, kCheckH);
         bool ok = true;
         std::string text;
         for (int v = 0; v < kViews; v++) {
-            std::vector<float> cpu, card;
-            ringPictureCpu(views[std::size_t(v)].f, views[std::size_t(v)].bands, kCheckW, kCheckH, cpu);
+            const std::vector<float>& cpu = cpuPics[std::size_t(v)];
+            std::vector<float> card;
             ringPictureCard(g_p.res[2 * v], g_p.res[2 * v + 1], kCheckW, kCheckH, card);
             const RingCompare c = compareRingPictures(cpu, card, kCheckW, kCheckH);
             if (const char* dbg = std::getenv("PL_RINGS_DEBUG")) {   // (for looking at a failed view: both pictures as PPM files)
@@ -287,23 +292,51 @@ void advance(render::Renderer2D& R) {
         std::fflush(stdout);
     }
 }
+
+// 0.111.0: the processor's five pictures, on a thread of their own and before the guards' turn is taken, so no other program waits for them (they took one
+// frame of 0.3 to 0.45 s: part of the freeze on the way to Saturn). True once they are there
+bool cpuPicturesReady() {
+    if (!g_p.cpu.valid())
+        g_p.cpu = std::async(std::launch::async, [views = ringCheckViews(kCheckW, kCheckH)] {
+            blackhole::lowerThisThread();
+            std::vector<std::vector<float>> p(kViews);
+            for (std::size_t v = 0; v < p.size(); v++) ringPictureCpu(views[v].f, views[v].bands, kCheckW, kCheckH, p[v]);
+            return p;
+        });
+    return g_p.cpu.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+// the start-up, a step a call (once a frame)
+void startUp(render::Renderer2D& R) {
+    app::GpuGuard& G = app::gpuVkRingsGuard();
+    if (g_p.gen != G.generation()) {                                 // the first frame, and "Try again" (Settings, Performance)
+        g_p.gen = G.generation();
+        if (g_p.state == -1) { g_p = Path(); g_p.gen = G.generation(); }
+    }
+    if (g_p.state == 0) {
+        if (!R.computeShaders()) { off("this Vulkan start has no compute programs on the card (or they are switched off)"); }
+        else if (G.started() && !G.allowed()) off(G.offText().empty() ? std::string("its guard switched it off") : G.offText());
+        else if (++g_p.frames >= 3 && cpuPicturesReady() && G.hold()) { g_p.state = 2; g_p.step = 0; }
+    }
+    if (g_p.state == 2) advance(R);
+}
+bool g_stepped = false;                                              // startUp ran in this frame already (ringsFrame)
 }  // namespace
+
+void ringsFrame(render::Renderer2D& R, bool orbitLab) {
+    g_stepped = false;
+    // begun in the Orbit Lab only (after an update its pipelines take 0.3 s: not in the middle of another lab's picture), once its helper process is done (never moved ahead of another program's) and no other program's step is open
+    if (!R.vulkan() || !(g_p.state == 2 || (g_p.state == 0 && orbitLab && !app::gpuHelperPending("rings") && !app::gpuGuardBusy()))) return;
+    g_stepped = true;
+    startUp(R);
+}
 
 bool drawRingsOnCard(render::Renderer2D& R, const RingFrame& f, const std::vector<RingBand>& bands, bool back, double W, double H, double lightK) {
     if (!R.vulkan()) return false;                                   // (no Vulkan renderer, as in the unit tests: the CPU's triangles)
     app::GpuGuard& G = app::gpuVkRingsGuard();
     if (back) {                                                      // (once a frame: the back half comes first)
-        if (g_p.gen != G.generation()) {                             // the first frame, and "Try again" (Settings, Performance)
-            g_p.gen = G.generation();
-            if (g_p.state == -1) { g_p = Path(); g_p.gen = G.generation(); }
-        }
-        if (g_p.state == 0) {
-            if (!R.computeShaders()) { off("this Vulkan start has no compute programs on the card (or they are switched off)"); }
-            else if (G.started() && !G.allowed()) off(G.offText().empty() ? std::string("its guard switched it off") : G.offText());
-            else if (++g_p.frames >= 3 && G.hold()) { g_p.state = 2; g_p.step = 0; }
-        }
-        if (g_p.state == 2) advance(R);
-        else if (g_p.state == 1 && g_p.firstUse && !g_p.firstDone && ++g_p.usedFrames >= 4) {   // (3 frames drawn by the card, their batches long done)
+        if (!g_stepped) startUp(R);
+        if (g_p.state == 1 && g_p.firstUse && !g_p.firstDone && ++g_p.usedFrames >= 4) {   // (3 frames drawn by the card, their batches long done)
             char b[96];
             std::snprintf(b, sizeof b, "drawn in %d frames after %.0f ms", g_p.usedFrames - 1, 1000 * (nowS() - g_p.stepAt));
             G.end(kFirst, b);
@@ -327,7 +360,7 @@ std::string ringCardPathText(bool vulkan) {
     if (!vulkan) return "Saturn's rings: the processor (no Vulkan renderer)";
     if (g_p.state == 1) return "Saturn's rings: the graphics card (Vulkan; its start-up check passed: " + g_p.check + ")";
     if (g_p.state == -1) return "Saturn's rings: the processor, because " + g_p.why;
-    return "Saturn's rings: the graphics card once its start-up check has passed (made when Saturn's rings are first shown)";
+    return "Saturn's rings: the graphics card once its start-up check has passed (made soon after the Orbit Lab opens)";
 }
 
 }  // namespace orbit
