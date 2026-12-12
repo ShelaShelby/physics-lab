@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "orbit/alphacen.h"
+#include "orbit/close_up.h"
 #include "orbit/pick_list.h"
 #include "orbit/belts.h"
 #include "orbit/camera_motion.h"
@@ -531,8 +532,9 @@ static void testSkyMaps() {
     double u, v;
     planetUV(Map::Pluto, 180 * kPi / 180, 0, u, v);
     check(std::fabs(u - 0.5) < 1e-12 && std::fabs(v - 0.5) < 1e-12, "Pluto's map is centred on 180° east (USGS metadata)");
-    // the measured colours (Mallama et al. 2017 albedos -> sRGB) against an independent picture: Jupiter's Cassini map, averaged over the
-    // sphere in linear light, must have the same red/green and blue/green balance within 0.1 (the map 1.06 / 0.92, the albedos 1.03 / 0.87)
+    // the measured colours (Mallama et al. 2017 albedos -> sRGB) against an independent picture: Jupiter's map, averaged over the
+    // sphere in linear light, must have the same red/green and blue/green balance within 0.1 (the albedos 1.03 / 0.87; Cassini's map to 0.111.0 1.06 / 0.92,
+    // 0.112.0 Hubble OPAL's true colour 1.06 / 0.83)
     {
         int c[3];
         MapImage jm;
@@ -546,8 +548,8 @@ static void testSkyMaps() {
             }
             measuredColour("Jupiter", c);
             const double rg = m[0] / m[1], bg = m[2] / m[1], crg = lin(c[0]) / lin(c[1]), cbg = lin(c[2]) / lin(c[1]);
-            std::printf("  Jupiter: Cassini map r/g %.2f b/g %.2f; measured albedos r/g %.2f b/g %.2f\n", rg, bg, crg, cbg);
-            check(std::fabs(rg - crg) < 0.1 && std::fabs(bg - cbg) < 0.1, "Jupiter's measured colour matches its Cassini map's colour balance");
+            std::printf("  Jupiter: OPAL map r/g %.2f b/g %.2f; measured albedos r/g %.2f b/g %.2f\n", rg, bg, crg, cbg);
+            check(std::fabs(rg - crg) < 0.1 && std::fabs(bg - cbg) < 0.1, "Jupiter's measured colour matches its map's colour balance");
         }
     }
     const Sky& S = skyData();
@@ -1329,8 +1331,11 @@ static double fullPhaseAlbedo(render::Map m, double k, bool lunar, bool earth = 
                     n++;
                     continue;
                 }
-                const double f = lunar ? render::mcewenLunar(mu, mu, 0.0) : mu;
-                disc += (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) * f;
+                // 0.112.0: Uranus and Neptune with OPAL's Minnaert law per channel (render/giant_photometry.h), the others Lambert or McEwen
+                const render::GiantLight gl = render::giantLight(m == render::Map::Uranus ? 3 : m == render::Map::Neptune ? 4 : 0, 1.0);
+                double f[3];
+                for (int ch = 0; ch < 3; ch++) f[ch] = lunar ? render::mcewenLunar(mu, mu, 0.0) : render::giantLit(gl, ch, mu, mu);
+                disc += 0.2126 * c[0] * f[0] + 0.7152 * c[1] * f[1] + 0.0722 * c[2] * f[2];
                 n++;
             }
         sum += disc / n;
@@ -1905,6 +1910,108 @@ static void testGiantPhotometry() {
     check(giantLight(0, 0.3).kind == 0 && giantLit(giantLight(0, 0.3), 1, 0.4, 0.9) == 0.4, "giants: other bodies keep Lambert's cos i");
 }
 
+// 0.112.0: the close-up maps and shading (the owner, 12 Dec 2026: Neptune and Jupiter blurry, washed out and flat at 2560 x 1369; the pink ring and the moons'
+// orbits over a planet that fills the window). References: the maps' own sources (assets/maps/README.md), the OPAL READMEs' Minnaert k (extracts), the
+// disc integral of Minnaert's law (calculus: 2 / (2k + 1)) and Lambert's 2/3 as its k = 1 case (Dyudina et al. 2016 Table 4, "Lambertian" 0.667).
+static void testPlanets0112() {
+    using namespace render;
+    // 1. the planets' close-up maps are 4096 x 2048 (they were 2048 x 1024: about 2 texels a screen pixel at 2560 x 1369 when the ball fills the window)
+    for (Map m : {Map::Mercury, Map::Earth, Map::Moon, Map::Mars, Map::Jupiter, Map::Pluto}) {
+        MapImage im;
+        const bool ok = decodeMap(m, im);
+        check(ok && im.w == 4096 && im.h == 2048 && mapInfo(m).w == 4096 && mapInfo(m).h == 2048, std::string("0.112.0 map ") + mapInfo(m).file + " is 4096 x 2048 (" + std::to_string(im.w) + " x " + std::to_string(im.h) + ")");
+    }
+    // 2. Earth's clouds (NASA's 2048 x 1024 layer: no larger one exists) on the ground's 4096 x 2048 grid: each texel between the layer's texels around it, the mean kept
+    {
+        MapImage e;
+        int cw = 0, ch = 0;
+        std::vector<std::uint8_t> cl;
+        const bool ok = decodeMap(Map::Earth, e) && decodeEarthClouds(cw, ch, cl) && cw == 2048 && ch == 1024 && e.w == 2 * cw && e.h == 2 * ch;
+        check(ok, "0.112.0 Earth: the cloud layer is 2048 x 1024 and the ground 4096 x 2048");
+        if (ok) {
+            double ms = 0, mb = 0;
+            int outside = 0;
+            for (int y = 1; y < e.h - 1; y++)
+                for (int x = 0; x < e.w; x++) {
+                    const int a = e.rgba[4 * (std::size_t(y) * e.w + x) + 3];
+                    const int sx = x / 2, sy = y / 2, nx = (x % 2 ? sx + 1 : sx - 1 + cw) % cw, ny = std::clamp(y % 2 ? sy + 1 : sy - 1, 0, ch - 1);
+                    const int v[4] = {cl[std::size_t(sy) * cw + sx], cl[std::size_t(sy) * cw + nx], cl[std::size_t(ny) * cw + sx], cl[std::size_t(ny) * cw + nx]};
+                    if (a < *std::min_element(v, v + 4) || a > *std::max_element(v, v + 4)) outside++;
+                    mb += a;
+                }
+            for (int y = 1; y < ch - 1; y++) for (int x = 0; x < cw; x++) ms += cl[std::size_t(y) * cw + x];
+            mb /= double(e.h - 2) * e.w; ms /= double(ch - 2) * cw;
+            check(outside == 0, "0.112.0 Earth: every cloud texel lies between the four layer texels around it (" + std::to_string(outside) + " do not)");
+            near(mb, ms, 1.0, 0.25, "0.112.0 Earth: the mean cloud cover is the layer's (" + std::to_string(mb) + " against " + std::to_string(ms) + ", in bytes)");
+        }
+    }
+    // 3. Jupiter's map has no seam where its left and right edges meet: the step across the wrap (per row, the largest channel's change, the mean over the rows between
+    // 72 deg N and 72 deg S) is no larger than the largest step across any 8-texel block edge inside the map (the JPEG's own edges). The Cassini map (PIA07782) to
+    // 0.111.0: 5.7 against 4.8 (the clouds had moved between the mosaic's first and last pictures).
+    {
+        MapImage j;
+        if (decodeMap(Map::Jupiter, j)) {
+            const int y0 = j.h / 10, y1 = j.h - j.h / 10;
+            const auto step = [&](int x0, int x1) {
+                double s = 0;
+                for (int y = y0; y < y1; y++) {
+                    const std::uint8_t* a = &j.rgba[4 * (std::size_t(y) * j.w + x0)];
+                    const std::uint8_t* b = &j.rgba[4 * (std::size_t(y) * j.w + x1)];
+                    int d = 0;
+                    for (int c = 0; c < 3; c++) d = std::max(d, std::abs(int(a[c]) - int(b[c])));
+                    s += d;
+                }
+                return s / (y1 - y0);
+            };
+            double inner = 0;
+            for (int x = 7; x + 1 < j.w; x += 8) inner = std::max(inner, step(x, x + 1));
+            const double wrap = step(j.w - 1, 0);
+            checkSay(wrap <= inner, "0.112.0 Jupiter: the step across the map's wrap " + std::to_string(wrap) + " is no larger than at any inner block edge (" + std::to_string(inner) + ")");
+        } else check(false, "0.112.0 Jupiter's map decodes");
+    }
+    // 4. Uranus and Neptune: Minnaert's law with OPAL's k (the READMEs' tables, rows F657N, F547M, F467M for red, green, blue: the filters of OPAL's own colour maps)
+    const char* names[2] = {"uranus", "neptune"};
+    const double* ks[2] = {kMinnaertUranus, kMinnaertNeptune};
+    const char* rows[3] = {"\nF657N", "\nF547M", "\nF467M"};
+    for (int p = 0; p < 2; p++) {
+        const std::string ex = readAll(std::string(PL_DATA_DIR "/planets/photometry/opal_") + names[p] + "_2025_readme.extract.txt");
+        check(!ex.empty() && ex.find("generated from the F657N (red), F547M (green), and F467M (blue) filters") != std::string::npos,
+              std::string("0.112.0 ") + names[p] + ": the extract names OPAL's colour filters F657N, F547M, F467M");
+        for (int c = 0; c < 3; c++) {
+            const auto v = numbersOnLine(ex, rows[c], 0, 2);
+            check(v.size() == 2 && v[0] == ks[p][c], std::string("0.112.0 ") + names[p] + ": k" + std::to_string(c) + " " + std::to_string(ks[p][c]) + " is the README's" + rows[c]);
+        }
+        for (int c = 0; c < 3; c++) {
+            const GiantLight g = giantLight(3 + p, 0.5);
+            const auto law = [&](double mu0, double mu, double) { return giantLit(g, c, mu0, mu); };
+            const double ag = discP(law, 0, 1200), want = 2.0 / (2.0 * ks[p][c] + 1.0);
+            check(g.kind == 3 && std::fabs(ag / want - 1) < 0.003 && std::fabs(minnaertAg0(ks[p][c]) - want) < 1e-15,
+                  std::string("0.112.0 ") + names[p] + ": the disc at phase 0 reflects 2 / (2k + 1) of its map (" + std::to_string(ag) + " against " + std::to_string(want) + ")");
+        }
+    }
+    {
+        const GiantLight g = giantLight(3, 0.5);
+        check(std::fabs(giantLit(g, 0, 0.6, 0.3) - std::pow(0.6, 0.57) * std::pow(0.3, -0.43)) < 1e-12 && giantLit(g, 1, -0.1, 0.5) == 0 && giantLit(g, 1, 0.5, 0) == 0,
+              "0.112.0 Minnaert: mu0^k mu^(k-1), and 0 on the night side and past the limb");
+        const auto k1 = [](double mu0, double mu, double) { return minnaert(1.0, mu0, mu); };
+        check(std::fabs(discP(k1, 0) - 0.667) < 0.002 && std::fabs(minnaert(1.0, 0.3, 0.8) - 0.3) < 1e-15, "0.112.0 Minnaert with k = 1 is Lambert (Ag 2/3: Dyudina et al. 2016 Table 4, 0.667)");
+        check(std::fabs(minnaertMuFloor(0.01) - std::sqrt(1 - 0.99 * 0.99)) < 1e-15 && minnaertMuFloor(0) == 0, "0.112.0 Minnaert: the floor is the mu one pixel inside the outline");
+    }
+    // 5. the close-up fade of the selection ring and of the moons' orbits (orbit/close_up.h): full while the ball is small on the screen, gone when it fills it
+    {
+        using orbit::closeUpFade;
+        bool mono = true;
+        double last = 2;
+        for (double r = 0; r <= 2000; r += 5) { const double f = closeUpFade(r, 2560, 1369); mono = mono && f <= last + 1e-15 && f >= 0 && f <= 1; last = f; }
+        check(mono, "0.112.0 close-up fade: between 0 and 1, never growing as the ball grows");
+        check(closeUpFade(5, 2560, 1369) == 1 && closeUpFade(0.35 * 1369 / 2, 2560, 1369) == 1, "0.112.0 close-up fade: full up to a ball 0.35 of the window's half height");
+        check(closeUpFade(0.7 * 1369 / 2, 2560, 1369) == 0 && closeUpFade(1369, 2560, 1369) == 0, "0.112.0 close-up fade: gone from 0.7 of the half height (the ball fills most of the window)");
+        const double mid = closeUpFade(0.525 * 1369 / 2, 2560, 1369);
+        check(mid > 0.4 && mid < 0.6, "0.112.0 close-up fade: halfway at 0.525 (" + std::to_string(mid) + ")");
+        check(closeUpFade(300, 1280, 800) < closeUpFade(300, 2560, 1369), "0.112.0 close-up fade: measured against the window's short side");
+    }
+}
+
 // 0.99.2: Saturn's unlit ring face seen nearly edge-on, in single precision as the card computes it (render/shaders.h kRingsPart, orbit/ring_light.h
 // ringDarkShineF), against the double-precision formula mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)) of saturn_rings.h shine (Chandrasekhar 1960).
 // 0.99.1's card took exp(tau (1/mu - 1/mu0)) x exp(-tau/mu): Inf x 0 = NaN at mu = 0.004. Also: following the Sun with True sunlight the stars are exposed against
@@ -2178,6 +2285,7 @@ static void testAudit01072() {
 }
 
 int main() {
+    testPlanets0112();
     testOrbit01063();
     testOrbit01062();
     testFix01015();

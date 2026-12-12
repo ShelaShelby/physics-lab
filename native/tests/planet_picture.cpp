@@ -173,7 +173,8 @@ int main(int argc, char** argv) {
     for (double& c : L) c /= ll;
     // 0.96.0 / 0.99.3 / 0.101.5: Jupiter's and Saturn's laws at the planet's line of sight (Renderer2D::planet)
     const double cph = render::giantCosPhase(f[4], f[5], f[6], persp[0], persp[1]);
-    const render::GiantLight giant = (map == render::Map::Jupiter || map == render::Map::Saturn) ? render::giantLight(map == render::Map::Jupiter ? 1 : 2, cph) : render::GiantLight{};
+    const int giantKind = map == render::Map::Jupiter ? 1 : map == render::Map::Saturn ? 2 : map == render::Map::Uranus ? 3 : map == render::Map::Neptune ? 4 : 0;   // 0.112.0: Uranus, Neptune
+    const render::GiantLight giant = giantKind ? render::giantLight(giantKind, cph) : render::GiantLight{};
     render::GiantLight giantF = giant;
     for (double& p : giantF.p) p = static_cast<float>(p);
     render::MapImage im;
@@ -210,7 +211,8 @@ int main(int argc, char** argv) {
             uvAt(px, py + 1, uy, vy, hy);
             // 0.107.3: the whole ball up to kPlanetFS's smooth edge (was d <= 0.95). The shader fades the pixel where d > 1 - fwidth(d)
             // (edge = 1 - smoothstep(1 - aa, 1 + aa, d)). Those pixels are mixed with the sky by coverage, which this twin does not draw.
-            if (hit.d > 1.0 - std::max(std::fabs(hx.d - hit.d) + std::fabs(hy.d - hit.d), 1e-4)) continue;
+            const double aaPx = std::max(std::fabs(hx.d - hit.d) + std::fabs(hy.d - hit.d), 1e-4);   // kPlanetFS's aa = fwidth(d)
+            if (hit.d > 1.0 - aaPx) continue;
             if (nring > 0) {   // 0.96.0: a pixel where the rings pass in front of the ball is not compared (the rings are drawn over the ball by their own shader, not by this twin)
                 double D[3];
                 for (int q = 0; q < 3; q++) D[q] = K[3 * q] * hit.vhat[0] + K[3 * q + 1] * hit.vhat[1] + K[3 * q + 2] * hit.vhat[2];   // the line of sight towards the viewer, body frame (0.99.3: the pinhole's)
@@ -240,6 +242,11 @@ int main(int argc, char** argv) {
             }
             if (giant.kind == 1) for (int q = 0; q < 3; q++) c[q] *= giantF.p[q];   // 0.96.0: kPlanetFS's uGiant step (the shader's float numbers)
             if (giant.kind == 2) lit = render::giantLit(giantF, 0, hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce);
+            if (giant.kind == 3) {   // 0.112.0: Uranus and Neptune, Minnaert per channel, mu floored as kPlanetFS (render/giant_photometry.h minnaertMuFloor)
+                const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = std::max(hit.ce, render::minnaertMuFloor(aaPx));
+                for (int q = 0; q < 3; q++) c[q] *= render::giantLit(giantF, q, mu0, mu);
+                lit = mu0 > 0 ? 1.0 : 0.0;
+            }
             if (nring > 0 && lit > 0) {   // the rings' shadow (kPlanetFS: the ray to the Sun through the ring plane, b.z = 0, exp(-tau / mu0))
                 double Lp[3];
                 for (int q = 0; q < 3; q++) Lp[q] = K[3 * q] * L[0] + K[3 * q + 1] * L[1] + K[3 * q + 2] * L[2];

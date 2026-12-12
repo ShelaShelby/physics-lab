@@ -23,23 +23,25 @@ extern const EmbeddedMap kEmbeddedMaps[];   // embedded_maps.cpp, made by cmake/
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 // lonCentreDeg: the USGS files' own metadata (Mercury, Mars: central meridian 0; Pluto: 180), the NASA SVS Moon
-// Kit page ("centered on 0° longitude"), Blue Marble (-180 to 180). Jupiter's Cassini map (PIA07782) states no
-// longitude, and its clouds drift against any fixed rotation, so its middle is taken as 0 (said in the app).
+// Kit page ("centered on 0° longitude"), Blue Marble (-180 to 180). Jupiter (0.112.0: Hubble OPAL, Dec 2025, tools/map_opal.py; was Cassini's PIA07782):
+// System III east longitude 0..360 from the left edge, so 180 E in the middle. Its clouds drift against System III, so the place of a feature is that of the
+// day the map was made (said in the app).
+// 0.112.0: Mercury, Earth, the Moon, Mars, Jupiter and Pluto are 4096 x 2048 (were 2048 x 1024; assets/maps/README.md).
 // Saturn, Uranus and Neptune (0.26): true colour from the Hubble OPAL FITS maps (tools/map_opal.py), turned to 0..360° E left
 // to right, so 180° E is in the middle (Saturn: System III; Uranus: mirrored from its right-to-left layout).
 const MapInfo kInfo[] = {
     {Map::None, "", 0, 0, 0},
-    {Map::Mercury, "mercury", 0, 2048, 1024},
-    {Map::Earth, "earth", 0, 2048, 1024},
-    {Map::Moon, "moon", 0, 2048, 1024},
-    {Map::Mars, "mars", 0, 2048, 1024},
-    {Map::Jupiter, "jupiter", 0, 2048, 1024},
+    {Map::Mercury, "mercury", 0, 4096, 2048},
+    {Map::Earth, "earth", 0, 4096, 2048},
+    {Map::Moon, "moon", 0, 4096, 2048},
+    {Map::Mars, "mars", 0, 4096, 2048},
+    {Map::Jupiter, "jupiter", 180, 4096, 2048},
     {Map::Saturn, "saturn", 180, 2048, 1024},
     {Map::Uranus, "uranus", 180, 2048, 1024},
     {Map::Neptune, "neptune", 180, 2048, 1024},
     // 0.88.0: Pluto's bytes are linear light: USGS's page for the mosaic says "The original 32bit pixel values were linearly stretched to 8bit (1-255) using the input range of
     // 0.03344 to 0.99981" (saved data/maps/usgs_pluto_new_horizons_lorri_mvic_global_mosaic_300m_2026-11-23.html). Until 0.87.x they were decoded as sRGB.
-    {Map::Pluto, "pluto", 180, 2048, 1024, true},
+    {Map::Pluto, "pluto", 180, 4096, 2048, true},
     // 0.50: the moons, 1024 x 512, black and white (tools/map_moon.py; assets/maps/README.md). Rhea's mosaic starts at 0 degrees, so its middle is 180 E.
     {Map::Io, "io", 0, 1024, 512},
     {Map::Europa, "europa", 0, 1024, 512},
@@ -74,17 +76,17 @@ Map mapForBody(const std::string& name) {
 }
 
 const MapAlbedo* mapAlbedo(Map m) {
-    // tools/map_albedo_scale.txt (0.77.0): p, factor, drawn p (the ball's albedo with the clip), reached
+    // tools/map_albedo_scale.txt (0.77.0; 0.112.0 the 4096 x 2048 maps and the OPAL Jupiter, Uranus and Neptune laws): p, factor, drawn p (the ball's albedo with the clip), reached
     static const struct { Map m; MapAlbedo a; } kAlbedo[] = {
-        {Map::Mercury, {0.142, 1.9632, 0.1420, true, "Mallama et al. 2017, Table 7, V"}},
+        {Map::Mercury, {0.142, 1.9326, 0.1420, true, "Mallama et al. 2017, Table 7, V"}},
         {Map::Earth, {0.434, 1.0, 0.208, false, "Mallama et al. 2017, Table 7, V (the whole planet: clouds and air)"}},   // drawn: 0.208 with its clouds and air (tests/test_orbit.cpp)
-        {Map::Mars, {0.170, 1.9239, 0.1700, true, "Mallama et al. 2017, Table 7, V"}},
-        {Map::Jupiter, {0.538, 2.9245, 0.5380, true, "Mallama et al. 2017, Table 7, V"}},
+        {Map::Mars, {0.170, 1.9102, 0.1700, true, "Mallama et al. 2017, Table 7, V"}},
+        {Map::Jupiter, {0.538, 1.0766, 0.5380, true, "Mallama et al. 2017, Table 7, V"}},   // 0.112.0: the OPAL map (calibrated I/F); 2.9245 with Cassini's display picture (40 % of texels clipped)
         {Map::Saturn, {0.499, 1.3606, 0.4990, true, "Mallama et al. 2017, Table 7, V"}},
-        {Map::Uranus, {0.488, 1.2779, 0.4880, true, "Mallama et al. 2017, Table 7, V"}},
-        {Map::Neptune, {0.442, 1.2897, 0.4338, false, "Mallama et al. 2017, Table 7, V"}},
-        {Map::Moon, {0.12, 0.2488, 0.1200, true, "NSSDC Moon fact sheet"}},
-        {Map::Pluto, {0.52, 2.1411, 0.5200, true, "NSSDC Pluto fact sheet"}},   // 0.88.0: 7.6678 with the bytes decoded as sRGB (mean 0.161); linear: mean 0.397
+        {Map::Uranus, {0.488, 1.0800, 0.4880, true, "Mallama et al. 2017, Table 7, V"}},   // 0.112.0: OPAL's Minnaert law (render/giant_photometry.h); 1.2779 under Lambert
+        {Map::Neptune, {0.442, 1.0889, 0.4420, true, "Mallama et al. 2017, Table 7, V"}},   // 0.112.0: as Uranus; under Lambert 1.2897 and not reached (0.4338)
+        {Map::Moon, {0.12, 0.2487, 0.1200, true, "NSSDC Moon fact sheet"}},
+        {Map::Pluto, {0.52, 2.1535, 0.5200, true, "NSSDC Pluto fact sheet"}},   // 0.88.0: 7.6678 with the bytes decoded as sRGB (mean 0.161); linear: mean 0.397
         {Map::Charon, {0.42, 2.7341, 0.4200, true, "NSSDC Pluto fact sheet (Charon)"}},
         {Map::Io, {0.62, 7.5682, 0.6200, true, "NSSDC Jovian satellite fact sheet"}},
         {Map::Europa, {0.68, 3.2629, 0.5827, false, "NSSDC Jovian satellite fact sheet"}},
@@ -131,16 +133,22 @@ bool decodeMap(Map m, MapImage& out) {
         if (!px) return false;
         if (w == mi.w && h == mi.h) { out.w = w; out.h = h; out.rgba.assign(px, px + static_cast<std::size_t>(w) * h * 4); }
         stbi_image_free(px);
-        if (out.w > 0 && m == Map::Earth) {   // 0.77.0: the clouds (assets/maps/earth_clouds.jpg, same grid) in the alpha channel: each byte / 255 is the cloud cover (render/shading.h cloudsOver)
-            bool found = false;
-            for (const EmbeddedMap* c = kEmbeddedMaps; c->name; c++) {
-                if (std::strcmp(c->name, "earth_clouds") != 0) continue;
-                int cw = 0, ch = 0, cn = 0;
-                unsigned char* cp = stbi_load_from_memory(c->data, static_cast<int>(c->size), &cw, &ch, &cn, 1);
-                if (cp && cw == w && ch == h) { for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; i++) out.rgba[4 * i + 3] = cp[i]; found = true; }
-                if (cp) stbi_image_free(cp);
-            }
-            if (!found) for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; i++) out.rgba[4 * i + 3] = 0;   // no clouds rather than a white Earth
+        if (out.w > 0 && m == Map::Earth) {   // 0.77.0: the clouds (assets/maps/earth_clouds.jpg) in the alpha channel: each byte / 255 is the cloud cover (render/shading.h cloudsOver)
+            // 0.112.0: the ground is 4096 x 2048 and NASA's cloud layer only 2048 x 1024 (no larger one is published with the 2002 Blue Marble): each ground texel takes the
+            // layer bilinearly at its own centre (weights 9, 3, 3, 1 over 16 of the four layer texels around it; longitude wraps, latitude is clamped). No detail is added.
+            int cw = 0, ch = 0;
+            std::vector<std::uint8_t> cl;
+            const bool same = decodeEarthClouds(cw, ch, cl) && cw == w && ch == h, half = !same && cw > 0 && 2 * cw == w && 2 * ch == h;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    std::uint8_t a = 0;   // no clouds rather than a white Earth (the layer missing)
+                    if (same) a = cl[std::size_t(y) * cw + x];
+                    else if (half) {
+                        const int sx = x / 2, sy = y / 2, nx = (x % 2 ? sx + 1 : sx - 1 + cw) % cw, ny = std::clamp(y % 2 ? sy + 1 : sy - 1, 0, ch - 1);
+                        a = static_cast<std::uint8_t>((9 * cl[std::size_t(sy) * cw + sx] + 3 * cl[std::size_t(sy) * cw + nx] + 3 * cl[std::size_t(ny) * cw + sx] + cl[std::size_t(ny) * cw + nx] + 8) / 16);
+                    }
+                    out.rgba[4 * (std::size_t(y) * w + x) + 3] = a;
+                }
         }
         if (out.w > 0 && out.h >= 2 && m != Map::Sky) {   // 0.102.1: unify equirectangular polar rows (row 0 and last row) so poles (e.g. earth_clouds.jpg) show no radial starburst pinch
             for (const int row : {0, out.h - 1}) {
@@ -159,6 +167,20 @@ bool decodeMap(Map m, MapImage& out) {
     return false;
 }
 
+bool decodeEarthClouds(int& w, int& h, std::vector<std::uint8_t>& grey) {
+    w = h = 0; grey.clear();
+    for (const EmbeddedMap* c = kEmbeddedMaps; c->name; c++) {
+        if (std::strcmp(c->name, "earth_clouds") != 0) continue;
+        int n = 0;
+        unsigned char* cp = stbi_load_from_memory(c->data, static_cast<int>(c->size), &w, &h, &n, 1);
+        if (!cp) { w = h = 0; return false; }
+        grey.assign(cp, cp + std::size_t(w) * std::size_t(h));
+        stbi_image_free(cp);
+        return true;
+    }
+    return false;
+}
+
 void albedoPrescale(Map m, MapImage& img) {
     const MapAlbedo* a = mapAlbedo(m);
     if (!a || img.w <= 0 || img.h <= 0 || a->factor == 1.0) return;   // (Earth: factor 1, no texel over 1: the same bytes)
@@ -170,10 +192,14 @@ void albedoPrescale(Map m, MapImage& img) {
         const double c = (b + 0.5) / 255.0;
         thr[b] = lin ? c : (c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
     }
+    // 0.112.0: the bytes of a texel with no channel over 1 come from a table (the same nearest byte as the search below, without the search: most texels are not clipped)
+    std::uint8_t direct[256];
+    for (int b = 0; b < 256; b++) direct[b] = static_cast<std::uint8_t>(std::upper_bound(thr, thr + 255, dec[b] * k) - thr);
     const std::size_t n = std::size_t(img.w) * std::size_t(img.h);
     for (std::size_t i = 0; i < n; i++) {
         std::uint8_t* p = &img.rgba[4 * i];
         double v[3] = {dec[p[0]] * k, dec[p[1]] * k, dec[p[2]] * k};
+        if (v[0] <= 1.0 && v[1] <= 1.0 && v[2] <= 1.0) { for (int c = 0; c < 3; c++) p[c] = direct[p[c]]; continue; }
         const double mx = std::max(1.0, std::max(v[0], std::max(v[1], v[2])));   // render/shading.h albedoScaled: over 1, divided by its largest channel
         for (int c = 0; c < 3; c++) p[c] = static_cast<std::uint8_t>(std::upper_bound(thr, thr + 255, v[c] / mx) - thr);
     }

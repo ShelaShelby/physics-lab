@@ -9,7 +9,10 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "app/gpu_guard.h"
 #include "app/gpu_helper.h"
@@ -277,11 +280,21 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
     if (!vk_) { why = "no Vulkan"; return false; }
     // as init(): a map that cannot be read is left out (that body is drawn as a plain ball, the sky without the photo); the planets' maps are sRGB (decoded
     // to linear light by the card; Pluto's is linear since 0.88.0), the sky's is not
+    // 0.112.0: the maps are decoded and scaled on worker threads, all at once (seven are 4096 x 2048 or 4000 x 2000 now: about 1.2 s on one core of the
+    // build machine, 0.2 s on its cores together); the uploads stay in order on this thread
+    std::vector<std::future<std::pair<bool, MapImage>>> work;
+    for (int m = 1; m < static_cast<int>(Map::Count); m++)
+        work.push_back(std::async(std::launch::async, [m] {
+            MapImage img;
+            const bool ok = decodeMap(static_cast<Map>(m), img);
+            if (ok) albedoPrescale(static_cast<Map>(m), img);   // 0.99.3: the measured albedo's factor and clip before the GPU makes the mip levels (render/planet_maps.h)
+            return std::make_pair(ok, std::move(img));
+        }));
     for (int m = 1; m < static_cast<int>(Map::Count); m++) {
-        MapImage img;
-        if (!decodeMap(static_cast<Map>(m), img)) { std::fprintf(stderr, "map %s missing\n", mapInfo(static_cast<Map>(m)).file); continue; }
-        albedoPrescale(static_cast<Map>(m), img);   // 0.99.3: the measured albedo's factor and clip before the GPU makes the mip levels (render/planet_maps.h)
-        if (!vk_->upload(m, img.w, img.h, img.rgba, !mapInfo(static_cast<Map>(m)).linear, why)) return false;   // 0.102.0 (Bug #18): Map::Sky is sRGB too; only linear maps (Pluto) are UNORM
+        auto done = work[static_cast<std::size_t>(m - 1)].get();
+        MapImage& img = done.second;
+        if (!done.first) { std::fprintf(stderr, "map %s missing\n", mapInfo(static_cast<Map>(m)).file); continue; }
+        if (!vk_->upload(m, img.w, img.h, img.rgba, !mapInfo(static_cast<Map>(m)).linear, why)) { for (auto& w : work) if (w.valid()) w.wait(); return false; }   // 0.102.0 (Bug #18): Map::Sky is sRGB too; only linear maps (Pluto) are UNORM
         vkMap_[m] = true;
         texW_[m] = img.w;
     }

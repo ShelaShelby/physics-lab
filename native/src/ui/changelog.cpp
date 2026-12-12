@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.112.0", "Orbit Lab: sharper planets up close, a new Jupiter, Uranus and Neptune shaded as Hubble measured them",
+     "Orbit Lab: Mercury, Earth, the Moon, Mars, Jupiter and Pluto have maps twice as sharp (4096 x 2048), so they stay crisp when a planet fills a large screen. "
+     "Jupiter has a new true-colour map from the Hubble Space Telescope (OPAL, 11 December 2025). The old Cassini picture was made for display: scaled to "
+     "Jupiter's measured brightness, 40 % of it went past white, which washed out the zones, and its two edges did not meet. The new map is measured "
+     "brightness, so Jupiter is now pale cream with soft brown belts, as the eye would see it, with no seam. Uranus and Neptune darken towards their edges by "
+     "the law the Hubble team measured for each colour, so their brightness now matches the measured value (Neptune was drawn a little too dark before). "
+     "Saturn's, Uranus's and Neptune's maps are as sharp as Hubble saw them, so they stay soft up close. "
+     "When you zoom in until a planet fills most of the window, the pink selection ring and the moons' orbit lines fade out so they no longer cross its face; "
+     "they stay as before at the usual zooms."},
     {"0.111.0", "Black Hole Lab: faster glare and smoother resizing. Orbit Lab: no freeze on the way to Saturn",
      "Black Hole Lab: the graphics card works out the glare of the bright disc in a quarter less time in normal views, and the picture follows the window "
      "better while you resize it. The glare no longer pauses for a few seconds when you jump to a very wide view. "

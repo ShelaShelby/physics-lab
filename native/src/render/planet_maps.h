@@ -45,7 +45,7 @@ void pointColour(const std::string& body, const char* markerHex, int rgb[3]);
 // pixel of the map's linear colour is multiplied by, so the app's ball seen fully lit has the albedo p (tools/map_albedo_scale.py, its output in
 // tools/map_albedo_scale.txt). A Lambert ball's geometric albedo is 2/3 of its surface's albedo (Madhusudhan & Burrows 2012, ApJ 747, 25, Sec. 3.1);
 // the Moon's law (McEwen) is flat at full phase, p = its mean. A pixel pushed above 1 in a channel is divided by its largest channel (render/shading.h
-// albedoScaled). reached: false where no factor can reach p (Neptune, Europa, Rhea, Triton: the ball stays darker, drawnP). Earth: factor 1 (its p
+// albedoScaled). reached: false where no factor can reach p (Europa, Rhea, Triton; Neptune until 0.111.0: the ball stays darker, drawnP). Earth: factor 1 (its p
 // is of the whole planet with clouds and air; the ground map alone is scaled by nothing). Map::None and the sky: nullptr.
 struct MapAlbedo { double p; double factor; double drawnP; bool reached; const char* source; };
 const MapAlbedo* mapAlbedo(Map m);
@@ -54,6 +54,8 @@ struct MapImage { int w = 0, h = 0; std::vector<uint8_t> rgba; };
 // Decodes a built-in map to RGBA (4 bytes per pixel). False if it is missing or not the expected size. 0.77.0: Earth's alpha is its cloud cover
 // (NASA Earth Observatory, Blue Marble 2002 cloud layer, assets/maps/earth_clouds.jpg: byte / 255); every other map's alpha is 255 and unused.
 bool decodeMap(Map m, MapImage& out);
+// 0.112.0: NASA's cloud layer as stored (assets/maps/earth_clouds.jpg, 2048 x 1024, one grey byte a texel); decodeMap puts it in Earth's alpha on the ground's grid
+bool decodeEarthClouds(int& w, int& h, std::vector<std::uint8_t>& grey);
 // 0.99.3: the map's texels times its factor (mapAlbedo), each texel over 1 divided by its largest channel (render/shading.h albedoScaled), back to bytes in
 // the map's own code (sRGB, or linear for Pluto), the nearest byte. Done before the GPU makes the mip levels, so a coarse level is the mean of the clipped
 // texels in linear light (the clip is not linear: clipping a mean is brighter than the mean of the clipped texels). Until 0.99.2 kPlanetFS scaled and clipped

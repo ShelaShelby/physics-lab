@@ -20,6 +20,19 @@
 // a spherical albedo of 0.453 where the paper's Table 4 says 0.39 (REPORT 0.96.0). Saved: data/planets/photometry/1511.04415_dyudina2016.txt.gz,
 // extract native/data/planets/photometry/1511.04415_dyudina2016.extract.txt.
 //
+// 0.112.0: Uranus and Neptune. Minnaert's law I/F = A mu0^k mu^(k - 1) per channel, with the k that the Hubble OPAL team took out of each map
+// ("Minnaert correction (ratio of cosines of incidence and emission angles to the k power) applied to remove limb darkening"): the READMEs of the maps the app
+// draws (Uranus Cycle 33, Oct 2025; Neptune Cycle 32, Aug 2025b). Channels: OPAL's own colour maps use F657N (red), F547M (green), F467M (blue) (the same
+// READMEs), so red, green and blue take those filters' k: Uranus 0.57, 0.80, 0.85; Neptune 0.50, 0.80, 0.88. The law is NOT rescaled: the maps (tools/map_opal.py)
+// hold OPAL's I/F with the same correction taken out, so putting it back gives the brightness Hubble measured at each point. At phase 0 (mu0 = mu) it is
+// A mu^(2k - 1), and the full disc's geometric albedo is 2 A / (2k + 1) (the disc integral 2 int_0^1 mu^(2k-1) mu dmu; tests/test_orbit.cpp checks it numerically), more than
+// Lambert's 2/3 A: so these maps' albedo factors fall from 1.28 and 1.29 (Lambert) towards 1 (tools/map_albedo_scale.py).
+// For k < 1 the factor mu^(k - 1) grows without bound at the limb (mu -> 0) on the lit side. kPlanetFS and the CPU picture take mu no smaller than the mu of a
+// pixel's width inside the outline, sqrt(aa (2 - aa)) with aa the pixel's width in units of the ball's radius (a choice of this app: the law has no value at mu = 0).
+// Saved: data/maps/opal/*_readme.txt; extracts native/data/planets/photometry/opal_uranus_2025_readme.extract.txt, opal_neptune_2025_readme.extract.txt.
+// Limits: OPAL fitted k to images taken from Earth (phase angle under 3.2 deg for Uranus, under 2 deg for Neptune); at larger phase angles the law is extended
+// as it is, not measured.
+//
 // Limits (said in the app's text, ui/shell_orbit.cpp): whole-disc laws, the same for every latitude (the belts and zones are not given their own),
 // at the filters' wavelengths, not across the eye's whole band; Saturn's rings are not part of the law (their shadow on the ball is drawn as before).
 #pragma once
@@ -41,7 +54,21 @@ constexpr double kMayorgaMaxDeg = 135;   // the end of the fits' stated range (s
 constexpr double kSaturnA[7] = {1.69, 1.59, 1.45, 1.34, 1.37, 2.23, 3.09};
 constexpr double kSaturnB[7] = {1.48, 1.48, 1.46, 1.42, 1.36, 1.34, 1.31};
 
+// 0.112.0: OPAL's Minnaert k, channels red, green, blue = F657N, F547M, F467M (the READMEs' tables)
+constexpr double kMinnaertUranus[3] = {0.57, 0.80, 0.85};
+constexpr double kMinnaertNeptune[3] = {0.50, 0.80, 0.88};
+
 constexpr double kGiantPi = 3.14159265358979323846;
+
+// Minnaert's law, the light factor that replaces Lambert's cos i: mu0^k mu^(k - 1); 0 off the lit, seen side
+inline double minnaert(double k, double mu0, double mu) {
+    if (mu0 <= 0 || mu <= 0) return 0;
+    return std::pow(mu0, k) * std::pow(mu, k - 1);
+}
+// its full disc's geometric albedo at phase 0, over A: 2 int_0^1 mu^(2k - 1) mu dmu = 2 / (2k + 1)
+inline double minnaertAg0(double k) { return 2 / (2 * k + 1); }
+// the smallest mu the pictures use (above): the mu one pixel's width aa (in units of the radius) inside the outline
+inline double minnaertMuFloor(double aa) { aa = std::clamp(aa, 0.0, 1.0); return std::sqrt(aa * (2 - aa)); }
 
 // Mayorga's polynomial: the disc's brightness at phase alphaDeg over its brightness at full phase
 inline double mayorgaPhase(const double c[6], double alphaDeg) {
@@ -86,7 +113,7 @@ inline double barkstromAg0(double A, double B) { return 2 * A / (std::pow(2.0, B
 inline double saturnScale() { return (2.0 / 3.0) / barkstromAg0(kSaturnA[0], kSaturnB[0]); }
 
 // What a ball's shader step needs (Renderer2D::planet, kPlanetFS uGiant / uGiantP): kind 0 none (Lambert, McEwen ...), 1 Jupiter: p = (P_r, P_g, P_b),
-// 2 Saturn: p = (A, B, scale). cosPhase = dot(L, vh) (L the unit direction to the Sun, vh the unit line of sight from the planet to the camera:
+// 2 Saturn: p = (A, B, scale), 3 (0.112.0) Minnaert: p = (k_r, k_g, k_b). giantLight takes kind 3 for Uranus and 4 for Neptune and returns kind 3. cosPhase = dot(L, vh) (L the unit direction to the Sun, vh the unit line of sight from the planet to the camera:
 // (-a, -b, 1) / sqrt(a^2 + b^2 + 1) in 3D pinhole mode, (0, 0, 1) in orthographic 2D) gives the phase angle alpha = acos(cosPhase).
 inline double giantCosPhase(double lx, double ly, double lz, double pa, double pb) {
     const double ll = std::sqrt(lx * lx + ly * ly + lz * lz);
@@ -99,6 +126,7 @@ inline GiantLight giantLight(int kind, double cosPhase) {
     const double alpha = std::acos(std::clamp(cosPhase, -1.0, 1.0)) * 180 / kGiantPi;
     if (kind == 1) { g.kind = 1; for (int c = 0; c < 3; c++) g.p[c] = jupiterP(c, alpha); }
     else if (kind == 2) { g.kind = 2; saturnAB(alpha, g.p[0], g.p[1]); g.p[2] = saturnScale(); }
+    else if (kind == 3 || kind == 4) { g.kind = 3; for (int c = 0; c < 3; c++) g.p[c] = (kind == 3 ? kMinnaertUranus : kMinnaertNeptune)[c]; }
     return g;
 }
 
@@ -106,6 +134,7 @@ inline GiantLight giantLight(int kind, double cosPhase) {
 inline double giantLit(const GiantLight& g, int ch, double mu0, double mu) {
     if (g.kind == 1) return std::max(mu0, 0.0) * g.p[ch];
     if (g.kind == 2) return g.p[2] * barkstrom(g.p[0], g.p[1], mu0, mu);
+    if (g.kind == 3) return minnaert(g.p[ch], mu0, mu);   // (the caller floors mu: minnaertMuFloor)
     return std::max(mu0, 0.0);
 }
 

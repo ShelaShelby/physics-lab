@@ -9,14 +9,19 @@
 # Pixels without clean data (a filter missing, within 3 pixels of a gap, or within 15 deg of one and jumping in colour or brightness)
 # are filled: inside a row along the row; whole rows by blending the clean rows above and below (thin gaps),
 # or past the last clean row (a pole, a hemisphere in darkness) with the mean colour of the last 2 deg of data.
-#   map_opal.py planet out.jpg   (the FITS files and pivots.txt in the current folder)
+#   map_opal.py planet out.jpg [W H]   (the FITS files and pivots.txt in the current folder; W H default 2048 1024)
+# 0.112.0: Jupiter (OPAL Cycle 32, 2025a, 3600 x 1800 cells, 10 pixels/deg), written at 4096 x 2048.
 # pivots.txt (a copy is tools/map_opal_pivots.txt): "filter nm" per line, the pivot wavelengths of the WFC3
 # Instrument Handbook, Table 6.2 (hst-docs.stsci.edu/wfc3ihb, 6.5 UVIS Spectral Elements).
 import sys, glob, numpy as np, colour
 from astropy.io import fits
 from PIL import Image
 planet, out = sys.argv[1], sys.argv[2]
+OW, OH = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (2048, 1024)
 P = {   # the READMEs: I/F scale factors, ellipsoid radii (km), longitude direction of the map
+ # 0.112.0: Jupiter, hlsp_opal_hst_wfc3-uvis_jupiter-2025_all_v1_readme.txt: "left edge = 0 System III W. longitude, decreasing to the right"
+ # (so east longitude grows to the right from 0, as Saturn's); the UV filters F275W, F343N and the methane filter FQ889N are left out.
+ 'jupiter': dict(fac={'f395n': .00365, 'f467m': .00376, 'f502n': .00386, 'f631n': .00383, 'f658n': .00460}, re=71492, rp=66854, west=True),
  'saturn':  dict(fac={'f395n': .00231, 'f467m': .00507, 'f502n': .00285, 'f631n': .00362, 'fq727n': .00422, 'f763m': .00376}, re=60268, rp=54364, west=True),
  'uranus':  dict(fac={'f467m': .00317, 'f547m': .00266, 'fq619n': .00171, 'f657n': .00440, 'fq727n': .00044, 'f763m': .00118}, re=25559, rp=24973, west=False, south_limit=4.0),
  'neptune': dict(fac={'f467m': .00496, 'f547m': .00257, 'fq619n': .00161, 'f657n': .00413, 'fq727n': .00206, 'f763m': .00184}, re=24764, rp=24341, west=True),
@@ -112,7 +117,6 @@ for r in np.where(~good)[0]:
         RGB[r] = RGB[edge].reshape(-1, 3).mean(0)
 print('clean data, planetographic latitude: %.1f to %.1f' % (lat_g[good].max(), lat_g[good].min()))
 # ---- onto the app's layout ----
-OW, OH = 2048, 1024
 lon_e = (np.arange(OW) + 0.5) * 360 / OW                   # east longitude of each output column
 lat_c = 90 - (np.arange(OH) + 0.5) * 180 / OH              # planetocentric latitude of each output row
 lat_s = np.degrees(np.arctan(np.tan(np.radians(lat_c)) * (P['re'] / P['rp']) ** 2))   # its planetographic latitude
@@ -130,4 +134,4 @@ print('filters', filt, 'pivots', wl)
 print('area-mean linear sRGB', m.round(4), ' r/g %.2f b/g %.2f' % (m[0] / m[1], m[2] / m[1]))
 print('pixels brighter than white (clipped): %.3f %%' % ((O > 1).any(-1).mean() * 100))
 enc = colour.cctf_encoding(np.clip(O, 0, 1), function='sRGB')
-Image.fromarray(np.round(enc * 255).astype(np.uint8)).save(out, 'JPEG', quality=90, optimize=True)
+Image.fromarray(np.round(enc * 255).astype(np.uint8)).save(out, 'JPEG', quality=92, optimize=True, subsampling=0)   # 0.112.0: quality 92, full-resolution colour (4:4:4): with 4:2:0 the colour at the left and right edges (the map's wrap) jumped more than at any interior block edge

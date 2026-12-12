@@ -1,6 +1,7 @@
 #include "orbit_view.h"
 #include "lagrange.h"
 #include "orbit/star_light.h"
+#include "orbit/close_up.h"
 #include "orbit/label_clip.h"
 
 #include <algorithm>
@@ -620,15 +621,18 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         for (int i = 0; i <= n; i++) { const double a = a0 + (a1 - a0) * i / n; pts.push_back({cx + rPx * std::cos(a), cy + rPx * std::sin(a)}); }
     };
     std::vector<std::pair<double, double>> pts;
-    const auto hiRing = [&](double x, double y, double r) {   // a pink ring with a dark edge, shows on any background
+    // 0.112.0: fade (orbit/close_up.h closeUpFade of the ball's radius): 1 = full; the ring steps back as the ball fills the window, and is not drawn at 0
+    const auto hiRing = [&](double x, double y, double r, double fade = 1.0) {   // a pink ring with a dark edge, shows on any background
+        if (fade <= 0.0) return;
         ringPoints(x, y, r, pts);
         for (int pass = 0; pass < 2; pass++) {
-            LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL : Color{0, 0, 0, 0.55f}};   // (0.23 stage 2: thinner, 2 points, was 3)
+            LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL.withAlpha(static_cast<float>(kHL.a * fade)) : Color{0, 0, 0, static_cast<float>(0.55 * fade)}};   // (0.23 stage 2: thinner, 2 points, was 3)
             for (auto& p : pts) pen.to(p.first, p.second);
         }
     };
     // 0.102.0: selection outline matching an oblate planet's projected silhouette (Saturn, Jupiter, etc.)
-    const auto hiEllipse = [&](double x, double y, double rEq, double rPol, double px, double py) {
+    const auto hiEllipse = [&](double x, double y, double rEq, double rPol, double px, double py, double fade = 1.0) {
+        if (fade <= 0.0) return;
         const double plen = std::hypot(px, py);
         const double ux = plen > 1e-6 ? px / plen : 0.0, uy = plen > 1e-6 ? py / plen : -1.0;   // projected pole direction on screen
         const double ex = -uy, ey = ux;                                                         // projected equatorial direction
@@ -639,7 +643,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             pts.push_back({x + rEq * ca2 * ex + rPol * sa2 * ux, y + rEq * ca2 * ey + rPol * sa2 * uy});
         }
         for (int pass = 0; pass < 2; pass++) {
-            LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL : Color{0, 0, 0, 0.55f}};
+            LinePen pen{R, W, H, pass ? 2.0 : 4.0, pass ? kHL.withAlpha(static_cast<float>(kHL.a * fade)) : Color{0, 0, 0, static_cast<float>(0.55 * fade)}};
             for (auto& p : pts) pen.to(p.first, p.second);
         }
     };
@@ -1324,10 +1328,11 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             if (!tiny && oblateSel && sz < 0.999) {
                 const double pz = selPole[2];
                 const double rPol = rd * std::sqrt(std::max(0.0, 1.0 - (1.0 - sz * sz) * (1.0 - pz * pz)));
-                hiEllipse(q.first, q.second, rd + 6, rPol + 6, selPole[0], -selPole[1]);
+                hiEllipse(q.first, q.second, rd + 6, rPol + 6, selPole[0], -selPole[1], closeUpFade(rd, W, H));
             } else {
-                hiRing(q.first, q.second, rd + (tiny ? 5 : 6));
+                hiRing(q.first, q.second, rd + (tiny ? 5 : 6), closeUpFade(rd, W, H));   // 0.112.0: steps back close up
             }
+            ui::auditRect("selfade." + b.name, static_cast<float>(originX + q.first * uiScale), static_cast<float>(originY + q.second * uiScale), static_cast<float>(closeUpFade(rd, W, H)), static_cast<float>(rd));   // 0.112.0: for tests/check_orbit_ui.py (w = the ring's fade, h = the ball's radius)
         }
         labels.push_back({b.name, q.first, q.second - rd - 5, on, false, false}); labels.back().prio = b.type == BodyKind::Planet ? 1 : 2;
         hits_.push_back({{Selection::Body, b.id}, q.first, q.second, std::max(rd, tiny ? 9.0 : 0.0)});
@@ -1367,13 +1372,17 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             el.dashed = false;
             return el;
         };
+        // 0.112.0: drawn after the planet, the moons' orbits cross its face: they fade as the planet's ball fills the window (orbit/close_up.h), as the pink ring does
+        const double planetPx = d3 && TRUE_SCALE ? (pc.f > 0 ? sphereScreenRadius(cam, pc, b.radius) : 0.0) : drawnRadius(b) * (d3 ? pc.f : 1);
+        const float orbitFade = static_cast<float>(closeUpFade(planetPx, W, H));
         const auto moonPass = [&](std::size_t j, int pass, double& width) {
             const bool on = sel.kind == Selection::Moon && sel.bodyId == b.id && sel.moon == static_cast<int>(j);
             width = pass ? 3.0 : 1.0;
-            return pass ? (on ? kHL : hexColor(b.color)).withAlpha(0.55f) : hexColor(b.color, on ? 0.55f : 0.28f);
+            return pass ? (on ? kHL : hexColor(b.color)).withAlpha(0.55f * orbitFade) : hexColor(b.color, (on ? 0.55f : 0.28f) * orbitFade);
         };
         bool moonsCard = false;
-        if (cardLines) {
+        if (orbitFade <= 0.0f) moonsCard = true;   // 0.112.0: faded out (the CPU's lines are skipped too)
+        else if (cardLines) {
             render::LinesDraw ml;
             ml.cam = linesCamera(lcam);
             bool ok = true;
@@ -1450,7 +1459,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                 } else   // no map (Titan: its haze hides the surface in visible light; Enceladus: only an airbrushed map; Titania, Oberon, Deimos: none): a grey ball, the card says "colour not measured here"
                     R.sphere(mp.first, mp.second, mr, hexColor(marks::kMoon), sun.x, sun.y, sun.z, lightAt(b.pos));
                 if (mtiny) { R.fadeDisc(mp.first, mp.second, 5.5, hexColor(marks::kMoon, 0.3f)); R.disc(mp.first, mp.second, 2.0, hexColor(marks::kMoon)); }   // 0.23 stage 2: a dot with a soft glow, as the tiny planets (was a faint grey ring)
-                if (on) hiRing(mp.first, mp.second, md + 5);
+                if (on) hiRing(mp.first, mp.second, md + 5, closeUpFade(md, W, H));   // 0.112.0: steps back close up
             }
             if (on) drawnSel_ = {true, mp.first - (W / 2 + fx + cx), mp.second - (H / 2 + cy), pc.first - (W / 2 + fx + cx), pc.second - (H / 2 + cy)};
             exag_[{b.id, static_cast<int>(j)}] = dW / aM;

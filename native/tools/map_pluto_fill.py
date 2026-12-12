@@ -9,4 +9,4 @@ mask = (a < 4) & (lat[:, None] < -10)
 mean = a[~mask].mean()
 print('unseen fraction of pixels', mask.mean().round(3), 'fill grey', round(mean, 1))
 a[mask] = mean
-Image.fromarray(np.rint(a).astype(np.uint8)).convert('RGB').save(sys.argv[2], 'JPEG', quality=90, optimize=True)
+Image.fromarray(np.rint(a).astype(np.uint8)).convert('RGB').save(sys.argv[2], 'JPEG', quality=92, optimize=True, subsampling=0)   # 0.112.0: quality 92, full-resolution colour (4:4:4): with 4:2:0 the colour at the left and right edges (the map's wrap) jumped more than at any interior block edge

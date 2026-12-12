@@ -415,6 +415,7 @@ uniform vec3 uSpace;         // 0.50: the colour of empty space (sRGB); a lit ba
 uniform int uClouds;         // 0.77.0: 1 = the map's alpha is Earth's cloud cover (render/shading.h cloudsOver)
 uniform int uLunar;          // 0.50: 1 = the Moon: McEwen's lunar photometric function instead of Lambert (render/shading.h mcewenLunar)
 uniform int uGiant;          // 0.96.0: 1 = Jupiter (lit times uGiantP per channel), 2 = Saturn (the Barkstrom law, uGiantP = A, B, scale); render/giant_photometry.h
+                             // 0.112.0: 3 = Uranus or Neptune, Minnaert's law per channel, uGiantP = (k_r, k_g, k_b) (the Hubble OPAL READMEs)
 uniform vec3 uGiantP;
 uniform float uLightK;       // 0.85.0 (R1): the sunlight factor (1 au / d)^2 times the exposure (orbit/true_light.h); 1 = even lighting
 uniform vec3 uLimb[6];       // 0.85.0 (R2): the Sun's edge, Neckel & Labs 1994: coefficient n of mu^n for r, g, b, each channel summing to 1 (render/sun_limb.h)
@@ -617,6 +618,11 @@ void main() {
     if (uGiant == 2) {               // 0.96.0: Saturn, the Barkstrom law (Dyudina et al. 2016 Eq. 4, Table 3 red), times (2/3) / Ag(0): giantLit
         float mu0 = dot(n, L), mu = dot(n, vh);
         lit = (mu0 > 0.0 && mu > 0.0) ? uGiantP.z * uGiantP.x * pow(mu0, uGiantP.y) * pow(mu, uGiantP.y - 1.0) / pow(mu + mu0, uGiantP.y) : 0.0;
+    }
+    if (uGiant == 3) {               // 0.112.0: Uranus and Neptune, mu0^k mu^(k-1) per channel with mu no smaller than a pixel's width inside the outline: giantLit, minnaertMuFloor
+        float mu0 = dot(n, L), mu = max(dot(n, vh), sqrt(clamp(aa, 0.0, 1.0) * (2.0 - clamp(aa, 0.0, 1.0))));
+        c *= mu0 > 0.0 ? pow(vec3(mu0), uGiantP) * pow(vec3(mu), uGiantP - vec3(1.0)) : vec3(0.0);
+        lit = mu0 > 0.0 ? 1.0 : 0.0;
     }
     if (uRingN > 0 && lit > 0.0) {   // the rings' shadow: the ray to the Sun crosses the ring plane (the equator, b.z = 0) through a band of optical depth tau
         vec3 Lp = uK * L;

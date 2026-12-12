@@ -27,8 +27,8 @@ P = {
     'Mars':     ('mars',     0.170, 'Mallama et al. 2017 Table 7 V', 'lambert'),
     'Jupiter':  ('jupiter',  0.538, 'Mallama et al. 2017 Table 7 V', 'lambert'),
     'Saturn':   ('saturn',   0.499, 'Mallama et al. 2017 Table 7 V', 'lambert'),
-    'Uranus':   ('uranus',   0.488, 'Mallama et al. 2017 Table 7 V', 'lambert'),
-    'Neptune':  ('neptune',  0.442, 'Mallama et al. 2017 Table 7 V', 'lambert'),
+    'Uranus':   ('uranus',   0.488, 'Mallama et al. 2017 Table 7 V', 'minnaert'),
+    'Neptune':  ('neptune',  0.442, 'Mallama et al. 2017 Table 7 V', 'minnaert'),
     'Moon':     ('moon',     0.12,  'NSSDC Moon fact sheet', 'lunar'),
     'Pluto':    ('pluto',    0.52,  'NSSDC Pluto fact sheet', 'lambert'),
     'Charon':   ('charon',   0.42,  'NSSDC Pluto fact sheet (Charon)', 'lambert'),
@@ -41,6 +41,9 @@ P = {
     'Phobos':   ('phobos',   0.07,  'NSSDC Mars fact sheet (Phobos)', 'lambert'),
 }
 W709 = np.array([0.2126, 0.7152, 0.0722])
+# 0.112.0: Uranus and Neptune are drawn with Minnaert's law, I/F = A mu0^k mu^(k-1) per channel (render/giant_photometry.h), k from the Hubble OPAL READMEs
+# (F657N, F547M, F467M for red, green, blue). Fully lit, mu0 = mu: A mu^(2k-1), so the disc's geometric albedo is 2 A / (2k + 1) per channel (k = 1: Lambert's 2/3).
+MINNAERT_K = {'uranus': (0.57, 0.80, 0.85), 'neptune': (0.50, 0.80, 0.88)}
 
 # 0.88.0: Pluto's bytes are LINEAR light, not sRGB: USGS's page says "The original 32bit pixel values were linearly stretched to 8bit (1-255) using the input range of
 # 0.03344 to 0.99981" (saved data/maps/usgs_pluto_new_horizons_lorri_mvic_global_mosaic_300m_2026-11-23.html), so a byte is proportional to the measured value
@@ -57,9 +60,10 @@ def solve(lin, w, p, g):
     def pk(k):
         c = lin * k
         mx = np.maximum(c.max(-1, keepdims=True), 1.0)
-        return g * float((((c / mx) @ W709) * w).sum() / (w.sum() * W)), float((mx > 1).mean() * 100)
-    m = pk(1.0)[0] / g
-    k0 = p / (g * m)
+        return float((((c / mx) * g @ W709) * w).sum() / (w.sum() * W)), float((mx > 1).mean() * 100)
+    m = float(((lin @ W709) * w).sum() / (w.sum() * W))
+    gY = pk(1.0)[0] / m       # the law's factor on the map's luminance (g itself for a grey law)
+    k0 = p / (gY * m)
     ceil = pk(1e9)[0]
     if ceil < p:
         return m, k0, k0, pk(k0)[0], pk(k0)[1], ceil
@@ -78,7 +82,8 @@ for body, (f, p, src, law) in P.items():
     lin = decode(im, f in LINEAR)
     lat = 90 - (np.arange(H) + 0.5) * 180 / H
     w = np.cos(np.radians(lat))[:, None]
-    g = 2.0 / 3.0 if law == 'lambert' else 1.0
+    g = np.full(3, 2.0 / 3.0 if law == 'lambert' else 1.0)
+    if law == 'minnaert': g = 2.0 / (2.0 * np.array(MINNAERT_K[f]) + 1.0)
     m, k0, k, pd, clip, ceil = solve(lin, w, p, g)
-    if body == 'Earth': k, pd, clip = 1.0, g * m, 0.0
+    if body == 'Earth': k, pd, clip = 1.0, g[1] * m, 0.0
     print(f'{body:9s} {m:10.4f} {p:9.3f}  {law:7s} {k0:8.4f} {k:8.4f} {pd:8.4f} {clip:12.2f} {ceil:8.3f}  {src}')

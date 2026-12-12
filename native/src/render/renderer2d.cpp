@@ -131,9 +131,10 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
     sg.lunar = lunar;
     if (has) { const MapAlbedo* ma = mapAlbedo(map); sg.albedoK = ma ? static_cast<float>(ma->factor) : 1.0f; }   // 0.77.0: the map's measured brightness
     if (light) for (int i = 0; i < 4; i++) sg.persp[i] = light->persp[i];
-    if (has && (map == Map::Jupiter || map == Map::Saturn)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h)
+    if (has && (map == Map::Jupiter || map == Map::Saturn || map == Map::Uranus || map == Map::Neptune)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h); 0.112.0: Uranus's and Neptune's (Minnaert, OPAL's k)
         // 0.99.3 / 0.101.5: in 3D the phase angle is at the planet's line of sight to the camera, (-a, -b, 1) in screen frame (L's y is down)
-        const GiantLight g = giantLight(map == Map::Jupiter ? 1 : 2, giantCosPhase(lx, ly, lz, sg.persp[0], sg.persp[1]));
+        const int kind = map == Map::Jupiter ? 1 : map == Map::Saturn ? 2 : map == Map::Uranus ? 3 : 4;
+        const GiantLight g = giantLight(kind, giantCosPhase(lx, ly, lz, sg.persp[0], sg.persp[1]));
         sg.giant = g.kind;
         for (int c = 0; c < 3; c++) sg.giantP[c] = static_cast<float>(g.p[c]);
     }

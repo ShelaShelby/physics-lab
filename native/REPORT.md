@@ -1,23 +1,24 @@
-# Report: native 0.111.0
+# Report: native 0.112.0
 
 ## What changed
-- Black Hole glare on the RX 9060 XT (2560 x 1369): 1.87 to 1.39 ms in normal views (-26 %), 5.11 to 4.37 ms in the widest (-14 %). The finest level reads its light straight from the source, the coarse levels halve with filtered reads, and the near blocks have their own loop. The GPU veil differs from the exact CPU one as before (worst 2.7e-5).
-- Resizing: the lens, glare and exposure images keep their memory and grow with 25 % to spare. The images themselves are still made at the exact size, so no pass needed a sub-rectangle. `ui.resize_blackhole` 68-80 to 87-116 fps.
-- Radeon: Kepler's equation for grains and rocks is solved in double precision (grains 0.612 to 0.0005 pixel, rocks 0.0058 to 0.0002). The lens's shadow edge is `precise`: `3c.bh.precision.27` 2.8e-5 to 2.2e-6 (limit 1e-5).
-- Owner reports: the benchmark waits for the sharp picture of a spinning hole. The first flight to Saturn no longer freezes: the rings' start-up check runs when the Orbit Lab opens, with its CPU pictures on a thread, and the CPU draws coarser rings until the card takes over (frames of 280-430 ms before, none over 250 ms now). The Collider's GPU program is made when its lab opens, not in the middle of another lab (0.4 s after an update).
-- `pc_tests.ps1`: new resize validation and resize memory checks. The smoke test samples a fixed grid and waits for the card programs. An empty frame still fails 8 of 8.
+- Maps: Mercury, Earth, Moon, Mars, Jupiter and Pluto are 4096 x 2048 (were 2048 x 1024), re-read from USGS, NASA Blue Marble and the SVS Moon Kit. JPEG quality 92, 4:4:4 colour. The six files are 12.9 MB (were 2.9 MB). Maps are decoded on worker threads at start (1.24 s on one core of the build machine).
+- Jupiter: the Cassini map (PIA07782) is replaced by Hubble OPAL's calibrated true-colour map of 11 Dec 2025 (`map_opal.py jupiter`, 5 filters). Cause of the washout: Cassini's display picture needed a factor of 2.92, so 40 % of its texels clipped to white. OPAL needs 1.077 (13.7 % clipped). Seam: the wrap step is now 1.56, under the largest inner block edge 1.66 (Cassini's was 5.7 against 4.8). Colour r/g 1.06, b/g 0.83 against the measured 1.03, 0.87.
+- Uranus and Neptune: Minnaert's law per channel with the k the OPAL READMEs list (F657N, F547M, F467M: Uranus 0.57, 0.80, 0.85; Neptune 0.50, 0.80, 0.88). Same in `giant_photometry.h`, `kPlanetFS` and `planet_picture.cpp`. Their albedo factors fall to 1.080 and 1.089 (were 1.28, 1.29), and Neptune now reaches its measured 0.442.
+- Close-up: the pink selection ring and the moons' orbit lines fade out when the ball's radius goes from 0.35 to 0.7 of the window's half short side (`orbit/close_up.h`). Nothing changes at system and moon zoom.
+- Earth's clouds stay NASA's 2048 x 1024 layer, read bilinearly onto the 4096 grid. About and the Orbit Lab's text say the new sources and limits.
 
 ## Tests run
-- The processor's tests: 21 of 21 passed (the shader check among them).
-- Owner's PC (`docs/hardware/pc_0.111.0.md`): `bh` 59, `planets` 9, `validation` 6, `smoke` 8, 0 failed. `vk_cards` 904 of 905. Hard benchmark: `everything` 85 to 93 fps (1 % low 35 to 58), `extreme` 95 to 102 (41 to 56).
-- By hand there: `smoke`, `vulkan`, the three helper parts, `sky`, `skyfull`, `coldlens`, rings: 0 failed. `precisioncard` fails one line and `spin` some click checks, in 0.110.3 too (next heading).
+- `orbit_tests`: 3609 checks, 0 failed. New `testPlanets0112`: map sizes, cloud upscale, Jupiter seam, Minnaert k against the extracts, disc integral 2/(2k+1), close-up fade. The map and seam checks fail on 0.111.0's maps.
+- `check_orbit_ui.py` with PL_VK_VALIDATION=1: planets 36/36 (Neptune 241 of 100,821 pixels over 8 levels; ring 1558 pink pixels at 0.45, 0 at 1.55; with the fade off: 653, fails), review085 35/35, cardlines 8/8. Validation: 0 errors, 0 warnings.
+- `check_sources.py`: ok. `check.sh job`: quick 19 of 19, ui_smoke 1 of 1 passed (7.3 min). Quick again after the last edits: 19 of 19.
+- Owner's PC: please run `pc_tests.ps1` (planets, smoke, benchmark `orbit.jupiter_limb`) on the new release. The start time with the larger maps is not measured on real hardware.
 
 ## Not done
-- `vk_cards` "card fill on its own queue" still fails in about every second run (9-12 ms, limit 7.8). The test's CPU thread never stopped for more than 0.03 ms, so the delay is in the driver or the GPU. Limit kept. ROADMAP.
-- Exposure 0.44 ms: 16 x 16 blocks were slower (0.72 ms), reverted. A spread term without its root gained nothing, reverted.
-- The swapchain is still made again at each size (about 15 ms, the driver). `thick_spin` fell from 123 to 90 fps: 0.110.3 did not draw the glare there at all.
-- `precisioncard` on the Radeon: the shader's double sine, cosine and exp are 1.7e-14 to 4.0e-14 off (limits 1e-15 and 4e-15), as in 0.110.3. Scripted clicks fail at random in a real window (`spin`, `collider`, both versions). GitHub's run covers them.
-- Track 4 (resting picture in strips): ROADMAP. The owner's 255 fps 1 % low goal: ROADMAP, first Black Hole line.
+- Earth's limb glow, twilight, multiple scattering, ocean glint: not done. Cox & Munk 1954 is behind a captcha. A water mask and a sourced wind speed are also needed. ROADMAP.
+- Venus's cloud law: arXiv's search timed out from the cloud. ROADMAP.
+- Saturn, Uranus and Neptune stay 2048 x 1024: OPAL's maps are 1800 x 900 and 721 x 361, so a larger file adds no detail.
+- No new benchmark scene. The Minnaert branch is lighter than Jupiter's law, which `orbit.jupiter_limb` already measures.
 
 ## References changed on purpose
-- Rock regression guard (`vk_rocks.inc`) 0.003606 to 0.0005, tighter. `check_shaders.py` lets the lens be GLSL 4.00 (`precise`).
+- `testAlbedo077`: Uranus and Neptune now integrate with the Minnaert law (`fullPhaseAlbedo`). Neptune moved from "not reached" (0.4338) to reached (0.442). New factors are in `tools/map_albedo_scale.txt`.
+- check_orbit_ui planets: Neptune's ball was added at zoom 4. At larger zooms the ball runs under the panels (4-11 % differ, largest 234: the UI, not the shading).

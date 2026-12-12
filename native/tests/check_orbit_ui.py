@@ -7,6 +7,7 @@
 #   review085 0.85.0: true sunlight, an eclipse with the Sun's measured edge, the Sun with its sunspots (0.94.0: filled), against the same twin
 #   sun094    0.94.0: the Sun's surface close up (granulation, the spots filled) and with a photo in the cache (a made-up smooth picture), against the same twin
 #   rings, ringslant, flyby, cardlines: Saturn's rings, the fly-by and the lines on the card against the processor or the formulas (see the parts)
+import math
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_lib import run_app, Bmp
@@ -128,10 +129,13 @@ def part_planets(binary, work):
     # fills the window and the Controls panel and its card stand over 3 % of it. REPORT 0.96.0)
     flat = flat_settings(work)
     balls(binary, work, tool, [(sel, zoom, {"PL_SETTINGS": flat}) for sel, zoom in (("Jupiter", "3.4"), ("Mars", "4.5"), ("moon:Earth", "6"), ("moon:Jupiter:1", "7"), ("Pluto", "6"), ("Earth", "4.5"))])
+    # 0.112.0: Neptune with OPAL's Minnaert law per channel (render/giant_photometry.h, kPlanetFS uGiant 3), and the selection ring still drawn round a ball this size
+    balls(binary, work, tool, [("Neptune", "4", {"PL_SETTINGS": flat, "ring": "shown"})])
     # 0.99.3: Jupiter close up in 3D (a fresh start's view), the camera 7.7 radii from its middle: the ball through the pinhole (kPlanetFS uPersp, render/ellipsoid.h
     # persp; 0.99.2 drew every ball orthographic), its sunlit crescent at the left of the window. The ball reaches under the card, Controls and the top bar: the twin
     # draws only the part left of the card, between the Legend button and the 2D / 3D switch
-    balls(binary, work, tool, [("Jupiter", "4.0", {"tag": "persp3d_Jupiter", "clip": "0 92 560 740"})])
+    # 0.112.0: the ball fills the window here, so the selection ring has faded out (orbit/close_up.h; the owner saw it over Neptune and Jupiter close up)
+    balls(binary, work, tool, [("Jupiter", "4.0", {"tag": "persp3d_Jupiter", "clip": "0 92 560 740", "ring": "faded"})])
 
 def part_review085(binary, work):
     # 0.85.0 (outside review R1-R3, PLAN_REVIEW.md): the GPU against the CPU twin (tests/planet_picture.cpp), at most 1 % of the pixels over 8 levels:
@@ -239,6 +243,7 @@ def balls(binary, work, tool, cases):
     for sel, zoom, extra in cases:
         tag = extra.pop("tag", sel.replace(":", "_"))
         clip = extra.pop("clip", None)   # (0.99.3: "x0 y0 x1 y1", the part of the window the twin draws: a ball under the panels)
+        ring = extra.pop("ring", None)   # (0.112.0: "shown" or "faded", the selection ring's close-up fade: orbit/close_up.h)
         env = {"PL_NEWUI": "on", "PL_SELECT": sel, "PL_ZOOM": zoom, "PL_LOG_PLANET": "1", "PL_LOG_BODYPX": "1", "PL_SKYOFF": "1"}
         env.update(extra)
         r = run_app(binary, work, "planets_" + tag, env, frames=40)
@@ -260,11 +265,26 @@ def balls(binary, work, tool, cases):
         if tag.startswith("eclipse_"):
             check(int(f[21]) > 0, f"{tag}: the Moon is among the bodies that can eclipse the Sun there ({f[21]})")
         if sel in ("Jupiter", "Saturn"):   # (0.96.0 / 0.101.5: the phase angle the giant's law was drawn at, acos(dot(L, vh)))
-            import math
             l = [float(f[4]), float(f[5]), float(f[6])]
             pa, pb = float(f[28]), float(f[29])
             cph = (-pa * l[0] + pb * l[1] + l[2]) / (math.sqrt(sum(x * x for x in l)) * math.sqrt(pa * pa + pb * pb + 1.0))
             print(f"planets {tag}: phase angle {math.degrees(math.acos(max(-1.0, min(1.0, cph)))):.1f} deg")
+        if ring:   # 0.112.0: the pink ring (#ff2bd6) round the selected ball: its pixels between 0.95 r and r + 10 px (the ring is drawn at r + 6), inside the window
+            bmp = Bmp(r.bmp)
+            x, y, rad = float(f[1]), float(f[2]), float(f[3])
+            pink = 0
+            for py in range(max(0, int(y - rad - 11)), min(bmp.h, int(y + rad + 12))):
+                for px_ in range(max(0, int(x - rad - 11)), min(bmp.w, int(x + rad + 12))):
+                    d = math.hypot(px_ + 0.5 - x, py + 0.5 - y)
+                    if 0.95 * rad <= d <= rad + 10:
+                        c = bmp.px(px_, py)
+                        pink += c[0] > 200 and c[1] < 110 and c[2] > 160
+            s_ = rad / (0.5 * min(bmp.w, bmp.h))
+            print(f"planets {tag}: ball radius {rad:.0f} px ({s_:.2f} of the half height), {pink} pink ring pixels")
+            if ring == "shown":
+                check(pink > 50, f"{tag}: the selection ring is drawn round a ball {s_:.2f} of the window's half height ({pink} pink pixels)")
+            else:
+                check(pink == 0, f"{tag}: close up ({s_:.2f} of the half height) the selection ring has faded out ({pink} pink pixels)")
         if clip:
             os.environ["PL_PICTURE_CLIP"] = clip
         compare_cpu(tool, work, r, tag, f)
