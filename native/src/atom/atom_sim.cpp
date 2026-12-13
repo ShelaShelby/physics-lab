@@ -52,7 +52,7 @@ AtomLab::AtomLab() {
 
 bool AtomLab::validChoice(const std::string& key, const std::string& v) {
     static const std::map<std::string, std::vector<std::string>> opts = {
-        {"scale", {"Auto", "Fixed"}}, {"blook", {"Across", "Along"}}, {"dspin", {"Unpolarised", "M = ±1", "M = 0"}}, {"qstyle", {"Accurate", "Simple"}}, {"detail", {"Valence", "+ Gluons", "+ Sea"}},
+        {"scale", {"Auto", "Fixed"}}, {"blook", {"Across", "Along"}}, {"dspin", {"Unpolarised", "M = ±1", "M = 0"}}, {"qstyle", {"Accurate"}}, {"detail", {"Valence", "+ Gluons", "+ Sea"}},
         {"style", {"Density", "Nucleons"}}, {"view", {"Orbit", "Cloud", "Cloud 3D", "Slice", kChartView}}, {"cheight", {"Half-life", "Binding energy per nucleon"}}, {"ostyle", {"Modern", "Bohr 1913"}},
         {"orb", {"1s", "2s", "2p", "3s", "3p", "3d", "4s", "4p", "4d", "4f", "5s", "5p", "5d", "5f", "6s", "6p", "6d", "6f"}}, {"pAx", {"x", "y", "z", "m+1", "m-1"}}, {"dAx", {"z2", "xz", "yz", "xy", "x2y2", "m+1", "m-1", "m+2", "m-2"}},
         {"fAx", {"z3", "xz2", "yz2", "xyz", "zx2y2", "xx23y2", "y3x2y2", "m+1", "m-1", "m+2", "m-2", "m+3", "m-3"}},
@@ -66,7 +66,7 @@ bool AtomLab::validChoice(const std::string& key, const std::string& v) {
 }
 
 std::string AtomLab::migrateChoice(const std::string& key, const std::string& v) {
-    if (key == "qstyle") return v == "Cinematic" ? "Accurate" : v == "Classic" ? "Simple" : v;   // 0.43 (owner, 8 Nov 2026): two quark styles, Accurate and Simple
+    if (key == "qstyle") return "Accurate";   // 0.116.0 (owner, 13 Dec 2026): one quark style. Simple (0.43's name for Classic), Classic and Cinematic all load as Accurate
     if (key == "style") return v == "Fuzzy" || v == "Hard balls" ? "Nucleons" : v;                // 0.43: two nucleus styles, Density and Nucleons
     if (key == "elec") return v == "One" ? "Hydrogen-like" : v;                                  // 0.46 (review A3): "One" renamed; saved settings and old scripts still load
     return v;
@@ -146,7 +146,7 @@ void AtomLab::setParam(const std::string& key, const std::string& v) {
         return;
     }
     if (key == "scale") p.scale = v;
-    else if (key == "qstyle") p.qstyle = migrateChoice(key, v);
+    else if (key == "qstyle") return;                            // 0.116.0: the one quark style is Accurate; an old script or saved state that sets it changes nothing
     else if (key == "detail") p.detail = v;
     else if (key == "style") p.style = migrateChoice(key, v);
     else if (key == "dspin") { if (validChoice(key, v)) p.dspin = v; }
@@ -2611,8 +2611,7 @@ std::vector<std::string> AtomLab::infoBody() {
         const int i = s.focus >= 0 ? s.focus : (p.Z + p.N == 1 ? 0 : -1);
         const Nucleon* q = i >= 0 && i < int(s.nuc.size()) ? &s.nuc[i] : nullptr;
         lines.push_back(q ? std::string(q->isP ? "proton: up + up + down  ·  charge +⅔ +⅔ −⅓ = +1" : "neutron: up + down + down  ·  charge +⅔ −⅓ −⅓ = 0") +
-                                (p.qstyle == "Accurate" ? "  ·  the dots show where its quarks are found, not quarks (no quark size found: below 4.3×10⁻¹⁹ m)"
-                                                        : "  ·  quarks are points (no size found: below 4.3×10⁻¹⁹ m), balls not to scale")
+                                "  ·  the dots show where its quarks are found, not quarks (no quark size found: below 4.3×10⁻¹⁹ m)"
                           : std::string("click a nucleon to dive into it"));
         // 0.42: CODATA 2022 masses, radius and magnetic moments (atom_core.h); PDG 2024 neutron <r^2>; Kelly, PRC 66, 065203 (2002): rest-frame densities, "positive interior density is balanced by a negative
         // surface lobe" (model dependent); Miller, PRL 99, 112001 (2007): the model-independent TRANSVERSE density of the neutron is negative at the centre. PDG 2024 quark model review: mu_n / mu_p = -2/3 predicted.
@@ -2624,7 +2623,7 @@ std::vector<std::string> AtomLab::infoBody() {
         // gluons 0.405, u pairs 0.062, d pairs 0.077, s + c 0.045. Valence sqrt<b^2>: u 0.626, d 0.636 fm (Diehl and Kroll table 15: 0.627, 0.638); the 0.43 clouds from BBBA05 + Atac
         // give <b^2> 0.419 and 0.436 against 0.392 and 0.405 fm^2: 7 % more. Gluons: sqrt 0.28 = 0.53 fm at x ~ 0.1, sqrt 0.35 = 0.59 fm at small x (FSW 2005); the lattice A_g tripole
         // (m_A = 1.641 GeV, Pefkou et al. 2022) gives <b^2> = 12 / m_A^2 = 0.174 fm^2, rms 0.42 fm, against 0.30 fm^2 weighted by momentum here. Sea: COMPASS 0.58 fm, H1 0.64 fm.
-        if (p.qstyle == "Accurate") {
+        {
             more.push_back("the dots: where the nucleon's momentum is, by kind of parton and by momentum fraction x (nucleon tomography), seen along the direction of a very fast nucleon's motion: "
                            "no frame-free 3D picture exists. Shares (ABM11 parton densities at 2 GeV): valence up quarks 30 %, valence down 11 %, gluons 40 %, sea pairs 14 %, strange and charm 4.5 % (not drawn)");
             // 0.45 (review, finding 1): the sizes of the clouds the dots draw are momentum weighted (quark_tomo.h pkDotsMeanB2); 0.44 gave the number-counted 0.63 / 0.64 fm as if they were these
@@ -2638,9 +2637,7 @@ std::vector<std::string> AtomLab::infoBody() {
             if (p.detail == "+ Sea") more.push_back("the sea's spread is measured by deeply virtual Compton scattering only at small x: 0.64 fm at x ≈ 0.001 (H1 2009), 0.58 fm at x ≈ 0.03 (COMPASS 2019). "
                                                     "Most of the sea's momentum (about 80 %) is at larger x, where the spread is extrapolated: drawn closer to the centre as (1 − x)², a choice. "
                                                     "Sea quarks and their antiquarks are given the same spread (no difference has been measured)");
-        } else
-            more.push_back("the three balls and their tubes are a model for learning: a nucleon is one quantum state, its quarks have no definite places, and they are relativistic "
-                           "(their energy inside, about a third of the proton's mass, is far above their own 2 to 5 MeV)");
+        }
         // Quark energy 32(4)(4) % of the proton mass at the physical point: Yang et al. 2018, text (its abstract rounds 33 %); masses: PDG 2024.
         if (p.detail == "+ Sea") more.push_back("sea: more anti-down than anti-up quarks, d̄/ū = 1.3 to 1.6 (SeaQuest 2023, 0.13 < x < 0.45; E866: ∫(d̄ − ū) dx = 0.118 ± 0.012); strange pairs are left out: "
                                                 "how many there are is still debated (ATLAS 2017: about as many as light antiquarks; HERMES 2014: fewer)");
@@ -2742,25 +2739,20 @@ std::string AtomLab::hint() const {
         else if (p.mrel != "Non-relativistic") note += " Heavy atoms: a 1s electron here moves at " + v + ", so relativity changes the shells (s and p smaller, d and f larger). The Dirac-Hartree-Fock model includes this; Model: Non-relativistic shows the difference.";
         else note += " Heavy atoms: this model is non-relativistic, but a 1s electron here moves at " + v + ", so the real shells differ in size (s and p smaller, d and f larger). Model: Relativistic shows them.";
     }
-    if (p.zoom >= 4 && p.qstyle == "Accurate") {
-        note += " A quark has no definite place inside a nucleon, so the Accurate style draws a probability cloud, as for the electrons: each dot is a piece of the nucleon's momentum, "
+    if (p.zoom >= 4) {
+        note += " A quark has no definite place inside a nucleon, so the picture draws a probability cloud, as for the electrons: each dot is a piece of the nucleon's momentum, "
                 "carried there by an up (warm) or a down (cool) quark, not a quark. Fast quarks sit near the centre and slow ones spread out (nucleon tomography: Diehl and Kroll's fit to the "
                 "measured form factors, with ABM11 parton densities), seen along the direction of a very fast nucleon's motion, the one view in which such a density needs no model. "
                 "No colour charge is drawn: a nucleon is a colour singlet, so no quark has one definite colour, and the dots are coloured by flavour. No size has been found "
-                "for a quark (ZEUS: below 4.3×10⁻¹⁹ m).";
+                "for a quark (ZEUS: below 4.3×10⁻¹⁹ m). Where the scattering data stop (the fastest gluons and most of the sea) the spread is extrapolated.";
         if (p.detail == "Valence") note += " Valence shows only the valence quarks: the gluons and the sea are hidden, not absent (they carry more than half of the momentum).";
         else note += " Grey dots are the gluons, about 40 % of the momentum at the 2 GeV scale of the ABM11 densities used (the share grows slowly with the probing energy, towards about half); their spread is from J/ψ data.";
         if (p.detail == "+ Sea") note += " Rings are the sea's antiquarks, dots of the same colour their sea quarks; how far out they sit is measured only for slow pairs (COMPASS, H1) and extrapolated for the rest. "
                                          "Strange and charm pairs are left out. The real sea has more anti-down than anti-up quarks (More info).";
-    } else if (p.zoom >= 4)
-        // 0.45 (review, finding 2): Bissey et al. 2007 give the quarks' distance from the centre (a radius), not their separation; the Simple quarks are drawn 0.18 to 0.42 fm from the centre
-        note += " The Simple style is a model for learning: three balls joined by a Y of flux tubes, 0.38 fm in radius (lattice QCD). Lattice QCD finds the Y only when three fixed heavy quarks are "
-                "more than about 0.5 fm from the centre; at about 0.4 fm it finds a filled triangle and at 0.3 fm or less a round bubble. The balls here stay about 0.2 to 0.4 fm from the centre, "
-                "where the real field would be a bubble or a triangle: the Y is a cartoon. The light quarks of a real nucleon have no fixed places. No size has been found for a quark (ZEUS: below 4.3×10⁻¹⁹ m): the balls "
-                "are drawn about 150 times too big.";
-    // quark size: ZEUS, PLB 757, 468 (2016), arXiv:1604.01280: effective quark radius < 0.43e-16 cm = 4.3e-19 m (95 % C.L., quark form-factor model). The Simple balls are 0.075 x 0.84075 fm = 6.3e-17 m in
-    // radius: 147 times the ZEUS limit. Colour singlet: PDG 2024 quark model review. Field shapes: Bissey et al., PRD 76, 114512 (2007), arXiv:hep-lat/0606016 (bubble up to ~0.3 fm, filled triangle ~0.4 fm,
-    // Y beyond 0.5 fm; quenched lattice, static quarks). Sea: anti-d > anti-u (E866, hep-ex/0103030; SeaQuest, arXiv:2103.04024). See docs/QUARKS.md.
+    }
+    // quark size: ZEUS, PLB 757, 468 (2016), arXiv:1604.01280: effective quark radius < 0.43e-16 cm = 4.3e-19 m (95 % C.L., quark form-factor model).
+    // Colour singlet: PDG 2024 quark model review. Sea: anti-d > anti-u (E866, hep-ex/0103030; SeaQuest, arXiv:2103.04024). See docs/QUARKS.md.
+    // (0.116.0: the Simple style's note, with Bissey et al.'s field shapes, is gone with the style.)
     if (p.scale == "Fixed") note += manyOn() ? " Fixed scale: every atom is drawn at the same scale, so the outer sizes of neutral atoms compare truly."   // 0.39.1: the one-electron text spoke of one electron pulled in
                                              : " Fixed scale: every atom and level is drawn at the same scale, so heavier nuclei pull the electron in close. Zoom in to follow it.";
     if (p.Z >= 104) note += " Superheavy elements are made a few atoms at a time; their half-lives are still being measured.";

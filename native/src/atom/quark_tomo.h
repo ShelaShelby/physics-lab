@@ -76,10 +76,6 @@ inline double pkMeanB2(Pk k, double x) {
     }
 }
 
-// The share of the sea pairs that are down pairs (the Simple style's sea): d-bar over d-bar + u-bar by momentum, ABM11 at 2 GeV (1.26 : 1; 0.44 said 1.5 "inside SeaQuest's
-// range", which holds only for 0.13 < x < 0.45). (By number the ratio is near 1: it is dominated by the many slow pairs at small x, where d-bar and u-bar are about equal.)
-inline double pkSeaDownShare() { return pkShare(Pk::Dbar) / (pkShare(Pk::Dbar) + pkShare(Pk::Ubar)); }
-
 // The momentum-weighted <b^2> of the dots of the first nk kinds (Uv, Dv, G, Usea, Ubar, Dsea, Dbar: the order the Accurate style draws them), fm^2
 inline const Pk* pkDrawOrder() { static const Pk k[7] = {Pk::Uv, Pk::Dv, Pk::G, Pk::Usea, Pk::Ubar, Pk::Dsea, Pk::Dbar}; return k; }
 inline double pkWidthAt(int i, Pk k) { return pkMeanB2(k, std::exp(0.5 * (pkLnX(i) + pkLnX(i + 1)))); }

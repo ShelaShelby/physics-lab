@@ -4370,26 +4370,27 @@ static void testQuadrupole(double guardMinSepDeformed) {
 #include "test_chart_cache.inc"   // 0.13 stage 4 part B: the chart of nuclides kept on the GPU
 #include "test_atom_tools.inc"   // 0.15 stage 5a: the Atom Lab toolbar buttons -> lab state
 
-// 0.86.0 (PLAN_REVIEW.md R5): the made-up learning pictures (the Orbit picture's gliding electron balls, the Simple quark style's balls and flux tubes, the Nucleons
-// look's colours and glow) are labelled "Made up, for learning" and never the realistic choice. Written before atom_tools' madeUp* and applyRealistic existed.
-//  1. each of the three has the label at the start of its caption, and its value is not the realistic value of its setting;
+// 0.86.0 (PLAN_REVIEW.md R5): the made-up learning pictures (the Orbit picture's gliding electron balls, the Nucleons look's colours and glow) are labelled
+// "Made up, for learning" and never the realistic choice. Written before atom_tools' madeUp* and applyRealistic existed. (0.116.0: the third, the Simple quark style's
+// balls and flux tubes, is removed from the app; testStyleChoices in test_qcd043.inc checks it is gone.)
+//  1. each of the two has the label at the start of its caption, and its value is not the realistic value of its setting;
 //  2. after Most realistic (applyRealistic), for every element Z = 1..118 and each zoom (the whole atom, the nucleus, one nucleon), none of them is on.
 static void testMadeUp086() {
     bool labels = true;
-    for (const char* k : {"picture", "qstyle", "style"}) {
+    for (const char* k : {"picture", "style"}) {
         const char* mv = madeUpValue(k);
         const char* rv = realisticValue(k);
         labels = labels && mv && rv && std::string(mv) != rv && madeUpChoice(k, mv) && !madeUpChoice(k, rv) && madeUpCaption(k).rfind(std::string(kMadeUpLabel) + ": ", 0) == 0;
     }
-    checkTrue("made-up pictures: Orbit, Simple and Nucleons each labelled \"Made up, for learning\" in its caption, none the realistic choice", labels && std::string(kMadeUpLabel) == "Made up, for learning" &&
-              std::string(madeUpValue("picture")) == "Orbit" && std::string(madeUpValue("qstyle")) == "Simple" && std::string(madeUpValue("style")) == "Nucleons");
+    checkTrue("made-up pictures: Orbit and Nucleons each labelled \"Made up, for learning\" in its caption, none the realistic choice", labels && std::string(kMadeUpLabel) == "Made up, for learning" &&
+              std::string(madeUpValue("picture")) == "Orbit" && std::string(madeUpValue("style")) == "Nucleons");
     AtomLab L;
     L.viewW = 1000; L.viewH = 700;
     std::string back;
     int cases = 0;
     for (int Z = 1; Z <= 118; Z++)
         for (Tool t : {Tool::ZoomAtom, Tool::Nucleus, Tool::Nucleon}) {
-            L.setParam("view", std::string("Orbit")); L.setParam("qstyle", std::string("Simple")); L.setParam("style", std::string("Nucleons"));   // every made-up one on first
+            L.setParam("view", std::string("Orbit")); L.setParam("style", std::string("Nucleons"));   // every made-up one on first
             L.setParam("Z", double(Z));
             applyRealistic(L);
             pressTool(L, t);

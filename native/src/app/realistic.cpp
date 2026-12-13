@@ -45,7 +45,6 @@ const std::vector<Row>& table() {
         {"atom", {"picture", atom::realisticValue("picture"), "the electron is a cloud of probability in three dimensions. The Orbit picture is Bohr's 1913 model (electrons on circles), which quantum mechanics replaced."}},
         {"atom", {"ostyle", atom::realisticValue("ostyle"), "a real nucleus, with quarks when you zoom in; Bohr 1913 is his simple drawing."}},
         {"atom", {"scale", atom::realisticValue("scale"), "every atom at the same scale, so their sizes compare truly; Auto stretches each one to fill the picture."}},
-        {"atom", {"qstyle", atom::realisticValue("qstyle"), "a quark has no definite place inside a proton: Accurate draws where its quarks and gluons carry the momentum, fast ones near the centre, from measured data; Simple's balls and tubes are a model."}},   // 0.44
         {"atom", {"detail", atom::realisticValue("detail"), "a real proton or neutron holds short-lived quark-antiquark pairs as well as its three valence quarks and the gluons."}},
         {"atom", {"style", atom::realisticValue("style"), "the measured charge density of the nucleus (what electron scattering sees); Nucleons is a model."}},
         {"atom", {"cstyle", atom::realisticValue("cstyle"), "the soft dots add up into a smooth density, as the probability is; Classic shows separate hard dots."}},
@@ -132,7 +131,6 @@ std::string* atomField(atom::AtomParams& a, const std::string& k) {
     if (k == "picture") return &a.view;
     if (k == "ostyle") return &a.ostyle;
     if (k == "scale") return &a.scale;
-    if (k == "qstyle") return &a.qstyle;
     if (k == "detail") return &a.detail;
     if (k == "style") return &a.style;
     if (k == "cstyle") return &a.cstyle;

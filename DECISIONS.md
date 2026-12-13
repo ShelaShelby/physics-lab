@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 13 Dec 2026
+- Atom Lab: the cartoon Simple quark style is removed. Zooming into a nucleon always shows the Accurate tomography cloud of dots; the Quark style choice goes (job 0.116.0).
+
 ## 8 Dec 2026
 - A fifth lab, the Collider Lab: e+e- collisions with exact lowest-order physics from PDG 2025 data and a 3D/end-on GPU detector picture. Part 1 now; Discovery Mode, the burst histogram and the Data panel fit in part 2; the Learn guide, resolution and Cherenkov light in part 3 (job 0.104.0).
 
@@ -26,7 +29,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - All problems found by the outside review of 25 Nov 2026 are to be fixed. Where a fix needs a source, the source is found first (research job 0.84.1, native/PLAN_REVIEW.md).
 - In the realistic choice the planets are shown as they really are: true dimming with distance.
 - Film shows only the film paper's choices (J15). The lab's own glow and the see-through, soft-edged disc go.
-- The made-up learning pictures (Simple quark style, nucleus colours and glow, the Orbit view's electron ball and glide) stay as options, labelled as made up.
+- The made-up learning pictures (nucleus colours and glow, the Orbit view's electron ball and glide) stay as options, labelled as made up. (The Simple quark style was one until 13 Dec 2026, when it was removed.)
   The realistic choice (the dot) and Most realistic never show them.
 - Orbit Lab, realistic choice: planets lit by the true sunlight at their distance (inverse square), with a camera-like exposure set for the followed body and a readout of it.
 - The Sun: real spots for dates where they were measured, a plain Sun with a sentence where they were not. The edge darkening from a measured law, the same law in the eclipse code.
@@ -95,7 +98,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - Lifetimes and jump rates come only from NIST ASD's A values; where ASD has none the card says so (4 Oct 2026). The nucleus is drawn at its measured size
   (IAEA charge radii) and measured shape where one can be used (IAEA moments, ENSDF B(E2), else FRDM(2012)), and the card says which (4 Oct 2026).
 - The CODATA 2022 constants (4 Oct 2026). The real NIST ASD spectrum is shown as two comparisons, the hydrogen-like ion and the neutral atom, never one list (5 Oct 2026).
-- Quarks (8 Nov 2026): styles Accurate or Simple; Accurate draws no colour charge and its quarks are clouds from measured form factors. Nucleus looks Density or Nucleons.
+- Quarks (8 Nov 2026; the Simple style removed 13 Dec 2026): the Accurate style only; Accurate draws no colour charge and its quarks are clouds from measured form factors. Nucleus looks Density or Nucleons.
 - Element jumps (9 Nov 2026): D1 a jump is measured only when both its levels are; D2 30-50 levels with a cloud per atom; D3 the clouds may add 10-20 MB;
   D4 where nobody measured a rate, the app's own GRASP value, marked computed; D5 atoms with no jumps: grey buttons with the reason; D6 the lined-up (M_J = J) shape by default.
 - Element jumps are paused after 0.51.3 (14 Nov 2026; replaces D7, "a group of atoms per update"): no further parts are planned; what is done stays.

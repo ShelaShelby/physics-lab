@@ -65,9 +65,11 @@ static void testNeutronSkin(double tol) {
 // (0.43: the lattice-shaped gluon field of 0.42 is gone with the old Accurate drawing: testGluonShape removed, see git.)
 
 // ---- the words: what the Quarks layer says ----
-static std::string labWords(const char* qstyle, const char* detail, bool proton) {
+// (0.116.0: one quark style, so no style argument; oldStyle sets the removed "qstyle" key as an old script or saved state would, to check it changes nothing)
+static std::string labWords(const char* detail, bool proton, const char* oldStyle = nullptr) {
     AtomLab lab; lab.nowMs = [] { return 0.0; }; lab.p = oneParams(); lab.restart();
-    lab.setParam("qstyle", std::string(qstyle)); lab.setParam("detail", std::string(detail));
+    if (oldStyle) lab.setParam("qstyle", std::string(oldStyle));
+    lab.setParam("detail", std::string(detail));
     lab.setParam("Z", proton ? 1.0 : 1.0); lab.setParam("N", proton ? 0.0 : 1.0);   // H-1 (one proton) or H-2 (nucleon 1 is the neutron after the flip below)
     lab.ensureNucleus();
     lab.p.zoom = 6; lab.s.layer = "Quarks"; lab.s.focus = 0;
@@ -80,20 +82,20 @@ static std::string labWords(const char* qstyle, const char* detail, bool proton)
 static void testQuarkWords() {
     // 0.43: Cinematic is gone and Classic is Simple (the owner, 8 Nov 2026); the Accurate quarks are clouds (test_qcd043.inc). The checks of the removed Cinematic words and of the
     // removed lattice-shaped field went with them; the neutron's words are checked in Accurate.
-    const std::string acc = labWords("Accurate", "+ Sea", true), neu = labWords("Accurate", "+ Gluons", false), sim = labWords("Simple", "+ Sea", true);
-    checkTrue("no claim that each quark has a colour that keeps changing (a colour singlet has no quark of definite colour: PDG quark model review)", !has(acc, "each keeps changing colour") && !has(sim, "each keeps changing colour"));
+    // (0.116.0: the Simple style is gone; its checks (the lattice shapes of the flux tubes, its own quark size and strange-pair words) went with it)
+    const std::string acc = labWords("+ Sea", true), neu = labWords("+ Gluons", false);
+    checkTrue("no claim that each quark has a colour that keeps changing (a colour singlet has no quark of definite colour: PDG quark model review)", !has(acc, "each keeps changing colour"));
     checkTrue("Accurate says a nucleon is a colour singlet", has(acc, "colour singlet"));
     checkTrue("Accurate draws no colour charge at all (no quark has one: the owner, 8 Nov 2026: a realistic model has no cartoon) and says it colours by flavour", has(acc, "No colour charge is drawn") && has(acc, "by flavour") && !has(acc, "the swapping you see"));
-    checkTrue("quark size: ZEUS 2016 limit 0.43e-16 cm = 4.3e-19 m is named", has(acc, "4.3×10⁻¹⁹ m") && has(sim, "4.3×10⁻¹⁹ m"));
+    checkTrue("quark size: ZEUS 2016 limit 0.43e-16 cm = 4.3e-19 m is named", has(acc, "4.3×10⁻¹⁹ m"));
     checkTrue("no 'below about 10^-20 m' as if it were the only limit", !has(acc, "below about 10⁻²⁰ m"));
-    checkTrue("Simple: the lattice shapes are named, with the Y only beyond 0.5 fm (Bissey et al. 2007)", has(sim, "filled triangle") && has(sim, "0.5 fm"));
     checkTrue("the proton line: CODATA 2022 radius 0.8408 fm and magnetic moment +2.793", has(acc, "0.8408 fm") && has(acc, "+2.793"));
     checkTrue("the neutron line: <r^2> = -0.1155 fm^2 and the chiral-EFT -0.106 disagreement, magnetic moment -1.913", has(neu, "−0.1155 fm²") && has(neu, "−0.106") && has(neu, "−1.913"));
     checkTrue("the neutron's charge picture is frame dependent: positive core / negative edge (Kelly) and negative centre (Miller) both named", has(neu, "positive core") && has(neu, "negative centre"));
     checkTrue("+ Sea: anti-down over anti-up with SeaQuest's measured range", has(acc, "1.3") && has(acc, "1.6") && has(acc, "SeaQuest"));
-    checkTrue("+ Sea: strange pairs left out and why (still debated)", has(acc, "strange") && has(sim, "strange"));
+    checkTrue("+ Sea: strange pairs left out and why (still debated)", has(acc, "strange"));
     checkTrue("spin: quark spins carry about a third (COMPASS 0.26-0.36)", has(acc, "0.26") && has(acc, "0.36"));
-    checkTrue("Fermi motion: up to about 0.27 c, not 'move at about a quarter of light speed' for all", !has(acc, "move at about a quarter of light speed") && has(labWords("Accurate", "Valence", true) + labWords("Simple", "Valence", true), "0.27"));
+    checkTrue("Fermi motion: up to about 0.27 c, not 'move at about a quarter of light speed' for all", !has(acc, "move at about a quarter of light speed") && has(labWords("Valence", true), "0.27"));
 }
 
 static void testQcd042() {

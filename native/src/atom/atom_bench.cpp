@@ -44,8 +44,8 @@ void fresh(AtomLab& L, int Z, int N, double w, double h) {
     L.s.nucSeed = 1;
     L.s.spin = false;
 }
-void nucleus(AtomLab& L, const char* qstyle) {
-    L.setParam("view", std::string("Orbit")); L.setParam("ostyle", std::string("Modern")); L.setParam("qstyle", std::string(qstyle)); L.setParam("detail", std::string("+ Sea")); L.setParam("style", std::string("Nucleons"));
+void nucleus(AtomLab& L) {   // (0.116.0: no quark style to choose: Accurate is the only one)
+    L.setParam("view", std::string("Orbit")); L.setParam("ostyle", std::string("Modern")); L.setParam("detail", std::string("+ Sea")); L.setParam("style", std::string("Nucleons"));
     L.ensureNucleus();
     L.setParam("zoom", L.zoomForNucleus());
 }
@@ -254,7 +254,7 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
     }
     if (which == kBenchFullZoomScene) {                  // 0.16 stage 3: the owner's slow case, the nucleus at the largest zoom with the camera turning (benchFrame turns it)
         fresh(L, 103, 163, w, h);                        // lawrencium-266
-        nucleus(L, "Accurate");
+        nucleus(L);
         L.setParam("zoom", 7.0);                         // the largest zoom (x10,000,000; AtomLab::setParam clamps the zoom to kZoomMin..7)
         still(L);
         return;
@@ -276,7 +276,7 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
         else if (sc == 12) superScene(L, "2p", "z", "3d", "z2");
         else if (sc == 13) { cloud3D(L, "Classic", "Normal"); clearOutlineCache(); }   // the outline is switched on at the first counted frame, in benchFrame
         else if (sc == 14) { L.setParam("outline", std::string("On")); cloud3D(L, "Classic", "Normal", "Slice"); }
-        else { nucleus(L, "Accurate"); }
+        else { nucleus(L); }
         still(L);
         return;
     }
@@ -288,18 +288,18 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
     }
     if (which == 3) {                                    // stress: the biggest nucleus, every nucleon drawn large
         fresh(L, 118, 176, w, h);
-        nucleus(L, "Accurate");
+        nucleus(L);
         L.setParam("zoom", L.zoomForNucleus() + 0.6);
         still(L);
         return;
     }
     fresh(L, 92, 146, w, h);
-    if (which == 0) { nucleus(L, "Accurate"); still(L); }
+    if (which == 0) { nucleus(L); still(L); }
     else if (which == 1) {
         cloud3D(L, "Classic", "Normal");                 // exactly the cloud of the older versions
         still(L);
     } else {
-        nucleus(L, "Accurate");
+        nucleus(L);
         L.s.focus = 0;
         L.setParam("zoom", L.zoomForNucleon());
         still(L);
@@ -416,7 +416,7 @@ std::string benchShortText(const AtomLab& L) {
     std::string t = std::string("Atom Lab: ") + symbol(L.p.Z) + "-" + std::to_string(L.p.Z + L.p.N) + ", " + L.p.view;
     if (L.chartOn()) return t + ", tilt " + std::to_string(int(std::lround(L.s.chartView.tilt * 100))) + " %";
     char z[32]; std::snprintf(z, sizeof z, ", zoom %.2f", L.p.zoom);
-    if (L.p.view == "Orbit") return t + ", " + L.p.style + (L.p.style == "Nucleons" ? ", " + L.p.qstyle + ", " + L.p.detail : std::string()) + z;
+    if (L.p.view == "Orbit") return t + ", " + L.p.style + (L.p.style == "Nucleons" ? ", Accurate, " + L.p.detail : std::string()) + z;
     t += L.manyOn() ? ", every electron, " + L.p.show + (L.manySub() >= 0 ? " " + L.p.orb : std::string()) + ", " + L.p.rscale : ", one electron, " + L.p.orb;
     t += ", " + L.p.cstyle + ", " + std::to_string(L.cloudCap()) + " dots" + (L.p.phase == "Wheel" ? ", phase Wheel" : "") + z;
     if (L.p.outline == "On") t += ", outline On";
@@ -429,7 +429,7 @@ std::string benchShortText(const AtomLab& L) {
 
 std::string benchSettingsText(const AtomLab& L) {
     if (L.chartOn()) return "view " + L.p.view + ", " + std::to_string(chartTiles().size()) + " squares, tilt " + std::to_string(int(std::lround(L.s.chartView.tilt * 100))) + " %, GPU chart cache " + (L.gpuChart ? "On" : "Off") + ", height " + (L.s.chartView.height == ChartHeightMode::Binding ? "binding energy per nucleon" : "half-life") + ", zoom " + std::to_string(int(std::lround(L.s.chartView.zoom * 100))) + " %, chosen Z " + std::to_string(L.p.Z) + " N " + std::to_string(L.p.N) + ", decay chain " + (L.s.showChain ? "drawn, walked " + std::to_string(L.s.walk.steps.size()) + " steps" : std::string("not drawn"));
-    std::string t = "view " + L.p.view + ", Orbit style " + L.p.ostyle + ", quark style " + L.p.qstyle + ", detail " + L.p.detail + ", " + L.p.style + " nucleons";
+    std::string t = "view " + L.p.view + ", Orbit style " + L.p.ostyle + ", quark style Accurate, detail " + L.p.detail + ", " + L.p.style + " nucleons";
     if (L.p.view != "Orbit") {                           // the cloud views: what the cost depends on
         t += ", orbital " + L.p.orb + ", cloud style " + L.p.cstyle + ", " + std::to_string(L.cloudCap()) + " dots, phase " + L.p.phase + ", GPU colours " + (L.gpuColours ? "On" : "Off") + ", GPU superposition " + (L.gpuCompute ? "On" : "Off") + ", GPU outline " + (L.gpuOutline ? "On" : "Off") + ", electrons " + L.p.elec + (L.manyOn() ? ", " + L.p.show + ", " + L.p.rscale : std::string()) + ", GPU cloud " + (L.gpuCloud ? "On" : "Off");   // (0.46: electrons and GPU cloud)
         if (L.p.super == "On") t += ", superposition " + L.p.orb + " + " + L.p.orb2 + " (" + std::to_string(int(L.p.mix)) + " %)";

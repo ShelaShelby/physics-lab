@@ -35,7 +35,6 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Benchmark: atom.bfield_drag was dropped in 0.83.0. The field slider remakes nothing heavy (only the readout, the spectrum's lines and the Zeeman tables).
 
 - The Atom Lab decay lines' new placement (0.107.1: off the nuclide label) has no automatic check: no decay fires in a headless run (the decay clock did not start for Be-8 or Po-212 in 150 frames). Find why, then add the check to check_atom_chip.py.
-- **owner decides**: the Simple quark style's Y of flux tubes is a cartoon (its own text says so): lattice QCD finds a bubble or a triangle at the 0.2-0.4 fm the balls are drawn at. Keep it, or draw that.
 - Stark mode: no fine structure (stark.h), so a weak field, where the Stark shift is below the fine-structure splitting, is not right. Zeeman up to 100 T: the diamagnetic B^2 term is left out (zeeman.h), and at 100 T it is not small for the higher levels.
 
 ## Molecule Lab

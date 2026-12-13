@@ -1,24 +1,24 @@
-# Report: native 0.115.0
+# Report: native 0.116.0
 
 ## What changed
-- Star colours from the Pickles (1998, PASP 110, 863) UVKLIB dwarf spectra: 36 solar-metallicity FITS files from STScI CDBS (VizieR and the paper were not reachable), saved in the sources repo. `tools/star_colour.py` writes `orbit/star_spectra.inc` (exact 32-bit values) and `star_colours.inc`.
-- `orbit/star_spectra.h`: templates sorted by synthetic B-V (Bessell 1990, SVO Vega zero points). A star of B-V x is two neighbours mixed so the mix's B-V is exactly x. CIE sums run over the spectrum's own 5 Å points. Outside 1150-24950 Å a Planck tail at Mamajek's Teff for the type.
-- Black Hole Lab: `starSeen(bv, f)` shifts the spectrum, f^5 S(fλ), instead of a black body at the eq. (14) temperature. `starSeenBucket` reads a table (f 0.9-10, 1025 nodes, within 1e-4). It is built once on a worker at start-up (about 75 ms on 4 cores). `bvTemperatureK` is gone.
-- Texts: About (Pickles entry, Ballesteros marked as replaced), Orbit Lab learn text, Black Hole guide, changelog. ROADMAP: the two hot-star lines removed, the audit items and the located sources added.
-- GPU: no shader reads star colours. Star dots are drawn by the GPU with colours passed per dot, the same on both paths.
+- Atom Lab: the Simple quark style is removed (the owner, 13 Dec 2026). atom_view.cpp loses `seaRnd`, `quarkPts`, `classic`, the u/d letters, `lineBlob` and every `qstyle` branch. `rnd` stays because the Accurate dots use it.
+- `AtomParams::qstyle` is gone from the lab, the settings file, the state dump and the Most realistic list. `validChoice("qstyle")` accepts only Accurate. `migrateChoice("qstyle", any)` gives Accurate. `setParam("qstyle", …)` changes nothing, so old saved files and scripts still load.
+- The Quark style row and its made-up caption are gone. Nucleon detail now reads "+ Gluons (grey dots)" and "+ Sea (quark-antiquark pairs, rings)". `kFluxTubeRadiusFm` and `pkSeaDownShare` are removed.
+- Texts: the Simple hint, More info line and Learn sentence are removed. The Accurate hint now also says the spread is extrapolated where the scattering data stop. About marks Bissey 2007 and Suganuma/Baker as used only by the removed style. Also updated: docs/QUARKS.md, PLAN_REVIEW.md, DECISIONS, ROADMAP and changelog.
+- GPU: no shader changed. The Accurate dots are drawn the same way as before.
 
 ## Tests run
-- Written first (they did not compile on 0.114.0): `testStarColours0115` (synthetic B-V recomputed, table and sky buckets against CIE sums written in the test, hot stars bluer than the eq. (14) black body), the new star part of `testCameraShift` (f = 1 identity, f 0.5-8.9 against an independent integration, table within 1e-4).
-- orbit_tests 3,610 checks, 0 failed. blackhole_tests 0 failed. check_sources: ok (906 manifest lines, 121 extracts).
-- `check.sh job`: quick 19 of 19 (blackhole_physics 512 s), ui_smoke 1 of 1 passed (8.9 min). No UI check reads star colour values, so none was run by hand.
+- Written first. On 0.115.0 `testStyleChoices` (test_qcd043.inc) failed 5 checks: Simple was valid, the migrations, madeUpValue, setting qstyle changed the texts, and the texts named the balls. On 0.116.0: atom_tests 12,600 checks, 0 failed. app_tests 202,723 checks, 0 failed.
+- `check.sh job`: quick 19 of 19 passed. ui_smoke 1 of 1 passed. check_sources: ok.
+- ui_atom (check_atom_chip, check_atom_toolbar, check_022 honest) was run by hand: passed in 255 s.
+- Pictures from 0.115.0 and 0.116.0 compared on Mesa, frame 130, fixed step: one nucleon (bench scene 3), lawrencium at full zoom, U-238 nucleus. 0 pixels differ by more than 8 levels in any of them (limit 1 %).
+- A start with `PL_ATOM_SET=qstyle=Simple` loads and shows no Quark style row. Its state line has no qstyle.
 
 ## Not done
-- Giant and supergiant spectra: the catalogue has no luminosity class in the app. Dust reddening is not taken out. Both are stated in the app.
-- Real-GPU and 255 Hz check: colours only, no new drawing and no new bench scene. pc_tests.ps1 is not needed for this job.
-- Doubtful values: the Pickles templates' synthetic B-V is bluer than Mamajek's for the same type: mean -0.047, rms 0.069. O5V -0.413 against -0.323 (and -0.317 for a black body at 41,400 K), B0V -0.374 against -0.301, M5V -0.184, M6V -0.210. Source of the reference values: Mamajek 2022.04.16 (data/stars/eem_dwarf_2022.extract.txt). The paper's own colours could not be read (ROADMAP).
-- STScI's README says only about half the types have measured light beyond 10,620 Å. So shifts above f = 1.28 partly use Pickles' infrared fill for those types (said in the app).
+- Hardware check: no new drawing and no new bench scene. pc_tests.ps1 is not needed for this job.
+- Shader blob kind 8 (line) has no user now. It stays in the shader.
 
 ## References changed on purpose
-- test_orbit.cpp: `testStarColours050` (colours = eq. (14) black body) replaced by `testStarColours0115`. `testStarTemperature097` now checks the Teff the templates carry (Mamajek's rows) and the Planck tails, not eq. (14)'s shortfall.
-- test_blackhole.cpp `testCameraShift`: the black-body star checks replaced by the Pickles shift checks. `testStarCutAfterShift0983` calls `starSeen(bucketBV, f)`. `testDiscLight`'s black-body reference is now Planck under CIE 1931 written in the test (the old reference, star_colours.inc's temperature column, is gone).
-- eem_dwarf_2022.extract.txt gains the rows M0.5V-M6V (the M templates' Teff).
+- test_qcd043 `testStyleChoices`: rewritten for one style. Removed: the "Classic -> Simple" migration and "Simple: a model for learning". test_qcd042 `testQuarkWords`: the Simple-only checks are removed (lattice shapes, its quark size and strange words). `labWords` takes no style.
+- test_qcd045: `kFluxTubeRadiusFm`, the Simple sea's `pkSeaDownShare` and finding 2's "bubble" check are removed. The d-bar/u-bar 1.2-1.3 check now reads pkShare directly.
+- test_atom `testMadeUp086`: two made-up pictures (Orbit, Nucleons), not three. test_app: the realistic list has 15 Atom rows (was 16). The qstyle comparisons are gone. The bench settings text is checked for "quark style Accurate".

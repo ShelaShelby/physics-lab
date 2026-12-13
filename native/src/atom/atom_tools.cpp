@@ -78,14 +78,12 @@ struct MadeUp { const char* key; const char* value; const char* what; };
 const MadeUp kMadeUp[] = {
     {"picture", "Orbit", "the Orbit picture draws each electron as a ball gliding on a circle, as in Bohr's 1913 model, which quantum mechanics replaced. A real electron "
                          "has no path: Cloud 3D shows where it can be found."},
-    {"qstyle", "Simple", "three balls joined by flux tubes. A quark has no definite place inside a proton: Accurate draws where its quarks and gluons carry the momentum, "
-                         "from measured data."},
     {"style", "Nucleons", "the nucleons' colours and glow, one snapshot of them, each with the proton's charge profile. Real nucleons overlap and move: Density draws the "
                           "measured charge density."},
 };
 // the realistic values, in the order Most realistic sets them (0.25 to 0.85: ui/realest.cpp applyAtom's list)
 const std::pair<const char*, const char*> kRealistic[] = {
-    {"picture", "Cloud 3D"}, {"ostyle", "Modern"}, {"scale", "Fixed"}, {"qstyle", "Accurate"}, {"detail", "+ Sea"}, {"style", "Density"}, {"cstyle", "Glow"}, {"cdens", "Ultra"},
+    {"picture", "Cloud 3D"}, {"ostyle", "Modern"}, {"scale", "Fixed"}, {"detail", "+ Sea"}, {"style", "Density"}, {"cstyle", "Glow"}, {"cdens", "Ultra"},
     {"phase", "Wheel"}, {"dirac", "On"}, {"elec", "All"}, {"rscale", "True scale"}, {"mrel", "Relativistic"}, {"hrel", "Dirac"}, {"vdots", "True share"},
     {"sdots", "True share"},   // 0.91.0
 };
@@ -105,7 +103,6 @@ const char* madeUpValue(const std::string& key) {
 std::vector<std::string> madeUpOn(const AtomLab& L) {
     std::vector<std::string> o;
     if (madeUpChoice("picture", L.p.view)) o.push_back("picture=" + L.p.view);
-    if (madeUpChoice("qstyle", L.p.qstyle)) o.push_back("qstyle=" + L.p.qstyle);
     if (madeUpChoice("style", L.p.style)) o.push_back("style=" + L.p.style);
     return o;
 }

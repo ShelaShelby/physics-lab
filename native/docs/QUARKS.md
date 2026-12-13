@@ -17,7 +17,7 @@ Every source below is saved as received in native/data/qcd/ (README.txt there li
   (Hoferichter et al. 2015, pion-nucleon scattering) against 41.9(4.9) lattice (Gupta et al. 2021: 59.6(7.4) with N pi states): open.
 - Quark size: none found. ZEUS (PLB 757, 468 (2016)): < 4.3e-19 m (95 % CL). Contact-interaction limits, Lambda > 24 TeV (PDG 2024
   compositeness review), read as hbar c / Lambda: ~8e-21 m, a different interpretation. The Accurate dots mark places, not quarks: 1.3 to 3 points
-  on screen at any zoom. The Simple balls: radius 0.075 x 0.84075 fm = 6.3e-17 m, about 150 times the ZEUS limit.
+  on screen at any zoom.
 - Gluon field of three quarks (Bissey et al., PRD 76, 114512 (2007)): quarks <= ~0.3 fm from the centre: a round bubble, strongest in the
   middle; ~0.4 fm: a filled triangle; > 0.5 fm: Y-shaped tubes, radius 0.38(3) fm. Quenched lattice, heavy STATIC quarks. Suganuma, Ichie,
   Takahashi (hep-lat/0407011) agree on the Y beyond ~0.5 fm. With dynamical light quarks only quark-antiquark tubes are done so far
@@ -32,7 +32,8 @@ Every source below is saved as received in native/data/qcd/ (README.txt there li
 - Colour: a baryon is a colour singlet, antisymmetric in colour (PDG quark model review): no quark has a definite colour.
 
 ## What the app draws (choices, not measurements)
-- Two quark styles (owner, 8 Nov 2026): Accurate and Simple. Cinematic was removed in 0.43; Classic was renamed Simple.
+- One quark style, Accurate (owner, 13 Dec 2026, 0.116.0: the Simple style was removed). Cinematic was removed in 0.43, when Classic was renamed Simple.
+  An old saved or scripted "qstyle" (Simple, Classic, Cinematic) loads as Accurate and changes nothing.
 - Accurate (0.44): a cloud of dots, each a piece of the nucleon's momentum (quark_tomo.h; data/qcd/tomography/README.txt). Kind of parton picked by its momentum share
   (ABM11 NLO, 2 GeV: valence u 30 %, d 11 %, gluons 40 %, sea pairs 14 %; strange and charm 4.5 % not drawn), then x, then b from a Gaussian of width <b^2>(x):
   valence Diehl-Kroll 2013 (fit ABM 1, checked against their table 15), sea COMPASS 2019 / H1 2009 DVCS, gluons J/psi (Frankfurt-Strikman-Weiss 2005); linear in ln x
@@ -41,10 +42,8 @@ Every source below is saved as received in native/data/qcd/ (README.txt there li
   Up warm, down cool, gluons grey as bright as the quarks, antiquarks thin faint rings (0.45); no colour charge (0.42). Valence hides gluons and sea, + Gluons the sea.
   Seen along a very fast nucleon's motion, drawn in the screen plane. The glow under the dots (0.45) is the same density, a sum of 6 Gaussians (pkGlow); farther out the
   nucleons keep the at-rest charge profile. The 0.43 net clouds (BBBA05 + Atac) remain as a cross-check (7 % wider in b^2).
-- Simple: three balls coloured by flavour (no colour charge drawn; the red/green/blue swap code, unused since 0.42, was removed in 0.45) joined by Y flux tubes drawn
-  0.38 fm in radius (0.45; were about 5 times thinner), called a model for learning. The balls stay 0.18-0.42 fm from the centre, where Bissey's lattice finds a bubble or a
-  triangle, not a Y: the hint says so. Balls about 150 times too big (0.075 x 0.84075 fm against the ZEUS limit). Sea: d and u pairs 1.26 : 1, the d-bar / u-bar momentum
-  ratio of ABM11 at 2 GeV (0.45; was 1.5, "inside SeaQuest's range", which holds only for 0.13 < x < 0.45).
+- Simple (0.43 to 0.115.0, removed in 0.116.0): three balls on sine curves joined by Y flux tubes, with gluon sparks and sea pairs flickering in a uniform sphere.
+  It was labelled a model for learning. The Bissey field shapes above are kept as background; nothing in the app draws them now.
 - Nucleus look (owner, 8 Nov 2026): Density (the measured charge density) or Nucleons (one snapshot; Fuzzy and Hard balls merged in 0.43).
 
 ## Not drawn (and the app says so where it matters)

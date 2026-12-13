@@ -688,7 +688,7 @@ static void testBench() {
     const auto describe = [](atom::AtomLab x) {
         std::string d;
         for (const std::string& l : x.info()) d += l + "|";
-        return d + x.p.view + x.p.qstyle + x.p.detail + x.p.style + x.p.orb + std::to_string(x.p.Z) + "," + std::to_string(x.p.N) + "," + std::to_string(x.p.zoom) + "," + std::to_string(x.p.n) + "," +
+        return d + x.p.view + x.p.detail + x.p.style + x.p.orb + std::to_string(x.p.Z) + "," + std::to_string(x.p.N) + "," + std::to_string(x.p.zoom) + "," + std::to_string(x.p.n) + "," +
                std::to_string(x.p.speed) + "," + std::to_string(x.s.t) + "," + std::to_string(x.s.k) + "," + std::to_string(x.s.focus) + "," + std::to_string(x.s.nucSeed) + "," + std::to_string(x.s.spin);
     };
     const std::string before = describe(L);
@@ -701,7 +701,7 @@ static void testBench() {
     }
     checkTrue("scenes 1 to 3 differ from each other", sceneText[0] != sceneText[1] && sceneText[1] != sceneText[2] && sceneText[0] != sceneText[2]);
     checkTrue("scene 2 is Cloud 3D with all the dots", [&] { atom::benchSetup(L, 1, 1040, 713); return L.p.view == "Cloud 3D" && L.s.k >= atom::kCap && L.p.orb == "4f"; }());
-    checkTrue("scene 3 is zoomed into the first nucleon", [&] { atom::benchSetup(L, 2, 1040, 713); return L.s.focus == 0 && L.p.qstyle == "Accurate" && L.p.detail == "+ Sea"; }());
+    checkTrue("scene 3 is zoomed into the first nucleon", [&] { atom::benchSetup(L, 2, 1040, 713); return L.s.focus == 0 && L.p.detail == "+ Sea"; }());
     L = saved;
     checkStr("the Atom Lab is exactly as it was after the benchmark", describe(L), before);
     // repeatable: the same scene twice gives the same cloud and the same readout
@@ -817,18 +817,18 @@ static void testLiveAndGpu() {
     // the stress Atom Lab scene is repeatable and is the biggest nucleus
     atom::AtomLab A1, A2;
     atom::benchSetup(A1, 3, 800, 600); atom::benchSetup(A2, 3, 800, 600);
-    checkTrue("stress atom scene: oganesson-294, identical twice", A1.p.Z == 118 && A1.p.N == 176 && A1.p.zoom == A2.p.zoom && A1.p.qstyle == "Accurate");
+    checkTrue("stress atom scene: oganesson-294, identical twice", A1.p.Z == 118 && A1.p.N == 176 && A1.p.zoom == A2.p.zoom);
 }
 
 // ---- 0.9.3: the Atom Lab benchmark scenes start from the lab's defaults, whatever the user had set; the input lock; the result lines ----
 static bool sameParams(const atom::AtomParams& a, const atom::AtomParams& b) {
-    return a.scale == b.scale && a.zoom == b.zoom && a.qstyle == b.qstyle && a.detail == b.detail && a.style == b.style && a.Z == b.Z && a.N == b.N
+    return a.scale == b.scale && a.zoom == b.zoom && a.detail == b.detail && a.style == b.style && a.Z == b.Z && a.N == b.N
         && a.view == b.view && a.ostyle == b.ostyle && a.orb == b.orb && a.pAx == b.pAx && a.dAx == b.dAx && a.fAx == b.fAx && a.cutAxis == b.cutAxis
         && a.cut == b.cut && a.n == b.n && a.speed == b.speed;
 }
 static void oddAtomLab(atom::AtomLab& L) {                    // deliberately odd values in every setting and in the state the drawing depends on
     L.setParam("Z", 8.0); L.setParam("view", std::string("Slice")); L.setParam("ostyle", std::string("Bohr 1913")); L.setParam("scale", std::string("Fixed"));
-    L.setParam("qstyle", std::string("Simple")); L.setParam("detail", std::string("Valence")); L.setParam("style", std::string("Density"));   // 0.43: Classic -> Simple; Hard balls is gone, Density is the other non-default
+    L.setParam("detail", std::string("Valence")); L.setParam("style", std::string("Density"));   // Hard balls is gone (0.43), Density is the other non-default; 0.116.0: no quark style to set
     L.setParam("orb", std::string("3d")); L.setParam("pAx", std::string("x")); L.setParam("dAx", std::string("xy")); L.setParam("fAx", std::string("xyz"));
     L.setParam("cutAxis", std::string("Horizontal")); L.setParam("cut", 0.6); L.setParam("n", 3.0); L.setParam("speed", 20.0); L.setParam("zoom", 5.0);
     L.moreStored = true; L.paused = true; L.hold = true; L.s.focus = 3; L.s.layer = "Quarks"; L.s.spin = true;
@@ -849,13 +849,13 @@ static void testBenchAtomScenes() {
         checkTrue(w + "the nucleus asked for", odd.p.Z == (big ? 118 : 92) && odd.p.N == (big ? 176 : 146));
         checkTrue(w + "view", odd.p.view == (cloud ? "Cloud 3D" : "Orbit") && odd.p.orb == (cloud ? "4f" : "1s"));
         if (!cloud) {
-            checkTrue(w + "quark style, detail and nucleons", odd.p.qstyle == "Accurate" && odd.p.detail == "+ Sea" && odd.p.style == "Nucleons");   // 0.43: scene 1 was Cinematic (gone), Fuzzy is Nucleons
+            checkTrue(w + "detail and nucleons", odd.p.detail == "+ Sea" && odd.p.style == "Nucleons");   // 0.43: scene 1 was Cinematic (gone), Fuzzy is Nucleons
             checkTrue(w + "the nucleons are there to draw (the whole nucleus)", int(odd.s.nuc.size()) == odd.p.Z + odd.p.N);
         }
         checkTrue(w + "state the drawing reads is fresh", !odd.moreStored && !odd.paused && !odd.hold && odd.chain.empty() && odd.s.layer == "Atom" && !odd.s.spin);
         checkTrue(w + "focus: only the one-nucleon scene follows a nucleon", odd.s.focus == (which == 2 ? 0 : -1));
         const std::string txt = atom::benchSettingsText(odd);
-        checkTrue(w + "settings text names view, Orbit style and quark style", txt.find("Orbit style Modern") != std::string::npos && txt.find(cloud ? "view Cloud 3D" : "view Orbit") != std::string::npos && txt.find("quark style " + odd.p.qstyle) != std::string::npos);
+        checkTrue(w + "settings text names view, Orbit style and quark style", txt.find("Orbit style Modern") != std::string::npos && txt.find(cloud ? "view Cloud 3D" : "view Orbit") != std::string::npos && txt.find("quark style Accurate") != std::string::npos);   // (0.116.0: the one quark style, written out so the benchmark files stay comparable)
     }
 }
 // ---- 0.10.6 stage 7: the Atom Lab speed-risk scenes (audit findings 10, 11, 12): each sets up, steps headlessly, and ends in the state it declared ----
@@ -922,7 +922,7 @@ static void testBenchRiskScenes() {
         }
         if (which == 13) checkTrue(w + "the outline is on, and its cache was emptied at counted frame 360 (nothing here draws, so it is still empty)", L.p.outline == "On" && atom::outlineCacheSize() == 0);
         if (which == 14) checkTrue(w + "the cut has moved from the middle, inside -1 .. 1", L.p.cut != 0 && std::fabs(L.p.cut) <= 1);
-        if (nucleus) checkTrue(w + "every nucleon is there to draw, the whole nucleus in view", int(L.s.nuc.size()) == 294 && L.s.focus == -1 && L.p.qstyle == "Accurate" && L.p.detail == "+ Sea");   // 0.43: was Cinematic (gone)
+        if (nucleus) checkTrue(w + "every nucleon is there to draw, the whole nucleus in view", int(L.s.nuc.size()) == 294 && L.s.focus == -1 && L.p.detail == "+ Sea");   // 0.43: was Cinematic (gone)
         // repeatable: the same scene stepped the same way ends in the same state
         atom::AtomLab B1, B2;
         for (atom::AtomLab* Q : {&B1, &B2}) {
@@ -1426,10 +1426,10 @@ static void testBenchGpuChart() {
     atom::AtomLab fresh; checkTrue("GPU chart cache: a new lab has the switch On (the default)", fresh.gpuChart);
     checkTrue("chart twins: which 28 and 29 come after the run of scenes numbered which + 3; 0.16 stage 3 adds which 30 after them (changed on purpose: kBenchAtomScenes 30 -> 31, 0.46: -> 33 with the two whole-atom Glow scenes; 0.56.1: -> 39 with the six every-electron and nucleus-density scenes; 0.63.0: -> 40 with the superposition's Slice; 0.64.0: -> 46 with the six heavy views; 0.83.0: -> 47 with atom.emit_all; 0.91.0: -> 48 with atom.slice_dense; 0.93.0: -> 49 with atom.stark_drag; 0.114.0: -> 50 with atom.rabi_pulse)", kBenchChartCpuFirst == 28 && atom::kBenchFullZoomScene == 30 && kBenchAtomScenes == 50 && atom::kBenchSceneCount == 28);
     {   // 0.16 stage 3: the nucleus at full zoom with the camera turning (the owner's slow case), the last scene of the list
-        atom::AtomLab L; L.p.qstyle = "Simple"; L.gpuChart = false;
+        atom::AtomLab L; L.setParam("qstyle", std::string("Simple")); L.gpuChart = false;   // (0.116.0: an old quark style, accepted and ignored)
         atom::benchSetup(L, atom::kBenchFullZoomScene, 1040, 713);
         checkTrue("full-zoom scene: lawrencium-266, Orbit view, Accurate, + Sea, Nucleons (0.43: were Cinematic and Fuzzy), the largest zoom (7 = x10,000,000), no glide, the whole nucleus there",
-                  L.p.Z == 103 && L.p.N == 163 && L.p.view == "Orbit" && L.p.ostyle == "Modern" && L.p.qstyle == "Accurate" && L.p.detail == "+ Sea" && L.p.style == "Nucleons" && L.p.zoom == 7 && !L.s.zoomTo && int(L.s.nuc.size()) == 266 && L.gpuChart);
+                  L.p.Z == 103 && L.p.N == 163 && L.p.view == "Orbit" && L.p.ostyle == "Modern" && L.p.detail == "+ Sea" && L.p.style == "Nucleons" && L.p.zoom == 7 && !L.s.zoomTo && int(L.s.nuc.size()) == 266 && L.gpuChart);
         const double y0 = L.s.oyaw, p0 = L.s.opitch;
         atom::benchFrame(L, atom::kBenchFullZoomScene, 0, -1); const double y1 = L.s.oyaw;
         atom::benchFrame(L, atom::kBenchFullZoomScene, 1, 0);
@@ -1535,7 +1535,7 @@ static void testCloud() {
     checkTrue("the struct keeps the plain cloud (Classic, Normal)", base.cstyle == "Classic" && base.cdens == "Normal");
     checkTrue("the app starts and Defaults give Glow and High", app.cstyle == "Glow" && app.cdens == "High");
     checkTrue("only the cloud settings differ between the two", [&] { atom::AtomParams a = app; a.cstyle = base.cstyle; a.cdens = base.cdens; a.style = base.style;
-        return a.scale == base.scale && a.zoom == base.zoom && a.qstyle == base.qstyle && a.view == base.view && a.orb == base.orb && a.Z == base.Z && a.ostyle == base.ostyle; }());
+        return a.scale == base.scale && a.zoom == base.zoom && a.view == base.view && a.orb == base.orb && a.Z == base.Z && a.ostyle == base.ostyle; }());
     checkTrue("dots kept: 12,000 / 24,000 / 48,000", atom::AtomLab::capFor("Normal") == 12000 && atom::AtomLab::capFor("High") == 24000 && atom::AtomLab::capFor("Ultra") == 48000 && atom::kCap == 12000);
     checkTrue("good cloud settings are accepted", atom::AtomLab::validChoice("cstyle", "Classic") && atom::AtomLab::validChoice("cstyle", "Glow")
         && atom::AtomLab::validChoice("cdens", "Normal") && atom::AtomLab::validChoice("cdens", "High") && atom::AtomLab::validChoice("cdens", "Ultra"));
@@ -2535,7 +2535,7 @@ static void testRealisticDefaults() {
         rows[lab == "orbit" ? 0 : lab == "atom" ? 1 : lab == "molecule" ? 2 : 3]++;
     }
     // 0.97.0: Molecule 6 (the new Ortho and para row, "opara")
-    checkTrue("0.96.0: the list has rows for all four labs (13 Orbit, 16 Atom, 6 Molecule, 7 Black Hole; 0.100.2: the look row gone with the Film look)", rows[0] == 13 && rows[1] == 16 && rows[2] == 6 && rows[3] == 7);
+    checkTrue("0.96.0: the list has rows for all four labs (13 Orbit, 15 Atom, 6 Molecule, 7 Black Hole; 0.100.2: the look row gone with the Film look; 0.116.0: the quark style row gone with the Simple style)", rows[0] == 13 && rows[1] == 15 && rows[2] == 6 && rows[3] == 7);
     {   // 0.97.0: the Ortho and para choice is saved only when it is In balance, and read back
         molecule::Settings st; st.spinMix = 1;
         const std::string line = molecule::saveSettings(st);
@@ -2544,7 +2544,7 @@ static void testRealisticDefaults() {
                   realistic::freshMolecule().set.spinMix == 0);
     }
     // the Atom Lab's own list (atom/atom_tools.h, what its Most realistic button presses) is the same list
-    for (const char* k : {"picture", "ostyle", "scale", "qstyle", "detail", "style", "cstyle", "cdens", "phase", "dirac", "elec", "rscale", "mrel", "hrel", "vdots", "sdots"})
+    for (const char* k : {"picture", "ostyle", "scale", "detail", "style", "cstyle", "cdens", "phase", "dirac", "elec", "rscale", "mrel", "hrel", "vdots", "sdots"})
         checkStr(std::string("0.96.0: the Atom Lab's realisticValue(") + k + ") is the list's", atom::realisticValue(k) ? atom::realisticValue(k) : "(none)", realistic::find("atom", k) ? realistic::find("atom", k)->value : "(missing)");
     // the specific values the owner named (28 Nov 2026)
     checkTrue("0.96.0: Orbit opens in 3D, Real physics, True sunlight, the Sun's wobble at its real size", o.view3D && o.realPlanets && o.trueLight && !o.exaggerateWobble);

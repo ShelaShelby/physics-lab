@@ -80,7 +80,7 @@ Rules for every job below: the tests are written first and fail on the old build
 
 ## R5. The made-up learning pictures: kept, labelled as made up, never in the realistic choice (0.86.0) -- DONE in 0.86.0
 - **Source**: none needed (no physics number). The owner's decision of 25 Nov 2026.
-- **Which**: the Simple quark style (qstyle Simple, with its flux tubes), the nucleus colours and glow (the Nucleons style's colours and glow), the Orbit view's electron ball and glide (atom_sim.h gAng, glideOrbit).
+- **Which**: the Simple quark style (qstyle Simple, with its flux tubes; removed from the app in 0.116.0, the owner, 13 Dec 2026), the nucleus colours and glow (the Nucleons style's colours and glow), the Orbit view's electron ball and glide (atom_sim.h gAng, glideOrbit).
 - **What the user sees**: each of them has the label "Made up, for learning" next to its choice and in its caption. The realistic choice (the dot) and Most realistic never show them.
   ui/realest.cpp already picks Accurate, Density and Cloud 3D. The job checks that no other setting brings any of them back.
 - **Tests**: after applyAtom, none of the made-up pictures is on, for every element and view. The label text is there in each of the three. This closes ROADMAP's "Simple quark style's flux tubes: remove, or keep as a labelled cartoon" (kept, labelled).

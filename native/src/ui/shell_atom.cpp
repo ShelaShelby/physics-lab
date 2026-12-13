@@ -722,7 +722,7 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
         if (orbit) numberRow(app, p, "speed", "Playback speed", std::to_string(P.speed), P.speed, 1, 30, 1);
     }
     if (!chart && section("nucleus", "Nucleus", true)) {                 // 0.16 stage 2: always here (it was hidden below zoom 3 / 4, too deep to find); the picture shows the nucleus when zoomed in close
-        choiceRow(app, p, "qstyle", "Quark style", ui::atomChoices("qstyle"), P.qstyle);
+        // (0.116.0: no Quark style row: the Accurate cloud of dots is the only quark picture)
         choiceRow(app, p, "detail", "Nucleon detail", ui::atomChoices("detail"), P.detail);
         choiceRow(app, p, "style", "Nucleus look", ui::atomChoices("style"), P.style);
         if (P.Z == 1 && P.N == 1) choiceRow(app, p, "dspin", "Deuteron spin", ui::atomChoices("dspin"), P.dspin);   // 0.46.5: only the deuteron (its spin states have different shapes)

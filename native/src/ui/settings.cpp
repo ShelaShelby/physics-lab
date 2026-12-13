@@ -99,7 +99,7 @@ void labsToPrefs(const AppState& app, app::Prefs& p) {
                {"belts", v.belts ? "1" : "0"}, {"physics", orbit::planetPhysicsText(v.realPlanets)}, {"gr", v.relativity ? "1" : "0"}, {"gr29", "1"}, {"wobble", v.exaggerateWobble ? "1" : "0"}, {"truelight", v.trueLight ? "1" : "0"}, {"sky", kSky[int(v.sky)]}, {"cons", kCons[int(v.cons)]}, {"far", v.far ? "1" : "0"}};
     if (!v.orbits) p.orbit["orbits"] = "0";                 // 0.23 stage 2: saved only when off (on is the default): older settings files stay byte for byte
     const atom::AtomParams& a = app.atom.p;
-    p.atom = {{"scale", a.scale}, {"zoom", num(a.zoom)}, {"qstyle", a.qstyle}, {"detail", a.detail}, {"style", a.style}, {"Z", std::to_string(a.Z)},
+    p.atom = {{"scale", a.scale}, {"zoom", num(a.zoom)}, {"detail", a.detail}, {"style", a.style}, {"Z", std::to_string(a.Z)},
               {"N", std::to_string(a.N)}, {"view", a.view}, {"ostyle", a.ostyle}, {"orb", a.orb}, {"pAx", a.pAx}, {"dAx", a.dAx}, {"fAx", a.fAx},
               {"cutAxis", a.cutAxis}, {"cstyle", a.cstyle}, {"cdens", a.cdens}, {"outline", a.outline}, {"phase", a.phase}, {"super", a.super}, {"orb2", a.orb2}, {"pAx2", a.pAx2}, {"dAx2", a.dAx2}, {"fAx2", a.fAx2}, {"mix", num(a.mix)}, {"cut", num(a.cut)}, {"n", std::to_string(a.n)}, {"speed", std::to_string(a.speed)}};
     const atom::AtomParams F = realistic::freshAtom();       // 0.96.0: "the default" below is the Most realistic list's value (a file without the key opens with it)
@@ -152,12 +152,12 @@ void prefsToLabs(AppState& app, const app::Prefs& p) {
         if (p.orbit.count("cons") && p.orbit.at("cons") == kCons[i]) v.cons = orbit::ConsMode(i);
     }
     atom::AtomParams a = realistic::freshAtom();   // 0.96.0: a key the file does not have opens at the Most realistic list's value (was appDefaults())
-    for (const char* k : {"scale", "qstyle", "detail", "style", "view", "ostyle", "orb", "pAx", "dAx", "fAx", "cutAxis", "cstyle", "cdens", "outline", "dirac", "phase", "super", "orb2", "pAx2", "dAx2", "fAx2"}) {
+    for (const char* k : {"scale", "detail", "style", "view", "ostyle", "orb", "pAx", "dAx", "fAx", "cutAxis", "cstyle", "cdens", "outline", "dirac", "phase", "super", "orb2", "pAx2", "dAx2", "fAx2"}) {
         const auto it = p.atom.find(k);
         if (it == p.atom.end()) continue;
         const std::string val = atom::AtomLab::migrateChoice(k, it->second);   // 0.43: old style names
         if (!atom::AtomLab::validChoice(k, val)) continue;
-        std::string& f = std::string(k) == "scale" ? a.scale : std::string(k) == "qstyle" ? a.qstyle : std::string(k) == "detail" ? a.detail
+        std::string& f = std::string(k) == "scale" ? a.scale : std::string(k) == "detail" ? a.detail
                        : std::string(k) == "style" ? a.style : std::string(k) == "view" ? a.view : std::string(k) == "ostyle" ? a.ostyle
                        : std::string(k) == "orb" ? a.orb : std::string(k) == "pAx" ? a.pAx : std::string(k) == "dAx" ? a.dAx
                        : std::string(k) == "fAx" ? a.fAx : std::string(k) == "cstyle" ? a.cstyle : std::string(k) == "cdens" ? a.cdens : std::string(k) == "outline" ? a.outline : std::string(k) == "dirac" ? a.dirac : std::string(k) == "phase" ? a.phase

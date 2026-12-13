@@ -61,21 +61,40 @@ static void testQuarkCloudShapes() {
     checkTrue("central u density per quark is about 70 % above the d quark's (Miller 2007): " + fmt::fixed(ratio, 3), ratio > 1.5 && ratio < 1.9);
 }
 
-// The choices: two quark styles (the owner, 8 Nov 2026: Accurate and a Simple one for learning), two nucleus styles (Density and Nucleons).
+// 0.116.0 (the owner, 13 Dec 2026): the Simple quark style (three balls on sine curves, flux tubes, sea pairs flickering in a uniform sphere) is removed. Accurate is the
+// only quark picture. Written before the removal: on 0.115.0 "Simple" was a valid choice, Classic became Simple, madeUpValue("qstyle") was "Simple" and the texts named the balls.
+// Nucleus styles: Density and Nucleons (0.43).
 static void testStyleChoices() {
     using atom::AtomLab;   // (the Controls panel's lists, ui/atom_panel.cpp, are checked by the UI suite; here the values the lab accepts)
-    checkTrue("quark styles: Accurate and Simple, no Cinematic or Classic", AtomLab::validChoice("qstyle", "Accurate") && AtomLab::validChoice("qstyle", "Simple") && !AtomLab::validChoice("qstyle", "Cinematic") && !AtomLab::validChoice("qstyle", "Classic"));
+    checkTrue("0.116.0: one quark style, Accurate: Simple, Cinematic and Classic are not valid choices", AtomLab::validChoice("qstyle", "Accurate") && !AtomLab::validChoice("qstyle", "Simple") && !AtomLab::validChoice("qstyle", "Cinematic") && !AtomLab::validChoice("qstyle", "Classic"));
+    checkTrue("0.116.0: old saved quark styles (Simple, Classic, Cinematic) all migrate to Accurate", AtomLab::migrateChoice("qstyle", "Simple") == "Accurate" && AtomLab::migrateChoice("qstyle", "Classic") == "Accurate" &&
+              AtomLab::migrateChoice("qstyle", "Cinematic") == "Accurate" && AtomLab::migrateChoice("qstyle", "Accurate") == "Accurate");
+    checkTrue("0.116.0: no made-up quark style is left, and the quark style is no longer a realistic-choice row", atom::madeUpValue("qstyle") == nullptr && atom::madeUpCaption("qstyle").empty() &&
+              !atom::madeUpChoice("qstyle", "Simple") && atom::realisticValue("qstyle") == nullptr);
     checkTrue("nucleus styles: Density and Nucleons, no Fuzzy or Hard balls", AtomLab::validChoice("style", "Density") && AtomLab::validChoice("style", "Nucleons") && !AtomLab::validChoice("style", "Fuzzy") && !AtomLab::validChoice("style", "Hard balls"));
     AtomLab lab; lab.nowMs = [] { return 0.0; }; lab.p = oneParams(); lab.restart();
-    lab.setParam("qstyle", std::string("Cinematic")); const std::string a = lab.p.qstyle;
-    lab.setParam("qstyle", std::string("Classic")); const std::string b = lab.p.qstyle;
     lab.setParam("style", std::string("Fuzzy")); const std::string c = lab.p.style;
     lab.setParam("style", std::string("Hard balls")); const std::string d = lab.p.style;
-    checkTrue("old saved choices still work: Cinematic -> Accurate, Classic -> Simple, Fuzzy and Hard balls -> Nucleons", a == "Accurate" && b == "Simple" && c == "Nucleons" && d == "Nucleons");
+    checkTrue("old saved choices still work: Fuzzy and Hard balls -> Nucleons", c == "Nucleons" && d == "Nucleons");
+    // an old script or saved state that sets the quark style to any old value loads, and the lab's texts are the same as without it
+    const std::string plain = labWords("+ Sea", true);
+    bool same = true;
+    for (const char* v : {"Simple", "Classic", "Cinematic", "Accurate", "nonsense"}) same = same && labWords("+ Sea", true, v) == plain;
+    checkTrue("0.116.0: setting the quark style to Simple, Classic, Cinematic, Accurate or an unknown value changes nothing the lab says", same);
+    // no text of the Atom Lab describes the removed balls any more: the Quarks layer's hint and More info for every detail and both nucleons, and the Learn page's sections
+    std::string all;
+    for (const char* det : {"Valence", "+ Gluons", "+ Sea"}) for (bool pr : {true, false}) all += labWords(det, pr);
+    AtomLab nuc; nuc.nowMs = [] { return 0.0; }; nuc.p = oneParams(); nuc.restart(); nuc.setParam("zoom", 6.0);
+    for (const atom::LearnSection& sec : atom::lookSections(nuc.p, "")) all += sec.html + "\n";
+    std::string found;
+    for (const char* w : {"Simple style", "Simple quark", "three balls", "flux tube", "balls and their tubes", "balls are drawn", "Quark style"}) if (has(all, w)) found += std::string(" '") + w + "'";
+    checkTrue("0.116.0: no Atom Lab text describes the removed Simple quark balls or flux tubes (" + (found.empty() ? std::string("none found") : found) + ")", found.empty());
+    checkTrue("0.116.0: the Accurate limits are still said: momentum density by flavour, extrapolated where the data stop, no colour charge drawn",
+              has(all, "momentum") && has(all, "by flavour") && has(all, "extrapolated") && has(all, "No colour charge is drawn"));
 }
 
 static void testQuarkCloudWords() {
-    const std::string acc = labWords("Accurate", "+ Gluons", true), sea = labWords("Accurate", "+ Sea", false), sim = labWords("Simple", "+ Gluons", true);
+    const std::string acc = labWords("+ Gluons", true), sea = labWords("+ Sea", false);
     checkTrue("Accurate: the quarks are a probability cloud, not balls, from measured form factors", has(acc, "cloud") && has(acc, "form factor"));
     checkTrue("Accurate: the frame is named (seen along a very fast nucleon's motion)", has(acc, "very fast"));
     checkTrue("Accurate: the form factor fits and the lattice gluons are named (0.44: as the cross-checks)", has(acc, "Bradford") && has(acc, "Atac") && has(acc, "lattice"));
@@ -83,8 +102,7 @@ static void testQuarkCloudWords() {
     // (0.44: the sea is drawn now, from measured spreads (COMPASS, H1): the 0.43 check that its pairs cancel in net densities and that its place "has not been measured" went with the
     // net clouds; the second half was too strong: deeply virtual Compton scattering does measure the spread of the sea. test_qcd044.inc checks the new words.)
     (void)sea;
-    checkTrue("Simple: the balls and tubes are called a model for learning", has(sim, "for learning"));
-    checkTrue("no style named Cinematic is mentioned any more", !has(acc, "Cinematic") && !has(sim, "Cinematic"));
+    checkTrue("no style named Cinematic is mentioned any more", !has(acc, "Cinematic"));   // (0.116.0: the Simple style's check, "a model for learning", went with the style)
 }
 
 static void testQcd043() {

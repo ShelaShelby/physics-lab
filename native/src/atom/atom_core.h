@@ -58,7 +58,6 @@ constexpr double kFmPerA0 = kA0 / kFm;                // femtometres per Bohr ra
 // 0.42: the nucleon (sources saved in data/qcd/nucleon; About lists them)
 constexpr double kProtonRmsFm = 0.84075;              // proton rms charge radius, fm: CODATA 2022 0.840 75(64) fm (page Value?rp); PDG 2024 average 0.8409(4) fm agrees. Older e-p scattering gave about 0.88 (PDG listing)
 constexpr double kNucleonR = kProtonRmsFm;            // the drawn size of a nucleon (fm): the proton's charge radius (was 0.84, rounded, until 0.41)
-constexpr double kFluxTubeRadiusFm = 0.38;            // 0.45: radius of the gluon flux tube between static quarks, lattice QCD: Bissey et al., PRD 76, 114512 (2007), 0.38 +- 0.03 fm (data/qcd/quarks/bissey_2007); the Simple style draws its tubes this wide
 constexpr double kNeutronMsFm2 = -0.1155;             // neutron mean-square charge radius, fm^2: PDG 2024 -0.1155(17) (n-e scattering); chiral EFT from the deuteron: -0.106(+7,-5) (Filin et al., PRL 124, 082501 (2020))
 constexpr double kHbarCMeVFm = 197.3269804;           // hbar c, MeV fm (CODATA 2022, exact to the digits given)
 constexpr double kMpMeV = 938.27208943;               // proton mass, MeV/c^2: CODATA 2022 938.272 089 43(29). page Value?mpc2mev

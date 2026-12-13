@@ -31,23 +31,20 @@ static void testReviewGlow() {
     }
 }
 
+// 0.116.0: the Simple style is gone, and with it the checks of its sea's ratio (pkSeaDownShare) and its flux tube radius (kFluxTubeRadiusFm).
+// The Accurate dots take the sea's shares straight from pkShare, which test_qcd044.inc checks against ABM11. Its check of the data's own ratio is kept here.
 static void testReviewSea() {
-    // finding 7: the Simple style's sea uses the data's own ratio: d-bar / u-bar by momentum, ABM11 at 2 GeV, about 1.26 (0.44: 1.5, from SeaQuest's range at 0.13 < x < 0.45 only)
-    const double r = atom::pkSeaDownShare() / (1 - atom::pkSeaDownShare());
-    checkNum("Simple sea: d-bar / u-bar = the momentum ratio of the parton densities", r, atom::pkShare(atom::Pk::Dbar) / atom::pkShare(atom::Pk::Ubar), 1e-12);
-    checkTrue("... which is about 1.26, below SeaQuest's 1.3 to 1.6 for 0.13 < x < 0.45 (where the excess is largest)", r > 1.2 && r < 1.3);
-    // finding 2: the flux tube radius the Simple style draws is Bissey et al.'s 0.38 +- 0.03 fm
-    checkNum("flux tube radius 0.38 fm (Bissey et al. 2007)", atom::kFluxTubeRadiusFm, 0.38, 0);
+    const double r = atom::pkShare(atom::Pk::Dbar) / atom::pkShare(atom::Pk::Ubar);
+    checkTrue("the sea's d-bar / u-bar by momentum, ABM11 at 2 GeV, is about 1.26, below SeaQuest's 1.3 to 1.6 for 0.13 < x < 0.45 (where the excess is largest)", r > 1.2 && r < 1.3);
 }
 
 static void testReviewWords() {
-    const std::string acc = labWords("Accurate", "+ Sea", true), sim = labWords("Simple", "+ Gluons", true), val = labWords("Accurate", "Valence", true);
+    const std::string acc = labWords("+ Sea", true), val = labWords("Valence", true);
     // finding 1: the drawn clouds' sizes, from the tables (two decimals)
     const std::string su = fmt::fixed(std::sqrt(atom::pkDotsMeanB2(atom::Pk::Uv)), 2), sd = fmt::fixed(std::sqrt(atom::pkDotsMeanB2(atom::Pk::Dv)), 2);
     checkTrue("the text gives the drawn (momentum-weighted) sizes " + su + " and " + sd + " fm", has(acc, su + " fm") && has(acc, sd + " fm"));
     checkTrue("... and says the number-counted 0.63 / 0.64 fm count every quark the same", has(acc, "0.63") && has(acc, "every quark"));
-    // finding 2: Bissey's distances are from the centre (radius), and the Simple quarks sit where the real field is a bubble
-    checkTrue("Simple: 'from the centre', not 'apart', and the bubble at the drawn distance", has(sim, "from the centre") && !has(sim, "0.5 fm apart") && has(sim, "bubble"));
+    // (finding 2, the Simple quarks' distances against Bissey et al.'s field shapes: gone with the Simple style in 0.116.0)
     // finding 3: Yang et al. 2018's own text at the physical point: 32 % and 36 % (with 23 % and 9 %: 100 %)
     checkTrue("no 33 % / 37 % mass split left in the Quarks texts", !has(acc, "33 %") && !has(acc, "37 %"));
     // finding 4: gluon spin below x = 0.05 has not been measured

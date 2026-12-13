@@ -28,12 +28,12 @@ enum class Tool {
 void pressTool(AtomLab& L, Tool t);
 
 // 0.86.0 (PLAN_REVIEW.md R5, the owner's decision of 25 Nov 2026): the made-up learning pictures are kept, labelled kMadeUpLabel next to their choice and in their
-// caption, and are never the realistic choice. They are: the Orbit picture (its electrons as balls gliding on circles: atom_sim.h gAng, glideOrbit), the Simple
-// quark style (three balls joined by flux tubes) and the Nucleons look's colours and glow. key: "picture" (the view), "qstyle", "style".
+// caption, and are never the realistic choice. They are: the Orbit picture (its electrons as balls gliding on circles: atom_sim.h gAng, glideOrbit) and the Nucleons
+// look's colours and glow. key: "picture" (the view), "style". (0.116.0: the third, the Simple quark style, is removed from the app: the owner, 13 Dec 2026.)
 constexpr const char* kMadeUpLabel = "Made up, for learning";
 bool madeUpChoice(const std::string& key, const std::string& value);
 std::string madeUpCaption(const std::string& key);           // starts with kMadeUpLabel; empty for a key with no made-up choice
-const char* madeUpValue(const std::string& key);             // the made-up value of that key ("Orbit", "Simple", "Nucleons"); nullptr: none
+const char* madeUpValue(const std::string& key);             // the made-up value of that key ("Orbit", "Nucleons"); nullptr: none
 std::vector<std::string> madeUpOn(const AtomLab& L);         // the made-up choices the lab has now, as "key=value"
 // The Atom Lab's realistic choices (ui/realest.cpp's dots and its Most realistic button read the values from here, its reasons stay there): Cloud 3D, then
 // each setting below. tests/test_atom.cpp checks that none is made up and that no element or zoom brings one back.

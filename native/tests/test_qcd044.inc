@@ -66,7 +66,7 @@ static void testTomoSampling() {
 }
 
 static void testTomoWords() {
-    const std::string acc = labWords("Accurate", "+ Sea", true), val = labWords("Accurate", "Valence", true);
+    const std::string acc = labWords("+ Sea", true), val = labWords("Valence", true);
     checkTrue("Accurate: a dot is a piece of the proton's momentum, not a particle", has(acc, "momentum") && has(acc, "not a quark"));
     checkTrue("Accurate: fast quarks near the centre, slow ones spread out (tomography) is said", has(acc, "near the centre") && has(acc, "spread"));
     checkTrue("Accurate: the sources are named (Diehl and Kroll, ABM11, COMPASS, H1)", has(acc, "Diehl") && has(acc, "ABM11") && has(acc, "COMPASS") && has(acc, "H1"));

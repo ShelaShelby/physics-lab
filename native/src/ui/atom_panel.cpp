@@ -178,8 +178,8 @@ static const Choices F_AX = {{"z3", "fz³ · two lobes and two rings"}, {"xz2", 
 const AtomChoices& atomChoices(const std::string& key) {
     static const std::map<std::string, AtomChoices> m = {
         {"scale", {{"Auto", "Auto-fit (orbit fills the canvas)"}, {"Fixed", "Fixed (same scale for every atom)"}}},
-        {"qstyle", {{"Accurate", "Accurate · a cloud of dots: where the quarks and gluons carry the momentum, from measured data"}, {"Simple", "Simple · " + atom::madeUpCaption("qstyle")}}},   // 0.43 (owner, 8 Nov 2026): Cinematic gone, Classic is Simple
-        {"detail", {{"Valence", "Valence quarks only"}, {"+ Gluons", "+ Gluons (sparks)"}, {"+ Sea", "+ Sea (virtual pairs)"}}},
+        // (0.116.0, the owner, 13 Dec 2026: no "qstyle" row. The Accurate cloud of dots is the only quark picture: the Simple style is removed)
+        {"detail", {{"Valence", "Valence quarks only"}, {"+ Gluons", "+ Gluons (grey dots)"}, {"+ Sea", "+ Sea (quark-antiquark pairs, rings)"}}},
         {"style", {{"Density", "Density · the measured charge density, smooth with a soft edge (what electron scattering sees); nucleons only when you zoom in further"},
                    {"Nucleons", "Nucleons · " + atom::madeUpCaption("style")}}},   // (no note in brackets at the end: splitLabel would take it as the note and the rest as the button) 0.43: Fuzzy renamed, Hard balls gone
         {"dspin", {{"Unpolarised", "Unpolarised · the three spin states mixed, as in ordinary deuterium: round"},

@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.116.0", "Atom Lab: the cartoon Simple quark style is removed",
+     "Atom Lab: zooming into a proton or neutron now always shows the Accurate cloud of dots: where its quarks and gluons carry the momentum, by flavour, "
+     "from measured form factors and parton densities. The Simple style (three balls on wobbling paths, joined by flux tubes, with flickering sea pairs) was a "
+     "cartoon and is gone, and so is the Quark style choice. Old saved settings and scripts that chose Simple, Classic or Cinematic open in Accurate. "
+     "Nucleon detail now names what it adds: grey dots for the gluons, rings for the sea's antiquarks. The notes say the limits: a dot is a piece of momentum, "
+     "not a quark; where the scattering data stop the spread is extrapolated; no colour charge is drawn."},
     {"0.115.0", "Star colours from real measured star spectra; the Black Hole Lab shifts each star's own spectrum",
      "Orbit Lab and Black Hole Lab: each background star is now drawn in the colour of a real measured star spectrum of its B−V colour, from Pickles's (1998) "
      "library of dwarf stars (O5 to M6), mixed so the B−V matches and seen through the CIE 1931 colour response. Until now a star was a black body at a "

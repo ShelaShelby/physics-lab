@@ -38,7 +38,7 @@ inline double zoomFactorShown(double zoom) { const double f = std::pow(10.0, zoo
 struct AtomParams {
     std::string scale = "Auto";          // Auto / Fixed
     double zoom = 0;                     // log10 of the zoom, kZoomMin–7 (5p: it was 0–7; the picture can now be shown at half its old smallest size)
-    std::string qstyle = "Accurate";     // Accurate / Simple (0.43: Cinematic gone, Classic renamed Simple; migrateChoice maps the old names)
+    // (0.116.0: no quark style field. The Accurate tomography cloud is the only quark picture; an old "qstyle" in a script or saved state is accepted and changes nothing.)
     std::string detail = "+ Gluons";     // Valence / + Gluons / + Sea
     std::string dspin = "Unpolarised";  // 0.46.5: the deuteron's spin state: Unpolarised (the three states mixed: round) / M = ±1 (a dumbbell along the spin axis) / M = 0 (a doughnut round it). Not saved.
     std::string style = "Nucleons";      // Density (the app's default via appDefaults(), 0.22: a smooth charge density while the whole nucleus is in view) / Nucleons (0.43: Fuzzy renamed; Hard balls gone)
@@ -254,7 +254,7 @@ public:
     bool reducedMotion = false;          // Settings → Motion: camera moves jump, Cloud 3D does not spin by itself
     // the values a setting may take (for settings loaded from the file): a select's options, or a number's range
     static bool validChoice(const std::string& key, const std::string& value);
-    static std::string migrateChoice(const std::string& key, const std::string& value);   // 0.43: an old saved value -> today's (Cinematic -> Accurate, Classic -> Simple, Fuzzy / Hard balls -> Nucleons)
+    static std::string migrateChoice(const std::string& key, const std::string& value);   // 0.43: an old saved value -> today's (Fuzzy / Hard balls -> Nucleons; 0.116.0: every old quark style -> Accurate)
 
     // How many dots the cloud keeps (a ring: the newest replace the oldest). Only this and the drawing change with the density,
     // never the sampling of the dots.

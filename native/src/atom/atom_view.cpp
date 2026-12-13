@@ -86,13 +86,7 @@ Blob ringBlob(double x, double y, double r, double wd, Color c) {
     const double R = r + wd / 2 + 1;
     Blob b{}; b.x = float(x); b.y = float(y); b.r = float(R); b.kind = 7; b.fx = float(r / R); b.f0 = float(wd / 2 / R); b.c0 = c; return b;
 }
-bool lineBlob(double x0, double y0, double x1, double y1, double wd, Color c, Blob& b) {   // false: too short to draw (as Renderer2D::line)
-    if (std::hypot(x1 - x0, y1 - y0) < 1e-9) return false;
-    if (wd < 1) { c.a *= float(wd); wd = 1; }
-    const double hx = (x1 - x0) / 2, hy = (y1 - y0) / 2, R = std::max(std::fabs(hx), std::fabs(hy)) + wd / 2;
-    b = Blob{}; b.x = float(x0 + hx); b.y = float(y0 + hy); b.r = float(R); b.kind = 8; b.fx = float(hx / R); b.fy = float(hy / R); b.f0 = float(wd / 2 / R); b.c0 = c;
-    return true;
-}
+// (0.116.0: lineBlob, the line as a blob, kind 8, went with the Simple style's flux tubes, its only user. The shader keeps kind 8.)
 
 // Text drawn with Dear ImGui on top of the picture; y is the baseline, like the canvas fillText().
 struct Text {
@@ -175,24 +169,8 @@ std::vector<std::string> wrap(const Text& T, const std::string& text, double max
     return out;
 }
 
-// a deterministic "random" number from a seed, for the flickering quark details
+// a deterministic "random" number from a seed, for the quark dots (0.116.0: the Simple style's sea pairs, which also used it, are gone)
 double rnd(double a) { const double x = std::sin(a * 127.1 + 311.7) * 43758.5453; return x - std::floor(x); }
-// 0.16 stage 5: the random numbers of sea pair j in its cycle cyc depend on nothing else (not the nucleon, not the camera), so they are worked out once and kept.
-// The values are the very same doubles as before (the same calls in the same order); only the repeats are gone.
-struct SeaRnd { double cyc = -1e300, rr, sth, cth, saz, caz, sdth, cdth, sdaz, cdaz, c5; };
-const SeaRnd& seaRnd(int j, double cyc) {
-    static SeaRnd cache[12][64];
-    SeaRnd& e = cache[j][int(std::fmod(std::fabs(cyc), 64.0))];
-    if (e.cyc != cyc) {
-        const double sd = j * 91.7 + cyc * 13.13;
-        const double th = std::acos(1 - 2 * rnd(sd + 1)), az = 2 * kPi * rnd(sd + 2), dth = std::acos(1 - 2 * rnd(sd + 3)), daz = 2 * kPi * rnd(sd + 4);
-        e.cyc = cyc; e.rr = 0.62 * std::cbrt(rnd(sd));
-        e.sth = std::sin(th); e.cth = std::cos(th); e.saz = std::sin(az); e.caz = std::cos(az);
-        e.sdth = std::sin(dth); e.cdth = std::cos(dth); e.sdaz = std::sin(daz); e.cdaz = std::cos(daz);
-        e.c5 = rnd(sd + 5);
-    }
-    return e;
-}
 Color rgbaC(const double c[3], double al) { return rgba(int(c[0]), int(c[1]), int(c[2]), float(std::max(0.0, std::min(1.0, al)))); }
 
 // screen-oriented (x, y up, depth) of a point in the nucleus's frame
@@ -210,29 +188,7 @@ struct Proj {
 // density is projected exactly)
 constexpr double kDensityLookRn = 40;   // (the whole "Nucleus" layer: from 40 points the quarks start to show, atom_view qa)
 
-// the slowly tumbling triangle of valence quarks (the Simple style; 0.43: the Accurate style draws dots instead, see quark_tomo.h)
-struct QPt { char f; double x, y, dep; };
-struct QuarkPts { double k, t; QPt P[3]; };   // (0.45: the colour-swap fields, computed but never drawn since 0.42, removed)
-QuarkPts quarkPts(const Nucleon& q, double X, double Y, double rn, double now, const Proj& proj) {
-    QuarkPts Q{};
-    Q.k = rn / kNucleonR; Q.t = now + q.ph;
-    const char flav[3] = {'u', q.isP ? 'u' : 'd', 'd'};
-    double rx[3], ry[3], rz[3];
-    for (int i = 0; i < 3; i++) {
-        const double t = Q.t, a = t * 0.6 + i * 2.094 + 0.5 * std::sin(t * 0.9 + i * 1.3), r = 0.30 + 0.12 * std::sin(t * 1.3 + i * 2.1);
-        rx[i] = r * std::cos(a); ry[i] = r * std::sin(a); rz[i] = 0.22 * std::sin(t * 0.7 + i * 4.1);
-    }
-    const double mx = (rx[0] + rx[1] + rx[2]) / 3, my = (ry[0] + ry[1] + ry[2]) / 3, mz = (rz[0] + rz[1] + rz[2]) / 3;
-    const double al = Q.t * 0.35, be = Q.t * 0.23, ca = std::cos(al), sa = std::sin(al), cb = std::cos(be), sb = std::sin(be);
-    for (int i = 0; i < 3; i++) {   // slow tumble so every view shows the triangle
-        const double x = rx[i] - mx, y = ry[i] - my, z = rz[i] - mz, y1 = y * ca - z * sa, z1 = y * sa + z * ca, x2 = x * cb - y1 * sb, y2 = x * sb + y1 * cb;
-        double vx, vy, vd;
-        proj(x2, y2, z1, vx, vy, vd);
-        Q.P[i] = {flav[i], X + vx * Q.k, Y - vy * Q.k, vd};
-    }
-    return Q;
-}
-
+// (0.116.0: the Simple style's tumbling triangle of valence quarks, quarkPts, is gone with the style.)
 
 // ---- the cloud's Glow style (0.21: the dots' light and exposure moved to cloud_dots.cpp, glowBlobs, so the Molecule Lab's Realistic cloud is drawn the same way) ----
 void drawGlow(render::Renderer2D& R, const std::vector<GlowDot>& D, long cap, bool light, DotColours dc, bool darken, double base, double w, double h, double& expo,
@@ -846,75 +802,9 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             t.add = add;
             t.b.push_back(b);
         };
-        auto lineTo = [&](const Ctx& c, double x0, double y0, double x1, double y1, double wd, Color col) {
-            if (outside(x0, y0, x1, y1, std::max(wd, 1.0) / 2 + 2)) return;   // (Renderer2D::line: no caps, at least 1 point wide)
-            g_nst.lines++;
-            Blob b;
-            if (lineBlob(x0, y0, x1, y1, wd, col, b)) put(c, b);           // 0.16 stage 5: into the batch, no flush (put's own test cannot drop it: the blob reaches past the line)
-        };
-        auto ringTo = [&](const Ctx& c, double x, double y, double r, double wd, Color col) {
-            if (outside(x, y, x, y, r + std::max(wd, 1.0) / 2 + 2)) return;    // a ring is up to 720 line pieces (Renderer2D::ring): the "+ Sea" antiquarks at full zoom made 311,076 vertices a frame
-            g_nst.ringCalls++;
-            put(c, ringBlob(x, y, r, wd, col));                             // 0.16 stage 5: one blob in the batch, not up to 720 line pieces and a flush
-        };
-        std::vector<std::pair<std::string, std::array<double, 4>>> letters;   // u/d letters: x, y, size, alpha (drawn as text on top)
-        std::vector<Color> letterCols;
-        auto letter = [&](char f, double x, double y, double size, double a, Color c) { letters.push_back({std::string(1, f), {x, y, size, a}}); letterCols.push_back(c); };
 
         const Ctx MAIN{false}, SOFT{true};
-        // Classic quarks: balls with flux tubes, gluon sparks and sea pairs; only into the main picture or the soft layer as blobs
-        auto classic = [&](const Ctx& c, const Nucleon& q, double X, double Y, double A) {
-            const QuarkPts Q = quarkPts(q, X, Y, rn, now, proj);
-            const double k = Q.k, t = Q.t;
-            for (const QPt& o : Q.P) {                                     // flux tubes: a Y from each quark to the middle
-                // 0.45 (review, finding 2): the soft band is as wide as the lattice tube, radius 0.38 fm (Bissey et al. 2007; it was 0.16 rn = 0.07 fm in radius, about 5 times too thin),
-                // so it is faint; the thin line marks the tube's axis
-                {   // a soft band: round Gaussians (the shader's soft dots) along the tube, fading out at twice the radius
-                    const double len = std::hypot(X - o.x, Y - o.y), step = 0.08 * k;
-                    const int n = std::max(2, int(std::ceil(len / std::max(step, 1.0))));
-                    for (int j = 0; j <= n; j++) {
-                        Blob b{};
-                        b.x = float(o.x + (X - o.x) * j / n); b.y = float(o.y + (Y - o.y) * j / n); b.r = float(2 * kFluxTubeRadiusFm * k); b.kind = 4;
-                        b.c0 = withA(css.fg, 0.035 * A);
-                        put(c, b);
-                    }
-                }
-                lineTo(c, o.x, o.y, X, Y, std::max(1.5, 0.03 * rn), withA(css.fg, 0.35 * A));
-                put(c, flat(o.x, o.y, std::max(1.5, 0.03 * rn) / 2, withA(css.fg, 0.35 * A)));   // round caps
-            }
-            if (p.detail != "Valence")                                     // gluon sparks running along the tubes
-                for (int i = 0; i < 3; i++) {
-                    const QPt& o = Q.P[i];
-                    for (int n = 0; n < 7; n++) {
-                        const double u = std::fmod(t * 0.9 + n / 7.0 + i * 0.13, 1.0), wob = std::sin(t * 9 + n * 5 + i * 3) * 0.05 * rn;
-                        put(c, flat(o.x + (X - o.x) * u + wob, o.y + (Y - o.y) * u - 0.6 * wob, std::max(1.0, 0.012 * rn), withA(css.fg, 0.8 * A * std::sin(kPi * u))));
-                    }
-                }
-            static const Color seaU = hexColor("#f0a500"), seaD = hexColor("#0e9488");
-            if (p.detail == "+ Sea" && !outside(X, Y, X, Y, 0.75 * k + std::max(1.5, 0.028 * rn) + 2.6))   // virtual quark–antiquark pairs flashing in and out (all within 0.62 + 0.13 fm of the middle)
-                for (int j = 0; j < 12; j++) {
-                    const double cc = t * 0.8 + j * 0.379, cyc = std::floor(cc), ph = cc - cyc, env = std::pow(std::sin(kPi * ph), 2);
-                    const SeaRnd& e = seaRnd(j, cyc);
-                    double c0x, c0y, c0d, dvx, dvy, dvd;
-                    proj(e.rr * e.sth * e.caz, e.rr * e.sth * e.saz, e.rr * e.cth, c0x, c0y, c0d);
-                    const double d = 0.05 + 0.08 * ph;
-                    proj(d * e.sdth * e.cdaz, d * e.sdth * e.sdaz, d * e.cdth, dvx, dvy, dvd);
-                    // 0.45 (review, finding 7): down and up pairs in the ratio of the d-bar and u-bar momentum, ABM11 at 2 GeV (about 1.26 : 1, quark_tomo.h pkSeaDownShare); until 0.44
-                    // 1.5, called "inside SeaQuest's range", which holds only for 0.13 < x < 0.45. Strange pairs are not drawn.
-                    const Color col = withA(e.c5 < 1 - pkSeaDownShare() ? seaU : seaD, 0.8 * env * A);
-                    const double r = std::max(1.5, 0.028 * rn);
-                    put(c, flat(X + (c0x + dvx) * k, Y - (c0y + dvy) * k, r, col));      // quark: filled
-                    ringTo(c, X + (c0x - dvx) * k, Y - (c0y - dvy) * k, r, 1.2, col);   // antiquark: a ring
-                }
-            int ord[3] = {0, 1, 2};                                        // the three valence quarks, far ones first
-            std::stable_sort(ord, ord + 3, [&](int a, int b) { return Q.P[a].dep > Q.P[b].dep; });
-            for (int i : ord) {
-                const QPt& o = Q.P[i];
-                const double r = std::max(4.0, 0.075 * rn);
-                put(c, grad2(o.x, o.y, r, withA(hexColor(o.f == 'u' ? "#ffe08a" : "#8ff0e4"), A), withA(hexColor(o.f == 'u' ? "#f0a500" : "#0e9488"), A), -0.3, -0.3, 0.1));
-                if (rn > 90 && !c.soft) letter(o.f, o.x, o.y - r - 4, std::max(12.0, std::min(20.0, 0.09 * rn)), A, css.fg);
-            }
-        };
+        // (0.116.0: the Simple style, balls joined by flux tubes with gluon sparks and sea pairs, is removed: the owner, 13 Dec 2026.)
         // 0.44, Accurate: no balls. A quark has no definite place inside a nucleon, so the picture is a probability cloud of dots, as for the electrons. Each dot is one piece of the
         // nucleon's MOMENTUM, found at a distance b from its centre and carried by one kind of parton, NOT a quark (quark_tomo.h; native/data/qcd/tomography/README.txt): the kind is
         // picked by its share of the momentum (ABM11, 2 GeV), then its momentum fraction x, then b from the measured width at that x (Diehl and Kroll 2013 for the valence quarks,
@@ -970,10 +860,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 else put(c, grad2(px, py, r, rgbaC(col, 0.9 * env * Af), rgbaC(col, 0)));
             }
         };
-        auto quarks = [&](const Ctx& c, const Nucleon& q, double X, double Y, double qai, int pb, double fg) {
-            if (p.qstyle == "Simple") classic(c, q, X, Y, qai * fg);
-            else field(c, q, X, Y, qai, pb, 0, c, fg);
-        };
+        auto quarks = [&](const Ctx& c, const Nucleon& q, double X, double Y, double qai, int pb, double fg) { field(c, q, X, Y, qai, pb, 0, c, fg); };
         // 0.46.5 (owner: as realistic as possible): the nucleons' glows ADD UP, as their densities do, in the float layer of the electron cloud (beginCloudLayer). Until 0.46.4 they were
         // painted back to front, each nearly opaque (0.93), so a front nucleon hid the ones behind it and the spaces between the front ones showed as dark holes; nothing that sees a
         // nucleus (electrons, photons of very short wavelength) is stopped like that: its picture is the sum along the line of sight. One exposure for the whole nucleus: the
@@ -1005,7 +892,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 const double qai = qa * q.qf;
                 // 0.45 (review, finding 9): this profile is the nucleon at rest, the Accurate dots are the nucleon seen moving very fast; drawn together the dots seemed to fill only its
                 // inner half. As the Accurate quarks fade in, the glow changes into the dots' own density (quark_tomo.h pkGlow: a sum of soft Gaussians with the dots' momentum spread).
-                const double gq = (p.qstyle == "Accurate" && q.q) ? std::min(1.0, std::max(0.0, qai)) : 0.0;
+                const double gq = q.q ? std::min(1.0, std::max(0.0, qai)) : 0.0;
                 const Color tint = q.isP ? rgba(224, 80, 106) : rgba(150, 150, 146);
                 const double af = (0.93 - 0.45 * qai) * (1 - gq);
                 if (oldGlow) {                                             // (until 0.66.0, and the check's reference: a blob for each glow)
@@ -1119,7 +1006,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             if (!q.q) continue;
             if (!soft) quarks(MAIN, nu, X, Y, qai, pb, 1);
             else if (far) quarks(SOFT, nu, X, Y, qai, pb, fogOf(q.dep));
-            else { if (p.qstyle != "Simple") field(MAIN, nu, X, Y, qai, pb, 1, SOFT, 1); sharp.push_back({&q, X, Y, qai, pb, 0}); }
+            else { field(MAIN, nu, X, Y, qai, pb, 1, SOFT, 1); sharp.push_back({&q, X, Y, qai, pb, 0}); }
         }
         // the soft layer goes on in one go (everything drawn into it so far), then the sharp things on top
         if (soft) {
@@ -1132,15 +1019,10 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             for (const Sharp& sh : sharp) {
                 const double fg = fogOf(sh.it->dep);
                 const Nucleon& nu = s.nuc[sh.it->i];
-                if (p.qstyle == "Simple") quarks(MAIN, nu, sh.X, sh.Y, sh.qai, sh.pb, fg);
-                else field(MAIN, nu, sh.X, sh.Y, sh.qai, sh.pb, 2, MAIN, fg);
+                field(MAIN, nu, sh.X, sh.Y, sh.qai, sh.pb, 2, MAIN, fg);
             }
         }
         flushMain();
-        for (std::size_t i = 0; i < letters.size(); i++) {
-            const auto& L = letters[i].second;
-            T.draw(letters[i].first, L[0], L[1], L[2], withA(letterCols[i], L[3]), 0.5);
-        }
     }
     g_nst.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - nucT0).count();
     if (s.layer == "Quarks" && qa >= 0.5) {                               // mass budget: the quarks' own masses are only about 1% of a nucleon's
@@ -1150,10 +1032,10 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         R.rect(bx, by, bw, 8, css.line);
         R.rect(bx, by, bw, 8, withA(css.accent, 0.55));
         R.rect(bx, by - 2, std::max(2.0, valenceQuarkShare(shownP) * bw), 12, hexColor("#f0a500"));   // uud 9.0 of 938.3 MeV, udd 11.6 of 939.6 MeV (0.52.1: was 0.0096 for both)
-        if (p.qstyle == "Accurate" && g_qDotsOnScreen < 20 && g_qViewFm > 0) {   // 0.45 (review, finding 8): zoomed in so far that (almost) no dot is in the window: say so instead of a legend
+        if (g_qDotsOnScreen < 20 && g_qViewFm > 0) {   // 0.45 (review, finding 8): zoomed in so far that (almost) no dot is in the window: say so instead of a legend
             T.draw("zoomed in closer than the quark picture can show: this view is " + fmt::fixed(g_qViewFm, g_qViewFm < 0.1 ? 3 : 2) + " fm across, a proton about 1.7 fm. Zoom out to see its quarks.",
                    xr, by - 26, 11, css.muted, 1, &css.card);
-        } else if (p.qstyle == "Accurate") {                               // 0.44: what the dots are (quark_tomo.h)
+        } else {                                                           // 0.44: what the dots are (quark_tomo.h)
             std::vector<std::string> key = {"each dot: a piece of the momentum, carried by an up (warm) or a down (cool) quark here, not a quark",
                                             "fast quarks near the centre, slow ones spread out (seen along a very fast nucleon's path)"};
             if (p.detail != "Valence") key.push_back("grey: the gluons (about 40 % of the momentum, probed at 2 GeV)");

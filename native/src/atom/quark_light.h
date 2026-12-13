@@ -1,6 +1,6 @@
 // How the quarks' colours are drawn on a LIGHT theme (no graphics in here, so it can be tested).
-// The quarks are drawn in light colours made for a dark page. On a light page the quark dots, the gluon cloud and the Simple style's
-// sea pairs are drawn in these darker colours instead (0.43: Cinematic, which added up light, is gone).
+// The quarks are drawn in light colours made for a dark page. On a light page the quark and gluon dots are drawn in these darker
+// colours instead (0.43: Cinematic, which added up light, is gone; 0.116.0: so is the Simple style).
 // Dark themes use the colours unchanged. (The cloud's glow, cloud_light.h, does the same thing for the electron cloud.)
 #pragma once
 
