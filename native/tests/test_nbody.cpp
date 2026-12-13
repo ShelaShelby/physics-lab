@@ -514,12 +514,44 @@ static void testBarycentreStays() {
         double maxCom = 0, maxP = 0, scaleP = 0;
         for (int i = 0; i < kNBodies; i++) scaleP += kRealGM[i] * length(nbodyStartState().v[i]);
         int n = 0;
+        std::vector<double> ts; std::vector<Vec3> rs;                       // 0.121.0, GR on: the 1PN centre of mass/energy (below)
         for (double years = -226; years <= 75; years += 0.37, n++) {            // 1800 to 2100 (the app's date range), at odd times between the grid steps
             NBodyState s; s.pluto = true;                                    // 0.32: with the Pluto system
-            clock.stateAt(years * kYearS, x, v, &s.px, &s.pv);
+            s.dwarfs = true;                                                 // 0.121.0: and Ceres, Pallas, Vesta, Hygiea, which pull (the clock's state has them)
+            clock.stateAt(years * kYearS, x, v, &s.px, &s.pv, s.dx, s.dv, s.ax, s.av);
             for (int i = 0; i < kNBodies; i++) { s.x[i] = x[i]; s.v[i] = v[i]; }
             maxCom = std::max(maxCom, length(nbodyCentreOfMass(s)));
             maxP = std::max(maxP, length(nbodyMomentum(s)) / scaleP);
+            if (gr) {   // Folkner et al. 2014 eqs. (1)-(4): mu*_A = GM_A (1 + v_A^2 / (2 c^2) - sum_B GM_B / (2 c^2 r_AB)), R = sum mu* r / sum mu*
+                double g[14]; Vec3 p[14], w[14];
+                for (int i = 0; i < kNBodies; i++) { g[i] = kRealGM[i]; p[i] = s.x[i]; w[i] = s.v[i]; }
+                g[9] = kRealGMPluto; p[9] = s.px; w[9] = s.pv; g[10] = kRealGMCeres; p[10] = s.dx[0]; w[10] = s.dv[0];
+                for (int i = 0; i < kNBodyAst; i++) { g[11 + i] = kRealGMAsteroid[i]; p[11 + i] = s.ax[i]; w[11 + i] = s.av[i]; }
+                const double c2 = units::kLightSpeed * units::kLightSpeed;
+                double M = 0; Vec3 R;
+                for (int a = 0; a < 14; a++) {
+                    double pot = 0;
+                    for (int b = 0; b < 14; b++) if (b != a) pot += g[b] / length(p[a] - p[b]);
+                    const double mu = g[a] * (1 + dot(w[a], w[a]) / (2 * c2) - pot / (2 * c2));
+                    M += mu; R = R + p[a] * mu;
+                }
+                ts.push_back(years * kYearS); rs.push_back(R * (1 / M));
+            }
+        }
+        if (gr) {   // the 1PN centre of mass/energy moves in a straight line at a constant speed (its velocity P / M is invariant): the largest distance from the fitted line
+            double mt = 0; Vec3 mr;
+            for (std::size_t i = 0; i < ts.size(); i++) { mt += ts[i]; mr = mr + rs[i]; }
+            mt /= double(ts.size()); mr = mr * (1.0 / double(ts.size()));
+            double stt = 0; Vec3 str;
+            for (std::size_t i = 0; i < ts.size(); i++) { stt += (ts[i] - mt) * (ts[i] - mt); str = str + (rs[i] - mr) * (ts[i] - mt); }
+            const Vec3 V = str * (1 / stt);
+            double off = 0;
+            for (std::size_t i = 0; i < ts.size(); i++) off = std::max(off, length(rs[i] - mr - V * (ts[i] - mt)));
+            std::printf("barycentre, GR on: the 1PN centre of mass/energy (Folkner et al. 2014 eq. 4) moves at %.2e m/s, at most %.2e m off its straight line; Newtonian centre %.2e m, momentum %.2e\n",
+                        length(V), off, maxCom, maxP);
+            // (0.121.0, on purpose: with the EIH equations the Newtonian sum of GM x is no longer a constant, so the Newtonian centre wanders by metres: 4.1 m measured)
+            check("barycentre: with GR on the 1PN centre of mass/energy moves uniformly, within 1 m over 1800-2100 (Folkner et al. 2014 eqs. 1-4)", off < 1.0 && length(V) < 1e-6);
+            continue;
         }
         std::printf("barycentre through the clock (GR %s), %d times in 1800-2100: max |centre of mass| = %.2e m, max |P| / sum(GM |v|) = %.2e\n", gr ? "on" : "off", n, maxCom, maxP);
         // Limit 1 m (the Sun's own motion is ~1e9 m): the sum of GM_i x_i is a constant of the motion and the Hermite interpolation keeps a constant exactly; what is left
@@ -731,23 +763,27 @@ static void testAccurateGRConstants() {
 static void testPlutoDiagnostics0992() {
     NBodyState s = nbodyStartState(true);
     check("0.99.2: the start state has the Pluto system", s.pluto);
-    double gm[10]; Vec3 x[10], v[10];
+    double gm[14]; Vec3 x[14], v[14];
+    // 0.121.0: the sums also hold the bodies that pull since 0.121.0: Ceres (dx[0]) and Pallas, Vesta, Hygiea (GM from gm_de440.tpc, nbody.cpp)
     const auto load = [&](const NBodyState& st) {
         for (int i = 0; i < kNBodies; i++) { gm[i] = kRealGM[i]; x[i] = st.x[i]; v[i] = st.v[i]; }
         gm[9] = kRealGMPluto; x[9] = st.px; v[9] = st.pv;
+        gm[10] = kRealGMCeres; x[10] = st.dx[0]; v[10] = st.dv[0];
+        for (int i = 0; i < kNBodyAst; i++) { gm[11 + i] = kRealGMAsteroid[i]; x[11 + i] = st.ax[i]; v[11 + i] = st.av[i]; }
     };
     load(s);
+    check("0.121.0: the start state has Ceres and the three asteroids", s.dwarfs);
     double E = 0; Vec3 L;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 14; i++) {
         E += 0.5 * gm[i] * dot(v[i], v[i]);
-        for (int j = i + 1; j < 10; j++) E -= gm[i] * gm[j] / length(x[j] - x[i]);
+        for (int j = i + 1; j < 14; j++) E -= gm[i] * gm[j] / length(x[j] - x[i]);
         L = L + cross(x[i], v[i]) * gm[i];
     }
     double EGR = E;
     const double c2 = units::kLightSpeed * units::kLightSpeed;
-    for (int i = 1; i < 10; i++) { const Vec3 d = x[i] - x[0]; EGR -= gm[i] * 3.0 * gm[0] * gm[0] / c2 / dot(d, d); }
+    for (int i = 1; i < 14; i++) { const Vec3 d = x[i] - x[0]; EGR -= gm[i] * 3.0 * gm[0] * gm[0] / c2 / dot(d, d); }
     double E1 = E; Vec3 L1 = L;
-    for (int i = 1; i < 10; i++) {
+    for (int i = 1; i < 14; i++) {
         const Vec3 r = x[i] - x[0], w = v[i] - v[0];
         const double rr = length(r), w2 = dot(w, w);
         E1 += gm[i] * (0.375 * w2 * w2 + 1.5 * gm[0] * w2 / rr + 0.5 * gm[0] * gm[0] / (rr * rr)) / c2;
@@ -757,8 +793,8 @@ static void testPlutoDiagnostics0992() {
     const double lP = length(nbodyAngularMomentum(s) - L) / length(L), l1 = length(nbodyAngularMomentum1PN(s) - L1) / length(L1);
     std::printf("  ten-body sums: energy %.1e, GR %.1e, 1PN %.1e, L %.1e, L 1PN %.1e (Pluto's share of L: %.1e)\n", eP, eG, e1, lP, l1,
                 length(cross(s.px, s.pv)) * kRealGMPluto / length(L));
-    check("0.99.2: nbodyEnergy, nbodyEnergyGR, nbodyEnergy1PN include the Pluto system (1e-14)", eP < 1e-14 && eG < 1e-14 && e1 < 1e-14);
-    check("0.99.2: nbodyAngularMomentum and its 1PN form include the Pluto system (1e-14)", lP < 1e-14 && l1 < 1e-14);
+    check("0.99.2: nbodyEnergy, nbodyEnergyGR, nbodyEnergy1PN include the Pluto system (0.121.0: and Ceres, Pallas, Vesta, Hygiea) (1e-14)", eP < 1e-14 && eG < 1e-14 && e1 < 1e-14);
+    check("0.99.2: nbodyAngularMomentum and its 1PN form include the Pluto system (0.121.0: and Ceres, Pallas, Vesta, Hygiea) (1e-14)", lP < 1e-14 && l1 < 1e-14);
     // the nine-body state means what it always meant
     const NBodyState s9 = nbodyStartState(false);
     double E9 = 0;
@@ -822,7 +858,7 @@ static void testMoonOutside01015() {
         nbodyStepAccurate(s1, hStep, true, jdOut);
         const double days = hStep / 86400.0;
         const Vec3 m3[3] = {moonGeocentricEllipse(jdOut), moonGeocentricEllipse(jdOut + 0.5 * days), moonGeocentricEllipse(jdOut + days)};
-        nbodyStepAccurateN(kNBodies, kRealGM, s2.x, s2.v, hStep, true, 3, m3);
+        nbodyStepAccurateN(kNBodies, kRealGM, s2.x, s2.v, hStep, true, 3, m3, true);   // 0.121.0: the clock's step has the Sun's J2
         double maxDiff = 0;
         for (int i = 0; i < kNBodies; i++) maxDiff = std::max(maxDiff, length(s1.x[i] - s2.x[i]));
         check("0.101.5 Bug #12: nbodyStepAccurate outside 1800-2100 matches moonGeocentricEllipse (diff " + std::to_string(maxDiff) + " m)", maxDiff < 1e-9);

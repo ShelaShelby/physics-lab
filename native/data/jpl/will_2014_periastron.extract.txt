@@ -1,0 +1,16 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/jpl/arxiv1403.7377_will_2014.txt.gz
+# Reference: C. M. Will, "The Confrontation between General Relativity and Experiment", Living Rev. Relativity 17, 4 (2014), arXiv:1403.7377v1 (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/1403.7377v1
+# Date read: 2026-12-13
+# sha256 of the original: 42d1dba3f2a7fb16d92076a9ced3ad48ee1ad076018b00f996803e3485d456f7
+# Place in the original: Section 6.1, Eqs. (106), the first line: the periastron advance of a binary (G = c = 1; m the total mass, fb the orbit frequency)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: tests/test_orbit0121.inc: an equal-mass binary under the app's EIH equations advances its periastron by 6 pi G m / (c^2 a (1 - e^2)) an orbit.
+#--- begin periastron
+hω̇i = 6πfb (2πmfb )2/3 (1 − e2 )−1 ,
+#--- end
+#--- begin masses
+where m1 and m2 denote the pulsar and companion masses, respectively. The formula for hω̇i
+#--- end

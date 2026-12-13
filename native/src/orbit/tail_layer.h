@@ -22,7 +22,7 @@ public:
     void prepare(render::Renderer2D& R, const SolarSystem& sys, bool gpu);
     // one comet's dust grains as squares of `size` points in colour c. gpu: the "GPU rocks" switch. Returns the path used (None: no grains).
     Path drawDust(render::Renderer2D& R, const Body& b, const BeltCamera& cam, bool gpu, render::Color c, double size);
-    // the gas tail: its direction (unit) and length (m, the dust tail's reach); false: none (the nucleus is beyond tail::kSwitchOnAU or has no dust)
+    // the gas tail: its direction (unit) and length (m, the dust tail's reach); false: none (the comet has no dust grains now)
     bool gasTail(const Body& b, Vec3& dir, double& lengthM) const;
     const tail::CometGrains* grains(const CometData* c) const;
     // for tests: the screen places the CPU path gives (x, y a grain; -1e9 for no grain), at the last prepare's time

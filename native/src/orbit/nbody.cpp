@@ -35,6 +35,10 @@ const double kRealGM[kNBodies] = {
 const double kRealGMEarthAlone = 398600.435507e9;
 const double kRealGMPluto = 975.5e9;            // Pluto system, the same page (DE440): 975.500000 km^3/s^2 (nbody.h)
 const double kRealGMMoon = 4902.800118e9;
+// 0.121.0: NAIF gm_de440.tpc (data/jpl/gm_de440.tpc; DE440, km^3/s^2 there): BODY2000001_GM = 6.2628888644409933E+01 (Ceres), BODY2000002_GM = 1.3665878145967422E+01 (Pallas),
+// BODY2000004_GM = 1.7288232879171513E+01 (Vesta), BODY2000010_GM = 5.6251476453852289E+00 (Hygiea). The DE441 header's MA0001, MA0002, MA0004, MA0010 (au^3/day^2) are the same.
+const double kRealGMCeres = 6.2628888644409933e10;
+const double kRealGMAsteroid[kNBodyAst] = {1.3665878145967422e10, 1.7288232879171513e10, 5.6251476453852289e9};
 
 void nbodyAccelN(int n, const double* gm, const Vec3* x, Vec3* a) {
     for (int i = 0; i < n; i++) a[i] = Vec3{};
@@ -140,10 +144,22 @@ void nbodyStepN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr) {
 void nbodyStep(NBodyState& s, double h, bool gr) { nbodyStepN(kNBodies, kRealGM, s.x, s.v, h, gr); }
 
 // ---- 0.29: the accurate step (see nbody.h) ----
-namespace {
 
-// The pulls on every body: Newtonian point masses, the Earth-Moon split, the Sun's 1PN field. moon: the Moon seen from the Earth's centre at this instant (used when emb >= 0).
-void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* a, bool gr, int emb, const Vec3& moon) {
+// 0.121.0: the Sun's oblateness. J2 and the Sun's radius: JPL's DE441 header (data/jpl/header.441, GROUP 1041: J2SUN = 2.1961391516529825E-07, ASUN = 696000 km).
+// The Sun's spin pole: IAU WGCCRE, NAIF pck00011.tpc (data/jpl/naif_pck00011.tpc: BODY10_POLE_RA = 286.13, BODY10_POLE_DEC = 63.87, no rates), turned from ICRF to the lab's
+// J2000 ecliptic by the obliquity 84381.448" (as iau_rotation.h). (Folkner et al. 2014, DE430, Table 9 prints the right ascension as 268.13: REPORT 0.121.0.)
+extern const double kSunJ2 = 2.1961391516529825e-07;
+extern const double kSunJ2Radius = 696000.0e3;
+Vec3 sunPoleEcliptic() {
+    const double kD = kPi / 180, ra = 286.13 * kD, dec = 63.87 * kD, e = 84381.448 / 3600 * kD;
+    const Vec3 q{std::cos(dec) * std::cos(ra), std::cos(dec) * std::sin(ra), std::sin(dec)};
+    return Vec3{q.x, std::cos(e) * q.y + std::sin(e) * q.z, -std::sin(e) * q.y + std::cos(e) * q.z};
+}
+
+namespace {
+// The pulls on every body: Newtonian point masses, the Earth-Moon split, (0.121.0) the Sun's J2 when sunJ2, and with gr the full Einstein-Infeld-Hoffmann 1PN terms
+// of every body with mass on every body (0.29-0.120: the Sun's 1PN field alone). moon: the Moon seen from the Earth's centre at this instant (used when emb >= 0).
+void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* a, bool gr, int emb, const Vec3& moon, bool sunJ2 = false) {
     // (0.36: two test particles, GM 0, do not pull on each other; the pair is skipped)
     for (int i = 0; i < n; i++) a[i] = Vec3{};
     for (int i = 0; i < n; i++)
@@ -154,6 +170,8 @@ void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* 
             a[i] = a[i] + d * (gm[j] * inv3);
             a[j] = a[j] - d * (gm[i] * inv3);
         }
+    Vec3 aN[kNBodyMax];                                    // the Newtonian point-mass pulls, for the 1PN terms that hold the other body's acceleration
+    if (gr) for (int i = 0; i < n; i++) aN[i] = a[i];
     if (emb >= 0) {
         // The Earth and the Moon are pulled separately: the barycentre's acceleration is the GM-weighted mean of the pulls at the Earth's and the Moon's real places,
         // not the pull at the barycentre (the difference is the Sun's and planets' tide on the Earth-Moon pair). Every other body feels the Earth and the Moon at their
@@ -170,17 +188,50 @@ void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* 
             a[j] = a[j] - diff * gSum;
         }
     }
-    if (gr) {
-        // The Sun's first-order (1PN) Schwarzschild field on each planet, beta = gamma = 1 (IERS Conventions 2010, IERS Technical Note 36, eq. 10.12, written there for a
-        // satellite of the Earth; its first, Schwarzschild, term; data/iers holds the chapter): a = GM / (c^2 r^3) [ (4 GM / r - v^2) r_vec + 4 (r_vec . v_vec) v_vec ], r_vec and v_vec the planet's position and velocity relative to the Sun.
-        // The Sun gets the opposite pull (weighted by GM), so the total momentum does not change.
-        const double mu = gm[0], c2 = kLightSpeed * kLightSpeed;
+    if (sunJ2) {
+        // 0.121.0: the Sun's J2 (Folkner et al. 2014, IPN Progress Report 42-196, sect. III.B, eq. (28) with n = 2 and eq. (29); written here as the gradient of the
+        // potential -GM J2 R^2 P2(s) / r^3): a point mass at r from the Sun gets a = -(3/2) J2 GM_sun R^2 / r^4 [(1 - 5 s^2) r_hat + 2 s k], s = r_hat . k, k the Sun's pole.
+        // The Sun takes the opposite pull times GM_i / GM_sun (eq. (29)), so the momentum is unchanged. The Sun's spin (Lense-Thirring) is left out.
+        static const Vec3 k = sunPoleEcliptic();
+        const double pre = 1.5 * kSunJ2 * gm[0] * kSunJ2Radius * kSunJ2Radius;
         for (int i = 1; i < n; i++) {
-            const Vec3 r = x[i] - x[0], w = v[i] - v[0];
-            const double rr = std::sqrt(dot(r, r));
-            const Vec3 g = (r * (4.0 * mu / rr - dot(w, w)) + w * (4.0 * dot(r, w))) * (mu / (c2 * rr * rr * rr));
+            const Vec3 r = x[i] - x[0];
+            const double rr = std::sqrt(dot(r, r)), sk = dot(r, k) / rr;
+            const Vec3 g = (r * ((1 - 5 * sk * sk) / rr) + k * (2 * sk)) * (-pre / (rr * rr * rr * rr));
             a[i] = a[i] + g;
-            a[0] = a[0] - g * (gm[i] / mu);
+            a[0] = a[0] - g * (gm[i] / gm[0]);
+        }
+    }
+    if (gr) {
+        // 0.121.0: the Einstein-Infeld-Hoffmann equations, the 1PN point-mass terms of every pair, beta = gamma = 1: Folkner, Williams, Boggs, Park & Kuchynka 2014, "The
+        // Planetary and Lunar Ephemerides DE430 and DE431", IPN Progress Report 42-196, eq. (27) (the equations JPL's ephemerides integrate; data/jpl/folkner_2014...). For body A:
+        //   sum_B GM_B (r_B - r_A) / r_AB^3 { -4/c^2 sum_{C!=A} GM_C / r_AC - 1/c^2 sum_{C!=B} GM_C / r_BC + v_A^2/c^2 + 2 v_B^2/c^2 - 4/c^2 v_A . v_B
+        //                                   - 3/(2c^2) [(r_A - r_B) . v_B / r_AB]^2 + 1/(2c^2) (r_B - r_A) . a_B }
+        //   + 1/c^2 sum_B GM_B / r_AB^3 [(r_A - r_B) . (4 v_A - 3 v_B)] (v_A - v_B) + 7/(2c^2) sum_B GM_B a_B / r_AB,
+        // a_B the Newtonian point-mass acceleration (enough at this order, as the report says). The Newtonian term itself is above. With one body at rest this is the
+        // Sun's Schwarzschild field of 0.29-0.120 (IERS 2010 eq. 10.12). The Earth-Moon barycentre enters as one point; test particles (GM 0) feel the terms and add none.
+        const double c2 = kLightSpeed * kLightSpeed;
+        double phi[kNBodyMax];
+        for (int i = 0; i < n; i++) phi[i] = 0;
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++) {
+                const double r = length(x[j] - x[i]);
+                phi[i] += gm[j] / r; phi[j] += gm[i] / r;
+            }
+        for (int A = 0; A < n; A++) {
+            Vec3 add;
+            const double vA2 = dot(v[A], v[A]);
+            for (int B = 0; B < n; B++) {
+                if (B == A || gm[B] == 0) continue;
+                const Vec3 d = x[B] - x[A];                   // r_B - r_A
+                const double r2 = dot(d, d), r = std::sqrt(r2), inv3 = 1.0 / (r2 * r);
+                const double nvB = -dot(d, v[B]) / r;          // (r_A - r_B) . v_B / r_AB
+                const double br = -4 * phi[A] - phi[B] + vA2 + 2 * dot(v[B], v[B]) - 4 * dot(v[A], v[B]) - 1.5 * nvB * nvB + 0.5 * dot(d, aN[B]);
+                add = add + d * (gm[B] * inv3 * br);
+                add = add + (v[A] - v[B]) * (gm[B] * inv3 * -dot(d, v[A] * 4.0 - v[B] * 3.0));
+                add = add + aN[B] * (3.5 * gm[B] / r);
+            }
+            a[A] = a[A] + add * (1.0 / c2);
         }
     }
 }
@@ -193,7 +244,7 @@ Vec3 moonAt(const Vec3* m3, double u) {
 
 }  // namespace
 
-void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr, int emb, const Vec3* moon3) {
+void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr, int emb, const Vec3* moon3, bool sunJ2) {
     // Gragg's modified midpoint rule with n_q = 2, 4, ..., 2 kGbsStages substeps, extrapolated to substep 0 in powers of the substep squared (Aitken-Neville):
     // E. Hairer, S. P. Norsett & G. Wanner, Solving Ordinary Differential Equations I, 2nd ed. (Springer 1993), section II.9.
     Vec3 tx[kGbsStages][kNBodyMax], tv[kGbsStages][kNBodyMax];
@@ -203,16 +254,16 @@ void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, boo
         const double sub = h / steps;
         Vec3 x0[kNBodyMax], v0[kNBodyMax], x1[kNBodyMax], v1[kNBodyMax], a[kNBodyMax];
         for (int i = 0; i < n; i++) { x0[i] = x[i]; v0[i] = v[i]; }
-        accurateAccel(n, gm, x0, v0, a, gr, emb, moon3 ? moonAt(moon3, 0.0) : noMoon);
+        accurateAccel(n, gm, x0, v0, a, gr, emb, moon3 ? moonAt(moon3, 0.0) : noMoon, sunJ2);
         for (int i = 0; i < n; i++) { x1[i] = x0[i] + v0[i] * sub; v1[i] = v0[i] + a[i] * sub; }
         for (int m = 1; m < steps; m++) {
-            accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, double(m) / steps) : noMoon);
+            accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, double(m) / steps) : noMoon, sunJ2);
             for (int i = 0; i < n; i++) {
                 const Vec3 nx = x0[i] + v1[i] * (2 * sub), nv = v0[i] + a[i] * (2 * sub);
                 x0[i] = x1[i]; v0[i] = v1[i]; x1[i] = nx; v1[i] = nv;
             }
         }
-        accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, 1.0) : noMoon);
+        accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, 1.0) : noMoon, sunJ2);
         for (int i = 0; i < n; i++) { tx[q][i] = (x0[i] + x1[i] + v1[i] * sub) * 0.5; tv[q][i] = (v0[i] + v1[i] + a[i] * sub) * 0.5; }
         for (int p = q - 1; p >= 0; p--) {
             const double ratio = double(q + 1) / double(p + 1), f = 1.0 / (ratio * ratio - 1);
@@ -221,10 +272,12 @@ void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, boo
     }
     // The pulls are equal and opposite, so the total momentum and the motion of the centre of mass are exact properties of the flow; the extrapolation keeps them only to
     // rounding, which adds up over a long run (2e-12 of sum GM |v| in 300 years, measured). As in the Wisdom-Holman step, the Sun is put where the balance says.
+    // 0.121.0: not with gr: the Einstein-Infeld-Hoffmann pulls keep the 1PN momentum (Folkner et al. 2014 eq. (3)), not sum GM v, so the Sun is stepped like every body.
     Vec3 p0, c0;
     double mt = 0;
     for (int i = 0; i < n; i++) { p0 = p0 + v[i] * gm[i]; c0 = c0 + x[i] * gm[i]; mt += gm[i]; }
     for (int i = 0; i < n; i++) { x[i] = tx[0][i]; v[i] = tv[0][i]; }
+    if (gr) return;
     Vec3 p1, c1;
     for (int i = 1; i < n; i++) { p1 = p1 + v[i] * gm[i]; c1 = c1 + x[i] * gm[i]; }
     v[0] = (p0 - p1) * (1.0 / gm[0]);
@@ -232,8 +285,11 @@ void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, boo
 }
 
 // 0.36: the GMs of the app's bodies in the accurate step's order: the nine, the Pluto system, and the four dwarf planets with GM 0 (test particles; nbody.h)
-static const double kAccurateGM[kNBodyMax] = {kRealGM[0], kRealGM[1], kRealGM[2], kRealGM[3], kRealGM[4], kRealGM[5], kRealGM[6], kRealGM[7], kRealGM[8], kRealGMPluto, 0, 0, 0, 0};
-static_assert(kNBodyMax == kNBodies + 1 + 4, "the GM list above has four test particles");
+// 0.121.0: Ceres with its GM, Haumea, Makemake and Eris with 0, then Pallas, Vesta and Hygiea with theirs
+static const double kAccurateGM[kNBodyMax] = {kRealGM[0], kRealGM[1], kRealGM[2], kRealGM[3], kRealGM[4], kRealGM[5], kRealGM[6], kRealGM[7], kRealGM[8], kRealGMPluto,
+                                              kRealGMCeres, 0, 0, 0, kRealGMAsteroid[0], kRealGMAsteroid[1], kRealGMAsteroid[2]};
+static_assert(kNBodyMax == kNBodies + 1 + 4 + 3, "the GM list above has four dwarf planets and three asteroids");
+static constexpr int kAstBase = kNBodies + 1 + kNBodyTest;     // the asteroids' first index in the accurate step's order
 
 // 0.101.5: use the same bounded Moon model outside 1800-2100 (moonGeocentricEllipse) as SolarSystem::updateMoon so the gravitating Moon matches the drawn Moon and never diverges.
 static Vec3 moonSplitPos(double jdTDB) {
@@ -246,9 +302,10 @@ static void stateAccel(const NBodyState& s, bool gr, double jdTDB, Vec3* a) {
     for (int i = 0; i < kNBodies; i++) { x[i] = s.x[i]; v[i] = s.v[i]; }
     x[kNBodies] = s.px; v[kNBodies] = s.pv;
     for (int i = 0; i < kNBodyTest && s.dwarfs; i++) { x[kNBodies + 1 + i] = s.dx[i]; v[kNBodies + 1 + i] = s.dv[i]; }
+    for (int i = 0; i < kNBodyAst && s.dwarfs; i++) { x[kAstBase + i] = s.ax[i]; v[kAstBase + i] = s.av[i]; }
     const int n = !s.pluto ? kNBodies : s.dwarfs ? kNBodyMax : kNBodies + 1;
     for (int i = 0; i < kNBodyMax; i++) a[i] = Vec3{};
-    accurateAccel(n, s.pluto ? kAccurateGM : kRealGM, x, v, a, gr, 3, moonSplitPos(jdTDB));
+    accurateAccel(n, s.pluto ? kAccurateGM : kRealGM, x, v, a, gr, 3, moonSplitPos(jdTDB), true);
 }
 
 void nbodyStepAccurate(NBodyState& s, double h, bool gr, double jdTDB) {
@@ -264,30 +321,37 @@ void nbodyStepAccurate(NBodyState& s, double h, bool gr, double jdTDB) {
     };
     const double days = h / 86400.0;
     const Vec3 m3[3] = {moon(jdTDB), moon(jdTDB + 0.5 * days), moon(jdTDB + days)};
-    if (!s.pluto) { nbodyStepAccurateN(kNBodies, kRealGM, s.x, s.v, h, gr, 3, m3); return; }
-    // 0.36: the four dwarf planets after Pluto with GM 0 (test particles; nbody.h). A pull of GM 0 adds an exact zero, so the others move bit for bit as without them.
+    if (!s.pluto) { nbodyStepAccurateN(kNBodies, kRealGM, s.x, s.v, h, gr, 3, m3, true); return; }
+    // 0.36: the four dwarf planets after Pluto (0.121.0: Ceres with its GM, the other three GM 0, test particles; nbody.h), then (0.121.0) the three asteroids.
     const double* gm = kAccurateGM;
     Vec3 x[kNBodyMax], v[kNBodyMax];
     for (int i = 0; i < kNBodies; i++) { x[i] = s.x[i]; v[i] = s.v[i]; }
     x[kNBodies] = s.px; v[kNBodies] = s.pv;
     const int n = s.dwarfs ? kNBodyMax : kNBodies + 1;
     for (int i = 0; i < kNBodyTest && s.dwarfs; i++) { x[kNBodies + 1 + i] = s.dx[i]; v[kNBodies + 1 + i] = s.dv[i]; }
-    nbodyStepAccurateN(n, gm, x, v, h, gr, 3, m3);
+    for (int i = 0; i < kNBodyAst && s.dwarfs; i++) { x[kAstBase + i] = s.ax[i]; v[kAstBase + i] = s.av[i]; }
+    nbodyStepAccurateN(n, gm, x, v, h, gr, 3, m3, true);
     for (int i = 0; i < kNBodies; i++) { s.x[i] = x[i]; s.v[i] = v[i]; }
     s.px = x[kNBodies]; s.pv = v[kNBodies];
     for (int i = 0; i < kNBodyTest && s.dwarfs; i++) { s.dx[i] = x[kNBodies + 1 + i]; s.dv[i] = v[kNBodies + 1 + i]; }
+    for (int i = 0; i < kNBodyAst && s.dwarfs; i++) { s.ax[i] = x[kAstBase + i]; s.av[i] = v[kAstBase + i]; }
 }
 
 // 0.99.2: the bodies that carry mass in the diagnostics: the nine, and the Pluto system when the state has it (as nbodyMomentum and nbodyCentreOfMass always
 // did). The four test-particle dwarf planets have GM 0 and add nothing. Until 0.99.1 energy and angular momentum left Pluto out of a ten-body state.
+// 0.121.0: and Ceres, Pallas, Vesta and Hygiea when the state carries them (they have mass now).
+static constexpr int kMassMax = kNBodies + 1 + 1 + kNBodyAst;
 static int massBodies(const NBodyState& s, double* gm, Vec3* x, Vec3* v) {
     for (int i = 0; i < kNBodies; i++) { gm[i] = kRealGM[i]; x[i] = s.x[i]; v[i] = s.v[i]; }
     if (!s.pluto) return kNBodies;
     gm[kNBodies] = kRealGMPluto; x[kNBodies] = s.px; v[kNBodies] = s.pv;
-    return kNBodies + 1;
+    if (!s.dwarfs) return kNBodies + 1;
+    gm[kNBodies + 1] = kRealGMCeres; x[kNBodies + 1] = s.dx[0]; v[kNBodies + 1] = s.dv[0];
+    for (int i = 0; i < kNBodyAst; i++) { gm[kNBodies + 2 + i] = kRealGMAsteroid[i]; x[kNBodies + 2 + i] = s.ax[i]; v[kNBodies + 2 + i] = s.av[i]; }
+    return kMassMax;
 }
 double nbodyEnergy(const NBodyState& s) {
-    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
     const int n = massBodies(s, gm, x, v);
     double e = 0;
     for (int i = 0; i < n; i++) {
@@ -297,7 +361,7 @@ double nbodyEnergy(const NBodyState& s) {
     return e;
 }
 double nbodyEnergyGR(const NBodyState& s) {
-    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
     const int n = massBodies(s, gm, x, v);
     double e = nbodyEnergy(s);
     const double pre = 3.0 * kRealGM[0] * kRealGM[0] / (kLightSpeed * kLightSpeed);       // potential energy per G: GM_i * (-3 GM_sun^2 / (c^2 r^2))
@@ -305,14 +369,14 @@ double nbodyEnergyGR(const NBodyState& s) {
     return e;
 }
 Vec3 nbodyAngularMomentum(const NBodyState& s) {
-    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
     const int n = massBodies(s, gm, x, v);
     Vec3 l;
     for (int i = 0; i < n; i++) l = l + cross(x[i], v[i]) * gm[i];
     return l;
 }
 double nbodyEnergy1PN(const NBodyState& s) {               // 0.97.3 (nbody.h)
-    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
     const int n = massBodies(s, gm, x, v);
     double e = nbodyEnergy(s);
     const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
@@ -324,7 +388,7 @@ double nbodyEnergy1PN(const NBodyState& s) {               // 0.97.3 (nbody.h)
     return e;
 }
 Vec3 nbodyAngularMomentum1PN(const NBodyState& s) {        // 0.97.3 (nbody.h)
-    double gm[kNBodies + 1]; Vec3 x[kNBodies + 1], v[kNBodies + 1];
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
     const int n = massBodies(s, gm, x, v);
     Vec3 l = nbodyAngularMomentum(s);
     const double mu = kRealGM[0], c2 = kLightSpeed * kLightSpeed;
@@ -334,16 +398,18 @@ Vec3 nbodyAngularMomentum1PN(const NBodyState& s) {        // 0.97.3 (nbody.h)
     }
     return l;
 }
-Vec3 nbodyMomentum(const NBodyState& s) {
+Vec3 nbodyMomentum(const NBodyState& s) {               // 0.32: Pluto; 0.121.0: Ceres and the three asteroids (massBodies)
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
+    const int n = massBodies(s, gm, x, v);
     Vec3 p;
-    for (int i = 0; i < kNBodies; i++) p = p + s.v[i] * kRealGM[i];
-    if (s.pluto) p = p + s.pv * kRealGMPluto;          // 0.32
+    for (int i = 0; i < n; i++) p = p + v[i] * gm[i];
     return p;
 }
 Vec3 nbodyCentreOfMass(const NBodyState& s) {
+    double gm[kMassMax]; Vec3 x[kMassMax], v[kMassMax];
+    const int n = massBodies(s, gm, x, v);
     Vec3 c; double m = 0;
-    for (int i = 0; i < kNBodies; i++) { c = c + s.x[i] * kRealGM[i]; m += kRealGM[i]; }
-    if (s.pluto) { c = c + s.px * kRealGMPluto; m += kRealGMPluto; }   // 0.32
+    for (int i = 0; i < n; i++) { c = c + x[i] * gm[i]; m += gm[i]; }
     return c * (1.0 / m);
 }
 
@@ -363,23 +429,37 @@ NBodyState nbodyStartState(bool withPluto) {
     s.pluto = withPluto;
     s.px = Vec3{2.876200408189997E+09, -4.436685205826147E+09, -3.572159698157532E+08} * 1e3;
     s.pv = Vec3{4.711860617340981E+00, 1.747366704852745E+00, -1.549925488214824E+00} * 1e3;
-    const double gp = withPluto ? kRealGMPluto : 0.0;
-    double total = gp; Vec3 c = s.px * gp, w = s.pv * gp;                 // the GM-weighted mean position and velocity (the lab's own centre of mass)
-    for (int i = 0; i < kNBodies; i++) { total += kRealGM[i]; c = c + s.x[i] * kRealGM[i]; w = w + s.v[i] * kRealGM[i]; }
-    c = c * (1.0 / total); w = w * (1.0 / total);
-    for (int i = 0; i < kNBodies; i++) { s.x[i] = s.x[i] - c; s.v[i] = s.v[i] - w; }
-    if (withPluto) { s.px = s.px - c; s.pv = s.pv - w; } else s.px = s.pv = Vec3{};
-    // 0.36: Ceres, Haumea, Makemake, Eris (test particles, nbody.h): Horizons' 2026-01-01 12:00 TDB rows of data/jpl/horizons-ceres.txt, -haumea, -makemake, -eris
+    // 0.36: Ceres, Haumea, Makemake, Eris: Horizons' 2026-01-01 12:00 TDB rows of data/jpl/horizons-ceres.txt, -haumea, -makemake, -eris
     // (small-body solutions JPL#48, JPL#132, JPL#130, JPL#103; km and km/s, ecliptic J2000, from the Solar System Barycenter), moved to the lab's centre of mass like the rest
     static const double kDwarfEpoch[kNBodyTest][2][3] = {
         {{3.803498785233887E+08, 1.924888470820131E+08, -6.401516857199971E+07}, {-8.440922238208920E+00, 1.477523747984418E+01, 2.024854733395276E+00}},
         {{-5.538891352256805E+09, -3.532632762718422E+09, 3.523084736201016E+09}, {2.404685058980316E+00, -3.034291335176685E+00, -2.332680796719875E-01}},
         {{-6.879725037845993E+09, -1.354951910854890E+09, 3.611609291323755E+09}, {3.374102414782658E-01, -3.707437660140037E+00, -5.604809326498228E-01}},
         {{1.274735305282195E+10, 5.902892759274123E+09, -2.617828320966299E+09}, {-8.158217497691310E-01, 1.484943393472427E+00, 1.622885087809584E+00}}};
+    // 0.121.0: Pallas, Vesta, Hygiea: the 2026-01-01 12:00 TDB rows of data/jpl/horizons-pallas.txt, -vesta, -hygiea (Horizons, downloaded 13 Dec 2026; JPL#74, JPL#36,
+    // JPL#129; km and km/s, ecliptic J2000, from the Solar System Barycenter)
+    static const double kAstEpoch[kNBodyAst][2][3] = {
+        {{4.333074815824103E+08, -2.116737331392256E+08, 1.086286437846777E+08}, {5.277101637744102E+00, 1.107958857691404E+01, -8.133346606946439E+00}},
+        {{1.650021640991380E+08, -2.854459157836166E+08, -1.167829915085304E+07}, {1.836094582381439E+01, 9.332427497915537E+00, -2.511604071656060E+00}},
+        {{-1.772383933982610E+07, 5.087355076278402E+08, 6.643543871622503E+06}, {-1.532450217950010E+01, -1.583524602093237E+00, -1.024969025409370E+00}}};
     s.dwarfs = withPluto;
     for (int i = 0; i < kNBodyTest; i++) {
-        s.dx[i] = withPluto ? Vec3{kDwarfEpoch[i][0][0], kDwarfEpoch[i][0][1], kDwarfEpoch[i][0][2]} * 1e3 - c : Vec3{};
-        s.dv[i] = withPluto ? Vec3{kDwarfEpoch[i][1][0], kDwarfEpoch[i][1][1], kDwarfEpoch[i][1][2]} * 1e3 - w : Vec3{};
+        s.dx[i] = withPluto ? Vec3{kDwarfEpoch[i][0][0], kDwarfEpoch[i][0][1], kDwarfEpoch[i][0][2]} * 1e3 : Vec3{};
+        s.dv[i] = withPluto ? Vec3{kDwarfEpoch[i][1][0], kDwarfEpoch[i][1][1], kDwarfEpoch[i][1][2]} * 1e3 : Vec3{};
+    }
+    for (int i = 0; i < kNBodyAst; i++) {
+        s.ax[i] = withPluto ? Vec3{kAstEpoch[i][0][0], kAstEpoch[i][0][1], kAstEpoch[i][0][2]} * 1e3 : Vec3{};
+        s.av[i] = withPluto ? Vec3{kAstEpoch[i][1][0], kAstEpoch[i][1][1], kAstEpoch[i][1][2]} * 1e3 : Vec3{};
+    }
+    if (!withPluto) s.px = s.pv = Vec3{};
+    // the GM-weighted mean position and velocity of every body with mass (the lab's own centre of mass; 0.121.0: Ceres and the three asteroids count)
+    const Vec3 c = nbodyCentreOfMass(s), w = nbodyMomentum(s) * (1.0 / [&] { double gm[kMassMax]; Vec3 xx[kMassMax], vv[kMassMax]; const int n = massBodies(s, gm, xx, vv);
+                                                                              double t = 0; for (int i = 0; i < n; i++) t += gm[i]; return t; }());
+    for (int i = 0; i < kNBodies; i++) { s.x[i] = s.x[i] - c; s.v[i] = s.v[i] - w; }
+    if (withPluto) {
+        s.px = s.px - c; s.pv = s.pv - w;
+        for (int i = 0; i < kNBodyTest; i++) { s.dx[i] = s.dx[i] - c; s.dv[i] = s.dv[i] - w; }
+        for (int i = 0; i < kNBodyAst; i++) { s.ax[i] = s.ax[i] - c; s.av[i] = s.av[i] - w; }
     }
     return s;
 }
@@ -661,7 +741,7 @@ bool NBodyClock::aheadReady() const {
     return true;
 }
 
-void NBodyClock::stateAt(double tau, Vec3* x, Vec3* v, Vec3* plutoX, Vec3* plutoV, Vec3* dwarfX, Vec3* dwarfV) {
+void NBodyClock::stateAt(double tau, Vec3* x, Vec3* v, Vec3* plutoX, Vec3* plutoV, Vec3* dwarfX, Vec3* dwarfV, Vec3* astX, Vec3* astV) {
     const double q = tau / h_;
     const long k = long(std::floor(q));
     const double u = q - k;
@@ -690,6 +770,11 @@ void NBodyClock::stateAt(double tau, Vec3* x, Vec3* v, Vec3* plutoX, Vec3* pluto
         const int j = kNBodies + 1 + i;
         if (dwarfX) dwarfX[i] = pos(s0_.dx[i], s0_.dv[i], a0_[j], s1_.dx[i], s1_.dv[i], a1_[j]);
         if (dwarfV) dwarfV[i] = vel(s0_.dx[i], s0_.dv[i], a0_[j], s1_.dx[i], s1_.dv[i], a1_[j]);
+    }
+    for (int i = 0; i < kNBodyAst && s0_.dwarfs; i++) {   // 0.121.0: Pallas, Vesta, Hygiea
+        const int j = kAstBase + i;
+        if (astX) astX[i] = pos(s0_.ax[i], s0_.av[i], a0_[j], s1_.ax[i], s1_.av[i], a1_[j]);
+        if (astV) astV[i] = vel(s0_.ax[i], s0_.av[i], a0_[j], s1_.ax[i], s1_.av[i], a1_[j]);
     }
 }
 

@@ -91,6 +91,7 @@ static void runSteps(SolarSystem& sys, double tspeed, int steps) {
 #include "test_sun094.inc"      // 0.94.0: the Sun's surface: dark sunspots, granulation, NASA SDO/HMI's photo of the day
 #include "test_orbit0119.inc"    // 0.119.0: the granulation against mu, the sunspots' differential rotation
 #include "test_orbit0120.inc"    // 0.120.0: Alpha Centauri's limb per channel, the rings' phase laws, Earth's twilight and Robinson 2025, the moons' surge
+#include "test_orbit0121.inc"    // 0.121.0: EIH, the Sun's J2, four asteroids pulling, the Trojans' libration, the belts' measured colours, the comets' dust
 #include "test_persp0993.inc"    // 0.99.3: the balls through the 3D pinhole, the rings' split plane, the maps' albedo before the mips
 #include "test_grey0983.inc"     // 0.98.3: the grey pass in linear light
 #include "test_review0752.inc"   // 0.75.2: the outside review's corrections (gravity and spin, Simple running vs a jump, orbit numbers, rings of the other giants ...)
@@ -1855,39 +1856,78 @@ static void testCometTail078() {
                                                                   " degrees behind the anti-sunward line (atan(40/400) = " + std::to_string(want * 180 / units::kPi) + "), on the side it came from");
         checkSay(kSolarWindKmS == 400, "comet tails: the solar wind's speed is NASA MSFC's 400 km/s (data/comets/msfc_solarwind_2026-11-24.extract.txt)");
     }
-    // 5. the ring of grains: only releases within 4 AU have grains; every grain's place is the reference propagation; moving on one step re-makes one row only
+    // 5. the ring of grains. 0.121.0 (references changed on purpose): a grain is made when its draw is below g(r) / g(q) (until 0.120.0: every grain inside 4 AU),
+    // it leaves with its own ejection speed and feels the Poynting-Robertson drag (until 0.120.0: the nucleus' velocity and Kepler only), and the reach is the oldest
+    // the farthest of each release's largest made beta (until 0.120.0: the oldest release's largest beta). The references: the sublimation law written out here from its constants, and a fine RK4 run.
     {
+        const auto gLaw = [](double r) {   // Marsden et al. 1973 with JPL Horizons manual's defaults (data/comets/horizons_manual.extract.txt)
+            const double L = r / 2.808;
+            return 0.1112620426 * std::pow(L, -2.15) * std::pow(1 + std::pow(L, 5.093), -4.6142);
+        };
         CometGrains G;
         G.update(*hb, hb->perihelionJD);
-        checkSay(G.live() == kGrains, "comet tails: Hale-Bopp at perihelion has every grain of the last 40 days (" + std::to_string(G.live()) + " of " + std::to_string(kGrains) + ")");
+        const std::int64_t kNow = static_cast<std::int64_t>(std::floor((hb->perihelionJD - kJ2000) / kReleaseStepDays));
+        int want = 0;
+        for (std::int64_t k = kNow - kReleases + 1; k <= kNow; k++) {
+            const double R0 = length(cometState(*hb, kJ2000 + double(k) * kReleaseStepDays).pos) / AU, share = gLaw(R0) / gLaw(hb->qAU);
+            for (int i = 0; i < kBetas; i++) { double u[3]; grainHash(k, i, u); want += u[2] < share ? 1 : 0; }
+        }
+        checkSay(G.live() == want && want > kGrains / 2, "comet tails: Hale-Bopp at perihelion has the grains its g(r) / g(q) draws make (" + std::to_string(G.live()) + ", want " +
+                                                          std::to_string(want) + " of " + std::to_string(kGrains) + ")");
         G.clearDirty();
         G.update(*hb, hb->perihelionJD + kReleaseStepDays);
         int rows = 0;
         for (const auto& r : G.dirty()) rows += r.second / kBetas;
         checkSay(rows == 1, "comet tails: one step on, one release is new (" + std::to_string(rows) + " rows re-made)");
         CometGrains far;
-        far.update(*hb, hb->perihelionJD - 3 * 365.25);   // about 10 AU out: no dust
+        far.update(*hb, hb->perihelionJD - 3 * 365.25);   // about 10 AU out: g(10 AU) / g(q) is below 1e-9
         Vec3 r;
-        checkSay(far.live() == 0 && !far.position(0, r) && !far.farthest(r), "comet tails: no grains while the nucleus is beyond 4 AU (" + std::to_string(far.live()) + ")");
-        // a grain's place is propagate's from its own release, and the oldest grain of the largest beta is the farthest from the nucleus
-        const double mu = gmSunAuDay();
-        double w = 0, reach = 0, maxd = 0;
+        checkSay(far.live() == 0 && !far.position(0, r) && !far.farthest(r), "comet tails: no grains about 10 AU out (" + std::to_string(far.live()) + ")");
+        // a grain's place is a fine RK4 run of gravity (1 - beta) GM and the drag (Moro-Martin 2012 eq. 3, written out here) from its own floats. The app's two kicks
+        // are a second-order splitting: its error must stay 20 times below the drag's own shift (Kepler alone), so the drag it adds is right to 5 %.
+        const double mu = gmSunAuDay(), cA = 299792458.0 * 86400.0 / AU;
+        const auto acc = [&](const Vec3& x, const Vec3& v, double beta) {
+            const double R = length(x), rd = dot(x, v) / R;
+            return x * (-(1 - beta) * mu / (R * R * R)) - (x * (rd / R) + v) * (beta * mu / (cA * R * R));
+        };
+        double w = 0, drag = 0, reach = 0, oldestMax = 0;
         const State sn = cometState(*hb, hb->perihelionJD + kReleaseStepDays);
         const Vec3 nuc = sn.pos * (1 / AU);
-        for (int gi = 0; gi < kGrains; gi += 13) {
-            Vec3 p, want, v;
+        for (int gi = 0; gi < kGrains; gi++) {
+            Vec3 p;
             if (!G.position(gi, p)) continue;
             const double t0 = G.t0()[std::size_t(gi)];
-            const State s0 = cometState(*hb, kJ2000 + t0);
-            propagate(s0.pos * (1 / AU), s0.vel * (D / AU), (1 - betaOf(gi % kBetas)) * mu, G.now() - t0, want, v);
-            w = std::max(w, length(p - want));
-            maxd = std::max(maxd, length(p - nuc));
-            checkSay(G.now() - t0 >= 0 && G.now() - t0 < kReleases * kReleaseStepDays, "comet tails: grain " + std::to_string(gi) + " is 0 to 40 days old");
+            {   // the largest beta made in its release: no later grain of the release was made
+                bool top = true;
+                Vec3 q;
+                for (int j = gi % kBetas + 1; j < kBetas && top; j++) top = !G.position(gi - gi % kBetas + j, q);
+                if (top) oldestMax = std::max(oldestMax, length(p - nuc));
+            }
+            if (gi % 13) continue;
+            const float* e = &G.el()[std::size_t(gi) * kStride];
+            const double beta = betaOf(gi % kBetas), age = G.now() - t0;
+            Vec3 x{e[0], e[1], e[2]}, v{e[3], e[4], e[5]}, kx, kv;
+            const int n = std::max(1, int(std::ceil(age / 0.01)));
+            const double h = age / n;
+            for (int s2 = 0; s2 < n; s2++) {
+                const Vec3 a1 = acc(x, v, beta), v1 = v;
+                const Vec3 a2 = acc(x + v1 * (h / 2), v + a1 * (h / 2), beta), v2 = v + a1 * (h / 2);
+                const Vec3 a3 = acc(x + v2 * (h / 2), v + a2 * (h / 2), beta), v3 = v + a2 * (h / 2);
+                const Vec3 a4 = acc(x + v3 * h, v + a3 * h, beta), v4 = v + a3 * h;
+                x = x + (v1 + v2 * 2 + v3 * 2 + v4) * (h / 6);
+                v = v + (a1 + a2 * 2 + a3 * 2 + a4) * (h / 6);
+            }
+            propagate(Vec3{e[0], e[1], e[2]}, Vec3{e[3], e[4], e[5]}, (1 - beta) * mu, age, kx, kv);
+            w = std::max(w, length(p - x));
+            drag = std::max(drag, length(kx - x));
+            checkSay(age >= 0 && age < kReleases * kReleaseStepDays, "comet tails: grain " + std::to_string(gi) + " is 0 to 40 days old");
         }
         Vec3 fr;
         if (G.farthest(fr)) reach = length(fr - nuc);
-        checkSay(w < 1e-12 && reach >= maxd && reach > 0.05, "comet tails: grain places from their own release (largest difference " + sci(w) + " AU); the dust tail's reach " +
-                                                          std::to_string(reach) + " AU is the farthest grain (" + std::to_string(maxd) + " AU)");
+        checkSay(w < 0.05 * drag && drag > 0, "comet tails: grain places match a fine RK4 run with the drag (largest difference " + sci(w) + " AU, under 5 % of the drag's own shift " +
+                                                  sci(drag) + " AU)");
+        checkSay(std::fabs(reach - oldestMax) < 1e-15 && reach > 0.05, "comet tails: the dust tail's reach " + std::to_string(reach) + " AU is the farthest of each release's largest made beta (" +
+                                                                         std::to_string(oldestMax) + " AU)");
     }
 }
 
@@ -2396,6 +2436,7 @@ int main() {
     testSun094();
     testSun0119();
     testOrbit0120();
+    testOrbit0121();
     testGrey0983();
     testCometTail078();
     testOrbitFixes0982();
@@ -2679,10 +2720,10 @@ int main() {
         {   // 0.32: Pluto's card says which model moves it
             SolarSystem sr; sr.loadAt(ref::kEpochMs); sr.setRealPlanets(false); const std::string simplePluto = cardOf(sr, "Pluto");
             sr.setRealPlanets(true); sr.setRelativity(true); const std::string realPluto = cardOf(sr, "Pluto");
-            check(has(simplePluto, "simple orbit fixed at one date") && !has(simplePluto, "In Real") && has(realPluto, "In Real") && has(realPluto, "1,908 km") && !has(realPluto, "simple orbit fixed"), "cards: 0.32, Pluto in Real is on the N-body clock, in Simple on its fixed orbit");
+            check(has(simplePluto, "simple orbit fixed at one date") && !has(simplePluto, "In Real") && has(realPluto, "In Real") && has(realPluto, "1,893 km") && !has(realPluto, "simple orbit fixed"), "cards: 0.32, Pluto in Real is on the N-body clock, in Simple on its fixed orbit");
             const std::string realCeres = cardOf(sr, "Ceres"), realEris = cardOf(sr, "Eris");   // 0.36: the other dwarf planets are test particles on the clock
             sr.setRealPlanets(false); const std::string simpleCeres = cardOf(sr, "Ceres");
-            check(has(simpleCeres, "simple orbit fixed at one date") && has(realCeres, "In Real") && has(realCeres, "9,324 km") && has(realEris, "78 km") && !has(realCeres, "simple orbit fixed"),
+            check(has(simpleCeres, "simple orbit fixed at one date") && has(realCeres, "In Real") && has(realCeres, "525 km") && has(realCeres, "pulling them") && has(realEris, "22 km") && !has(realCeres, "simple orbit fixed"),
                   "cards: 0.36, Ceres and Eris in Real are on the N-body clock (quoted errors), in Simple on their fixed orbits");
         }
         check(has(cardOf(s, "Ceres"), "an estimate, not measured: a bare ball that reflects 30 % of the sunlight") && !has(cardOf(s, "Earth"), "reflects 30 %"), "cards: the no-atmosphere temperature says it assumes 30 % reflected (Earth's is the real one)");
@@ -2892,10 +2933,10 @@ int main() {
             for (const std::string& l : card.lines) will = will || has(l, "it will leave the Sun’s wind");
             check(will, "Voyager 1's card in 1995 says it WILL leave the Sun's wind (in 2012)");
         }
-        // the two Planet physics notes (the text moved to orbit/real_errors.h; its length is kept inside what showed as 10 lines on 2026-10-03, 1280 x 800, normal text size)
+        // the two Planet physics notes (0.121.0: the numbers re-measured with EIH, J2 and the asteroids, REPORT.md; the text moved to orbit/real_errors.h; its length is kept inside what showed as 10 lines on 2026-10-03, 1280 x 800, normal text size)
         const std::string realOff = realNoteText(false), realOn = realNoteText(true), simple = simpleNoteText();
-        check(has(realOff, "relativity off: Mercury 40,962, Venus 20,309, Earth 13,726, Mars 9,286, Jupiter 728, Saturn 128, Uranus 298, Neptune 1,506 km.") && has(realOff, "Pluto 1,889 km") && has(realOff, "Moon 5.2 km") && has(realOff, "1800 to 1 Jan 2100"), "Real note: the measured errors without relativity: " + realOff);
-        check(has(realOn, "relativity on: Mercury 25, Venus 5, Earth 14, Mars 125, Jupiter 378, Saturn 360, Uranus 134, Neptune 1,436 km.") && has(realOn, "Pluto 1,908 km"), "Real note: the measured errors with relativity: " + realOn);
+        check(has(realOff, "relativity off: Mercury 40,986, Venus 20,312, Earth 13,711, Mars 9,401, Jupiter 912, Saturn 489, Uranus 516, Neptune 1,746 km.") && has(realOff, "Pluto 1,879 km") && has(realOff, "Ceres, Pallas, Vesta, Hygiea pull") && has(realOff, "Moon 5.2 km") && has(realOff, "1800 to 1 Jan 2100"), "Real note: the measured errors without relativity: " + realOff);
+        check(has(realOn, "relativity on: Mercury 6, Venus 3, Earth 22, Mars 26, Jupiter 190, Saturn 7, Uranus 351, Neptune 1,676 km.") && has(realOn, "Pluto 1,893 km"), "Real note: the measured errors with relativity: " + realOn);
         std::printf("  Real note lengths: %zu / %zu characters (off / on), Simple note %zu\n", realOff.size(), realOn.size(), simple.size());
         // 444 characters (relativity off) showed as 10 lines on 2026-10-03 (1280 x 800, normal text size, about 43 characters a line); 11 lines would be about 470. Guard: 460.
         check(realOff.size() <= 460 && realOn.size() <= 460, "Real note: no longer than the text that showed as 10 lines, plus a little (guard in characters)");

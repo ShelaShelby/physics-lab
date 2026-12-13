@@ -1,0 +1,56 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/jpl/folkner_2014_ipnpr42-196.txt.gz
+# Reference: W. M. Folkner, J. G. Williams, D. H. Boggs, R. S. Park, P. Kuchynka, "The Planetary and Lunar Ephemerides DE430 and DE431", IPN Progress Report 42-196 (2014) (text of the PDF made with pdftotext -layout; the Sun's symbol prints as 9)
+# URL: https://ipnpr.jpl.nasa.gov/progress_report/42-196/196C.pdf
+# Date read: 2026-12-13
+# sha256 of the original: eb2bbe84d3e64e8d54806bfcc6941a2fd212bcc65d1b26af973a723fe51b0032
+# Place in the original: Section III.A, Eq. (27) and the sentence after it; Table 9
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: orbit/nbody.cpp accurateAccel: the EIH point-mass equations (beta = gamma = 1). Table 9 prints the Sun's pole right ascension as 268.13 deg; the IAU value is 286.13 (data/jpl/naif_pck00011.tpc), REPORT.md 0.121.0.
+#--- begin equation 27
+     acceleration due to interaction with other point masses, a A, pm - pm, is given by
+
+
+
+                                                        *1 -
+                                       GM B (rB - rA)          2 (b + c)     GM               GM
+                  a A, pm - pm = |                                       | rACC - 2b -2 1 | rBCC
+                                 B!A         r 3AB                 c 2
+                                                                         C!A        c     C!B
+
+
+                                + c b c l + (1 + c) b c l -
+                                     vA 2             v B 2 2 (1 + c)
+                                                                      vA $ vB
+                                                                c2
+
+                                                        + 2 (rB - rA) $ a B 4
+                                                      2
+                                   3 (rA - rB) $ v B G
+                                - 2=
+                                                           1                                                              (27)
+                                  2c        rAB           2c
+                                                87rA - rBA $ 7(2 + 2c) v A - (1 + 2c) v BAB (v A - v B)
+                                   1      GM B
+                                +   2 |
+                                  c B ! A r 3AB
+
+                                +
+                                  (3 + 4c)
+                                        2    | GMrABBaB
+                                     2c      B!A
+
+
+
+     where b is the PPN parameter measuring the nonlinearity in superposition of gravity and
+#--- end
+#--- begin summation
+tion is over all bodies: Sun, Moon, planets and asteroids. The acceleration a B of body B ap-
+#--- end
+#--- begin table 9
+           R9                696000.0                               radius, km
+           J 2, 9                 2.1106088532726840E–07            Dynamical form–factor of the Sun
+           ap, 9                268.13                              Right ascension of spin axis direction, deg
+           dp, 9                 63.87                              Declination of spin axis direction, deg
+#--- end

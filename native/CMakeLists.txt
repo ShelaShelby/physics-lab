@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.120.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.121.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -67,6 +67,7 @@ add_library(orbit_core STATIC
   src/orbit/pick_list.cpp                 # 0.94.1: the Pick a body list (ui/orbit_actions.h uses it)
   src/orbit/subject_card.cpp
   src/orbit/belts.cpp
+  src/orbit/belt_colour.cpp
   src/orbit/sky.cpp
   src/orbit/star_spectra.cpp            # 0.115.0: the Pickles (1998) dwarf spectra (star colours, shifted stars)
   src/orbit/spin.cpp
@@ -678,10 +679,15 @@ if(PL_BUILD_APP)
       add_test(NAME ui_orbit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit
                check_shell_state.py:a check_shell_state.py:b check_cards.py:orbit check_022.py:keys check_023.py:orbits check_025.py:orbit check_022.py:facts check_022.py:factsrc)
       set_tests_properties(ui_orbit PROPERTIES TIMEOUT 900 COST 312)
-      # ui_orbit_card: the Orbit Lab on the card against the processor (Saturn's rings, the fly-by, the lines) and against the formulas (the rings' slant, the air's edge, the night side)
+      # ui_orbit_card: the Orbit Lab on the card against the processor (Saturn's rings, the trails and orbits) and against the formulas (the rings' slant, the air's edge, the night side)
+      # 0.121.0: split in two (ui_orbit_card2 below): in 0.120.0 the one group ran 563 s here and passed the 900 s limit on GitHub
       add_test(NAME ui_orbit_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit_card
-               check_orbit_ui.py:rings check_orbit_ui.py:flyby check_orbit_ui.py:cardlines check_orbit_ui.py:ringslant check_orbit_ui.py:airedge check_orbit_ui.py:nightside check_orbit_ui.py:planets check_orbit_ui.py:review085 check_orbit_ui.py:sun094)
-      set_tests_properties(ui_orbit_card PROPERTIES TIMEOUT 900 COST 490)
+               check_orbit_ui.py:rings check_orbit_ui.py:ringslant check_orbit_ui.py:airedge check_orbit_ui.py:nightside check_orbit_ui.py:cardlines)
+      set_tests_properties(ui_orbit_card PROPERTIES TIMEOUT 900 COST 185)
+      # ui_orbit_card2: the Orbit Lab on the card against the processor: the fly-by, the planets with maps, True sunlight, the Sun close up
+      add_test(NAME ui_orbit_card2 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit_card2
+               check_orbit_ui.py:flyby check_orbit_ui.py:planets check_orbit_ui.py:review085 check_orbit_ui.py:sun094)
+      set_tests_properties(ui_orbit_card2 PROPERTIES TIMEOUT 900 COST 310)
       # ui_atom: the Atom Lab: the element chip, the toolbar, the honest captions; the Slice's Glow dots on the card against the processor
       add_test(NAME ui_atom COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_atom
                check_atom_chip.py check_atom_toolbar.py check_022.py:honest check_atom_chip.py:classicsliceglow)

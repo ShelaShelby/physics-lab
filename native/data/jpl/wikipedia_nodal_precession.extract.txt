@@ -1,0 +1,13 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/jpl/wikipedia_nodal_precession_2026-12-13.html
+# Reference: Wikipedia, "Nodal precession" (web page; the textbook first-order J2 nodal regression)
+# URL: https://en.wikipedia.org/wiki/Nodal_precession
+# Date read: 2026-12-13
+# sha256 of the original: 0fd75f1f8b5e7642882f260dbb5e9110e9e248ab7e18e563de9a89259123208c
+# Place in the original: the section Rate of precession, the formula's TeX source
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: tests/test_orbit0121.inc: an orbit around the app's oblate Sun regresses its node at -(3/2) (R / (a (1 - e^2)))^2 J2 n cos i (omega is the mean motion n there).
+#--- begin rate
+"extsrc":"\\omega_\\mathrm{p} = -\\frac32 \\frac{{R_\\mathrm{E}}^2}{\\left(a\\left(1-e^2\\right)\\right)^2} J_2 \\omega \\cos i"
+#--- end

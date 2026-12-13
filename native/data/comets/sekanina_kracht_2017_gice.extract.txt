@@ -1,0 +1,19 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/comets/arxiv1703.00928_sekanina_kracht_2017.txt.gz
+# Reference: Z. Sekanina, R. Kracht, "Orbital evolution, activity, and mass loss of comet C/1995 O1 (Hale-Bopp). I." (2017), arXiv:1703.00928v2, the water-ice sublimation law of Marsden, Sekanina & Yeomans 1973 (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/1703.00928v2
+# Date read: 2026-12-13
+# sha256 of the original: 86ce4cddf00e12bfe3d4c9dec8f32472e39955b7326957ed946fc3d9a2fc03c5
+# Place in the original: Eq. (1) and the sentences after it (right column)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: orbit/comet_tail.h sublimation(): the form g(r) = ALN (r/r0)^-m (1 + (r/r0)^n)^-k. The constants come from JPL's Horizons manual (horizons_manual_gice.extract.txt).
+#--- begin equation 1
+gice (r; r0 ) = ψ Λ−m (1+Λn )−k ,            (1)
+#--- end
+#--- begin the scaling
+where Λ = r/r0 , r0 is the scaling distance for water ice,
+#--- end
+#--- begin normalisation
+ization coefficient, such that gice (1 AU; r0 ) = 1. Marsden
+#--- end

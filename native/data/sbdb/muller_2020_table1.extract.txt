@@ -1,0 +1,16 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/sbdb/arxiv1905.07158_muller_2020.txt.gz
+# Reference: T. Mueller, E. Lellouch, S. Fornasier, "Trans-Neptunian objects and Centaurs at thermal wavelengths" (2020), in The Trans-Neptunian Solar System, arXiv:1905.07158v1 (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/1905.07158
+# Date read: 2026-12-13
+# sha256 of the original: 01722391f43dfcc6fa7f54a0fa383ee88d52c89466d2b26f302f81a7d37b0be7
+# Place in the original: Table 1, the header and the row All TNOs & Centaurs
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: tools/make_belt_colours.py kKuiperAlbedo = 0.083 (median albedo of 170 TNOs and Centaurs); tests/test_orbit0121.inc reads it.
+#--- begin header
+        Dynamic group     n median mean      σ    σ/ n     min/max comment
+#--- end
+#--- begin all
+All TNOs & Centaurs 170 0.083 0.126 0.138 0.0106 0.020 0.960 all
+#--- end

@@ -2142,6 +2142,15 @@ static void testSunWobble() {
     for (int i = 1; i < orbit::kNBodies; i++) sq = sq + r.bodies[std::size_t(i - 1)].pos * orbit::kRealGM[i];
     total += orbit::kRealGMPluto;                                                   // 0.32: the Pluto system is the tenth body
     for (const auto& bd : r.bodies) if (bd.name == "Pluto") sq = sq + bd.pos * orbit::kRealGMPluto;
+    // 0.121.0: Ceres (a drawn body) and Pallas, Vesta, Hygiea (not drawn as bodies: their Sun-centred places from the clock) pull too
+    int nCeres = 0;
+    for (const auto& bd : r.bodies) if (bd.name == "Ceres") { sq = sq + bd.pos * orbit::kRealGMCeres; total += orbit::kRealGMCeres; nCeres++; }
+    {
+        orbit::Vec3 px, pv, dx[orbit::kNBodyTest], dv[orbit::kNBodyTest], ax[orbit::kNBodyAst], av[orbit::kNBodyAst];
+        clock.stateAt(r.t, x, v, &px, &pv, dx, dv, ax, av);
+        for (int i = 0; i < orbit::kNBodyAst; i++) { sq = sq + (ax[i] - x[0]) * orbit::kRealGMAsteroid[i]; total += orbit::kRealGMAsteroid[i]; }
+    }
+    checkTrue("Real: Ceres is one of the drawn bodies (0.121.0: it pulls)", nCeres == 1);
     const double dev2 = orbit::length(b - sq * (1.0 / total));
     checkTrue("Real: the barycentre equals sum(GM_i x_i) / sum(GM) of the planets' Sun-centred positions (to 1 mm)", dev2 < 1e-3);
     // the Sun's path: a trail of its barycentric positions, spaced by kSunTrailStep, at most 1,000 points, ending near the Sun's present place

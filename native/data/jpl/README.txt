@@ -85,3 +85,17 @@ sats_phys_par.extract.txt  The rows of JPL's "Planetary Satellite Physical Param
                            for the Moon, Io, Europa, Ganymede, Callisto, Titan and Triton, and the page's table "Planet and Pluto GM Values" for Earth, Jupiter, Saturn and Neptune. These are the GM
                            values (km^3/s^2) of the Lagrange pairs in src/orbit/lagrange.cpp; tests/test_celestial.cpp reads them again from this file.
 
+
+Pallas, Vesta, Hygiea and the DE440/DE441 constants (0.121.0)
+-------------------------------------------------------------
+horizons-pallas.txt, horizons-vesta.txt, horizons-hygiea.txt
+    JPL Horizons API, downloaded in a cloud session on 2026-12-13 with the same parameters as the files above (COMMAND '2;', '4;', '10;'; small-body
+    orbit solutions JPL#74, JPL#36, JPL#129). Their 2026-01-01 12:00 TDB rows are the start states of the three massive asteroids of Real
+    (src/orbit/nbody.cpp kAstEpoch); tests/test_jpl.cpp compares Real with all 301 rows.
+gm_de440.tpc
+    Saved as received from https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc on 2026-12-13 (NAIF; GM of the DE440 bodies, km^3/s^2).
+    Used: BODY2000001_GM (Ceres), BODY2000002_GM (Pallas), BODY2000004_GM (Vesta), BODY2000010_GM (Hygiea) in src/orbit/nbody.cpp; tests/test_orbit0121.inc
+    reads them again from this file.
+header.441
+    Saved as received from https://ssd.jpl.nasa.gov/ftp/eph/planets/ascii/de441/header.441 on 2026-12-13 (JPL; the constants of DE441).
+    Used: J2SUN and ASUN (the Sun's oblateness and the radius it refers to) in src/orbit/nbody.cpp; tests/test_orbit0121.inc reads them again.

@@ -5,6 +5,9 @@
 #include <cmath>
 
 #include "format.h"
+#include "belt_colour.h"
+#include "lagrange.h"
+#include "nbody.h"
 #include "sky.h"
 #include "time_scale.h"
 #include "solar_data.h"
@@ -51,7 +54,7 @@ std::vector<BeltGroup> makeBelts(int64_t ms, int scale) {
         std::vector<const double*> recs;
         for (const auto& r : kRocks) if (static_cast<int>(r[0]) == group) recs.push_back(r);
         g.n = static_cast<int>(recs.size()) * scale;
-        for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libA, &g.libPh, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(g.n);
+        for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libC, &g.libS, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(g.n);
         for (int k = 0; k < g.n; k++) {
             const double* r = recs[k % recs.size()];
             const double I = r[3] * rad, Om = r[4] * rad, om = r[5] * rad;
@@ -60,17 +63,30 @@ std::vector<BeltGroup> makeBelts(int64_t ms, int scale) {
             g.aN[k] = static_cast<float>(std::cbrt(kGMSun / (n * n)) / kAU);
             g.a[k] = static_cast<float>(r[1]);
             g.e[k] = static_cast<float>(r[2]);
-            g.libA[k] = 0; g.libPh[k] = 0;
-            const double M = std::fmod(r[6] * rad + n * (jd - r[7]) * kDay, 2 * kPi);
+            g.libC[k] = 0; g.libS[k] = 0;
+            double M = std::fmod(r[6] * rad + n * (jd - r[7]) * kDay, 2 * kPi);
+            if (group == 1) {
+                // 0.121.0: a Trojan keeps Jupiter's mean motion and librates about L4 or L5 (belts.h trojanLibration). Its record fixes the amplitude and phase:
+                // phi = lambda_T - lambda_J (mean longitudes, the record's and Jupiter's at the record's epoch), dphi/dt = n_T - n_J; centre +60 (L4) or -60 degrees (L5).
+                const TrojanLibration L = trojanLibration(r[4] + r[5] + r[6], r[8], r[7]);
+                const double nJ = jupiterMeanMotion(), nu = trojanLibrationRate();
+                g.aN[k] = static_cast<float>(std::cbrt(kGMSun / (nJ * nJ)) / kAU);
+                M = std::fmod((jupiterMeanLongitudeDeg(jd) + L.centreDeg - (r[4] + r[5])) * rad, 2 * kPi);
+                const double ph = std::fmod(nu * (jd - r[7]) * kDay + L.phase, 2 * kPi);
+                g.libC[k] = static_cast<float>(L.ampDeg * rad * std::cos(ph));
+                g.libS[k] = static_cast<float>(L.ampDeg * rad * std::sin(ph));
+            }
             g.M0[k] = static_cast<float>(M);
             g.Px[k] = static_cast<float>(co * cO - so * sO * cI); g.Py[k] = static_cast<float>(co * sO + so * cO * cI); g.Pz[k] = static_cast<float>(so * sI);
             g.Qx[k] = static_cast<float>(-so * cO - co * sO * cI); g.Qy[k] = static_cast<float>(-so * sO + co * cO * cI); g.Qz[k] = static_cast<float>(co * sI);
         }
         groups.push_back(std::move(g));
     };
-    build("main", "#8a7f72", 0);
-    build("trojan", "#c4783a", 1);
-    build("kuiper", "#4a6f9e", 2);
+    // 0.121.0: the colours from the groups' measured reflectance (belt_colour.h; were the chosen #8a7f72, #c4783a, #4a6f9e)
+    static const std::string cMain = beltcolour::hex("main"), cTrojan = beltcolour::hex("trojan"), cKuiper = beltcolour::hex("kuiper");
+    build("main", cMain.c_str(), 0);
+    build("trojan", cTrojan.c_str(), 1);
+    build("kuiper", cKuiper.c_str(), 2);
     {   // Oort cloud. 0.85.0 (outside review, PLAN_REVIEW.md R4, the owner's answer of 25 Nov 2026): the dots are a sample of a published model of the cloud, not
         // objects: their distances follow oortModelInverse (belts.h, Vokrouhlicky, Nesvorny & Dones 2019) between NASA's edges; their directions are spread evenly
         // (the model's outer part is "nearly isotropic in space"; its inner part's lean is given only as a figure: belts.h). Until 0.84.1 the distances were
@@ -148,6 +164,27 @@ double solveKepler(double e, double M) {
     return E;
 }
 
+double jupiterMeanMotion() { return kPlanets[4].el[7] * kPi / 180 / (36525 * kDay); }
+double jupiterMeanLongitudeDeg(double jdTDB) { return kPlanets[4].el[6] + kPlanets[4].el[7] * (jdTDB - 2451545.0) / 36525; }
+double trojanLibrationRate() {
+    const double mu = kRealGM[5] / (kRealGM[0] + kRealGM[5]);
+    return lagrange::libration(mu).slow * jupiterMeanMotion();
+}
+double trojanLibPhase(double t) {
+    const double p = trojanLibrationRate() * t;
+    return p - 2 * kPi * std::floor(p / (2 * kPi));
+}
+TrojanLibration trojanLibration(double lambdaDeg, double nDegPerDay, double epochJD) {
+    TrojanLibration L;
+    double phi = std::fmod(lambdaDeg - jupiterMeanLongitudeDeg(epochJD), 360.0);
+    if (phi > 180) phi -= 360; else if (phi < -180) phi += 360;
+    L.centreDeg = phi >= 0 ? 60 : -60;
+    const double nuDeg = trojanLibrationRate() * kDay * 180 / kPi, dn = nDegPerDay - jupiterMeanMotion() * kDay * 180 / kPi;   // deg/day
+    L.ampDeg = std::hypot(phi - L.centreDeg, dn / nuDeg);
+    L.phase = std::atan2(phi - L.centreDeg, dn / nuDeg);
+    return L;
+}
+
 double beltMeanMotion(const BeltGroup& g, int k) {
     const double aN = g.aN[k] * kAU;
     return std::sqrt(kGMSun / (aN * aN * aN));
@@ -155,9 +192,12 @@ double beltMeanMotion(const BeltGroup& g, int k) {
 
 Vec3 beltPoint(const BeltGroup& g, int k, double t) {
     if (g.isStatic) return {g.x[k], g.y[k], g.z[k]};
-    // mean anomaly M = M0 + n·t, with n = √(GM/aN³); 0.75.2: no Trojan sway any more (libA is 0 for every rock: plain fixed ellipses; the line below stays for a nonzero libA)
+    // mean anomaly M = M0 + n·t, with n = √(GM/aN³) (0.121.0: a Trojan's n is Jupiter's, plus its libration below)
     double M = g.M0[k] + beltMeanMotion(g, k) * t;
-    if (g.libA[k] != 0) M += g.libA[k] * std::sin(t / kYear / 150 * (2 * kPi) + g.libPh[k]);
+    if (g.libC[k] != 0 || g.libS[k] != 0) {   // 0.121.0: the Trojans' libration (belts.h), A sin(nu t + p)
+        const double ph = trojanLibPhase(t);
+        M += double(g.libC[k]) * std::sin(ph) + double(g.libS[k]) * std::cos(ph);
+    }
     const double e = g.e[k];
     const double E = solveKepler(e, M);                                      // Kepler's equation (see belts.h)
     const double a = g.a[k] * kAU, xp = a * (std::cos(E) - e), yp = a * std::sqrt(1 - e * e) * std::sin(E);
@@ -200,7 +240,8 @@ static std::vector<std::string> beltLinesRaw(const std::string& key) {
                 "The model's inner part (inside 15,000 AU) leans towards the ecliptic; the dots do not show that lean (it is given only as a figure)"};
     }
     if (key == "trojan") return {"They share Jupiter's orbit: 60° ahead and behind", "About a million rocks wider than 1 km", "Some orbits tilt up to 40° from Jupiter's plane",
-                                 "Held in place by the Sun and Jupiter together", "Dots here: the 300 largest known, at their real places (JPL)"};
+                                 "Held in place by the Sun and Jupiter together", "Dots here: the 300 largest known, at their real places (JPL)",
+                                 "Each dot keeps Jupiter's pace and swings about its point once in about 147 years; its swing is worked out from its record (small-swing theory, round orbits)"};
     return {"From Neptune's orbit (30 AU) out to about 50 AU", "More than 100,000 icy worlds wider than 100 km", "Total mass: only about 0.02 Earths",
             "Home of Pluto, Haumea and Makemake", "Dots here: the 900 largest known, at their real places (JPL); some, like Sedna, go far past 50 AU"};
 }

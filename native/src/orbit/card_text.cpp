@@ -79,7 +79,7 @@ static void cometCard(const SolarSystem& sys, const Body& b, Card& c) {
         c.lines.push_back("Tails calculated: dust grains on orbits pushed by sunlight, gas along the 400 km/s solar wind");
         c.lines.push_back("The tails' brightness is a model, not measured");
     } else
-        c.lines.push_back("No dust released beyond 4 AU (a drawing choice: real comets can be active farther out)");
+        c.lines.push_back("Little dust beyond 4 AU: water ice hardly boils off there (other ices left out)");   // 0.121.0: the sublimation law (comet_tail.h)
     fixedOrbitLines(c);
     // the note, wrapped to about 42 letters a line
     std::string cur, word, note = cm.note;
@@ -273,7 +273,8 @@ static bool cardText0(const SolarSystem& sys, const Selection& sel, const CardOp
         } else if (b.type == BodyKind::Dwarf && sys.realPlanets()) {                  // 0.36: the other dwarf planets ride along as test particles (orbit/nbody.h)
             for (int d = 0; d < kNBodyTest; d++)
                 if (b.name == kNBodyTestName[d])
-                    for (auto& l : wrapWords("In Real: pulled by the Sun, the planets and Pluto (but not by the asteroids), from JPL's 2026 start; too light to pull on them. Within " +
+                    for (auto& l : wrapWords(std::string(d == 0 ? "In Real: pulled by the Sun, the planets, Pluto and the three largest other asteroids, and pulling them (0.121.0), from JPL's 2026 start. Within "
+                                                               : "In Real: pulled by the Sun, the planets, Pluto, Ceres, Pallas, Vesta and Hygiea, from JPL's 2026 start; too light to pull on them. Within ") +
                                              fmt::commas(double(kRealErrKmDwarf[sys.relativity() ? 1 : 0][d])) + " km of JPL Horizons at worst, 1800-2100", 46)) c.lines.push_back(l);
         } else if (b.type == BodyKind::Dwarf) fixedOrbitLines(c);
         c.lines.push_back(b.note);

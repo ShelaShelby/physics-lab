@@ -1,0 +1,17 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/comets/horizons_manual_2026-12-13.html
+# Reference: JPL Solar System Dynamics, Horizons System manual (web page), the non-gravitational model constants and their defaults
+# URL: https://ssd.jpl.nasa.gov/horizons/manual.html
+# Date read: 2026-12-13
+# sha256 of the original: be45b0137b37068c48760bbaf306f52a72c10239c175ba91119a30eb30612a81
+# Place in the original: the list of small-body parameters (R0, ALN, NM, NN, NK with their defaults in brackets)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: orbit/comet_tail.h kSubR0, kSubALN, kSubM, kSubN, kSubK; tests/test_orbit0121.inc and tests/test_orbit.cpp read them.
+#--- begin constants
+    R0 ........ Non-grav. model constant, normalizing distance, au  [2.808]
+    ALN ....... Non-grav. model constant, normalizing factor [0.1112620426]
+    NM ........ Non-grav. model constant, exponent m                 [2.15]
+    NN ........ Non-grav. model constant, exponent n                [5.093]
+    NK ........ Non-grav. model constant, exponent k               [4.6142]
+#--- end

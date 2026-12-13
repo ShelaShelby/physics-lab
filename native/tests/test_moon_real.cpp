@@ -38,7 +38,7 @@ static const double kMoonTable[170][8] =
 ;
 
 // Regression guards (NOT physics limits), about 1 % above the measurement printed by this program (km, Earth against Horizons' Earth over the 301 dates); filled in after the first run.
-static const double kGuardEarthKmOff = 13800, kGuardEarthKmOn = 13.7;   // 0.35 (every Moon term in the split): measured 13725.1 and 13.1 km; 0.29: 13654.1 km (GR off) and 74.6 km (GR on), guard 75.4; 0.28 (Wisdom-Holman): 3959.9 and 22080.1 km
+static const double kGuardEarthKmOff = 13900, kGuardEarthKmOn = 21.4;   // 0.121.0 (EIH, the Sun's J2, four asteroids pulling): measured 13710.6 and 20.9 km, guards 1 % or 0.5 km; 0.35 (every Moon term in the split): measured 13725.1 and 13.1 km; 0.29: 13654.1 km (GR off) and 74.6 km (GR on), guard 75.4; 0.28 (Wisdom-Holman): 3959.9 and 22080.1 km
 
 static Vec3 v3(const double* p) { return {p[0], p[1], p[2]}; }
 static int64_t unixMsOf(double jd) { return static_cast<int64_t>(timescale::unixMsOfTDB(jd)); }   // the table's JDs are TDB; 0.46.3: the lab's clock is UT, so TDB - UT is taken off (orbit/time_scale.h)

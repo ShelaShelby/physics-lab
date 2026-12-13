@@ -1,0 +1,13 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/comets/arxiv2405.15351_liu_2024.txt.gz
+# Reference: B. Liu, X. Liu, "Unraveling the dust activity of naked-eye comet C/2022 E3 (ZTF)", A&A (2024), arXiv:2405.15351v1 (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/2405.15351v1
+# Date read: 2026-12-13
+# sha256 of the original: bf0a35fad8ff238254c0ac068c9b283db8adc73c09c3ba36a2dfd68f6e7c2082
+# Place in the original: Section 3.1, the ejection speed (left column)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: orbit/comet_tail.h kEjectV0 = 139 m/s (the grains' ejection speed at beta = 1); tests/test_orbit0121.inc reads it.
+#--- begin ejection speed
+speed as vej ∼ 139β1/2 m s−1 .
+#--- end

@@ -1,0 +1,18 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/comets/arxiv1203.0005_moro_martin_2012.txt.gz
+# Reference: A. Moro-Martin (2012), "Dusty planetary systems", arXiv:1203.0005v1, Section 5.2 Poynting-Robertson Drag (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/1203.0005v1
+# Date read: 2026-12-13
+# sha256 of the original: afc32421e5d6d01a4a4544c354972d02931bf63a31c41798bfdf2ddee38e5298
+# Place in the original: Section 5.2, eq. (3) (the equation as pdftotext lays it out: d2r/dt2 = -GM(1 - beta) r / r^3 - (beta GM / (c r^2)) ((rdot / r) r + v))
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: orbit/comet_tail.h prAccel and grainPropagate; render/shaders.h kGrainsCS prAccel; tests/test_orbit0121.inc writes the same law out.
+#--- begin equation 3
+                      d 2 r −GM∗ (1 − β )
+                                                                     
+                                                  β GM∗       ṙ
+                           =                  r −                 r + v   .              (3)
+                      dt 2           r3           c r2        r
+
+#--- end

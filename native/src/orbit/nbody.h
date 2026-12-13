@@ -4,6 +4,9 @@
 // 0.29: THE APP NOW USES THE ACCURATE STEP (below, "0.29: the ACCURATE step"): Gragg-Bulirsch-Stoer, the Earth and the Moon pulled separately, and with relativity on the
 // Sun's 1PN field from the IERS Conventions 2010. Against Horizons over 1800-2100 (tests/test_jpl.cpp, relativity on): Mercury 24 km, Venus 5, Earth 75, Mars 125, Jupiter 379,
 // Saturn 336, Uranus 515, Neptune 2,582 km (0.28: Mercury 29,231 km at best). Now (0.32 Pluto, 0.35 every Moon term): orbit/real_errors.h, Earth 14 km. The Wisdom-Holman map and the Nobili-Roxburgh potential described next are kept for the tests.
+// 0.121.0: with relativity on the accurate step has the full Einstein-Infeld-Hoffmann 1PN equations between all bodies with mass (Folkner et al. 2014, eq. 27), always the
+// Sun's J2 along its IAU pole, and Ceres, Pallas, Vesta and Hygiea pull. Against Horizons (relativity on): Mercury 6 km, Venus 3, Earth 22, Mars 26, Jupiter 190, Saturn 7,
+// Uranus 351, Neptune 1,676 km (orbit/real_errors.h). The text below describes the older parts where it says so.
 //
 // What is in the model: Newtonian point-mass gravity between the Sun and the eight planets (each planet stands for its whole system, planet plus
 // moons, so its GM is the system's), and, as an option (0.10.1), a first-order general-relativity correction (below). What is NOT: higher orders of general
@@ -71,23 +74,36 @@ extern const double kRealGMEarthAlone, kRealGMMoon;
 // from the nine above (pluto = true), so a state made by the tests from the nine bodies alone, and every 9-body function, means what it always meant.
 // GM of the Pluto system: 975.5 km^3/s^2, JPL "Astrodynamic Parameters" (https://ssd.jpl.nasa.gov/astro_par.html, DE440, "Pluto system 975.500000"; read from the page 6 Nov 2026).
 // Start: Horizons' Pluto Barycenter (9) at the reference epoch (data/jpl/horizons-pluto.txt, DE441). Measured with tests/test_jpl.cpp: with it, Uranus comes 4 times and Neptune
-// almost 2 times closer to Horizons over 1800-2100. The biggest asteroids were tried and left out: Ceres, Vesta and Pallas alone (without the rest of the belt, which DE441 has)
-// brought Saturn and Mars closer but moved Earth, Uranus and Neptune further away (REPORT.md of 0.32).
+// almost 2 times closer to Horizons over 1800-2100. The biggest asteroids were tried and left out in 0.32: Ceres, Vesta and Pallas alone (without the rest of the belt, which DE441
+// has) brought Saturn and Mars closer but moved Earth, Uranus and Neptune further away (REPORT.md of 0.32). 0.121.0 puts them in (below): the same trade, measured again.
 extern const double kRealGMPluto;
 // 0.36: the other four dwarf planets, Ceres, Haumea, Makemake and Eris (the order of solar_data's kDwarfs without Pluto), ride along as test particles: the Sun, the planets,
 // the Earth and Moon apart, Pluto and the Sun's 1PN field pull on them, and they pull on nothing (GM 0), so the planets and Pluto move exactly, bit for bit, as without them.
 // Start: their Horizons rows at the reference epoch (data/jpl/horizons-ceres.txt and so on; JPL's small-body orbit solutions, integrated by Horizons with the 16 largest asteroids
-// as perturbers, which the lab has not). Carried with the Pluto system (dwarfs = pluto in nbodyStartState).
+// as perturbers; 0.121.0: the lab has Ceres, Pallas, Vesta and Hygiea of them). Carried with the Pluto system (dwarfs = pluto in nbodyStartState).
 constexpr int kNBodyTest = 4;
 constexpr const char* kNBodyTestName[kNBodyTest] = {"Ceres", "Haumea", "Makemake", "Eris"};
-constexpr int kNBodyMax = kNBodies + 1 + kNBodyTest;   // the most bodies the accurate step handles (the nine, Pluto, and the four test particles)
+// 0.121.0: Ceres is no longer a test particle: it pulls with its DE440 GM (kRealGMCeres), and three more of the largest main-belt asteroids, Pallas, Vesta and Hygiea,
+// pull as massive bodies (kRealGMAsteroid). GMs: NAIF's gm_de440.tpc (data/jpl/gm_de440.tpc, BODY2000001_GM etc., km^3/s^2). Start: Horizons' 2026-01-01 12:00 TDB rows of
+// data/jpl/horizons-pallas.txt, -vesta, -hygiea (downloaded 13 Dec 2026, small-body solutions JPL#74, #36, #129, integrated by Horizons with DE441 and SB441-N16).
+// They are carried with the dwarf planets (dwarfs = true). Haumea, Makemake and Eris stay test particles (GM 0). The rest of the belt (DE440 has 343 asteroids and a ring)
+// is still left out.
+constexpr int kNBodyAst = 3;
+constexpr const char* kNBodyAstName[kNBodyAst] = {"Pallas", "Vesta", "Hygiea"};
+extern const double kRealGMCeres;
+extern const double kRealGMAsteroid[kNBodyAst];
+constexpr int kNBodyMax = kNBodies + 1 + kNBodyTest + kNBodyAst;   // the most bodies the accurate step handles (the nine, Pluto, the four dwarf planets, 0.121.0: three asteroids)
 struct NBodyState {
     Vec3 x[kNBodies], v[kNBodies];            // barycentric positions (m) and velocities (m/s)
     bool pluto = false;                       // 0.32: the Pluto system is in (the app's start state); its position and velocity:
     Vec3 px, pv;
-    bool dwarfs = false;                      // 0.36: the four test-particle dwarf planets are in (only together with Pluto); positions and velocities:
+    bool dwarfs = false;                      // 0.36: the four dwarf planets are in (only together with Pluto); positions and velocities (0.121.0: and the three asteroids):
     Vec3 dx[kNBodyTest], dv[kNBodyTest];
+    Vec3 ax[kNBodyAst], av[kNBodyAst];
 };
+// 0.121.0: the Sun's oblateness J2 and radius (DE441 header) and its spin pole in the lab's J2000 ecliptic (IAU, pck00011); nbody.cpp has the sources.
+extern const double kSunJ2, kSunJ2Radius;
+Vec3 sunPoleEcliptic();
 
 // The step: one day. Over 1,000 years the largest relative energy error is 2.8e-9 at this step (1.1e-8 at 2 days, 7e-10 at half a day; REPORT.md).
 constexpr double kNBodyStep = 86400.0;        // s
@@ -109,14 +125,18 @@ void nbodyStep(NBodyState& s, double h, bool gr = false);
 //  * the Earth-Moon split (always): the Earth-Moon barycentre is pulled as the GM-weighted mean of the pulls at the Earth's and the Moon's real places (the Moon from ELP2000-82B,
 //    its kMoonSplitTerms largest terms, a quadratic in time across each step), and the other bodies feel the Earth and the Moon at their places. Without it the barycentre is
 //    23,000 km off Horizons by 1800 (the Sun's tide on the Earth-Moon pair);
-//  * with gr: the Sun's first-order (1PN) Schwarzschild field on each planet, beta = gamma = 1 (IERS Conventions 2010, IERS Technical Note 36, eq. 10.12), and the opposite pull on
-//    the Sun. Left out: the planets' own relativistic pulls (the full Einstein-Infeld-Hoffmann equations; tried in 0.29: under 10 km different over 1800-2100), the Sun's
-//    shape and spin, the asteroids and all higher orders (0.32: Pluto is in, as a tenth body).
+//  * with gr (0.121.0): the full Einstein-Infeld-Hoffmann 1PN equations, beta = gamma = 1, for every body with mass on every body (W. M. Folkner et al. 2014, "The Planetary
+//    and Lunar Ephemerides DE430 and DE431", IPN Progress Report 42-196, eq. 27; data/jpl/folkner_2014_eih.extract.txt). 0.29-0.120: the Sun's 1PN field alone (IERS
+//    Conventions 2010, eq. 10.12). Tested: an equal-mass binary advances its periastron by Will 2014 Eqs. (106) (tests/test_orbit0121.inc);
+//  * the Sun's J2 (0.121.0, always in the app's step): the zonal harmonic pull -(3/2) J2 GM R^2 / r^4 [(1 - 5 s^2) r_hat + 2 s k] (k the Sun's pole, s = r_hat . k) and the
+//    opposite pull on the Sun. Left out: the Sun's spin (Lense-Thirring), the rest of the asteroid belt, the planets' shapes, 2PN and higher.
 constexpr int kGbsStages = 5;                 // substep counts 2, 4, 6, 8, 10: 35 evaluations of the pulls per step
 constexpr int kMoonSplitTerms = 487;          // 0.35: every kept term (the full series of moon_elp.h; tests/test_moon.cpp). 0.29-0.34 used the 100 largest (within 82 km of it; Earth then 75 km off Horizons, now 14): moon_elp.cpp's faster sum makes all 487 cheaper than the 100 were
 // One accurate step of length h for n bodies (index 0 the Sun). emb: the index of the Earth-Moon barycentre, or -1 for no split; moon3: the Moon seen from the Earth at the
 // start, the middle and the end of the step (used when emb >= 0).
-void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr, int emb = -1, const Vec3* moon3 = nullptr);
+// 0.121.0: gr = the full Einstein-Infeld-Hoffmann 1PN terms between all bodies with mass (was: the Sun's field alone); sunJ2 = the Sun's J2 on every body (index 0 must be the Sun).
+// The app's step (nbodyStepAccurate) has both J2 and, with gr, EIH. With gr the step no longer puts the Sun where the Newtonian momentum balance says (the 1PN momentum differs).
+void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr, int emb = -1, const Vec3* moon3 = nullptr, bool sunJ2 = false);
 // The 9 bodies, from the state at Julian date jdTDB (TDB) to jdTDB + h / 86400.
 void nbodyStepAccurate(NBodyState& s, double h, bool gr, double jdTDB);
 
@@ -166,7 +186,8 @@ public:
     // Positions and velocities at `tau` seconds after the reference epoch (negative: before it), interpolated between the two nearest grid steps: 0.36 stage 4, a quintic
     // Hermite through the positions, velocities and accelerations (the step's own pulls) at both ends; the cubic one before it (positions and velocities only) put Mercury
     // up to 19.5 km off between whole days, against 0.02 km on them (Horizons, every 7 hours in early 2026; tests/test_jpl.cpp). On a grid step it is that step's state exactly.
-    void stateAt(double tau, Vec3* x, Vec3* v, Vec3* plutoX = nullptr, Vec3* plutoV = nullptr, Vec3* dwarfX = nullptr, Vec3* dwarfV = nullptr);   // (0.32: the Pluto system too, when the state has it; 0.36: dwarfX/dwarfV, kNBodyTest each, the four dwarf planets)
+    void stateAt(double tau, Vec3* x, Vec3* v, Vec3* plutoX = nullptr, Vec3* plutoV = nullptr, Vec3* dwarfX = nullptr, Vec3* dwarfV = nullptr,
+                 Vec3* astX = nullptr, Vec3* astV = nullptr);   // (0.32: the Pluto system too, when the state has it; 0.36: dwarfX/dwarfV, kNBodyTest each, the four dwarf planets; 0.121.0: astX/astV, kNBodyAst each)
     long long stepsTaken() const { return steps_; }            // for tests: how many steps were computed so far (a background stretch counts when it is used)
     std::size_t checkpoints() const { return cp_.size(); }
     void setPrefetch(bool on) { prefetch_ = on; }              // for tests: the background stretch can be switched off (on by default)

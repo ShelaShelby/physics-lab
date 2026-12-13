@@ -9,6 +9,11 @@
 // checks that every one of them is that, so the text can only change together with a re-measurement. Between the tabulated dates the error is not measured.
 // 0.10.4 stage 2, Earth: the Earth entries below were measured for the Earth-Moon barycentre (the N-body body). The app now draws Earth itself (barycentre minus the Moon's share);
 // tests/test_moon_real.cpp measures that against Horizons' Earth (399): 3,959.9 km (relativity off) and 22,080.1 km (on), which round up to the same two numbers, 3,960 and 22,081.
+// 0.121.0: the full EIH 1PN equations for all bodies, the Sun's J2 along its IAU pole, and Ceres, Pallas, Vesta, Hygiea pulling (nbody.h). Re-measured: on {6, 3, 22, 26, 190, 7,
+// 351, 1676} (0.120.0: {25, 5, 14, 125, 378, 360, 134, 1436}), off {40986, 20312, 13711, 9401, 912, 489, 516, 1746} (0.120.0: {40962, 20309, 13726, 9286, 728, 128, 298, 1506}),
+// Pluto {1879, 1893} (0.120.0: {1889, 1908}), Ceres, Haumea, Makemake, Eris off {2203, 46, 21, 14} and on {525, 10, 12, 22} (0.120.0: {12051, 186, 187, 71}, {9324, 150, 163, 78}).
+// The J2 brings Mercury from 31 to 5 km; the asteroids bring Mars, Jupiter, Saturn and Ceres closer, and Earth (+8 km), Uranus (+218) and Neptune (+240) further
+// (measured by switching each part off; REPORT.md 0.121.0). Left out: the rest of the asteroid belt's mass (JPL integrates 343 asteroids and a ring), 2PN and higher.
 #pragma once
 
 #include <algorithm>
@@ -22,10 +27,10 @@ namespace orbit {
 
 constexpr int kRealErrCount = 8;                                                     // Mercury, Venus, Earth (the Earth-Moon barycentre), Mars, Jupiter, Saturn, Uranus, Neptune
 constexpr const char* kRealErrName[kRealErrCount] = {"Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"};
-constexpr long kRealErrKmRelOff[kRealErrCount] = {40962, 20309, 13726, 9286, 728, 128, 298, 1506};       // general relativity off: plain Newtonian gravity (0.29: on is the default)
-constexpr long kRealErrKmPluto[2] = {1889, 1908};                                                  // 0.32: the Pluto system {off, on}, measured the same way (Horizons' Pluto Barycenter)
-constexpr long kRealErrKmDwarf[2][4] = {{12051, 186, 187, 71}, {9324, 150, 163, 78}};    // 0.36: Ceres, Haumea, Makemake, Eris {off, on}, measured the same way (test particles, nbody.h)
-constexpr long kRealErrKmRelOn[kRealErrCount] = {25, 5, 14, 125, 378, 360, 134, 1436};                  // general relativity (the Sun's 1PN field) on
+constexpr long kRealErrKmRelOff[kRealErrCount] = {40986, 20312, 13711, 9401, 912, 489, 516, 1746};      // general relativity off: plain Newtonian gravity (0.29: on is the default)
+constexpr long kRealErrKmPluto[2] = {1879, 1893};                                                  // 0.32: the Pluto system {off, on}, measured the same way (Horizons' Pluto Barycenter)
+constexpr long kRealErrKmDwarf[2][4] = {{2203, 46, 21, 14}, {525, 10, 12, 22}};    // 0.36: Ceres, Haumea, Makemake, Eris {off, on}, measured the same way (0.121.0: Ceres pulls; the other three are test particles, nbody.h)
+constexpr long kRealErrKmRelOn[kRealErrCount] = {6, 3, 22, 26, 190, 7, 351, 1676};                    // general relativity on (0.121.0: the full EIH equations, all bodies)
 
 
 // 0.10.5 stage 3: the same for "Planet physics: Simple" (planets from JPL's approximate Keplerian elements, 1800-2050 table, running time (until 0.75.1) followed a Sun-only leapfrog from them, so it drifted; since 0.75.2 it places each planet from the table at every date), quoted in the Simple note.
@@ -64,7 +69,7 @@ inline std::string realNoteText(bool relativityOn) {
     return std::string("Real: Sun, 8 planets and Pluto pull on each other. "
                        "Start: JPL Horizons (DE441), 1 Jan 2026 12:00 TDB; shown dates are UT, turned into TDB inside. "
                        "Moon: ELP2000-82B, 1800 to 1 Jan 2100 only; other moons as in Simple. "
-                       "Ceres etc.: pulled only. No asteroids. "
+                       "Ceres, Pallas, Vesta, Hygiea pull too. "
                        "Worst error vs Horizons, 1800-2100: Moon ") + moon + ", Pluto " + fmt::commas(double(kRealErrKmPluto[relativityOn ? 1 : 0])) + " km; planets, relativity " + (relativityOn ? "on" : "off") + ": " + realWorstErrorList(relativityOn) + ".";
 }
 inline std::string simpleNoteText() {

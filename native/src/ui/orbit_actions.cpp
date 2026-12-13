@@ -142,10 +142,10 @@ static std::string withCommas(long v) {
 }
 
 std::string relativityTip() {
-return "Adds Einstein's correction to the Sun's pull on each planet, so Mercury's orbit turns a little more each time round: about 43 arcseconds per century, as measured.\n\n"
-        "It is the first-order (1PN) field of the Sun (the formula of the IERS Conventions 2010). With it on the planets stay closest to JPL Horizons, which is relativistic too: "
+return "Adds Einstein's correction to gravity, so Mercury's orbit turns a little more each time round: about 43 arcseconds per century, as measured.\n\n"
+        "It is the first-order (1PN) Einstein-Infeld-Hoffmann equations between all bodies with mass, as JPL's ephemerides use (Folkner et al. 2014). With it on the planets stay closest to JPL Horizons, which is relativistic too: "
         "Mercury's worst error in 1800 to 2100 is " + withCommas(orbit::kRealErrKmRelOn[0]) + " km with it and " + withCommas(orbit::kRealErrKmRelOff[0]) + " km without. "
-        "It leaves out the planets' relativistic pull on each other (under 10 km here), the Sun's spin and shape, and all higher orders.\n\n"
+        "It leaves out the Sun's spin and all higher orders (the Sun's flattening is in, with relativity on or off).\n\n"
         "On is the default. Off: plain Newtonian gravity.";
 }
 

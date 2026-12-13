@@ -104,8 +104,7 @@ static void vkRocks(render::IRockCompute& vk) {
             for (const orbit::BeltCamera& cam : {rockCamera(sys, 0.0, true, 0, 0, 0), rockCamera(sys, 1.5, false, 140, -90, 0), rockCamera(sys, 1.0, true, -260, 75, 0.02)}) {
                 render::RockFrame f;                                             // (as orbit/belt_layer.cpp makes it)
                 f.t = sys.t;
-                const double lp = sys.t / units::kYear / 150 * 6.2832;
-                f.libPhase = lp - 2 * units::kPi * std::floor(lp / (2 * units::kPi));
+                f.libSin = std::sin(orbit::trojanLibPhase(sys.t)); f.libCos = std::cos(orbit::trojanLibPhase(sys.t));   // 0.121.0 (belts.h)
                 orbit::rockFrameCamera(cam, f);
                 for (const orbit::BeltGroup& g : sys.belts) {
                     const render::RockSet set = layer.gpuSet(g);

@@ -102,7 +102,7 @@ TailLayer::Path TailLayer::drawDust(render::Renderer2D& R, const Body& b, const 
 }
 
 bool TailLayer::gasTail(const Body& b, Vec3& dir, double& lengthM) const {
-    if (!b.comet || length(b.pos) > tail::kSwitchOnAU * units::kAU) return false;
+    if (!b.comet) return false;                                       // 0.121.0: while the comet has dust (no 4 au switch)
     const tail::CometGrains* G = grains(b.comet);
     Vec3 far;
     if (!G || !G->farthest(far)) return false;

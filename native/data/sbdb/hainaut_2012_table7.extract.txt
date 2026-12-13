@@ -1,0 +1,17 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/sbdb/arxiv1209.1896_hainaut_2012.txt.gz
+# Reference: O. R. Hainaut, H. Boehnhardt, S. Protopapa, "Colours of minor bodies in the outer solar system II", A&A 546, A115 (2012), arXiv:1209.1896 (text of the PDF made with pdftotext -layout)
+# URL: https://arxiv.org/pdf/1209.1896
+# Date read: 2026-12-13
+# sha256 of the original: ae4728a21202629e9a6643d0a3d82011e8bc74ecae946599ce8e2999ead9b3e2
+# Place in the original: Table 7, top panel (Full database): the class names and the Grt rows (counts, then mean +- sigma, %/100 nm)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used: tools/make_belt_colours.py: the Kuiper belt's spectral gradient, the six TNO classes' Grt weighted by their counts; tests/test_orbit0121.inc reads them.
+#--- begin classes
+      colour          Res. 3:2      Res.others    Classic cold      Classic hot       Scattered      Detached        J.Trojans        Centaurs          SPCs           LPCs
+#--- end
+#--- begin Grt
+        Grt                45              25              82               56              29              26             80               30             43              2
+                18.633±10.659    23.471±9.362    25.515±9.217    15.387±11.887    15.258±9.974    15.459±8.873    7.024±3.786    19.320±13.842   11.483±8.307    5.188±3.692
+#--- end

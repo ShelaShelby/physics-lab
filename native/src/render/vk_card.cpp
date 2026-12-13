@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "app/gpu_guard.h"
+#include "orbit/units.h"
 #include "atom_card.h"
 #include "group_compute.h"
 #include "molecule_card.h"
@@ -1129,6 +1130,10 @@ public:
         const double bc[4] = {f.bc[0], f.bc[1], f.bc[2], f.zNear}, cam[4] = {f.ca, f.sa, f.cb, f.sb}, view[4] = {f.px, f.sx, f.sy, f.d}, off[4] = {f.cd, f.lx, f.ly, f.F};
         g_.u.i("uCount", &sl.count, 1); g_.u.i("uD3", &d3, 1); g_.u.f("uT", tt, 2);
         g_.u.d("uBc", bc, 4); g_.u.d("uCam", cam, 4); g_.u.d("uView", view, 4); g_.u.d("uOff", off, 4);
+        // 0.121.0: the Sun's GM in AU^3/day^2 and the speed of light in AU/day, the same values as orbit::tail::gmSunAuDay() and cAuDay() (Poynting-Robertson drag)
+        const double gk[2] = {units::kGMSun * units::kDay * units::kDay / (units::kAU * units::kAU * units::kAU),
+                              units::kLightSpeed * units::kDay / units::kAU};
+        g_.u.d("uGrainK", gk, 2);
         if (!c_.dispatch(g_, {&sl.el, &sl.nn, &sl.pos}, static_cast<std::uint32_t>((sl.count + 63) / 64))) return false;
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToVertex);
         if (counting) c_.firstUse(use);
@@ -1163,10 +1168,11 @@ public:
         const Slot& sl = slots_[slot];
         const float tHi = static_cast<float>(f.t), tLo = static_cast<float>(f.t - static_cast<double>(tHi));   // t = tHi + tLo exactly (24 + 24 bits)
         const int st = sl.isStatic ? 1 : 0, d3 = f.d3 ? 1 : 0;
-        const float tt[2] = {tHi, tLo}, lib = static_cast<float>(f.libPhase);
+        const float tt[2] = {tHi, tLo};
+        const double lib[2] = {f.libSin, f.libCos};
         // 0.75.0: the pinhole camera (render/rock_compute.h RockFrame): uBc.w the near plane, uView (px, sx, sy, d), uOff (cd, lx, ly, F)
         const double bc[4] = {f.bc[0], f.bc[1], f.bc[2], f.zNear}, cam[4] = {f.ca, f.sa, f.cb, f.sb}, view[4] = {f.px, f.sx, f.sy, f.d}, off[4] = {f.cd, f.lx, f.ly, f.F};
-        k_.u.i("uCount", &sl.count, 1); k_.u.i("uStatic", &st, 1); k_.u.i("uD3", &d3, 1); k_.u.f("uT", tt, 2); k_.u.f("uLibPhase", &lib, 1);
+        k_.u.i("uCount", &sl.count, 1); k_.u.i("uStatic", &st, 1); k_.u.i("uD3", &d3, 1); k_.u.f("uT", tt, 2); k_.u.d("uLib", lib, 2);
         k_.u.d("uBc", bc, 4); k_.u.d("uCam", cam, 4); k_.u.d("uView", view, 4); k_.u.d("uOff", off, 4);
         if (!c_.dispatch(k_, {&sl.el, &sl.nn, &sl.pos}, static_cast<std::uint32_t>((sl.count + 63) / 64))) return false;
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToVertex);   // the draw reads the places as vertex data; no wait

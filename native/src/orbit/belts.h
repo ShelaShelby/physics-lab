@@ -25,7 +25,7 @@ struct BeltGroup {
     int n = 0;
     std::uint64_t serial = 0;   // which set of rocks this is: makeBelts gives every group of every call a new number (a copy keeps it). The GPU keeps the rocks it was sent under this number (render/rock_compute.h)
     // moving rocks: Kepler elements (AU, radians); P and Q are the orbit's in-plane unit vectors in the ecliptic
-    std::vector<float> aN, a, e, M0, libA, libPh, Px, Py, Pz, Qx, Qy, Qz;
+    std::vector<float> aN, a, e, M0, libC, libS, Px, Py, Pz, Qx, Qy, Qz;
     // still rocks (Oort cloud): positions, m
     std::vector<float> x, y, z;
 };
@@ -37,8 +37,8 @@ struct Mulberry32 {
     double next();
 };
 
-// All belts for a start date (Unix ms). 0.75.2: every rock of the three real belts is a real asteroid on the fixed ellipse of its own JPL record (belts.cpp); Jupiter's place plays no part, and
-// there is no Trojan sway (the libA / libPh arrays are zero: plain fixed ellipses, the card and Learn say Jupiter's pull on them is not modelled).
+// All belts for a start date (Unix ms). 0.75.2: every rock of the three real belts is a real asteroid on the fixed ellipse of its own JPL record (belts.cpp).
+// 0.121.0: Jupiter's Trojans librate about L4 and L5 (trojanLibration below); the main belt and the Kuiper belt stay on fixed ellipses.
 // scale 1 is the normal number of rocks (always, in the app); the benchmark's stress scene asks for more of the same kinds.
 std::vector<BeltGroup> makeBelts(int64_t unixMs, int scale = 1);
 
@@ -49,6 +49,20 @@ std::vector<BeltGroup> makeBelts(int64_t unixMs, int scale = 1);
 double solveKepler(double e, double M);
 // The mean motion of rock k, rad/s: Kepler's third law with the rock's own speed distance aN (from its record's mean motion, Trojans too), n = sqrt(GM / aN^3). One function for the CPU and for the GPU upload.
 double beltMeanMotion(const BeltGroup& g, int k);
+
+// 0.121.0: Jupiter's Trojans. A Trojan moves at Jupiter's mean motion n_J and its mean longitude swings about Jupiter's plus or minus 60 degrees (L4 ahead, L5
+// behind): lambda_T = lambda_J + centre + A sin(nu t + phase). nu is the slow frequency of a small orbit about L4 in the circular restricted three-body problem
+// (J. Tatum, Celestial Mechanics, eq. 16.2.27, lagrange.h libration().slow) times n_J, with mu = GM_Jupiter system / (GM_Sun + GM_Jupiter system) (nbody.h kRealGM):
+// about 147 years. lambda_J and n_J: JPL's approximate elements of Jupiter (solar_data.cpp kPlanets, the 1800-2050 table). A and phase come from the record:
+// phi = its mean longitude (Omega + omega + M) minus Jupiter's at its epoch, and dphi/dt = its mean motion minus n_J. In the arrays: libC = A cos(p), libS = A sin(p) (rad; p the phase at
+// the start date, so the swing is libC sin(nu t) + libS cos(nu t): the GPU needs no float sine of a large angle), M0 = lambda_J + centre - (Omega + omega), and aN gives n_J. LIMITS: small-swing (linear) theory, Jupiter on a round orbit, the shape and tilt of
+// each ellipse fixed (no precession), no other planet; JPL's records are osculating elements, so A carries their short-period wobble.
+struct TrojanLibration { double centreDeg = 60, ampDeg = 0, phase = 0; };
+TrojanLibration trojanLibration(double lambdaDeg, double nDegPerDay, double epochJD);
+double jupiterMeanMotion();                     // rad/s (JPL approximate elements)
+double jupiterMeanLongitudeDeg(double jdTDB);    // degrees, J2000 ecliptic
+double trojanLibrationRate();                    // nu, rad/s
+double trojanLibPhase(double t);                 // nu t brought into 0..2 pi in double (its sine and cosine are the GPU's uLib)
 
 // Where rock k of group g is, `t` seconds after the start date (m, Sun at the origin).
 Vec3 beltPoint(const BeltGroup& g, int k, double t);

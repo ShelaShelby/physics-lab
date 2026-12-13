@@ -101,7 +101,7 @@ static void gpuRocks(render::Renderer2D& R, const std::string& /*dir*/) {
             g.serial = ++serial;
             // 40 rocks on the same ellipse a quarter-turn apart in time: the same orbit with different M0, so all parts of the orbit (near perihelion too) are checked at each time
             const int n = 40;
-            for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libA, &g.libPh, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(n, (*v)[0]);
+            for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libC, &g.libS, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(n, (*v)[0]);
             for (int k = 0; k < n; k++) g.M0[std::size_t(k)] = float(2 * units::kPi * k / n + 0.0123);
             g.n = n;
             orbit::SolarSystem one; one.belts.clear(); one.belts.push_back(g);

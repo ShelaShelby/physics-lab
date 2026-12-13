@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.121.0", "Orbit Lab: relativity between all bodies, the Sun's flattening, four big asteroids that pull, Trojans that stay at their points, belts in measured colours, comet dust that spreads",
+     "Orbit Lab, Real planets: with relativity on, every body now bends every other's path by Einstein-Infeld-Hoffmann's equations (not only the Sun's), the Sun's "
+     "slight flattening (J2) pulls along its real spin axis, and Ceres, Pallas, Vesta and Hygiea now pull on the planets. Against JPL Horizons over 1800-2100 Mercury "
+     "is now within 6 km (was 25), Mars 26 (was 125), Saturn 7 (was 360); Earth, Uranus and Neptune drift a little more (22, 351, 1,676 km), because the rest of "
+     "the asteroid belt is still left out. Jupiter's Trojans now keep Jupiter's pace and swing about its L4 and L5 points once in about 147 years instead of "
+     "drifting away. The belts' dots take their colours from measured asteroid spectra and brightness (Bus-DeMeo types, NASA's small-body database, Hainaut 2012, "
+     "Mueller 2020): the Trojans and the Kuiper belt are reddish. Comet dust now leaves the coma with a small speed, so the dust tail has width; it fades out "
+     "smoothly with distance from the Sun as the ice stops boiling off (no sudden end at 4 AU); and sunlight drag slowly takes the grains' energy."},
     {"0.120.0", "Orbit Lab: rings that brighten near opposition and in forward light, Earth's twilight and measured brightness, moons' opposition surge, Alpha Centauri's red edges",
      "Orbit Lab: Saturn's A, B and C rings and Uranus's rings now brighten as the Sun gets behind you, as Cassini and Voyager measured (Deau et al. 2009); "
      "Jupiter's dusty rings glow brightest when you look towards the Sun, with the phase law measured for Saturn's dusty G ring (Hedman & Stark 2015). "

@@ -18,7 +18,7 @@ const BeltLayer::Packed& BeltLayer::packed(const BeltGroup& g) {
     for (int k = 0; k < g.n; k++) {
         float* e = &p.el[std::size_t(k) * render::kRockStride];
         if (g.isStatic) { e[5] = g.x[k]; e[6] = g.y[k]; e[7] = g.z[k]; continue; }
-        e[0] = g.M0[k]; e[1] = g.a[k]; e[2] = g.e[k]; e[3] = g.libA[k]; e[4] = g.libPh[k];
+        e[0] = g.M0[k]; e[1] = g.a[k]; e[2] = g.e[k]; e[3] = g.libC[k]; e[4] = g.libS[k];
         e[5] = g.Px[k]; e[6] = g.Py[k]; e[7] = g.Pz[k]; e[8] = g.Qx[k]; e[9] = g.Qy[k]; e[10] = g.Qz[k];
         p.nn.push_back(beltMeanMotion(g, k));
     }
@@ -43,8 +43,7 @@ BeltLayer::Path BeltLayer::draw(render::Renderer2D& R, const SolarSystem& sys, c
     if (gpuRocks && R.rockCompute() && R.rockCompute()->ok()) {
         render::RockFrame f;
         f.t = sys.t;
-        const double lp = sys.t / units::kYear / 150 * (2 * units::kPi);             // the Trojans' sway phase (belts.cpp), brought into 0..2 pi in double
-        f.libPhase = lp - 2 * units::kPi * std::floor(lp / (2 * units::kPi));
+        f.libSin = std::sin(trojanLibPhase(sys.t)); f.libCos = std::cos(trojanLibPhase(sys.t));   // 0.121.0: the Trojans' libration phase (belts.h), in double
         orbit::rockFrameCamera(cam, f);                                     // 0.75.0: the one camera (orbit/camera.h)
         std::vector<std::uint64_t> live;
         for (const BeltGroup& g : sys.belts) live.push_back(g.serial);

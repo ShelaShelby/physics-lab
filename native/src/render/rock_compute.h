@@ -30,7 +30,7 @@ struct RockSet {
 // d its distance from the look-at plane at depth cd, (lx, ly) its axis, F the focal length (points), zNear the near plane (m).
 struct RockFrame {
     double t = 0;
-    double libPhase = 0;                // t / year / 150 * 6.2832 brought into 0..2 pi, in double (the Trojans' sway)
+    double libSin = 0, libCos = 1;      // 0.121.0: sine and cosine of orbit::trojanLibPhase(t) (the Trojans' libration), in double
     double bc[3] = {0, 0, 0};
     double ca = 1, sa = 0, cb = 1, sb = 0, px = 1;
     double sx = 0, sy = 0, d = 1, cd = 0, lx = 0, ly = 0, F = 1, zNear = 0;

@@ -82,7 +82,7 @@ static void testRockKepler() {
                 for (double y : {0.0, 12.5, 10000.0}) {
                     const double t = y * units::kYear, aN = double(g.aN[k]) * units::kAU;
                     double M = g.M0[k] + std::sqrt(units::kGMSun / (aN * aN * aN)) * t;
-                    if (g.libA[k] != 0) M += g.libA[k] * std::sin(t / units::kYear / 150 * 6.2832 + g.libPh[k]);
+                    if (g.libC[k] != 0 || g.libS[k] != 0) M += g.libC[k] * std::sin(orbit::trojanLibPhase(t)) + g.libS[k] * std::cos(orbit::trojanLibPhase(t));   // 0.121.0: the libration rate of belts.h
                     const double e = g.e[k];
                     double E = M + e * std::sin(M);
                     for (int i = 0; i < 3; i++) E += (M - (E - e * std::sin(E))) / (1 - e * std::cos(E));

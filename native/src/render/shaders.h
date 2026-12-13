@@ -2100,14 +2100,14 @@ void main() {
 // brought into -pi..pi in double. 0.111.0: the Kepler equation starts in float and is finished in double, and so is the position (until 0.110.3 float, with the driver's sine and cosine).
 static const char* const kRocksCS = R"(#version 430 core
 layout(local_size_x = 64) in;
-layout(std430, binding = 0) readonly buffer Elements { float el[]; };          // 12 floats a rock: M0, a (AU), e, libA, libPh, P (3), Q (3), 0; a still rock: x, y, z (m) in the P slots
+layout(std430, binding = 0) readonly buffer Elements { float el[]; };          // 12 floats a rock: M0, a (AU), e, libC, libS, P (3), Q (3), 0; a still rock: x, y, z (m) in the P slots
 layout(std430, binding = 1) readonly buffer MeanMotion { double nn[]; };       // rad/s, one a rock (orbit::beltMeanMotion, made on the CPU in double)
 layout(std430, binding = 2) writeonly buffer Positions { float pos[]; };       // x, y on the picture, points, two floats a rock
 uniform int uCount;
 uniform int uStatic;                                                           // 1: the Oort cloud, positions that never move
 uniform int uD3;                                                               // 1: the 3D view (mild perspective)
 uniform vec2 uT;                                                               // the simulated time t = double(uT.x) + double(uT.y) seconds (hi + lo: exact)
-uniform float uLibPhase;                                                       // t / year / 150 * 2 pi, brought into 0..2 pi on the CPU in double
+uniform dvec2 uLib;                                                            // 0.121.0: sin and cos of nu t (orbit::trojanLibPhase), made on the CPU in double
 // 0.49.2: the camera in DOUBLE, and the projection below in double: in float, D - depth cancelled for dots far off the picture (the Oort cloud: depth up to 1.5e16 m),
 // which put them up to 4e-3 of their coordinate from the CPU's place. Now only the rock's own float position and the final float store round.
 // 0.75.0: the pinhole camera (orbit/camera.h ViewCam::proj): 2D (sx, sy) the barycentre's place; 3D (sx, sy) the principal point
@@ -2150,8 +2150,7 @@ dvec3 rockPoint(uint i) {
     if (uStatic != 0) return dvec3(el[b + 5u], el[b + 6u], el[b + 7u]);
     double t = double(uT.x) + double(uT.y);
     double M = double(el[b]) + nn[i] * t;                                      // M = M0 + n t (double: t reaches 1e11 s and more)
-    float libA = el[b + 3u];
-    if (libA != 0.0) M += double(libA * sin(uLibPhase + el[b + 4u]));         // the Trojans' sway, 150-year period (the phase was reduced in double)
+    if (el[b + 3u] != 0.0 || el[b + 4u] != 0.0) M += double(el[b + 3u]) * uLib.x + double(el[b + 4u]) * uLib.y;   // the Trojans' libration about L4 or L5 (belts.h, 0.121.0)
     const double TWO_PI = 6.283185307179586LF;
     M -= TWO_PI * floor(M / TWO_PI + 0.5LF);                                   // -pi .. pi, in double
     float e = el[b + 2u];
@@ -2208,6 +2207,9 @@ uniform dvec4 uCam;                                                            /
 uniform dvec4 uView;                                                           // px (points per metre), sx, sy (points), d (m)
 uniform dvec4 uOff;                                                            // cd (m), lx, ly (m), F (points)
 const double AU = 1.495978707e11LF;                                            // units::kAU, the IAU astronomical unit, m
+uniform dvec2 uGrainK;                                                         // 0.121.0: GM of the Sun (AU^3/day^2, tail::gmSunAuDay) and c (AU/day, tail::cAuDay), from the CPU
+#define GMS uGrainK.x
+#define CAU uGrainK.y
 
 // twin: stumpff (comet_tail.cpp). Near 0 the series (float: up to |z| = 1, where the closed forms lose digits in 1 - cos), else the closed forms.
 void stumpff(float z, out float C, out float S) {
@@ -2232,11 +2234,8 @@ void stumpff(float z, out float C, out float S) {
 // the universal anomaly chi of a grain of age dt >= 0 in float, the start of grainPoint's double solution. At most 40 Newton steps kept inside the bracket [0, B] (0.98.2, as
 // propagate; a hyperbola cut at sqrt(-z) = 40, where cosh and sinh stay finite in float; 0.101.5: alpha precomputed in double in el[b+7] and hi capped at 1e6
 // for near-parabolic orbits so bisection cannot overflow x^3 in float32), stopped when a step moves chi by less than 1e-6 of it.
-float grainChi(uint i, float dt) {
-    uint b = i * 8u;
-    vec3 r0 = vec3(el[b], el[b + 1u], el[b + 2u]), v0 = vec3(el[b + 3u], el[b + 4u], el[b + 5u]);
-    float mu = el[b + 6u];
-    float R0 = length(r0), vr0 = dot(r0, v0) / R0, al = el[b + 7u], sm = sqrt(mu);
+float grainChi(vec3 r0, vec3 v0, float mu, float al, float dt) {                // 0.121.0: the state as arguments (two drifts a grain: the drag's kicks)
+    float R0 = length(r0), vr0 = dot(r0, v0) / R0, sm = sqrt(mu);
     float x = sm * dt / R0, C = 0.5, S = 1.0 / 6.0, lo = 0.0;
     float hi = al > 0.0 ? min(sm * dt * al + 2.5 / sqrt(al), sm * dt * al + 1.0e6) : min(40.0 / sqrt(max(-al, 1.0e-30)), 1.0e6);
     if (al < -1.0e-12) {                                       // (the hyperbola's start, as propagate; guarded against tiny |al|)
@@ -2284,16 +2283,12 @@ void dstumpff(double z, out double C, out double S) {
 // twin: orbit::tail::propagate (comet_tail.cpp), the place only. 0.111.0: the float solution (grainChi) only starts this one: Newton in double inside the same
 // bracket. On the owner's Radeon the float one alone put grains of Encke 0.61 and of Hale-Bopp 0.036 points off (its sine and cosine near z = 1 to 40, divided
 // by q^3), on llvmpipe 0.001.
-dvec3 grainPoint(uint i, double dt) {
-    uint b = i * 8u;
-    dvec3 r0 = dvec3(el[b], el[b + 1u], el[b + 2u]), v0 = dvec3(el[b + 3u], el[b + 4u], el[b + 5u]);
-    double mu = double(el[b + 6u]);
-    if (!(mu > 0.0LF)) return r0 + v0 * dt;
-    double R0 = sqrt(dot(r0, r0)), sm = sqrt(mu), al = double(el[b + 7u]), sg = dot(r0, v0) / sm;   // sg = R0 vr0 / sqrt(mu)
+void grainDrift(inout dvec3 r0, inout dvec3 v0, double mu, double al, double dt) {   // twin: propagate, place and velocity (0.121.0)
+    double R0 = sqrt(dot(r0, r0)), sm = sqrt(mu), sg = dot(r0, v0) / sm;   // sg = R0 vr0 / sqrt(mu)
     double lo = 0.0LF, hi = 1.0e6LF;
     if (al > 0.0LF) hi = min(sm * dt * al + 2.5LF / sqrt(al), sm * dt * al + 1.0e6LF);
     else if (al < 0.0LF) hi = min(40.0LF / sqrt(-al), 1.0e6LF);
-    double x = clamp(double(grainChi(i, float(dt))), lo, hi), C = 0.5LF, S = 1.0LF / 6.0LF;
+    double x = clamp(double(grainChi(vec3(r0), vec3(v0), float(mu), float(al), float(dt))), lo, hi), C = 0.5LF, S = 1.0LF / 6.0LF;
     for (int it = 0; it < 60; it++) {
         double z = al * x * x;
         dstumpff(z, C, S);
@@ -2307,7 +2302,28 @@ dvec3 grainPoint(uint i, double dt) {
         if (abs(d) <= 1.0e-12LF * max(1.0LF, abs(x))) break;
     }
     dstumpff(al * x * x, C, S);
-    return (1.0LF - x * x / R0 * C) * r0 + (dt - x * x * x * S / sm) * v0;
+    dvec3 r = (1.0LF - x * x / R0 * C) * r0 + (dt - x * x * x * S / sm) * v0;
+    double Rn = sqrt(dot(r, r));
+    v0 = (sm / (Rn * R0) * (al * x * x * x * S - x)) * r0 + (1.0LF - x * x / Rn * C) * v0;
+    r0 = r;
+}
+// twin: orbit::tail::prAccel (comet_tail.cpp): -(beta GM / (c r^2)) ((rdot / r) r + v), AU and days
+dvec3 prAccel(dvec3 r, dvec3 v, double beta) {
+    double R = sqrt(dot(r, r)), rdot = dot(r, v) / R;
+    return (-beta * GMS / (CAU * R * R)) * ((rdot / R) * r + v);
+}
+// twin: orbit::tail::grainPropagate (comet_tail.cpp), the place only: 0.121.0 the Poynting-Robertson drag's kicks round two exact drifts of half the age
+dvec3 grainPoint(uint i, double dt) {
+    uint b = i * 8u;
+    dvec3 r = dvec3(el[b], el[b + 1u], el[b + 2u]), v = dvec3(el[b + 3u], el[b + 4u], el[b + 5u]);
+    double mu = double(el[b + 6u]);
+    if (!(mu > 0.0LF)) return r + v * dt;
+    double beta = 1.0LF - mu / GMS, h = 0.5LF * dt;
+    v += prAccel(r, v, beta) * (0.5LF * h);
+    grainDrift(r, v, mu, 2.0LF / sqrt(dot(r, r)) - dot(v, v) / mu, h);
+    v += prAccel(r, v, beta) * h;
+    grainDrift(r, v, mu, 2.0LF / sqrt(dot(r, r)) - dot(v, v) / mu, h);
+    return r;
 }
 
 // twin: kRocksCS screenOf (orbit/belts.cpp beltScreen, orbit/camera.h ViewCam::proj); behind the camera: -1e9, -1e9 (off the picture)

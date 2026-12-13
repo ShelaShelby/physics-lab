@@ -18,7 +18,7 @@ inline Vec3 rkTextbook(const BeltGroup& g, int k, double t) {
     const double AU = units::kAU, aN = double(g.aN[k]) * AU, a = double(g.a[k]) * AU, e = g.e[k];
     const double n = std::sqrt(units::kGMSun / (aN * aN * aN));            // Kepler's third law
     double M = double(g.M0[k]) + n * t;
-    if (g.libA[k] != 0) M += double(g.libA[k]) * std::sin(t / units::kYear / 150 * 6.2832 + double(g.libPh[k]));   // the Trojans' sway
+    if (g.libC[k] != 0 || g.libS[k] != 0) M += double(g.libC[k]) * std::sin(orbit::trojanLibPhase(t)) + double(g.libS[k]) * std::cos(orbit::trojanLibPhase(t));   // the Trojans' libration (0.121.0: belts.h; was a 150-year sway)
     const double E = rkBisect(e, M);
     const double xp = a * (std::cos(E) - e), yp = a * std::sqrt(1 - e * e) * std::sin(E);
     return {xp * g.Px[k] + yp * g.Qx[k], xp * g.Py[k] + yp * g.Qy[k], xp * g.Pz[k] + yp * g.Qz[k]};
@@ -27,9 +27,9 @@ inline Vec3 rkTextbook(const BeltGroup& g, int k, double t) {
 // a one-rock group on a given orbit in the ecliptic tilted by `incl`
 inline BeltGroup rkGroup(double aAU, double e, double M0, double incl, double om, double Om, double libA = 0, double libPh = 0) {
     BeltGroup g; g.key = "test"; g.color = "#ffffff"; g.n = 1;
-    for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libA, &g.libPh, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(1);
+    for (auto* v : {&g.aN, &g.a, &g.e, &g.M0, &g.libC, &g.libS, &g.Px, &g.Py, &g.Pz, &g.Qx, &g.Qy, &g.Qz}) v->resize(1);
     const double co = std::cos(om), so = std::sin(om), cO = std::cos(Om), sO = std::sin(Om), cI = std::cos(incl), sI = std::sin(incl);
-    g.aN[0] = g.a[0] = float(aAU); g.e[0] = float(e); g.M0[0] = float(M0); g.libA[0] = float(libA); g.libPh[0] = float(libPh);
+    g.aN[0] = g.a[0] = float(aAU); g.e[0] = float(e); g.M0[0] = float(M0); g.libC[0] = float(libA * std::cos(libPh)); g.libS[0] = float(libA * std::sin(libPh));
     g.Px[0] = float(co * cO - so * sO * cI); g.Py[0] = float(co * sO + so * cO * cI); g.Pz[0] = float(so * sI);
     g.Qx[0] = float(-so * cO - co * sO * cI); g.Qy[0] = float(-so * sO + co * cO * cI); g.Qz[0] = float(co * sI);
     return g;
