@@ -43,7 +43,7 @@ BeltLayer::Path BeltLayer::draw(render::Renderer2D& R, const SolarSystem& sys, c
     if (gpuRocks && R.rockCompute() && R.rockCompute()->ok()) {
         render::RockFrame f;
         f.t = sys.t;
-        const double lp = sys.t / units::kYear / 150 * 6.2832;             // the Trojans' sway phase (belts.cpp), brought into 0..2 pi in double
+        const double lp = sys.t / units::kYear / 150 * (2 * units::kPi);             // the Trojans' sway phase (belts.cpp), brought into 0..2 pi in double
         f.libPhase = lp - 2 * units::kPi * std::floor(lp / (2 * units::kPi));
         orbit::rockFrameCamera(cam, f);                                     // 0.75.0: the one camera (orbit/camera.h)
         std::vector<std::uint64_t> live;

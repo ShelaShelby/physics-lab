@@ -111,7 +111,7 @@ std::vector<std::string> spotCardLines(const SpotDay& d) {
         l.push_back("Dark core (umbra): the measured darkness of large spots' cores against wavelength (Maltby et al. 1986); real umbrae of small spots are lighter");
         l.push_back("Grey fringe (penumbra): its measured mean brightness for the spot's size at one red wavelength, 676.8 nm (Mathew et al. 2007), the same in every colour");
         l.push_back("The umbra is 1/7 of a spot's area (1/5.5 below 100 millionths of the Sun's hemisphere), the measured mean (Jha, Mandal & Banerjee 2019)");
-        l.push_back("Turned with the Sun as one body from the record's time (at most half a day away)");
+        l.push_back("Each group turns at its latitude's measured rate from the record's time (at most half a day away): 14.38 - 2.72 sin\xC2\xB2(latitude) degrees a day (Jha et al. 2021)");
         if (d.day >= spotDayOf(1977, 1, 1)) l.push_back("Areas from 1977 on as recorded: NASA raises them by 1.4 to match Greenwich's; the app does not");
     }
     return l;

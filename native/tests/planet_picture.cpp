@@ -92,7 +92,6 @@ int sunPicture(const char* outPath, const std::vector<std::string>& a) {
     }
     const render::SunLimb& lim = render::sunLimb();
     const auto& U = render::umbraRgb();
-    const auto& G = render::granContrastRgb();
     int x0 = static_cast<int>(std::floor(X - R)), y0 = static_cast<int>(std::floor(Y - R)), w = static_cast<int>(std::ceil(2 * R)) + 2, h = w;
     if (const char* clip = std::getenv("PL_PICTURE_CLIP")) {   // "x0 y0 x1 y1": only these pixels of the window (a disc far larger than the window, panels elsewhere)
         int cx0 = 0, cy0 = 0, cx1 = 0, cy1 = 0;
@@ -124,6 +123,7 @@ int sunPicture(const char* outPath, const std::vector<std::string>& a) {
                 }
             }
             const double mu = std::clamp(hit.n[2], 0.0, 1.0);
+            const auto G = render::granContrastRgbAt(mu);   // 0.119.0: the contrast at this mu (Wedemeyer-Bohm & Rouppe van der Voort 2009)
             unsigned char* o = &out[4 * (std::size_t(j) * w + i)];
             for (int c = 0; c < 3; c++) {
                 const double drawn = (1 + A * g * (1 - cover) * G[std::size_t(c)]) * sf[c];

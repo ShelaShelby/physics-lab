@@ -1202,7 +1202,10 @@ int main(int argc, char** argv) {
         // 0.85.3: the frame counter counts always. It counted only with PL_EXIT_AFTER_FRAMES, so outside tests frame stayed 0 and the Orbit Lab
         // never used its kept picture, which needs frame > 0 (native/docs/hardware/pc_0.85.2.md C3). It stops at its largest value.
         if (frame < std::numeric_limits<int>::max()) ++frame;
-        if ((maxFrames && frame >= maxFrames) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (gdSettleN > 0 && gdSettled >= gdSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
+        // 0.119.0, for automatic checks: PL_HELPERS_SETTLE=1 keeps the app open past PL_EXIT_AFTER_FRAMES until the GPU helpers' queue is empty (check_shell.py
+        // gpuhelper_two: on the software driver the Collider's helper alone takes about 19 s, so 300 frames could end before the last helper had its turn)
+        static const bool helpersSettle = SDL_getenv("PL_HELPERS_SETTLE") != nullptr;
+        if ((maxFrames && frame >= maxFrames && !(helpersSettle && app::gpuHelperBusy())) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (gdSettleN > 0 && gdSettled >= gdSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
             running = false;
             if (screenshot) {                           // 0.59.0: read back from the swapchain's image (RGBA, top row first)
                 std::vector<uint8_t> px;

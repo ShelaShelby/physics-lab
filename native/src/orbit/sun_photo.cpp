@@ -384,6 +384,8 @@ std::vector<std::string> SunPhotoSource::cardLines(double jdUT) const {
     l.push_back("Surface: drawn. The granulation is drawn statistically: its cell size (1.2 Mm), contrast and lifetime (about 10 minutes) are measured "
                 "(Hathaway et al. 2015; Mathew, Zakharov & Solanki 2009), the cells are not the real ones of that day, and the dark lanes' width between them is chosen "
                 "for the picture, not measured");
+    l.push_back("The grain's contrast falls towards the edge as measured by Hinode (Wedemeyer-B\xC3\xB6hm & Rouppe van der Voort 2009): about half the middle's 5 % of the radius "
+                "in from the edge. Quiet Sun only: the brighter faculae near the edge are not drawn");
     l.push_back("No faculae (bright patches) are drawn: no record gives their places (they show in NASA's photo)");
     const double jd0 = photoDayJD(day);
     if (jd0 < kPhotoFirstJD) l.push_back("NASA's photo of the surface: only from 6 Dec 2010 (SDO/HMI)");

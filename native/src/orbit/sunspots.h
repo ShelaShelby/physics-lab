@@ -7,12 +7,13 @@
 // A group is drawn as one round spot of its measured area at its Carrington longitude and latitude: a spherical cap whose area is the group's
 // (1 - cos rho = area x 1e-6). A group holds several spots: the round spot is where the group is and how much of the Sun it covers, not its shape (no record gives it).
 // 0.94.0: the spots are drawn dark (umbra and penumbra, render/sun_surface.h). Until 0.93.0 only their outlines were drawn (no fitting contrast had been found).
-// Carrington longitudes are fixed on the Sun's IAU frame (orbit/spin.cpp: W = 84.176 + 14.1844 d, the rate Carrington's longitudes turn at): the group turns with
-// the Sun as one body from the record's time to the shown time (at most half a day: no differential rotation in between). East longitudes (tests/test_review085.inc
-// checks the records' own disc places against this frame).
+// Carrington longitudes are fixed on the Sun's IAU frame (orbit/spin.cpp: W = 84.176 + 14.1844 d, the rate Carrington's longitudes turn at). From the record's time
+// to the shown time (at most half a day) each group turns at its own latitude's rate (0.119.0, spotTurned below; until 0.118.0 all as one body). East longitudes
+// (tests/test_review085.inc checks the records' own disc places against this frame).
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -38,6 +39,19 @@ struct SpotTableInfo {
 const SpotTableInfo& sunspotTable();              // reads the built-in table on its first call
 void sunspotTableReset();                         // drops it (the benchmark's response line: the next use reads it again)
 SpotDay sunspotsAt(double jdUT);                  // the record nearest the time (UT Julian day)
+// 0.119.0: differential rotation. B. K. Jha et al., Sol. Phys. (2021), doi:10.1007/s11207-021-01767-8, arXiv:2101.01941 (Kodaikanal 1923-2011, every
+// sunspot tracked): the sidereal rate Omega = A + B sin^2(latitude), A = 14.381 +- 0.004, B = -2.72 +- 0.04 deg/day (Table 1, Eq. 2; extract
+// sun/rotation/jha_2021_rotation.extract.txt). The Carrington frame (the Sun's IAU frame, orbit/spin.cpp) turns at 14.1844 deg/day, so a group drifts in
+// Carrington longitude by (Omega(latitude) - 14.1844) deg/day from the record's time: ahead near the equator, behind at higher latitudes. Its latitude and
+// area stay the record's (the groups' own evolution is not drawn).
+constexpr double kSunRotA = 14.381, kSunRotB = -2.72;     // deg/day, sidereal (Jha et al. 2021)
+constexpr double kCarringtonDegPerDay = 14.1844;           // the IAU rate of W (orbit/spin.cpp)
+inline double sunRotationDegPerDay(double latDeg) { const double s = std::sin(latDeg * 3.14159265358979323846 / 180); return kSunRotA + kSunRotB * s * s; }
+inline SpotGroup spotTurned(const SpotGroup& g, double recordJD, double jdUT) {
+    SpotGroup o = g;
+    o.lonDeg = g.lonDeg + (sunRotationDegPerDay(g.latDeg) - kCarringtonDegPerDay) * (jdUT - recordJD);
+    return o;
+}
 // the group's centre on the Sun's ball in its own IAU frame (0 meridian, 90 E, north pole) and its angular radius (radians)
 void spotGeometry(const SpotGroup& g, double v[3], double& rho);
 // "No sunspot record for this date" and the others; the card's lines

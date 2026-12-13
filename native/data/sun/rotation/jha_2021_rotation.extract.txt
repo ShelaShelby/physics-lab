@@ -1,0 +1,48 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/sun/rotation/arxiv2101.01941_jha_2021_text.txt
+# Reference: B. K. Jha, A. Priyadarshi, S. Mandal, S. Chatterjee, D. Banerjee, "Measurements of solar differential rotation using the century long Kodaikanal sunspot data", Sol. Phys. (2021), doi:10.1007/s11207-021-01767-8, arXiv:2101.01941: the text layer of the saved PDF (pdftotext -layout)
+# URL: https://arxiv.org/pdf/2101.01941
+# Date read: 2026-12-13
+# sha256 of the original: 99c83154dff0ef86e7e709a31e121fe42193bfefaa8084473fb1a5f44726367e
+# Place in the original: abstract, Eq. (2) and its text, Eq. (4) (sidereal rates), Table 1 (this work: 1923-2011)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used by: orbit/sunspots.h (sunRotationDegPerDay); tests/test_orbit0119.inc
+#--- begin abstract
+                                              and B, the latitudinal gradient. Our measurements of A = 14.381 ± 0.004 and
+                                              B = −2.72 ± 0.04 compare well with previous studies. In our analysis, we find
+#--- end
+#--- begin eq2
+                                   Ω = A + B sin2 θ,                                   (2)
+
+   where A and B represent the equatorial rotation rate and the latitudinal
+rotation gradient, respectively. Here, θ is the heliographic latitude of the spot.
+#--- end
+#--- begin eq4
+                                                 t2 − t1
+to convert the synodic values into sidereal rotation rate, we use the following
+relation (Roša et al., 1995; Wittmann, 1996; Skokić et al., 2014):
+                                                        
+                                                   cos ψ
+                   Ωsidereal = Ωsynodic + 0.9856           cos i,           (4)
+                                                    r2
+
+where i is the inclination of the solar equator to the ecliptic, ψ is the angle
+between the pole of the ecliptic and the solar rotation axis orthographically
+projected on the solar disk and r is the Sun-Earth distance in astronomical
+units (Lamb, 2017). We apply the above mentioned procedure on all the sunspots
+present in our data and calculated Ωsidereal (hereafter Ω) values.
+#--- end
+#--- begin table1
+Table 1. Differential rotation parameters measured from different observations since 1863.
+
+                          References                    Period         A ± ∆A         B ± ∆B
+                                                                      (deg/day)      (deg/day)
+
+  Howard, Gilman, and Gilman (1984)                   1921–1982    14.522 ± 0.004   −2.84 ± 0.04
+ Howard, Gupta, and Sivaraman (1999) 1                1907–1987    14.547 ± 0.005   −2.96 ± 0.05
+ Howard, Gupta, and Sivaraman (1999) 2                1917–1985    14.459 ± 0.005   −2.99 ± 0.06
+ Gupta, Sivaraman, and Howard (1999) 3                1906–1987    14.456 ± 0.002   −2.89 ± 0.02
+         Ruždjak et al. (2017) 4                     1874–2016    14.483 ± 0.005   −2.67 ± 0.05
+             Current Work                             1923–2011    14.381 ± 0.004   −2.72 ± 0.04
+#--- end

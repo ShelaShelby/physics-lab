@@ -575,13 +575,14 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
                 if (sg.mode == 4) {   // 0.94.0: the Sun's surface (render/sun_surface.h, orbit/sun_photo.h)
                     const SunSurface& s = sunSurf_;
                     const auto& U = umbraRgb();
-                    const auto& G = granContrastRgb();
+                    const auto& G = granContrastRgbNodes();   // 0.119.0: the 19 mu nodes
                     const float u3[3] = {static_cast<float>(U[0]), static_cast<float>(U[1]), static_cast<float>(U[2])};
-                    const float g3[3] = {static_cast<float>(G[0]), static_cast<float>(G[1]), static_cast<float>(G[2])};
+                    float g3[3 * kGranClvN];
+                    for (int i = 0; i < kGranClvN; i++) for (int c = 0; c < 3; c++) g3[3 * i + c] = static_cast<float>(G[std::size_t(i)][std::size_t(c)]);
                     const float gran[4] = {static_cast<float>(s.gridPerRad), static_cast<float>(s.granF), static_cast<float>(s.cellsPerRad), s.gran ? 1.0f : 0.0f};
                     const int k = static_cast<int>(s.granK & 0x7fffffffu), photo = s.photoVersion > 0 ? 1 : 0;
                     V.setF(VkDraw2D::kPlanet, "uUmbra", u3, 3);
-                    V.setF(VkDraw2D::kPlanet, "uGranC", g3, 3);
+                    V.setF(VkDraw2D::kPlanet, "uGranC", g3, 3, kGranClvN);
                     V.setF(VkDraw2D::kPlanet, "uGran", gran, 4);
                     V.setI(VkDraw2D::kPlanet, "uGranK", &k, 1);
                     V.setI(VkDraw2D::kPlanet, "uPhoto", &photo, 1);

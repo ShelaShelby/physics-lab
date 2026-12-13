@@ -458,7 +458,8 @@ uniform int uSpotN;          // 0.85.0 (R3, uMode 4): the sunspot groups: centre
 uniform vec4 uSpot[64];
 uniform vec4 uSpotB[64];     // 0.94.0: the umbra's angular radius, the penumbra's factor (render/sun_surface.h spotDraw)
 uniform vec3 uUmbra;         // 0.94.0: the umbra's factor per channel (Maltby et al. 1986; render/sun_surface.h umbraRgb)
-uniform vec3 uGranC;         // 0.94.0: the granulation's rms contrast per channel (Mathew, Zakharov & Solanki 2009; granContrastRgb)
+uniform vec3 uGranC[19];     // 0.94.0: the granulation's rms contrast per channel (Mathew, Zakharov & Solanki 2009); 0.119.0: at the 19 mu nodes 0.075 ... 0.975
+                             // (Wedemeyer-Bohm & Rouppe van der Voort 2009 Table 2; render/sun_surface.h granContrastRgbNodes)
 uniform vec4 uGran;          // 0.94.0: (grid spacings per radian of the Sun's ball, the time's fraction f, 1.2 Mm cells per radian, 1 = granulation on)
 uniform int uGranK;          // 0.94.0: the pattern number k (render/sun_surface.h granTime)
 uniform int uPhoto;          // 0.94.0: 1 = NASA SDO/HMI's photo in uTex (orbit/sun_photo.h)
@@ -592,7 +593,8 @@ void main() {
     vec3 n = normalize(transpose(uK) * (b * S));                  // its surface normal on the screen: right, up, towards you
     if (uMode == 4) {   // 0.85.0 (R2, R3): the Sun. Its edge by Neckel & Labs 1994 per channel (render/sun_limb.h), mu = cos of the angle from the line of sight
         // 0.94.0: the surface (render/sun_surface.h, orbit/sun_photo.h): the record's spots filled (umbra, penumbra), the granulation, NASA's photo
-        vec3 c = uSunC * max(limbP(clamp(dot(n, vh), 0.0, 1.0)), vec3(0.0));
+        float muS = clamp(dot(n, vh), 0.0, 1.0);
+        vec3 c = uSunC * max(limbP(muS), vec3(0.0));
         vec3 f = vec3(1.0);
         float cover = 0.0;
         for (int i = 0; i < 64; i++) {
@@ -626,7 +628,11 @@ void main() {
                 g = cos(a) * (granCell(q, k) - 0.59977) / 0.39023 + sin(a) * (granCell(q, k + 1u) - 0.59977) / 0.39023;
             }
         }
-        vec3 drawn = (vec3(1.0) + A * g * (1.0 - cover) * uGranC) * f;
+        // 0.119.0: the contrast at this mu, linear between the 19 nodes and held outside (render/sun_surface.h granContrastRgbAt)
+        float xg = clamp((muS - 0.075) / 0.05, 0.0, 18.0);
+        int ig = min(int(xg), 17);
+        vec3 gC = xg >= 18.0 ? uGranC[18] : mix(uGranC[ig], uGranC[ig + 1], xg - float(ig));
+        vec3 drawn = (vec3(1.0) + A * g * (1.0 - cover) * gC) * f;
         c *= mix(drawn, vec3(rel), wP);
         fragColor = outColour(c, vColor.a * edge);
         return;
@@ -2079,7 +2085,7 @@ uniform int uCount;
 uniform int uStatic;                                                           // 1: the Oort cloud, positions that never move
 uniform int uD3;                                                               // 1: the 3D view (mild perspective)
 uniform vec2 uT;                                                               // the simulated time t = double(uT.x) + double(uT.y) seconds (hi + lo: exact)
-uniform float uLibPhase;                                                       // t / year / 150 * 6.2832, brought into 0..2 pi on the CPU in double
+uniform float uLibPhase;                                                       // t / year / 150 * 2 pi, brought into 0..2 pi on the CPU in double
 // 0.49.2: the camera in DOUBLE, and the projection below in double: in float, D - depth cancelled for dots far off the picture (the Oort cloud: depth up to 1.5e16 m),
 // which put them up to 4e-3 of their coordinate from the CPU's place. Now only the rock's own float position and the final float store round.
 // 0.75.0: the pinhole camera (orbit/camera.h ViewCam::proj): 2D (sx, sy) the barycentre's place; 3D (sx, sy) the principal point

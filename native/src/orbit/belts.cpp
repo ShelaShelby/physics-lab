@@ -80,7 +80,7 @@ std::vector<BeltGroup> makeBelts(int64_t ms, int scale) {
         g.x.resize(g.n); g.y.resize(g.n); g.z.resize(g.n);
         for (int k = 0; k < g.n; k++) {
             const double r = oortModelInverse(rnd()) * kAU;
-            const double zz = 2 * rnd() - 1, ph = rnd() * 6.2832, sq = std::sqrt(1 - zz * zz);
+            const double zz = 2 * rnd() - 1, ph = rnd() * (2 * kPi), sq = std::sqrt(1 - zz * zz);
             g.x[k] = static_cast<float>(r * sq * std::cos(ph));
             g.y[k] = static_cast<float>(r * sq * std::sin(ph));
             g.z[k] = static_cast<float>(r * zz);
@@ -157,7 +157,7 @@ Vec3 beltPoint(const BeltGroup& g, int k, double t) {
     if (g.isStatic) return {g.x[k], g.y[k], g.z[k]};
     // mean anomaly M = M0 + n·t, with n = √(GM/aN³); 0.75.2: no Trojan sway any more (libA is 0 for every rock: plain fixed ellipses; the line below stays for a nonzero libA)
     double M = g.M0[k] + beltMeanMotion(g, k) * t;
-    if (g.libA[k] != 0) M += g.libA[k] * std::sin(t / kYear / 150 * 6.2832 + g.libPh[k]);
+    if (g.libA[k] != 0) M += g.libA[k] * std::sin(t / kYear / 150 * (2 * kPi) + g.libPh[k]);
     const double e = g.e[k];
     const double E = solveKepler(e, M);                                      // Kepler's equation (see belts.h)
     const double a = g.a[k] * kAU, xp = a * (std::cos(E) - e), yp = a * std::sqrt(1 - e * e) * std::sin(E);

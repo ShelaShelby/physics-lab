@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.119.0", "Orbit Lab: the Sun's grain fades towards its edge, and sunspots turn faster near the equator",
+     "Orbit Lab: the Sun's granulation now fades from the middle of the disc to its edge as Hinode measured it (Wedemeyer-B\xC3\xB6hm & Rouppe van der Voort 2009): "
+     "near the edge its contrast is about half the middle's. Sunspot groups now turn at their own latitude's rate (Jha et al. 2021, a century of Kodaikanal "
+     "sunspots): a group at the equator goes once round in about 25 days, and one at 30 degrees falls behind it by about 0.7 degrees a day. "
+     "Collider Lab: on slow graphics cards the Discovery shader's first start may now take up to 3 minutes before it counts as stuck (it was 30 seconds)."},
     {"0.118.0", "Collider Lab: quark jets, Bhabha and invisible Z decays, a detector made of real material, beam spread, and Cherenkov rings in colour",
      "Collider Lab: the Natural mix now holds every main process. Quark pairs (u, d, s, c, b above their thresholds, with three colours and the first QCD "
      "correction) fly apart as two jets of pions and kaons; Bhabha scattering (e⁺e⁻ → e⁺e⁻) peaks along the beams and is kept within |cos θ| ≤ 0.95; "

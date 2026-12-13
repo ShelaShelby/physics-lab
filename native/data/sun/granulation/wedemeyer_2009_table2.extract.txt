@@ -1,0 +1,43 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/sun/granulation/arxiv0905.0705_wedemeyer_2009_text.txt
+# Reference: S. Wedemeyer-Bohm, L. Rouppe van der Voort, "On the continuum intensity distribution of the solar photosphere", A&A (2009), doi:10.1051/0004-6361/200911983, arXiv:0905.0705: the text layer of the saved PDF (pdftotext -layout)
+# URL: https://arxiv.org/pdf/0905.0705
+# Date read: 2026-12-13
+# sha256 of the original: 41a61b626cef2c55a21fa2a4303b3df0ff50e8f5bd175bb0392fe3e359784bcd
+# Place in the original: Table 2 (rms contrast of the original Hinode/SOT BFI images against mu, three continuum bands) and its note
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+# Used by: render/sun_surface.h (kGranClv); tests/test_orbit0119.inc
+#--- begin table2
+                                                                                                                                   Table 2. Intensity contrast δIrms in percent points for the original
+of disc-position µ. Top row: Histograms for all µ with the rel-
+                                                                                                                                   observations in the three considered BFI continuum bands.
+ative occurrence as color/grey-shades. Rows below: Histograms
+for µ = 0.1, 0.3, 0.5, 0.7, and 1.0, respectively. The lines mark                                                                                      a
+                                                                                                                                                    δIrms                                               λ
+I/hIi = 1 (dot-dashed), the histogram peaks (dashed), and – in                                                                                       µb           450.45 nm                          555.00 nm        668.40 nm
+the lower rows – the histograms mirrored at the histogram peaks                                                                                  0.05 - 0.10     4.8    ( 5.0)                      3.7 ( 3.8)       3.2 ( 3.2)
+(dotted). The latter reveals the asymmetry of the distribution.                                                                                  0.10 - 0.15     5.1    ( 5.1)                      3.7 ( 3.6)       2.9 ( 3.2)
+                                                                                                                                                 0.15 - 0.20     5.5    ( 5.4)                      4.0 ( 4.0)       3.1 ( 3.2)
+                                                                                                                                                 0.20 - 0.25     6.1    ( 6.0)                      4.0 ( 4.0)       3.2 ( 3.2)
+three wavelengths and thus still agree with the observations. The                                                                                0.25 - 0.30     6.7    ( 6.6)                      4.3 ( 4.1)       3.4 ( 3.2)
+                                                                                                                                                 0.30 - 0.35     7.3    ( 7.4)                      4.6 ( 4.6)       3.5 ( 3.6)
+slight wavelength dependence found for the observed and the de-                                                                                  0.35 - 0.40     7.9    ( 8.0)                      4.9 ( 4.8)       3.8 ( 3.5)
+graded data is not present or at least less pronounced in the orig-                                                                              0.40 - 0.45     8.4    ( 8.2)                      5.2 ( 5.1)       4.0 ( 3.8)
+inal synthetic intensity maps. Furthermore, the power spectral                                                                                   0.45 - 0.50     8.9    ( 8.9)                      5.4 ( 5.4)       4.1 ( 4.0)
+density of the latter continues to decrease further with wavenum-                                                                                0.50 - 0.55     9.5    ( 9.7)                      6.1 ( 6.1)       4.2 ( 4.4)
+ber well into the domain where the observational signal (and also                                                                                0.55 - 0.60    10.0 ( 10.4)                        6.2 ( 6.4)       4.3 ( 4.3)
+the degraded synthetic one) is drowned in noise (see Fig. 9), i.e.,                                                                              0.60 - 0.65    10.4    ( 9.9)                      6.4 ( 6.6)       4.5 ( 4.5)
+k > 40 Mm−1 . Due to that steep slope, the integral of the PSD is                                                                                0.65 - 0.70    10.8 ( 10.7)                        6.6 ( 6.4)       4.7 ( 4.7)
+changed only slightly when going towards higher wavenumbers.                                                                                     0.70 - 0.75    11.1 ( 11.0)                        7.1 ( 7.1)       5.3 ( 5.4)
+According to the normalisation in Eq. (3), a small change of the                                                                                 0.75 - 0.80    11.3 ( 11.4)                        7.5 ( 7.5)       5.5 ( 5.6)
+integral corresponds to a small change in intensity contrast. The                                                                                0.80 - 0.85    11.9 ( 11.6)                        7.7 ( 7.4)       5.7 ( 5.6)
+                                                                                                                                                 0.85 - 0.90    12.1 ( 12.2)                        7.9 ( 7.8)       5.9 ( 5.8)
+contribution to the intensity contrast is therefore very small at                                                                                0.90 - 0.95    12.4 ( 12.5)                        7.9 ( 7.8)       6.1 ( 6.2)
+high wavenumbers but large for granulation scales correspond-                                                                                    0.95 - 1.00    12.8 ( 13.1)                        8.3 ( 8.4)       6.2 ( 6.2)
+ing to smaller k.
+     We illustrate this with an experiment in which we artifi-                                                                      a
+                                                                                                                                      The average contrast in each bin is given next to the peak of the cor-
+cially filter away the small scales in synthetic images for the blue                                                                  responding contrast histograms (in parentheses, compare to Fig. 7).
+band. It is done by Fourier-transforming an image, eliminating                                                                      b
+#--- end

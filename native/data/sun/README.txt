@@ -66,3 +66,11 @@ hmi/hmi_ic_156593381_s8.png, _header.xml, hmi_ic_closest_20240510.json: one HMI 
     Carrington 347.8, latitude -19.8 (NOAA SRS: 348, -19).
 Sizes of one picture (downloadImage, PNG, 2024-05-09): 79 KB (512 px), 323 KB (1024), 1.3 MB (2048, the app's), 4.6 MB (4096). One a day from 6 Dec 2010
     (Helioviewer's first HMI continuum picture) is about 5,800 days: 0.46 GB to 27 GB. So nothing is built in: the app downloads the shown day's picture.
+
+[0.119.0] Saved in the private repo on 13 Dec 2026:
+granulation/arxiv0905.0705_wedemeyer_2009.pdf and _text.txt: Wedemeyer-Bohm & Rouppe van der Voort 2009, Table 2: the rms contrast of the original
+    Hinode/SOT BFI images against mu in bins of 0.05 (450.45, 555.00, 668.40 nm). The app uses its shape against mu (render/sun_surface.h kGranClv).
+    Extract: granulation/wedemeyer_2009_table2.extract.txt.
+granulation/arxiv0804.4230_danilovic_2008.pdf: Danilovic et al. 2008 (Hinode SP contrast against MHD simulations). Not used yet.
+rotation/arxiv2101.01941_jha_2021.pdf and _text.txt: Jha et al. 2021, Kodaikanal 1923-2011: the sidereal rotation of sunspots,
+    Omega = A + B sin^2(latitude), A = 14.381 +- 0.004, B = -2.72 +- 0.04 deg/day. Extract: rotation/jha_2021_rotation.extract.txt.

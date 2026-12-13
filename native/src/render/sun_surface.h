@@ -20,8 +20,14 @@
 //    1200 km), which is typical of granules"; lifetimes "of about 10 minutes (Bray et al. 1984)" (extract granulation/hathaway_2015.extract.txt).
 //  - Contrast: S. K. Mathew, V. Zakharov, S. K. Solanki, A&A (2009), doi:10.1051/0004-6361/200911975, Table 2: the rms contrast of quiet-Sun Hinode/SOT BFI images
 //    after the stray-light correction (deconvolved): 0.215 at 450.4 nm, 0.158 at 555.0 nm, 0.111 at 668.4 nm (the continuum bands; the CN and G bands are molecular
-//    bands and are not used). Linear in wavelength between them, held at the ends outside. Weighted per channel as above. Disc-centre values: the change of the
-//    contrast towards the limb is not drawn.
+//    bands and are not used). Linear in wavelength between them, held at the ends outside. Weighted per channel as above. These are the disc centre's values.
+//  - 0.119.0: the contrast against mu. S. Wedemeyer-Bohm & L. Rouppe van der Voort, A&A (2009), doi:10.1051/0004-6361/200911983, arXiv:0905.0705, Table 2: the
+//    rms contrast of the original (not deconvolved) Hinode/SOT BFI images in 19 bins of mu (0.05-0.10 to 0.95-1.00), at 450.45, 555.00 and 668.40 nm (extract
+//    granulation/wedemeyer_2009_table2.extract.txt). The drawn contrast is Mathew et al.'s deconvolved value times Table 2's ratio rms(mu) / rms(0.95-1.00) at
+//    each band (kGranClv), linear in wavelength between the bands as above. Each bin's value sits at the bin's centre, linear in mu between centres and held
+//    outside (below mu = 0.075 the first bin's: the paper has no data below 0.07). Weighted per channel as above at each centre (granContrastRgbAt; the shader
+//    gets the 19 nodes, uGranC). Limit: the deconvolved contrast is assumed to fall towards the limb as the observed one does (the paper deconvolves the disc
+//    centre only). The faculae's contrast excess near the limb (the paper's magnetic regions) is not drawn: quiet Sun only.
 //  - The pattern (0.98.3, 28 Nov review): broad bright granules with narrow dark lanes between. The jittered points of a cubic grid (3D, one point a grid
 //    cell, on the Sun's sphere) are the cells' centres. F1 and F2 are the distances to the nearest and second-nearest points, so F2 - F1 is 0 on the
 //    boundary between two cells and grows towards a cell's inside. The cell value is smoothstep(0, kGranLane, F2 - F1): 0 in the lane, 1 over the cell's
@@ -63,6 +69,14 @@ constexpr int kGranCN = 3;
 constexpr double kGranCNm[kGranCN] = {450.4, 555.0, 668.4};
 constexpr double kGranCRms[kGranCN] = {0.215, 0.158, 0.111};
 // Hathaway et al. 2015: the granular peak's wavelength (Mm) and the granules' lifetime (minutes)
+// 0.119.0: Wedemeyer-Bohm & Rouppe van der Voort 2009, Table 2 (the average contrast of each bin, %; the bracketed histogram peaks are not used): the bins'
+// centres in mu and the rms contrast of the original images at kGranCNm's three bands (450.45, 555.00, 668.40 nm in the paper)
+constexpr int kGranClvN = 19;
+constexpr double kGranClvMu[kGranClvN] = {0.075, 0.125, 0.175, 0.225, 0.275, 0.325, 0.375, 0.425, 0.475, 0.525, 0.575, 0.625, 0.675, 0.725, 0.775, 0.825, 0.875, 0.925, 0.975};
+constexpr double kGranClvRms[kGranCN][kGranClvN] = {
+    {4.8, 5.1, 5.5, 6.1, 6.7, 7.3, 7.9, 8.4, 8.9, 9.5, 10.0, 10.4, 10.8, 11.1, 11.3, 11.9, 12.1, 12.4, 12.8},
+    {3.7, 3.7, 4.0, 4.0, 4.3, 4.6, 4.9, 5.2, 5.4, 6.1, 6.2, 6.4, 6.6, 7.1, 7.5, 7.7, 7.9, 7.9, 8.3},
+    {3.2, 2.9, 3.1, 3.2, 3.4, 3.5, 3.8, 4.0, 4.1, 4.2, 4.3, 4.5, 4.7, 5.3, 5.5, 5.7, 5.9, 6.1, 6.2}};
 constexpr double kGranCellMm = 1.2, kGranLifeMin = 10;
 constexpr double kGranPeakSpacings = 1.08;       // the pattern's spectrum peak in grid spacings (measured here, see above)
 constexpr double kGranLane = 0.25;               // the lanes' width in F2 - F1 (grid spacings): a drawing choice, see above
@@ -81,6 +95,12 @@ inline double tableAt(const double* x, const double* y, int n, double v) {   // 
 }
 inline double umbraAt(double nm) { return tableAt(kMaltbyUm, kMaltbyMid, kMaltbyN, nm / 1000); }
 inline double granContrastAt(double nm) { return tableAt(kGranCNm, kGranCRms, kGranCN, nm); }
+// 0.119.0: the contrast at wavelength nm and mu: Mathew et al.'s disc centre times Table 2's fall towards the limb (kGranClv), each linear in wavelength between the bands
+inline double granContrastMuAt(double nm, double mu) {
+    double r[kGranCN];
+    for (int b = 0; b < kGranCN; b++) r[b] = tableAt(kGranClvMu, kGranClvRms[b], kGranClvN, mu) / kGranClvRms[b][kGranClvN - 1];
+    return granContrastAt(nm) * tableAt(kGranCNm, r, kGranCN, nm);
+}
 inline double penumbraAt(double rArcsec) { return kPenConst + kPenGrad * std::clamp(rArcsec, kPenRMin, kPenRMax); }
 inline double penumbraRatioQ(double areaMillionths) { return areaMillionths >= kRatioSplitArea ? kRatioBig : kRatioSmall; }
 // a spot's angular radius on the Sun (radians at the centre) seen from 1 au, in arcsec
@@ -107,6 +127,26 @@ template <class F> std::array<double, 3> perChannel(F f) {
 }
 inline const std::array<double, 3>& umbraRgb() { static const auto u = perChannel(umbraAt); return u; }
 inline const std::array<double, 3>& granContrastRgb() { static const auto g = perChannel(granContrastAt); return g; }
+// 0.119.0: per channel at each of Table 2's bin centres (the shader's uGranC[19]), and between them as the shader does: linear in mu, held outside
+inline const std::array<std::array<double, 3>, kGranClvN>& granContrastRgbNodes() {
+    static const auto n = [] {
+        std::array<std::array<double, 3>, kGranClvN> a{};
+        for (int i = 0; i < kGranClvN; i++) { const double mu = kGranClvMu[i]; a[std::size_t(i)] = perChannel([mu](double nm) { return granContrastMuAt(nm, mu); }); }
+        a[std::size_t(kGranClvN - 1)] = granContrastRgb();   // (the top bin is the disc centre's value itself: the same numbers, not a second sum)
+        return a;
+    }();
+    return n;
+}
+inline std::array<double, 3> granContrastRgbAt(double mu) {
+    const auto& n = granContrastRgbNodes();
+    const double x = std::clamp((mu - kGranClvMu[0]) / 0.05, 0.0, double(kGranClvN - 1));
+    if (x >= kGranClvN - 1) return n[std::size_t(kGranClvN - 1)];
+    const int i = std::min(static_cast<int>(x), kGranClvN - 2);
+    const double f = x - i;
+    std::array<double, 3> c{};
+    for (int k = 0; k < 3; k++) c[std::size_t(k)] = n[std::size_t(i)][std::size_t(k)] + (n[std::size_t(i + 1)][std::size_t(k)] - n[std::size_t(i)][std::size_t(k)]) * f;
+    return c;
+}
 
 // ---- the granulation pattern (the GLSL twin: kPlanetFS pcgHash, granCell, granAt) ----
 inline std::uint32_t pcgHash(std::uint32_t v) {      // M. O'Neill's PCG, one step and its output (the RXS-M-XS variant), 32 bits

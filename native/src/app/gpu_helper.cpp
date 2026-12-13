@@ -293,7 +293,10 @@ void gpuHelperVariants(GpuGuard* lightpaths, const std::string& folder, const st
     for (const char* v : todo) g_queue.push_back({v, lightpaths, true});
 }
 
-double gpuHelperLimitSeconds(const std::string& name) { return name == "lens" || name == "sky" ? 180.0 : 30.0; }
+// 0.119.0: the Collider's helper too. kColliderCS (0.118.0) is the largest compute shader: on the software driver (llvmpipe) its pipeline took 3.3 s and its first
+// small run 14.9 s (the driver compiles the shader's machine code at the first dispatch, about 10 s); GitHub's runner passed 30 s and switched it off (0.118.0's
+// check_shell.py gpuhelper_two). The same reason as the lens and the sky: a compile still at work on a slow PC is not a hung helper.
+double gpuHelperLimitSeconds(const std::string& name) { return name == "lens" || name == "sky" || name == "collider" ? 180.0 : 30.0; }
 
 bool HelperMergeGate::pump(long finished, const std::function<bool()>& merge) {
     if (finished == merged) return true;                 // (idle frames: nothing new to merge)

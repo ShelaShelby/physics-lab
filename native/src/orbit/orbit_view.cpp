@@ -1035,7 +1035,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             for (const SpotGroup& g : sd.groups) {
                 if (static_cast<int>(spotData.size()) >= 4 * render::Renderer2D::kMaxSunSpots) break;
                 double v[3], rho;
-                spotGeometry(g, v, rho);
+                spotGeometry(spotTurned(g, sd.recordJD, jd), v, rho);   // 0.119.0: each at its latitude's rate (Jha et al. 2021)
                 const render::SunSpotDraw s = render::spotDraw(v, rho, g.area);
                 spotData.insert(spotData.end(), {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2]), static_cast<float>(rho)});
                 spotB.insert(spotB.end(), {static_cast<float>(s.rhoU), static_cast<float>(s.pen)});

@@ -21,7 +21,7 @@ class GpuGuard;
 int gpuHelperMain(int argc, char** argv);               // (render/vk_helper.cpp)
 bool gpuHelperKnows(const std::string& name);           // the programs it can make (0.68.0: every guarded program)
 
-double gpuHelperLimitSeconds(const std::string& name);   // 0.110.3: how long a program's helper may take before it counts as hung: lens and sky 180 s, the others 30 s
+double gpuHelperLimitSeconds(const std::string& name);   // 0.110.3: how long a program's helper may take before it counts as hung: lens, sky and (0.119.0) collider 180 s, the others 30 s
 
 // the app's side. queue: the programs (by their guard's settings name) to make in helpers, with their guards; folder: the settings folder (the helpers'
 // result and cache files); device: the card's name as the app's Vulkan start chose it

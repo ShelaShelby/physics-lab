@@ -144,7 +144,9 @@ def part_gpuhelper_two(binary, work):
     # 0.68.0: every guarded program's pipelines and first small run made by a helper first; two programs whose helpers die (the lines' first small run, the
     # surface's pipelines): the app runs on, only those two off (the settings keep them, the log names their steps), the rest passed in their helpers
     home3 = os.path.join(os.path.abspath(work), "home_gh3"); subprocess.run(["rm", "-rf", home3]); os.makedirs(home3, exist_ok=True)
-    t = run_app(binary, work, "gh_two", {"HOME": home3, "PL_NO_GPU_HELPER": "0", "PL_GPU_DIE": "the lines' first small run|the surface's pipelines"}, frames=300, timeout=1500)
+    # 0.119.0: PL_HELPERS_SETTLE keeps the app open after its 300 frames until the last helper has finished. 0.118.0: the Collider's helper (last in the queue,
+    # about 19 s on the software driver) was still running at the 300th frame here, and on GitHub it passed its old 30 s limit (now 180 s: app/gpu_helper.cpp)
+    t = run_app(binary, work, "gh_two", {"HOME": home3, "PL_NO_GPU_HELPER": "0", "PL_HELPERS_SETTLE": "1", "PL_GPU_DIE": "the lines' first small run|the surface's pipelines"}, frames=300, timeout=1500)
     log5, cfg5 = _settings_files(home3)
     died = sorted(re.findall(r"PLGPUHELPER (\w+) died making ([^(]*) \(", t.out))
     passed = re.findall(r"PLGPUHELPER (\w+) passed", t.out)
