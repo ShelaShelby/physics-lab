@@ -1,0 +1,19 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/cherenkov.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/dispersion/refractiveindex_C6F14_Chang.yml
+# sha256 of the original: 262ebe48138017b475e5ee989f9194793fcfe423a382ba07bff0d3325da9c24d
+# Reference: H.-J. Chang et al., Refractive index measurements of liquids from 0.5 to 2 um using Rayleigh interferometry, Opt. Mater. Express 14, 1253 (2024); as given by the refractiveindex.info database (M. N. Polyanskiy, public domain, CC0 1.0): C6F14 (perfluorohexane) liquid, Sellmeier formula n^2 - 1 = sum B_i lambda^2 / (lambda^2 - C_i^2), lambda in um
+# URL: https://refractiveindex.info/database/data/organic/C6F14%20-%20perfluorohexane/nk/Chang.yml
+# Date read: 2026-12-13
+# Place in the original: REFERENCES, CONDITIONS and DATA (formula 1: the coefficients 0, B1, C1, B2, C2, ...; its wavelength range in um)
+#--- begin disp.ref
+REFERENCES: |
+    H.-J. Chang, N. Munera, C. Lopez-Zelaya, D. Banerjee, G. Beadie, E. W. Van Stryland, D. J. Hagan.
+    Refractive index measurements of liquids from 0.5 to 2 µm using Rayleigh interferometry.
+    [*Opt. Mater. Express* **14**, 1253–1267 (2024)](https://doi.org/10.1364/OME.519907)
+#--- end disp.ref
+#--- begin disp.data
+DATA:
+  - type: formula 1
+    wavelength_range: 0.4 2.0
+    coefficients: 0 0.5532 0.0901
+#--- end disp.data

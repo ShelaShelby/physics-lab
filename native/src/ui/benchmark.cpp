@@ -810,6 +810,16 @@ void setupScene(AppState& app, BenchState& b, int idx) {
             b.nextPress = 0;
             break;
         }
+        case K::ColliderMaterial: {                                              // 0.118.0: Z0 -> q qbar, the real detector, 3D, every layer, the top field
+            commonSetup(app);
+            app.lab = collider::kLabIndex;
+            app.visited[collider::kLabIndex] = true;
+            app.collider = collider::settingsDefaults();
+            app.collider.sqrtS = collider::mass(collider::kZ); app.collider.process = collider::Process::Hadrons; app.collider.B = collider::kBMax; app.collider.seed = 1;
+            app.collider.realistic = true;
+            b.nextPress = 0;
+            break;
+        }
         case K::UiGuideScroll: {
             commonSetup(app);
             // the longest Learn guide (measured in 0.56.1 at 1280 x 800: the Orbit Lab's timeline, 7,157 px of scrolling; the next the Orbit Lab's "What am I looking
@@ -961,6 +971,18 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
                 collider::collide(s, app.colliderState);
                 collider::endFlight(app.colliderState);                 // 0.108.0: the whole event (every track, hit and tower: the hardest picture), not its flight
                 s.radiator = (s.radiator + 1) % static_cast<int>(collider::radiators().size());   // 0.106.0: the card's Cherenkov ring in each radiator
+            }
+            collider::refresh(s, app.colliderState);
+            break;
+        }
+        case K::ColliderMaterial: {                                              // 0.118.0: turning and tilting as a drag does, Collide every 0.4 s, the field at the top
+            collider::Settings& s = app.collider;
+            s.yaw = 1.15 + 0.5 * u;
+            s.pitch = 0.32 + 0.25 * std::sin(0.7 * u);
+            if (u >= b.nextPress) {
+                b.nextPress += 0.4;
+                collider::collide(s, app.colliderState);
+                collider::endFlight(app.colliderState);                 // the whole event: every slice and track
             }
             collider::refresh(s, app.colliderState);
             break;
@@ -1124,6 +1146,7 @@ std::string scenePath(AppState& app, BenchState& b, int idx, int runIdx) {
             return "the sky and disc: not decided yet";
         }
         case K::ColliderOrbit: return "the detector and tracks: the graphics card (the 2D renderer's lines and triangles); each event's tracking on the processor when it changes";   // 0.104.0
+        case K::ColliderMaterial: return "the detector, tracks and shower slices: the graphics card (the 2D renderer's lines and triangles); each event's stepping through the material on the processor when it changes";   // 0.118.0
         default: return "";
     }
 }
@@ -1148,7 +1171,7 @@ std::string sceneLine(AppState& app, BenchState& b, int idx) {
         case K::BlackHoleDolly: case K::BlackHoleOverPoles: case K::BlackHoleEverything: case K::BlackHoleEdgeOn: case K::UiSettingsOverBlackHole: case K::BlackHoleCloseSpin: case K::BlackHoleThickSpin: case K::BlackHoleEquations: case K::BlackHoleRetroRadii:
             std::snprintf(z, sizeof z, "Black Hole Lab: distance %.1f GM/c\xC2\xB2, field of view %.0f\xC2\xB0, pitch %.3f rad (at the set-up)", app.blackhole.dist, app.blackhole.fovDeg, app.blackhole.pitch);
             return z;
-        case K::ColliderOrbit: {
+        case K::ColliderOrbit: case K::ColliderMaterial: {
             const collider::ViewStats& v = app.colliderView.stats();
             std::snprintf(z, sizeof z, "Collider Lab: %s at %.3g GeV, field %.2f T, %d tracks, %d lines, picture %.0f x %.0f points", collider::channelName(app.colliderState.event.channel),
                           app.collider.sqrtS, app.collider.B, v.tracks, v.segments, app.canvasW, app.canvasH);
@@ -1206,6 +1229,7 @@ const std::vector<WaitDef>& waitDefs() {
         {"response.porkchop_grid", "A new porkchop grid", "the Data panel on the transfer planner, Earth to Mars, the largest grid (65,536 cells): the departure window moved 40 days; until the new grid is solved and drawn (the card once its start-up check has passed)", 1},
         {"response.collider_burst", "A Collider Discovery burst (10,000 events)", "the Collider Lab at the Z0 peak, Discovery Mode open: a 10,000-event burst fired into the invariant-mass histogram; until the burst finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},
         {"response.collider_isr_scan", "A Collider energy scan with initial-state radiation", "the Collider Lab, Discovery Mode open: a 41-point Z0 energy scan with ISR (2,048 radiator points per energy); until the scan finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},   // 0.106.0
+        {"response.collider_spread_scan", "A Collider energy scan with beam-energy spread", "the Collider Lab, Discovery Mode open: the 41-point Z0 energy scan with ISR and the widest beam-energy spread (10 MeV; 64 energies averaged per point, each with ISR); until the scan finishes and draws (GPU once its start-up check has passed, else CPU fallback)", 1},   // 0.118.0
         {"response.orbit_date", "A jump to a far date in Real physics", "Planet physics Real: from today to 1850-06-01, 2095-01-01 and 1805-03-01; until the picture of that date is drawn"},
     };
     return v;
@@ -1300,7 +1324,7 @@ void waitPrepare(AppState& app, int w, int t) {
         app.paused = true;
         dataBenchOpenTool(app, "cm:transfer");
         celestialBenchPorkchop(app, 0);
-    } else if (id == "response.collider_burst" || id == "response.collider_isr_scan") {   // 0.105.0: Collider Lab at Z0 with Discovery Mode open (0.106.0: + the ISR scan)
+    } else if (id == "response.collider_burst" || id == "response.collider_isr_scan" || id == "response.collider_spread_scan") {   // 0.105.0: Collider Lab at Z0 with Discovery Mode open (0.106.0: + the ISR scan)
         app.lab = collider::kLabIndex;
         app.collider = collider::settingsDefaults();
         collider::refresh(app.collider, app.colliderState);
@@ -1332,6 +1356,7 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "response.porkchop_grid") celestialBenchPorkchop(app, 40.0 / 900.0);   // the departure window 40 days on
     else if (id == "response.collider_burst") colliderDiscoveryBenchStart(app);          // 0.105.0: 10,000-event Z0 burst
     else if (id == "response.collider_isr_scan") colliderDiscoveryBenchScanIsr(app);     // 0.106.0: Z0 energy scan with ISR
+    else if (id == "response.collider_spread_scan") colliderDiscoveryBenchScanSpread(app);   // 0.118.0: the same with the widest beam spread
     else if (id == "response.orbit_date") {
         static const int64_t dates[3] = {-3773779200000LL, 3944678400000LL, -5201798400000LL};   // 1850-06-01, 2095-01-01, 1805-03-01 (00:00 UTC)
         jumpToDate(app, dates[t], true);   // (as the Go button: 0.67.0 walks a far date on a worker)

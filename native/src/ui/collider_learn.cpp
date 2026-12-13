@@ -26,12 +26,6 @@ std::string muted(const std::string& s) { return "<p class=\"lrnP lrnMuted\">" +
 std::string num(double v, int digits) { return fmt::precision(v, digits); }
 std::string m(double metres) { return num(metres, 3) + " m"; }
 std::string mrad(double rad) { return num(rad * 1e3, 3) + " mrad"; }
-// 0.107.1: the bound on the left-out interference at a resonance's peak, in % of the resonance (ee_sim.h interferenceBound)
-std::string interf(int res, collider::Channel ch) {
-    const double M = collider::mass(res), r = collider::sigma(ch, M);
-    return r > 0 ? num(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) : std::string("?");
-}
-
 std::vector<CoLearnSection> build() {
     using namespace collider;
     std::vector<CoLearnSection> v;
@@ -79,8 +73,8 @@ std::vector<CoLearnSection> build() {
           "end, every particle on its own helix at its true speed v = (p / E) c. Photons, electrons and muons move at almost c; a K⁺ from the φ(1020) has β = " + num(betaK, 3) +
           " and takes " + num(1.0 / betaK, 3) + " times as long over the same path. A daughter starts at the moment its parent decays; hits and towers light up when "
           "their particle reaches them. Replay plays it again; Controls › Collision replay shows the time in nanoseconds and lets you stop at any instant.") +
-        p("Limits: the bunches coming in before t = 0 are only a sketch (their place moves at c, their shape is not real). From t = 0 on the times follow from "
-          "the momenta between ideal layers: no energy loss, no scattering, a uniform field. With Settings › Motion: Reduce, Collide shows the whole event at once.") +
+        p("Limits: the bunches coming in before t = 0 are only a sketch (their place moves at c, their shape is not real). From t = 0 on each step of a path "
+          "takes its own time, so a particle that loses energy in the material slows down. With Settings › Motion: Reduce, Collide shows the whole event at once.") +
         p("<b>The camera.</b> The 3D view is a perspective view: near rings look larger than far ones. End-on is a true orthographic view along the beam, "
           "so circles stay circles and a helix's radius can be read off the picture.")});
     double isrDrop = 0;
@@ -120,19 +114,23 @@ std::vector<CoLearnSection> build() {
           "Click a charged track: the card shows its ring, with dashed rings for an electron, muon, pion, kaon and proton of the same momentum, and the "
           "radiator can be changed (gas, liquid or fused silica, with the refractive indices given in PDG 2025, Review 35).") + cher});
     v.push_back({"limits", "⚠️ What this model leaves out",
-        p("<b>Lowest order.</b> No radiation from the final particles, no running of the coupling α, no Bhabha scattering, W pairs, Higgs bosons, quark jets or hadronisation. "
-          "Resonances have a fixed width, so far from a peak (more than " + num(100 * kFarOffPeak, 2) + " % of the mass away) their cross section is not listed.") +
-        p("<b>No resonance-background interference.</b> φ(1020), J/ψ and Υ(1S) are added to the γ/Z background as separate rates. In nature the two amplitudes "
-          "add first, which tilts the line shape near the peak. Whatever the phase, the left-out term is at most 2√(σ_background σ_resonance): at the J/ψ "
-          "peak in μ⁺μ⁻ that is " + interf(kJpsi, Channel::JpsiMuMu) + " % of the resonance, at the Υ(1S) peak " + interf(kUpsilon, Channel::UpsMuMu) + " %.") +
-        p("<b>Natural mix</b> means the lab's own processes only, in proportion to their cross sections. Without quark jets and Bhabha scattering, γγ takes a "
-          "large share away from a resonance. <b>τ pairs</b> decay unpolarised, and the τ⁺ and τ⁻ independently: no spin correlations.") +
+        p("<b>Lowest order.</b> No radiation from the final particles. The coupling α runs (the photon's vacuum polarisation: lepton loops at one loop, "
+          "the hadronic part from PDG 2025 Review 10's input at the Z). W pairs and Higgs bosons are not made. Resonances other than the φ have a fixed width, so far from a peak "
+          "(more than " + num(100 * kFarOffPeak, 2) + " % of the mass away) their cross section is not listed.") +
+        p("<b>Interference.</b> In μ⁺μ⁻ the J/ψ and Υ(1S) are added to the photon's amplitude (vector-meson dominance, Actis et al. 2010), so the rate dips "
+          "just below each peak and is raised just above it. Their e⁺e⁻ peaks and φ(1020) → kaons are still added as separate rates.") +
+        p("<b>Quark jets</b> are the lab's own simple string-like sketch (new u, d, s pairs; each meson a share of what is left; c and b made as light quarks; "
+          "no gluons, no baryons, not tuned to data). Each event keeps energy, momentum and charge exactly. <b>Bhabha scattering</b> has the photon in both channels "
+          "and the Z only in the s channel. <b>τ pairs</b> decay unpolarised, and the τ⁺ and τ⁻ independently: no spin correlations.") +
         p("<b>ISR</b> (energy scans only, when switched on): the leading-logarithm radiator to first order (Kuraev and Fadin 1985, as written by Benayoun "
-          "et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). No second-order terms, no radiated electron pairs, no beam-energy spread.") +
-        p("<b>An ideal detector.</b> No energy loss, scattering or showers, a uniform field, every calorimeter stopping its particles at its inner surface. "
+          "et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). No second-order terms, no radiated electron pairs. "
+          "The beams' energy spread is a Gaussian of the width chosen.") +
+        p("<b>The detector material</b> (on by default) uses mean values: the Bethe energy loss (density effect in its high-energy form), Highland's multiple "
+          "scattering, bremsstrahlung and conversions in the thin layers, electromagnetic showers by the Gamma profile of PDG 2025 Review 34. Hadron showers are the "
+          "lab's sketch, an e^(−λ) fall-off after the first interaction. No Landau fluctuations, no field in the end caps. Switched off, the detector is ideal. "
           "Measured resolution in Discovery Mode is a Gaussian smearing model with illustrative numbers chosen by the lab, not measured data and not a full detector simulation.") +
-        p("<b>Ideal Cherenkov rings.</b> One fixed refractive index per radiator (real ones change with the light's colour), a perfectly thin ring (no "
-          "scattering of the particle, no counting of single photons), the particle's ring drawn at its exact angle.") +
+        p("<b>Cherenkov rings.</b> The refractive index changes with the light's colour for fused silica and C₆F₁₄ (published Sellmeier fits); C₅F₁₂ keeps one "
+          "value. No scattering of the particle in the radiator, no detector resolution.") +
         muted("The sources are listed with their addresses in About › Where the facts come from.")});
     return v;
 }

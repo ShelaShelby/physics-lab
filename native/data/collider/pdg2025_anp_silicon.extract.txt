@@ -1,0 +1,95 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/detector.cpp and tests/test_collider.cpp read, copied exactly (HTML as received).
+# Original: data/collider/materials/pdg2025_anp_silicon_Si.html
+# sha256 of the original: 74ff6d83495a8aa8815b3b1e6a0478e105562eac4f065c630e3ee849009df5bf
+# Reference: D. E. Groom (Particle Data Group), Atomic and Nuclear Properties of Materials, Silicon (the web page as received; PDG 2025)
+# URL: https://pdg.lbl.gov/2025/AtomicNuclearProperties/HTML/silicon_Si.html
+# Date read: 2026-12-13
+# Place in the original: the table rows Density (g cm^-3), Mean excitation energy (eV), Minimum ionization (MeV g^-1 cm^2, MeV cm^-1), Nuclear interaction length (g cm^-2, cm), Radiation length (g cm^-2, cm), Critical energy (MeV for e-, e+), Moliere radius (g cm^-2, cm), Plasma energy (eV), Atomic number, Atomic mass (g mol^-1)
+#--- begin anp.density
+<tr><td>Density</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+    2.329      </td>
+<td>g cm<sup>-3</sup></td>
+<td>&nbsp;</td><td>&nbsp;</td>
+</tr>
+#--- end anp.density
+#--- begin anp.I
+<tr><td> Mean excitation energy</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+ 173.0</td>
+<td>eV</td>
+<td>&nbsp;</td><td>&nbsp;</td>
+</tr>
+#--- end anp.I
+#--- begin anp.mip
+<tr><td> Minimum ionization</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  1.664</td>
+<td>MeV g<sup>-1</sup>cm<sup>2</sup></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+    3.876      </td>
+<td>MeV cm<sup>-1</sup></td>
+</tr>
+#--- end anp.mip
+#--- begin anp.lambdaI
+<tr><td>Nuclear interaction length</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  108.4</td>
+<td>g cm<sup>-2</sup></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+    46.52
+<td>cm</td>
+</tr>
+#--- end anp.lambdaI
+#--- begin anp.X0
+<tr><td>Radiation length</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  21.82
+<td>g cm<sup>-2</sup></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+    9.370
+<td>cm</td>
+</tr>
+#--- end anp.X0
+#--- begin anp.Ec
+<tr><td><a href="../critical_energy.html">Critical energy</a></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  40.19</td>
+<td>MeV (for <i>e</i><sup>-</sup>)</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  39.05
+<td>MeV (for <i>e</i><sup>+</sup>)</td>
+</tr>
+#--- end anp.Ec
+#--- begin anp.RM
+<tr><td>Moli&egrave;re radius</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  11.51</td>
+<td>g cm<sup>-2</sup></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+    4.944
+<td>cm</td>
+</tr>
+#--- end anp.RM
+#--- begin anp.plasma
+<tr><td> Plasma energy <big>&#8463;</big>&#969;<sub><i>p</i></sub></td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+ 31.05</td>
+<td>eV</td>
+<td>&nbsp;</td><td>&nbsp;</td>
+</tr>
+#--- end anp.plasma
+#--- begin anp.Z
+<tr><td> Atomic number</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+  14</td>
+<td>&nbsp;</td>
+<td>&nbsp;</td><td>&nbsp;</td>
+#--- end anp.Z
+#--- begin anp.A
+<tr><td> Atomic mass</td>
+<td><font color="darkorange1"face="Arial,Helvetica">
+28.0855(3)</td>
+<td>g mol<sup>-1</sup></td>
+<td>&nbsp;</td><td>&nbsp;</td>
+#--- end anp.A

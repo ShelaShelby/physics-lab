@@ -1,0 +1,60 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/ee_sim.cpp and tests/test_collider.cpp read, copied exactly (two-column text: each line holds both columns).
+# Original: data/collider/isr/actis_2010_arxiv0912.0749.txt.gz
+# sha256 of the original: ad68944e17b49a28d92042f1470e278f973a3b44623467956287def9dbcc9ce3
+# Reference: S. Actis et al., Quest for precision in hadronic cross sections at low energy: Monte Carlo tools vs. experimental data, Eur. Phys. J. C 66, 585 (2010), arXiv:0912.0749v1 (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://arxiv.org/pdf/0912.0749
+# Date read: 2026-12-13
+# Place in the original: Sec. 1: Delta alpha_lep(M_Z^2) = 3149.7686e-5 (three loops); Sec. 6: Eqs. (21), (22) the dispersion relation of the photon's self-energy, (24) a narrow resonance's R, (25) a fermion loop's R with its mass; Sec. 2.6: Eq. (61), the Born Bhabha cross section with the self-energy in the s and t channels
+#--- begin actis.dalep
+∆αlep (MZ2 )+∆αhad (MZ2 ). The leptonic contribution is cal-     Similar values are obtained by other groups [23,26,27,28].
+culable in perturbation theory and known up to three-                By adding this contribution to the rest of the SM con-
+loop accuracy: ∆αlep (MZ2 ) = 3149.7686 × 10−5 [11]. The         tributions, a recent update of the SM prediction of aµ ,
+#--- end actis.dalep
+#--- begin actis.eq21
+                                                        (20)     grams, it is advantageous that they are one-loop diagrams
+The vacuum polarisation Π can be represented by a once-          with self-energy insertions because the application of the
+subtracted dispersion integral [12],                             dispersion technique as described here is possible.
+                    Z ∞                                              The kernel function for the irreducible two-loop vertex
+        2     q2                 Im Π(z)      1                  was derived in [167] and veriﬁed e.g. in [158]. The three
+    Π(q ) = −               dz                        .   (21)
+              π      4M 2           z    q2 − z + i δ            kernel functions for the two-loop box functions were ﬁrst
+                                                                 obtained in [172,157,158] and veriﬁed in [173]. A complete
+The contributions to Π may then be determined from a             collection of all the relevant formulae may be found in
+(properly normalised) production cross section by the op-        [158], and the corresponding Fortran code bhbhnnlohf is
+tical theorem [163],                                             publicly available at the web page [174]
+                                      α                          www-zeuthen.desy.de/theory/research/bhabha/ .
+                  Im Πhad (z) = −       R(z).             (22)       In [158], the dependence of the various heavy fermion
+                                      3                          NNLO corrections on ln(s/m2f ) for s, |t|, |u| ≫ m2f was
+#--- end actis.eq21
+#--- begin actis.eq24
+                                                                 section in per mill, is shown in Fig. 12 for KLOE and in
+                         9π       e+ e−        2                 Fig. 13 for BaBar/Belle.7 While the non-photonic correc-
+            Rres (z) =      Mres Γres   δ(z − Mres ),     (24)   tions stay at one per mill or less for KLOE, they reach a
+                         α2
+                                                                 few per mill at the BaBar/Belle energy range. The NNLO
+and in the remaining regions the perturbative QCD pre-           photonic corrections are the dominant contributions and
+diction [165]. Contributions to Π arising from leptons and       amount to some per mill, both at φ and B factories. How-
+heavy quarks with mass mf , charge Qf and colour Cf can          ever, as already emphasised, the bulk of both photonic and
+be computed directly in perturbation theory. In the lowest       non-photonic corrections is incorporated into the genera-
+order it reads                                                   tors used by the experimental collaborations. Hence, the
+                                      !s                         consistent comparison between the results of NNLO cal-
+                                    2            m2f
+                                  m f                            culations and the MC predictions at the same perturba-
+      Rf (z; mf ) = Q2f Cf 1 + 2            1−4      . (25)      tive level enables one to assess the theoretical accuracy of
+                                   z              z
+#--- end actis.eq24
+#--- begin actis.eq61
+3. BabaYaga@NLO and BHWIDE implement a fully fac-                            positron can be cast in the form
+   torised matching recipe, while MCGPJ includes some                                                          
+   terms in additive form, as will be visible in the formu-                     dσ̂0Bhabha (z1 , z2 )      4α2         1        a2 + z22 (1 + c)2
+                                                                                                      = 2
+   lae reported below.                                                                 dΩ−                 sa    |1 − Π(t̂)|2 2z12 (1 − c)2
+                                                                                           1          z12 (1 − c)2 + z22 (1 + c)2
+                                                                                  +
+                                                                                     |1 − Π(ŝ)|2                 2a2
+                                                                                                                                    
+                                                                                                        1              z22 (1 + c)2
+   In the following we summarise the basic features of the                        −Re                                                dΩ− ,
+                                                                                         (1 − Π(t̂))(1 − Π(ŝ))∗ az1 (1 − c)
+matching procedure as implemented in the codes MCGPJ,
+#--- end actis.eq61

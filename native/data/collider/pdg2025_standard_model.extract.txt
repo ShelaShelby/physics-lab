@@ -1,0 +1,25 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/ee_sim.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-standard-model.txt.gz
+# sha256 of the original: 4334fa4e1d0829713bec705099f6c671c210f4ffecfea0d0f3da8bfe6dfb55a1
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 10, Electroweak Model and Constraints on New Physics (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-standard-model.pdf
+# Date read: 2026-12-13
+# Place in the original: Sec. 10.2: Eq. (10.20) alpha(M_Z^2) = alpha(0) / (1 - Delta alpha(M_Z^2)); the hadronic part Delta alpha_had^(5)(M_Z^2) = 0.02760 used in the PDG fit; the MS-bar alpha-hat^(5)(M_Z^2)^-1 = 127.930 and the MS-bar to on-shell difference (first line)
+#--- begin sm.alphaMZ
+                                                            α(0)
+                                            α(MZ2 ) =                                                      (10.20)
+                                                        1 − ∆α(MZ2 )
+#--- end sm.alphaMZ
+#--- begin sm.dahad
+use the value ∆αhad (MZ2 ) = 0.02760 ± 0.00010 from Ref. [164] in our fit, which has been obtained
+#--- end sm.dahad
+#--- begin sm.alphahat
+have α                                     b (5) (MZ2 )−1 = 127.930 ± 0.008 for four and five active
+#--- end sm.alphahat
+#--- begin sm.ms2os
+                              α           100 1 7  M2    αs (MZ2 )                 605 44
+                                                                                               
+              2         2
+         ∆α(M
+          b   Z ) − ∆α(MZ ) =                − − ln 2Z +                               − ζ(3)
+#--- end sm.ms2os

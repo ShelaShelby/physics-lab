@@ -31,7 +31,7 @@ constexpr double kGeV2mb = 0.3893793721;                // (hbar c)^2 in GeV^2 m
 // ---- particles (PDG Monte Carlo numbers; a negative number is the antiparticle) ----
 enum Id {
     kElectron = 11, kNuE = 12, kMuon = 13, kNuMu = 14, kTau = 15, kNuTau = 16, kPhoton = 22, kZ = 23, kW = 24,
-    kPi0 = 111, kPiPlus = 211, kKL = 130, kKS = 310, kKPlus = 321, kPhi = 333, kJpsi = 443, kUpsilon = 553, kProton = 2212
+    kPi0 = 111, kPiPlus = 211, kRhoPlus = 213, kD0 = 421, kBPlus = 521, kKL = 130, kKS = 310, kKPlus = 321, kPhi = 333, kJpsi = 443, kUpsilon = 553, kProton = 2212
 };
 
 enum class Kind { Electron, Muon, Tau, Neutrino, Photon, ChargedHadron, NeutralHadron, Boson, Resonance };
@@ -40,7 +40,8 @@ struct Mode {                     // one decay of the particle (its PDG number p
     double br;                    // the measured fraction (PDG 2025 summary table)
     int n;                        // 2 or 3 daughters
     int d[3];                     // daughters' PDG numbers
-    int me;                       // 0: isotropic two-body or flat three-body phase space; 1: V-A (d[0] the charged lepton, d[1] its antineutrino, d[2] the parent's neutrino)
+    int me;                       // 0: isotropic two-body or flat three-body phase space; 1: V-A (d[0] the charged lepton, d[1] its antineutrino, d[2] the parent's neutrino);
+                                  // 2 (0.118.0): the flat Dalitz plot weighted by the rho(770)'s shape in m^2(d[0] d[1]) (ee_sim.h rhoShape)
 };
 
 struct Particle {

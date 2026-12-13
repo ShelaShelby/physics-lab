@@ -4424,6 +4424,16 @@ uniform float uCalStoch;
 uniform float uCalConst;
 uniform float uLumiNbInv;
 uniform int uIsr;                  // 0.106.0: 1 = energy scan with initial-state radiation (collider/discovery.h isrConvolve)
+uniform float uB;                  // 0.118.0: the field, T (the tracker's resolution scales as uBRef / uB)
+uniform float uBRef;
+uniform float uHadStoch;           // 0.118.0: HCAL terms (neutral hadrons)
+uniform float uHadConst;
+uniform float uSigTheta;           // 0.118.0: the measured direction's errors, rad
+uniform float uSigPhi;
+uniform float uSpread;             // 0.118.0: mode 3: the beams' spread of sqrt(s), GeV
+uniform float uWinM;               // 0.118.0: mode 3: the window's resonance (its mass and width): the nodes' map (discovery.h spreadNode)
+uniform float uWinG;
+uniform float uRhoMax;             // 0.118.0: ee_sim.h rhoShapeMax
 
 const float kPi = 3.14159265359;
 const float kAlpha = 7.2973525643e-3;
@@ -4453,6 +4463,29 @@ const float kGups = 5.40e-5;
 const float kBupsEE = 0.0239;
 const float kMZ = 91.1880;
 const float kGZ = 2.4955;
+// 0.118.0 (collider/ee_sim.h, pdg.cpp)
+const float kBmumuJpsi = 0.05961;
+const float kBmumuUps = 0.0248;
+const float kAlphaS = 0.1180;
+const float kDahadMZ = 0.02760;
+const float kMD0 = 1.86484;
+const float kMBp = 5.27941;
+const float kMrho = 0.77511;
+const float kGrho = 0.1491;
+const float kQQMin = 2.0;
+const float kBhabhaCosMax = 0.95;
+const float kGlX[10] = float[10](0.076526521133497338, 0.22778585114164507, 0.37370608871541955, 0.51086700195082713, 0.63605368072651502,
+                                 0.7463319064601508, 0.83911697182221878, 0.91223442825132595, 0.96397192727791381, 0.993128599185095);
+const float kGlW[10] = float[10](0.15275338713072628, 0.14917298647260424, 0.1420961093183824, 0.13168863844917689, 0.11819453196151861,
+                                 0.10193011981724071, 0.083276741576704713, 0.06267204833410879, 0.040601429800386446, 0.017614007139150893);
+const int kSpreadNodes = 64;
+const float kSpreadSigmas = 6.0;
+const int kFragMax = 40;
+const int kFragTries = 64;
+const float kFragA = 1.0;
+const float kFragPt = 0.35;
+const float kFragStop = 1.0;
+const float kFragStrange = 0.3;
 
 uint pcgNext(inout uint state) {
     state = state * 747796405u + 2891336453u;
@@ -4502,80 +4535,135 @@ float betaOf(float sqrtS, float m) {
     return q > 0.0 ? sqrt(q) : 0.0;
 }
 
-float bornMassless(float sqrtS, float deltaZ, float c) {
-    float s = sqrtS * sqrtS;
-    float dRe = deltaZ * (2.0 * kMZ + deltaZ);
-    float dIm = sqrtS * kGZ;
-    float dNorm2 = dRe * dRe + dIm * dIm;
-    float invDRe = dRe / dNorm2;
-    float invDIm = -dIm / dNorm2;
-    float k2 = 8.0 * kGF * kMZ * kMZ / 1.41421356237;
-    float qed = 4.0 * kPi * kAlpha / s;
-    float gL = -0.5 + kSin2Eff;
-    float gR = kSin2Eff;
-    float cp = (1.0 + c) * (1.0 + c);
-    float cm = (1.0 - c) * (1.0 - c);
-    float sum = 0.0;
-    float fLL = k2 * gL * gL;
-    float aLLr = qed + fLL * invDRe;
-    float aLLi = fLL * invDIm;
-    sum += (aLLr * aLLr + aLLi * aLLi) * cp;
-    float fRR = k2 * gR * gR;
-    float aRRr = qed + fRR * invDRe;
-    float aRRi = fRR * invDIm;
-    sum += (aRRr * aRRr + aRRi * aRRi) * cp;
-    float fLR = k2 * gL * gR;
-    float aLRr = qed + fLR * invDRe;
-    float aLRi = fLR * invDIm;
-    sum += 2.0 * (aLRr * aLRr + aLRi * aLRi) * cm;
-    return 2.0 * kPi * s / (256.0 * kPi * kPi) * sum;
+// 0.118.0: the running of alpha (ee_sim.cpp loopF, deltaAlphaHad, alphaQED)
+float loopF(float q2, float m) {
+    if (m <= 0.0) return q2 != 0.0 ? log(abs(q2)) : 0.0;
+    float m2 = m * m;
+    if (abs(q2) < 1.0e-4 * m2) return -q2 / (5.0 * m2);
+    float r = 4.0 * m2 / q2;
+    // (1 - b = r / (1 + b): |(1 + b) / (1 - b)| = (1 + b)^2 / |r|, exact, without 1 - b's loss of every digit in single precision)
+    if (r < 1.0) { float b = sqrt(1.0 - r); return -8.0 / 3.0 + (1.0 - r) + 0.5 * b * (2.0 + r) * log((1.0 + b) * (1.0 + b) / abs(r)); }
+    float b = sqrt(r - 1.0);
+    return -8.0 / 3.0 - b * b + b * (3.0 + b * b) * atan(1.0 / b);
 }
-
-float bornMassive(float sqrtS, float deltaZ, float c, float mf) {
+float quarkQ(int q) { return (q == 2 || q == 4) ? 2.0 / 3.0 : -1.0 / 3.0; }
+float quarkM(int q) { return q == 4 ? kMD0 : (q == 5 ? kMBp : 0.0); }
+float hadPert(float q2) {
+    float sum = 0.0;
+    for (int q = 1; q <= 5; q++) sum += 3.0 * quarkQ(q) * quarkQ(q) * (1.0 + kAlphaS / kPi) * (loopF(q2, quarkM(q)) - loopF(kMZ * kMZ, quarkM(q)));
+    return kAlpha / (3.0 * kPi) * sum;
+}
+float alphaQED(float q2) {
+    float lep = kAlpha / (3.0 * kPi) * (loopF(q2, kMe) + loopF(q2, kMmu) + loopF(q2, kMtau));
+    float q0 = kQQMin * kQQMin;
+    float had = abs(q2) >= q0 ? kDahadMZ + hadPert(q2) : (kDahadMZ + hadPert(q2 < 0.0 ? -q0 : q0)) * abs(q2) / q0;
+    return kAlpha / (1.0 - lep - had);
+}
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 cdiv(vec2 a, vec2 b) { float d = dot(b, b); return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d; }
+// a narrow vector meson in the photon's amplitude (ee_sim.cpp vmdTerm), s - M^2 from the shift delta
+vec2 vmdTerm(float s, float delta, float M, float G, float bee, float bmm) {
+    return cdiv(vec2(3.0 * s / (kAlpha * M) * sqrt(bee * G * bmm * G), 0.0), vec2(delta * (2.0 * M + delta), M * G));
+}
+// e+e- -> f fbar with the mass in every term (ee_sim.cpp bornVAc): dsigma/dcos
+float bornVA(float sqrtS, float dZ, float c, float mf, float Qf, float T3f, float Nc, bool photon, bool zOn, bool vmd, float dJpsi, float dUps) {
     float s = sqrtS * sqrtS;
     float b = betaOf(sqrtS, mf);
-    float c2 = c * c;
-    float base = 2.0 * kPi * kAlpha * kAlpha / (4.0 * s);
-    float qed0 = base * (1.0 + c2);
-    float qed = base * b * (1.0 + c2 + (1.0 - b * b) * (1.0 - c2));
-    return qed + b * (bornMassless(sqrtS, deltaZ, c) - qed0);
+    if (!(b > 0.0)) return 0.0;
+    vec2 D = vec2(dZ * (2.0 * kMZ + dZ), sqrtS * kGZ);
+    float k2 = zOn ? 8.0 * kGF * kMZ * kMZ / 1.41421356237 : 0.0;
+    vec2 qed = photon ? vec2(-4.0 * kPi * alphaQED(s) * Qf / s, 0.0) : vec2(0.0);
+    if (photon && vmd) qed = cmul(qed, vec2(1.0, 0.0) + vmdTerm(s, dJpsi, kMjpsi, kGjpsi, kBjpsiEE, kBmumuJpsi) + vmdTerm(s, dUps, kMups, kGups, kBupsEE, kBmumuUps));
+    float gL = T3f - kSin2Eff * Qf, gR = -kSin2Eff * Qf;
+    float vf = 0.5 * (gL + gR), af = 0.5 * (gL - gR);
+    vec2 invD = cdiv(vec2(1.0, 0.0), D);
+    float sum = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float ge = i == 0 ? (-0.5 + kSin2Eff) : kSin2Eff;
+        vec2 V = qed + invD * (k2 * ge * vf);
+        vec2 A = invD * (k2 * ge * af);
+        float re = V.x * A.x + V.y * A.y;
+        sum += 2.0 * dot(V, V) * (2.0 - b * b + b * b * c * c) + 2.0 * dot(A, A) * b * b * (1.0 + c * c) + (i == 0 ? 8.0 : -8.0) * b * c * re;
+    }
+    return Nc * 2.0 * kPi * s * b / (256.0 * kPi * kPi) * sum;
 }
-
-float sigmaBorn(float sqrtS, float deltaZ, float mf) {
+float sigmaVA(float sqrtS, float dZ, float mf, float Qf, float T3f, float Nc, bool photon, bool zOn, bool vmd, float dJpsi, float dUps) {
     if (sqrtS <= 2.0 * mf) return 0.0;
-    float fm = bornMassive(sqrtS, deltaZ, -1.0, mf);
-    float f0 = bornMassive(sqrtS, deltaZ, 0.0, mf);
-    float fp = bornMassive(sqrtS, deltaZ, 1.0, mf);
+    float fm = bornVA(sqrtS, dZ, -1.0, mf, Qf, T3f, Nc, photon, zOn, vmd, dJpsi, dUps);
+    float f0 = bornVA(sqrtS, dZ, 0.0, mf, Qf, T3f, Nc, photon, zOn, vmd, dJpsi, dUps);
+    float fp = bornVA(sqrtS, dZ, 1.0, mf, Qf, T3f, Nc, photon, zOn, vmd, dJpsi, dUps);
     return (fm + 4.0 * f0 + fp) / 3.0;
+}
+float sigmaQuark(int q, float sqrtS, float dZ) {
+    if (sqrtS < kQQMin) return 0.0;
+    return sigmaVA(sqrtS, dZ, quarkM(q), quarkQ(q), (q == 2 || q == 4) ? 0.5 : -0.5, 3.0 * (1.0 + kAlphaS / kPi), true, true, false, 0.0, 0.0);
+}
+float dsdcQuark(int q, float sqrtS, float dZ, float c) {
+    return bornVA(sqrtS, dZ, c, quarkM(q), quarkQ(q), (q == 2 || q == 4) ? 0.5 : -0.5, 1.0, true, true, false, 0.0, 0.0);
+}
+// Bhabha (ee_sim.cpp bhabhaDsdc): Actis (61) with alpha(s), alpha(t), plus the Z's s-channel terms
+float bhabhaDsdc(float sqrtS, float dZ, float c) {
+    if (abs(c) > kBhabhaCosMax || sqrtS <= 2.0 * kMe) return 0.0;
+    float s = sqrtS * sqrtS;
+    float aS = alphaQED(s), aT = alphaQED(-0.5 * s * (1.0 - c));
+    float qed = 2.0 * kPi / s * (aT * aT * (4.0 + (1.0 + c) * (1.0 + c)) / (2.0 * (1.0 - c) * (1.0 - c)) + aS * aS * (1.0 + c * c) / 4.0 - aT * aS * (1.0 + c) * (1.0 + c) / (2.0 * (1.0 - c)));
+    float zs = bornVA(sqrtS, dZ, c, kMe, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0) - bornVA(sqrtS, dZ, c, kMe, -1.0, -0.5, 1.0, true, false, false, 0.0, 0.0);
+    return qed + zs;
+}
+float sigmaBhabha(float sqrtS, float dZ) {
+    float u0 = 1.0 / (1.0 + kBhabhaCosMax), u1 = 1.0 / (1.0 - kBhabhaCosMax), m = 0.5 * (u0 + u1), h = 0.5 * (u1 - u0);
+    float sum = 0.0;
+    for (int k = 0; k < 10; k++) {
+        for (int sg = -1; sg <= 1; sg += 2) {
+            float u = m + float(sg) * h * kGlX[k];
+            sum += kGlW[k] * bhabhaDsdc(sqrtS, dZ, 1.0 - 1.0 / u) / (u * u);
+        }
+    }
+    return sum * h;
+}
+// the phi's kaon widths at s (ee_sim.cpp phiWidthKK): P wave, (p / p0)^3
+float phiKK(float s, bool charged) {
+    float mk = charged ? kMkp : kMk0;
+    if (s <= 4.0 * mk * mk) return 0.0;
+    float p = sqrt(s * 0.25 - mk * mk), p0 = sqrt(kMphi * kMphi * 0.25 - mk * mk);
+    float r = p / p0;
+    return kGphi * (charged ? 0.499 : 0.336) * r * r * r;
+}
+float sigmaPhi(float sqrtS, float dPhi, float k2, bool charged) {
+    float s = sqrtS * sqrtS;
+    float d = dPhi * (2.0 * kMphi + dPhi);
+    float Gs = kGphi * (1.0 - 0.499 - 0.336) + phiKK(s, true) + phiKK(s, false);
+    return (3.0 * kPi / k2) * kMphi * kMphi * kBphiEE * kGphi * phiKK(s, charged) / (d * d + kMphi * kMphi * Gs * Gs);
 }
 
 float sigmaCh(int ch, float sqrtS, float dPhi, float dJpsi, float dUps, float dZ) {
     float s = sqrtS * sqrtS;
     float k2 = s * 0.25 - kMe * kMe;
     if (k2 <= 0.0) return 0.0;
-    if (ch == 0) return sigmaBorn(sqrtS, dZ, kMmu);
-    if (ch == 1) return sigmaBorn(sqrtS, dZ, kMtau);
+    if (ch == 0) return sigmaVA(sqrtS, dZ, kMmu, -1.0, -0.5, 1.0, true, true, true, dJpsi, dUps);
+    if (ch == 1) return sigmaVA(sqrtS, dZ, kMtau, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0);
     if (ch == 2) return kPi * kAlpha * kAlpha / s * (2.0 * log((1.0 + kGammaCosMax) / (1.0 - kGammaCosMax)) - 2.0 * kGammaCosMax);
     if (ch == 3) return sqrtS > 2.0 * kMe ? (3.0 * kPi / k2) * kBjpsiEE * 0.05971 * bwShifted(dJpsi, kMjpsi, kGjpsi) : 0.0;
     if (ch == 4) return sqrtS > 2.0 * kMmu ? (3.0 * kPi / k2) * kBjpsiEE * 0.05961 * bwShifted(dJpsi, kMjpsi, kGjpsi) : 0.0;
     if (ch == 5) return sqrtS > 2.0 * kMe ? (3.0 * kPi / k2) * kBupsEE * 0.0239 * bwShifted(dUps, kMups, kGups) : 0.0;
     if (ch == 6) return sqrtS > 2.0 * kMmu ? (3.0 * kPi / k2) * kBupsEE * 0.0248 * bwShifted(dUps, kMups, kGups) : 0.0;
     if (ch == 7) return sqrtS > 2.0 * kMtau ? (3.0 * kPi / k2) * kBupsEE * 0.0260 * bwShifted(dUps, kMups, kGups) : 0.0;
-    if (ch == 8) return sqrtS > 2.0 * kMkp ? (3.0 * kPi / k2) * kBphiEE * 0.499 * bwShifted(dPhi, kMphi, kGphi) : 0.0;
-    if (ch == 9) return sqrtS > 2.0 * kMk0 ? (3.0 * kPi / k2) * kBphiEE * 0.336 * bwShifted(dPhi, kMphi, kGphi) : 0.0;
+    if (ch == 8) return sqrtS > 2.0 * kMkp ? sigmaPhi(sqrtS, dPhi, k2, true) : 0.0;
+    if (ch == 9) return sqrtS > 2.0 * kMk0 ? sigmaPhi(sqrtS, dPhi, k2, false) : 0.0;
+    if (ch == 10) return sigmaBhabha(sqrtS, dZ);
+    if (ch == 11) { float v = 0.0; for (int q = 1; q <= 5; q++) v += sigmaQuark(q, sqrtS, dZ); return v; }
+    if (ch == 12) return 3.0 * sigmaVA(sqrtS, dZ, 0.0, 0.0, 0.5, 1.0, false, true, false, 0.0, 0.0);
     return 0.0;
+}
+bool chAllowed(int c) {                                                // ee_sim.cpp pickChannel / inNaturalMix
+    return (uProcess == 0 && c != 4 && c != 6) || (uProcess == 1 && c == 0) || (uProcess == 2 && c == 1) || (uProcess == 3 && c == 2) ||
+           (uProcess == 4 && (c == 8 || c == 9)) || (uProcess == 5 && c == 11) || (uProcess == 6 && c == 10);
 }
 
 // the chosen process's cross section (GeV^-2) at sqrtS with each resonance's shift
 float sigmaProc(float sqrtS, float dPhi, float dJpsi, float dUps, float dZ) {
     float sum = 0.0;
-    if (uProcess == 1) sum = sigmaCh(0, sqrtS, dPhi, dJpsi, dUps, dZ);
-    else if (uProcess == 2) sum = sigmaCh(1, sqrtS, dPhi, dJpsi, dUps, dZ);
-    else if (uProcess == 3) sum = sigmaCh(2, sqrtS, dPhi, dJpsi, dUps, dZ);
-    else if (uProcess == 4) sum = sigmaCh(8, sqrtS, dPhi, dJpsi, dUps, dZ) + sigmaCh(9, sqrtS, dPhi, dJpsi, dUps, dZ);
-    else {
-        for (int c = 0; c < 10; c++) sum += sigmaCh(c, sqrtS, dPhi, dJpsi, dUps, dZ);
-    }
+    for (int c = 0; c < 13; c++) if (chAllowed(c)) sum += sigmaCh(c, sqrtS, dPhi, dJpsi, dUps, dZ);
     return sum;
 }
 
@@ -4592,22 +4680,36 @@ vec3 randDir(inout uint rng) {
     return vec3(s * cos(ph), s * sin(ph), c);
 }
 
-vec4 smearVec4(vec4 p, float m, bool charged, inout uint rng) {
+// 0.118.0: discovery.cpp smearParticle: the tracker's terms times uBRef / uB, photons with the ECAL's terms, neutral hadrons with the HCAL's, then the
+// direction turned by Gaussian errors in theta (kept in [0, pi]) and phi
+vec4 smearVec4(vec4 p, float m, bool charged, bool photon, inout uint rng) {
     if (uResMode == 0) return p;
+    vec4 o;
     if (charged) {
+        float k = uBRef / max(0.01, abs(uB));
         float pt = length(p.xy);
-        float relSig = sqrt((uTrackA * pt) * (uTrackA * pt) + uTrackB * uTrackB);
+        float relSig = sqrt((uTrackA * pt) * (uTrackA * pt) + uTrackB * uTrackB) * k;
         float f = max(0.05, 1.0 + randGauss(rng) * relSig);
         vec3 q = p.xyz * f;
-        return vec4(q, sqrt(dot(q, q) + m * m));
+        o = vec4(q, sqrt(dot(q, q) + m * m));
+    } else {
+        float st = photon ? uCalStoch : uHadStoch, co = photon ? uCalConst : uHadConst;
+        float E0 = max(1.0e-6, p.w);
+        float relSig = sqrt((st * st) / max(0.01, E0) + co * co);
+        float E = max(m, E0 * max(0.05, 1.0 + randGauss(rng) * relSig));
+        float pm0 = length(p.xyz);
+        float pm = sqrt(max(0.0, E * E - m * m));
+        float f = pm0 > 0.0 ? (pm / pm0) : 0.0;
+        o = vec4(p.xyz * f, E);
     }
-    float E0 = max(1.0e-6, p.w);
-    float relSig = sqrt((uCalStoch * uCalStoch) / max(0.01, E0) + uCalConst * uCalConst);
-    float E = max(m, E0 * max(0.05, 1.0 + randGauss(rng) * relSig));
-    float pm0 = length(p.xyz);
-    float pm = sqrt(max(0.0, E * E - m * m));
-    float f = pm0 > 0.0 ? (pm / pm0) : 0.0;
-    return vec4(p.xyz * f, E);
+    float pm = length(o.xyz);
+    if (!(pm > 0.0)) return o;
+    float th = acos(clamp(o.z / pm, -1.0, 1.0)) + uSigTheta * randGauss(rng);
+    th = abs(th);
+    if (th > kPi) th = 2.0 * kPi - th;
+    float ph = atan(o.y, o.x) + uSigPhi * randGauss(rng);
+    float sn = sin(th);
+    return vec4(pm * sn * cos(ph), pm * sn * sin(ph), pm * cos(th), o.w);
 }
 
 // 0.106.1: the events as the CPU reference makes them (collider/ee_sim.cpp generate and decayAll, kinematics.cpp, discovery.cpp pairMassEvent): every
@@ -4626,7 +4728,8 @@ const int S_PI = 6;
 const int S_KL = 7;
 const int S_KS = 8;
 const int S_K = 9;
-const int kMaxP = 32;                 // the most particles one event of these channels can hold (K0S K0L: 2 + 13 + 16 = 31)
+const int S_PHI = 10;                 // 0.118.0: phi(1020) (the s sbar meson of the fragmentation)
+const int kMaxStack = 24;             // 0.118.0: the particles waiting to be decayed or kept (depth first: a few levels of at most 3 daughters)
 
 float spMass(int s) {
     if (s == S_E) return kMe;
@@ -4636,6 +4739,7 @@ float spMass(int s) {
     if (s == S_PI) return kMpip;
     if (s == S_KL || s == S_KS) return kMk0;
     if (s == S_K) return kMkp;
+    if (s == S_PHI) return kMphi;
     return 0.0;
 }
 float spCtau(int s) {                 // c x the mean life (pdg.cpp: mu.life, tau.life, pi0.life, pi.life, KL.life, KS.life, K.life), m
@@ -4646,6 +4750,7 @@ float spCtau(int s) {                 // c x the mean life (pdg.cpp: mu.life, ta
     if (s == S_KL) return kCm * 5.116e-8;
     if (s == S_KS) return kCm * 0.8954e-10;
     if (s == S_K) return kCm * 1.2380e-8;
+    if (s == S_PHI) return kCm * 6.582119569e-25 / kGphi;              // hbar / Gamma (pdg.cpp meanLife)
     return 0.0;
 }
 bool spCharged(int s) { return s == S_E || s == S_MU || s == S_TAU || s == S_PI || s == S_K; }
@@ -4673,6 +4778,14 @@ float twoBodyP(float M, float m1, float m2) {
     float a = M * M, b = m1 * m1, c = m2 * m2;
     float l = a * a + b * b + c * c - 2.0 * a * b - 2.0 * a * c - 2.0 * b * c;
     return l > 0.0 ? sqrt(l) / (2.0 * M) : 0.0;
+}
+// 0.118.0: the rho(770)+'s shape in m^2(pi pi0) (ee_sim.cpp rhoShape): M^4 / ((s - M^2)^2 + M^2 Gamma(s)^2), Gamma(s) = Gamma (p(s) / p(M))^3
+float rhoShape(float s) {
+    if (s <= (kMpip + kMpi0) * (kMpip + kMpi0)) return 0.0;
+    float r = twoBodyP(sqrt(s), kMpip, kMpi0) / twoBodyP(kMrho, kMpip, kMpi0);
+    float Gs = kGrho * r * r * r;
+    float d = s - kMrho * kMrho;
+    return kMrho * kMrho * kMrho * kMrho / (d * d + kMrho * kMrho * Gs * Gs);
 }
 void twoBody(float M, float m1, float m2, vec3 dir, out vec4 q1, out vec4 q2) {
     float p = twoBodyP(M, m1, m2);
@@ -4752,8 +4865,13 @@ int decayAtRest(int s, inout uint rng, out ivec3 d, out vec4 q0, out vec4 q1, ou
         if (u < 0.1785) { d = ivec3(S_E, S_NU, S_NU); return vaDecay(M, kMe, rng, q0, q1, q2) ? 3 : 0; }
         u -= 0.1785;
         if (u < 0.1082) { d = ivec3(S_PI, S_NU, S_NU); twoBody(M, kMpip, 0.0, randDir(rng), q0, q1); return 2; }
-        d = ivec3(S_PI, S_PI0, S_NU);
-        return threeBody(M, kMpip, kMpi0, 0.0, rng, q0, q1, q2) ? 3 : 0;
+        d = ivec3(S_PI, S_PI0, S_NU);                                    // 0.118.0: the flat Dalitz plot weighted by the rho's shape (ee_sim.cpp rhoShape)
+        for (int it = 0; it < 256; it++) {
+            if (!threeBody(M, kMpip, kMpi0, 0.0, rng, q0, q1, q2)) return 0;
+            float m2 = kMpip * kMpip + kMpi0 * kMpi0 + 2.0 * (q0.w * q1.w - dot(q0.xyz, q1.xyz));
+            if (rhoShape(m2) >= uRhoMax * randU(rng)) return 3;
+        }
+        return 0;
     }
     if (s == S_PI0) { d = ivec3(S_G, S_G, S_NU); twoBody(M, 0.0, 0.0, randDir(rng), q0, q1); return 2; }   // pi0.br.gg
     if (s == S_PI) { d = ivec3(S_MU, S_NU, S_NU); twoBody(M, kMmu, 0.0, randDir(rng), q0, q1); return 2; }   // pi.br.munu
@@ -4771,6 +4889,11 @@ int decayAtRest(int s, inout uint rng, out ivec3 d, out vec4 q0, out vec4 q1, ou
         float u = randU(rng) * (0.6920 + 0.3069);
         if (u < 0.6920) { d = ivec3(S_PI, S_PI, S_NU); twoBody(M, kMpip, kMpip, randDir(rng), q0, q1); return 2; }
         d = ivec3(S_PI0, S_PI0, S_NU); twoBody(M, kMpi0, kMpi0, randDir(rng), q0, q1); return 2;
+    }
+    if (s == S_PHI) {                                                    // phi.br.KK, phi.br.KLKS
+        float u = randU(rng) * (0.499 + 0.336);
+        if (u < 0.499) { d = ivec3(S_K, S_K, S_NU); twoBody(M, kMkp, kMkp, randDir(rng), q0, q1); return 2; }
+        d = ivec3(S_KS, S_KL, S_NU); twoBody(M, kMk0, kMk0, randDir(rng), q0, q1); return 2;
     }
     if (s == S_K) {                                                      // K.br.munu, K.br.pipi0
         float u = randU(rng) * (0.6356 + 0.2067);
@@ -4796,28 +4919,30 @@ float pairMass(vec3 a, float ma, vec3 b, float mb) {
 float chMass(int ch) {
     if (ch == 0 || ch == 4 || ch == 6) return kMmu;
     if (ch == 1 || ch == 7) return kMtau;
-    if (ch == 3 || ch == 5) return kMe;
+    if (ch == 3 || ch == 5 || ch == 10) return kMe;
     if (ch == 8) return kMkp;
     if (ch == 9) return kMk0;
     return 0.0;
 }
+// dsigma/dcos theta up to a constant (ee_sim.cpp dsigmaDcos) for the channels that are a quadratic in c, and gamma gamma
 float dsdc(int ch, float c) {
-    if (ch == 0 || ch == 1) return bornMassive(uSqrtS, uDeltaZ, c, chMass(ch));
+    if (ch == 0) return bornVA(uSqrtS, uDeltaZ, c, kMmu, -1.0, -0.5, 1.0, true, true, true, uDeltaJpsi, uDeltaUps);
+    if (ch == 1) return bornVA(uSqrtS, uDeltaZ, c, kMtau, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0);
+    if (ch == 12) return bornVA(uSqrtS, uDeltaZ, c, 0.0, 0.0, 0.5, 1.0, false, true, false, 0.0, 0.0);
     if (ch == 2) return abs(c) > kGammaCosMax ? 0.0 : (1.0 + c * c) / (1.0 - c * c);
     if (ch == 8 || ch == 9) return 1.0 - c * c;
     float b = betaOf(uSqrtS, chMass(ch));
     return 1.0 + c * c + (1.0 - b * b) * (1.0 - c * c);
 }
+float quadMax(float fm, float f0, float fp) {
+    float B = 0.5 * (fp - fm), C = 0.5 * (fp + fm) - f0;
+    float fmax = max(fm, fp);
+    if (C < 0.0) { float cv = -B / (2.0 * C); if (cv > -1.0 && cv < 1.0) fmax = max(fmax, f0 + B * cv + C * cv * cv); }
+    return fmax;
+}
 float sampleCos(int ch, inout uint rng) {
     float lim = ch == 2 ? kGammaCosMax : 1.0;
-    float fmax = 0.0;
-    if (ch == 2) fmax = dsdc(ch, lim);
-    else {                                                               // a quadratic A + B c + C c^2: its largest value on [-1, 1]
-        float fm = dsdc(ch, -1.0), f0 = dsdc(ch, 0.0), fp = dsdc(ch, 1.0);
-        float B = 0.5 * (fp - fm), C = 0.5 * (fp + fm) - f0;
-        fmax = max(fm, fp);
-        if (C < 0.0) { float cv = -B / (2.0 * C); if (cv > -1.0 && cv < 1.0) fmax = max(fmax, f0 + B * cv + C * cv * cv); }
-    }
+    float fmax = ch == 2 ? dsdc(ch, lim) : quadMax(dsdc(ch, -1.0), dsdc(ch, 0.0), dsdc(ch, 1.0));
     float c = 0.0;
     for (int it = 0; it < 512; it++) {
         c = lim * (2.0 * randU(rng) - 1.0);
@@ -4825,62 +4950,187 @@ float sampleCos(int ch, inout uint rng) {
     }
     return c;
 }
+// 0.118.0: Bhabha's angle (ee_sim.cpp generate, bhabhaBound): u = 1/(1 - c) uniform, kept with g(u) = dsigma/dcos (1 - c)^2 under the sum of the terms' bounds
+float sampleBhabha(inout uint rng) {
+    float s = uSqrtS * uSqrtS;
+    float aS = alphaQED(s), aT = alphaQED(-0.5 * s * (1.0 + kBhabhaCosMax));
+    float zmax = 0.0;
+    for (int k = -1; k <= 1; k++) {
+        float c = float(k);
+        zmax = max(zmax, abs(bornVA(uSqrtS, uDeltaZ, c, kMe, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0) - bornVA(uSqrtS, uDeltaZ, c, kMe, -1.0, -0.5, 1.0, true, false, false, 0.0, 0.0)));
+    }
+    float gmax = 2.0 * kPi / s * (4.0 * aT * aT + 2.0 * aS * aS + 16.0 / 27.0 * aT * aS) + 16.0 * zmax;
+    float u0 = 1.0 / (1.0 + kBhabhaCosMax), u1 = 1.0 / (1.0 - kBhabhaCosMax);
+    float c = 0.0;
+    for (int it = 0; it < 4096; it++) {
+        float u = u0 + (u1 - u0) * randU(rng);
+        c = 1.0 - 1.0 / u;
+        if (bhabhaDsdc(uSqrtS, uDeltaZ, c) / (u * u) >= gmax * randU(rng)) break;
+    }
+    return c;
+}
+// 0.118.0: the lab's fragmentation (ee_sim.cpp fragment, mesonOf, popFlavour): quark flavours 1 d, 2 u, 3 s
+int mesonOf(int a, int b, inout uint rng) {
+    if (a == b) return a == 3 ? S_PHI : S_PI0;
+    if ((a == 2 && b == 1) || (a == 1 && b == 2)) return S_PI;
+    if ((a == 2 && b == 3) || (a == 3 && b == 2)) return S_K;
+    return randU(rng) < 0.5 ? S_KS : S_KL;
+}
+int popFlavour(inout uint rng) {
+    float u = randU(rng) * (2.0 + kFragStrange);
+    return u < 1.0 ? 1 : (u < 2.0 ? 2 : 3);
+}
+int fragment(int q, vec3 axis, inout uint rng, inout int fid[kFragMax], inout vec4 fp[kFragMax]) {
+    int ql = q == 4 ? 2 : (q == 5 ? 1 : q);
+    vec3 e1 = abs(axis.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    e1 = normalize(e1 - axis * dot(e1, axis));
+    vec3 e2 = cross(axis, e1);
+    for (int tries = 0; tries < kFragTries; tries++) {
+        int n = 0;
+        int endA = ql, endB = ql;
+        float leftA = 0.5 * uSqrtS, leftB = 0.5 * uSqrtS;
+        bool openA = true, openB = true;
+        for (int it = 0; it < kFragMax; it++) {
+            if (!(openA || openB) || n >= kFragMax - 1) break;
+            for (int side = 0; side < 2; side++) {
+                bool op = side == 0 ? openA : openB;
+                if (!op || n >= kFragMax - 1) continue;
+                int f = popFlavour(rng);
+                int sp = side == 0 ? mesonOf(endA, f, rng) : mesonOf(f, endB, rng);
+                if (side == 0) endA = f; else endB = f;
+                float m = spMass(sp);
+                float z = 1.0 - pow(randOpen(rng), 1.0 / (1.0 + kFragA));
+                float left = side == 0 ? leftA : leftB;
+                float E = max(m, z * left);
+                left -= E;
+                float g1 = sqrt(-2.0 * log(randOpen(rng)));
+                float ph = 2.0 * kPi * randU(rng);
+                float px = kFragPt * g1 * cos(ph), py = kFragPt * g1 * sin(ph);
+                float pl = sqrt(max(0.0, E * E - m * m - px * px - py * py));
+                vec3 p3 = e1 * px + e2 * py + axis * (side == 0 ? pl : -pl);
+                fid[n] = sp;
+                fp[n] = vec4(p3, sqrt(dot(p3, p3) + m * m));
+                n++;
+                if (side == 0) { leftA = left; if (left < kFragStop) openA = false; }
+                else { leftB = left; if (left < kFragStop) openB = false; }
+            }
+        }
+        int last = mesonOf(endA, endB, rng);
+        fid[n] = last;
+        fp[n] = vec4(0.0, 0.0, 0.0, spMass(last));
+        n++;
+        float mSum = 0.0;
+        vec4 tot = vec4(0.0);
+        for (int i = 0; i < kFragMax; i++) { if (i >= n) break; mSum += spMass(fid[i]); tot += fp[i]; }
+        if (mSum >= uSqrtS * (1.0 - 1.0e-6)) continue;
+        float M = sqrt(max(0.0, tot.w * tot.w - dot(tot.xyz, tot.xyz)));
+        vec4 back = vec4(-tot.xyz, tot.w);
+        for (int i = 0; i < kFragMax; i++) { if (i >= n) break; fp[i] = boostFromRest(fp[i], back, M); }
+        float lo = 0.0, hi = 1.0;
+        for (int it = 0; it < 40; it++) {
+            float e = 0.0;
+            for (int i = 0; i < kFragMax; i++) { if (i >= n) break; float mi = spMass(fid[i]); e += sqrt(hi * hi * dot(fp[i].xyz, fp[i].xyz) + mi * mi); }
+            if (e >= uSqrtS) break;
+            hi *= 2.0;
+        }
+        for (int it = 0; it < 60; it++) {
+            float c = 0.5 * (lo + hi);
+            float e = 0.0;
+            for (int i = 0; i < kFragMax; i++) { if (i >= n) break; float mi = spMass(fid[i]); e += sqrt(c * c * dot(fp[i].xyz, fp[i].xyz) + mi * mi); }
+            if (e < uSqrtS) lo = c; else hi = c;
+        }
+        float k = 0.5 * (lo + hi);
+        for (int i = 0; i < kFragMax; i++) { if (i >= n) break; float mi = spMass(fid[i]); vec3 p3 = fp[i].xyz * k; fp[i] = vec4(p3, sqrt(dot(p3, p3) + mi * mi)); }
+        return n;
+    }
+    return 0;
+}
+
+// the cross section at one energy E (GeV^-2): Born or with initial-state radiation; delta = E - the window's mass, kept exact for the narrow resonances
+float scanSigma(float delta) {
+    float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
+    float E = refM + delta;
+    float dPhi = uScanRes == 0 ? delta : (E - kMphi);
+    float dJpsi = uScanRes == 1 ? delta : (E - kMjpsi);
+    float dUps = uScanRes == 2 ? delta : (E - kMups);
+    float dZ = uScanRes == 3 ? delta : (E - kMZ);
+    if (uIsr != 1) return sigmaProc(E, dPhi, dJpsi, dUps, dZ);
+    // 0.106.0: sigma(s) = integral W(s,x) sigma_0(s (1 - x)) dx, W = Delta beta x^(beta-1) - (beta/2)(2 - x) (Benayoun et al. 1999,
+    // Eq. (8), first order), x <= kIsrXMax. u = x^beta: midpoint rule in u, integrand sigma_0 [Delta - (1/2)(2 - x) x / u].
+    // Every resonance's energy stays a shift from its mass: delta' = delta - E x / (1 + sqrt(1 - x)). Compensated (Kahan) sum.
+    float L = 2.0 * log(E / kMe);
+    float b = 2.0 * kAlpha / kPi * (L - 1.0);
+    float d = 1.0 + kAlpha / kPi * (1.5 * L + kPi * kPi / 3.0 - 2.0);
+    float h = pow(kIsrXMax, b) / float(kIsrNodes);
+    float invB = 1.0 / b;
+    precise float acc = 0.0;
+    precise float comp = 0.0;
+    for (int k = 0; k < kIsrNodes; k++) {
+        float u = (float(k) + 0.5) * h;
+        float x = pow(u, invB);
+        float w = d - 0.5 * (2.0 - x) * (x / u);
+        float dE = -E * x / (1.0 + sqrt(1.0 - x));
+        precise float term = w * sigmaProc(E + dE, dPhi + dE, dJpsi + dE, dUps + dE, dZ + dE) - comp;
+        precise float next = acc + term;
+        comp = (next - acc) - term;
+        acc = next;
+    }
+    return acc * h;
+}
+
+shared float sPart[64];
 
 void main() {
     uint idx = gl_GlobalInvocationID.x;
+    if (uMode == 3) {
+        // 0.118.0: the beams' energy spread (discovery.h spreadNode): one workgroup per energy, one node per thread; every thread reaches the barrier
+        uint pt = gl_WorkGroupID.x;
+        uint k = gl_LocalInvocationID.x;
+        float val = 0.0;
+        if (int(pt) < uCount / kSpreadNodes) {
+            float delta = fIn[pt];
+            float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
+            float hw = 0.5 * uWinG;
+            float dm = delta + (refM - uWinM);                           // E - M, kept as a shift (the narrow resonances)
+            float v0 = asinh((dm - kSpreadSigmas * uSpread) / hw), v1 = asinh((dm + kSpreadSigmas * uSpread) / hw);
+            float dv = (v1 - v0) / float(kSpreadNodes);
+            float v = v0 + (float(k) + 0.5) * dv;
+            float off = hw * sinh(v);                                    // E_k - M
+            float z = (off - dm) / uSpread;
+            float wk = exp(-0.5 * z * z) / (uSpread * 2.50662827463) * hw * cosh(v) * dv;
+            float dk = off + (uWinM - refM);                             // E_k - refM
+            if (refM + dk > 0.0) val = wk * scanSigma(dk);
+        }
+        sPart[k] = val;
+        barrier();
+        for (uint stride = 32u; stride > 0u; stride >>= 1u) {
+            if (k < stride) sPart[k] += sPart[k + stride];
+            barrier();
+        }
+        if (k == 0u && int(pt) < uCount / kSpreadNodes) {
+            uint rngS = (uSeedLo ^ (pt * 2654435761u)) ^ (uSeedHi * 2246822519u) ^ 0x9E3779B9u;
+            pcgNext(rngS);
+            float sigNb = sPart[0] * kGeV2nb;
+            fOut[pt] = sigNb;
+            uOut[pt] = samplePoisson(sigNb * uLumiNbInv, rngS);
+        }
+        return;
+    }
     if (idx >= uint(uCount)) return;
     uint rng = (uSeedLo ^ (idx * 2654435761u)) ^ (uSeedHi * 2246822519u) ^ 0x9E3779B9u;
     pcgNext(rng);
 
     if (uMode == 1) {
-        float delta = fIn[idx];
-        float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
-        float E = refM + delta;
-        float dPhi = uScanRes == 0 ? delta : (E - kMphi);
-        float dJpsi = uScanRes == 1 ? delta : (E - kMjpsi);
-        float dUps = uScanRes == 2 ? delta : (E - kMups);
-        float dZ = uScanRes == 3 ? delta : (E - kMZ);
-        float sum = 0.0;
-        if (uIsr == 1) {
-            // 0.106.0: sigma(s) = integral W(s,x) sigma_0(s (1 - x)) dx, W = Delta beta x^(beta-1) - (beta/2)(2 - x) (Benayoun et al. 1999,
-            // Eq. (8), first order), x <= kIsrXMax. u = x^beta: midpoint rule in u, integrand sigma_0 [Delta - (1/2)(2 - x) x / u].
-            // Every resonance's energy stays a shift from its mass: delta' = delta - E x / (1 + sqrt(1 - x)). Compensated (Kahan) sum.
-            float L = 2.0 * log(E / kMe);
-            float b = 2.0 * kAlpha / kPi * (L - 1.0);
-            float d = 1.0 + kAlpha / kPi * (1.5 * L + kPi * kPi / 3.0 - 2.0);
-            float h = pow(kIsrXMax, b) / float(kIsrNodes);
-            float invB = 1.0 / b;
-            precise float acc = 0.0;
-            precise float comp = 0.0;
-            for (int k = 0; k < kIsrNodes; k++) {
-                float u = (float(k) + 0.5) * h;
-                float x = pow(u, invB);
-                float w = d - 0.5 * (2.0 - x) * (x / u);
-                float dE = -E * x / (1.0 + sqrt(1.0 - x));
-                precise float term = w * sigmaProc(E + dE, dPhi + dE, dJpsi + dE, dUps + dE, dZ + dE) - comp;
-                precise float next = acc + term;
-                comp = (next - acc) - term;
-                acc = next;
-            }
-            sum = acc * h;
-        } else {
-            sum = sigmaProc(E, dPhi, dJpsi, dUps, dZ);
-        }
-        float sigNb = sum * kGeV2nb;
+        float sigNb = scanSigma(fIn[idx]) * kGeV2nb;
         fOut[idx] = sigNb;
         uOut[idx] = samplePoisson(sigNb * uLumiNbInv, rng);
         return;
     }
 
-    float w[10];
+    float w[13];
     float tot = 0.0;
-    for (int c = 0; c < 10; c++) {
-        bool allow = (uProcess == 0) ||
-                     (uProcess == 1 && c == 0) ||
-                     (uProcess == 2 && c == 1) ||
-                     (uProcess == 3 && c == 2) ||
-                     (uProcess == 4 && (c == 8 || c == 9));
-        float sc = allow ? sigmaCh(c, uSqrtS, uDeltaPhi, uDeltaJpsi, uDeltaUps, uDeltaZ) : 0.0;
+    for (int c = 0; c < 13; c++) {
+        float sc = chAllowed(c) ? sigmaCh(c, uSqrtS, uDeltaPhi, uDeltaJpsi, uDeltaUps, uDeltaZ) : 0.0;
         w[c] = sc;
         tot += sc;
     }
@@ -4890,68 +5140,106 @@ void main() {
     }
     float uPick = randU(rng) * tot;
     int ch = 0;
-    for (int c = 0; c < 10; c++) {
+    for (int c = 0; c < 13; c++) {
         if (uPick < w[c]) { ch = c; break; }
         uPick -= w[c];
         ch = c;
     }
 
-    float cosT = sampleCos(ch, rng);
+    int quark = 0;
+    float cosT = 0.0;
+    if (ch == 11) {                                                      // q qbar: the flavour by its cross section, the axis by its dsigma/dcos
+        float wq[6];
+        float tq = 0.0;
+        wq[0] = 0.0;
+        for (int q = 1; q <= 5; q++) { wq[q] = sigmaQuark(q, uSqrtS, uDeltaZ); tq += wq[q]; }
+        float uq = randU(rng) * tq;
+        quark = 5;
+        for (int q = 1; q <= 5; q++) { if (uq < wq[q]) { quark = q; break; } uq -= wq[q]; }
+        float fmax = quadMax(dsdcQuark(quark, uSqrtS, uDeltaZ, -1.0), dsdcQuark(quark, uSqrtS, uDeltaZ, 0.0), dsdcQuark(quark, uSqrtS, uDeltaZ, 1.0));
+        for (int it = 0; it < 512; it++) {
+            cosT = 2.0 * randU(rng) - 1.0;
+            if (dsdcQuark(quark, uSqrtS, uDeltaZ, cosT) >= fmax * randU(rng)) break;
+        }
+    } else if (ch == 10) {
+        cosT = sampleBhabha(rng);
+    } else {
+        cosT = sampleCos(ch, rng);
+    }
     if (uMode == 2) {                                                    // 0.106.1 (tests: vk_compare gpuCollider): the first fermion's cos theta alone
         fOut[idx] = cosT;
         return;
     }
-    int sp[kMaxP];
-    vec4 mom[kMaxP];
-    vec3 vtx[kMaxP];
-    for (int i = 0; i < kMaxP; i++) { sp[i] = S_NU; mom[i] = vec4(0.0); vtx[i] = vec3(0.0); }
-    int sa = (ch == 0 || ch == 4 || ch == 6) ? S_MU : ((ch == 1 || ch == 7) ? S_TAU : ((ch == 3 || ch == 5) ? S_E : (ch == 8 ? S_K : (ch == 9 ? S_KS : S_G))));
-    int sb = ch == 9 ? S_KL : sa;
-    {
-        float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
-        float ph = 2.0 * kPi * randU(rng);
+    // the collision's own particles
+    int fid[kFragMax];
+    vec4 fp[kFragMax];
+    for (int i = 0; i < kFragMax; i++) { fid[i] = S_NU; fp[i] = vec4(0.0); }
+    int npri = 0;
+    float sT = sqrt(max(0.0, 1.0 - cosT * cosT));
+    float ph = 2.0 * kPi * randU(rng);
+    vec3 axis = vec3(sT * cos(ph), sT * sin(ph), cosT);
+    if (ch == 11) {
+        npri = fragment(quark, axis, rng, fid, fp);
+        if (npri == 0) { fOut[idx] = -1.0; return; }
+    } else {
+        int sa = (ch == 0 || ch == 4 || ch == 6) ? S_MU : ((ch == 1 || ch == 7) ? S_TAU : ((ch == 3 || ch == 5 || ch == 10) ? S_E : (ch == 8 ? S_K : (ch == 9 ? S_KS : (ch == 12 ? S_NU : S_G)))));
+        int sb = ch == 9 ? S_KL : sa;
         vec4 q1 = vec4(0.0), q2 = vec4(0.0);
-        twoBody(uSqrtS, spMass(sa), spMass(sb), vec3(sT * cos(ph), sT * sin(ph), cosT), q1, q2);
-        sp[0] = sa; mom[0] = q1;
-        sp[1] = sb; mom[1] = q2;
+        twoBody(uSqrtS, spMass(sa), spMass(sb), axis, q1, q2);
+        if (ch == 12) randU(rng);                                        // (the CPU picks the neutrino's kind here)
+        fid[0] = sa; fp[0] = q1;
+        fid[1] = sb; fp[1] = q2;
+        npri = 2;
     }
-    int np = 2;
+    // each primary and its decays, depth first (the order of the random numbers differs from the CPU's; the laws are the same)
+    int ssp[kMaxStack];
+    vec4 smom[kMaxStack];
+    vec3 svtx[kMaxStack];
+    for (int i = 0; i < kMaxStack; i++) { ssp[i] = S_NU; smom[i] = vec4(0.0); svtx[i] = vec3(0.0); }
     float eA = -1.0, eB = -1.0, mAv = 0.0, mBv = 0.0;
     vec3 pA = vec3(0.0), pB = vec3(0.0);
-    for (int i = 0; i < kMaxP; i++) {
-        if (i >= np) break;
-        int s = sp[i];
-        vec4 p = mom[i];
-        float m = spMass(s);
-        float pm = length(p.xyz);
-        float ct = spCtau(s);
-        if (ct > 0.0 && pm > 0.0 && m > 0.0 && np + 3 <= kMaxP) {
-            float flight = pm / m * ct * (-log(randOpen(rng)));
-            vec3 dir = p.xyz / pm;
-            if (flight < pathToSurface(vtx[i], dir, spStop(s))) {
-                ivec3 dd = ivec3(S_NU);
-                vec4 q0 = vec4(0.0), q1 = vec4(0.0), q2 = vec4(0.0);
-                int n = decayAtRest(s, rng, dd, q0, q1, q2);
-                if (n > 0) {
-                    vec4 P = vec4(p.xyz, sqrt(pm * pm + m * m));
-                    vec3 at = vtx[i] + dir * flight;
-                    for (int k = 0; k < 3; k++) {
-                        if (k >= n) break;
-                        vec4 q = k == 0 ? q0 : (k == 1 ? q1 : q2);
-                        int dk = k == 0 ? dd.x : (k == 1 ? dd.y : dd.z);
-                        vec4 L = boostFromRest(q, P, m);
-                        float mk = spMass(dk);
-                        sp[np] = dk; mom[np] = vec4(L.xyz, sqrt(dot(L.xyz, L.xyz) + mk * mk)); vtx[np] = at;
-                        np++;
+    for (int pi = 0; pi < kFragMax; pi++) {
+        if (pi >= npri) break;
+        int top = 0;
+        ssp[0] = fid[pi]; smom[0] = fp[pi]; svtx[0] = vec3(0.0); top = 1;
+        for (int guard = 0; guard < 256; guard++) {
+            if (top <= 0) break;
+            top--;
+            int s = ssp[top];
+            vec4 p = smom[top];
+            vec3 at0 = svtx[top];
+            float m = spMass(s);
+            float pm = length(p.xyz);
+            float ct = spCtau(s);
+            bool done = false;
+            if (ct > 0.0 && pm > 0.0 && m > 0.0 && top + 3 <= kMaxStack) {
+                float flight = pm / m * ct * (-log(randOpen(rng)));
+                vec3 dir = p.xyz / pm;
+                if (flight < pathToSurface(at0, dir, spStop(s))) {
+                    ivec3 dd = ivec3(S_NU);
+                    vec4 q0 = vec4(0.0), q1 = vec4(0.0), q2 = vec4(0.0);
+                    int n = decayAtRest(s, rng, dd, q0, q1, q2);
+                    if (n > 0) {
+                        vec4 P = vec4(p.xyz, sqrt(pm * pm + m * m));
+                        vec3 at = at0 + dir * flight;
+                        for (int k = 0; k < 3; k++) {
+                            if (k >= n) break;
+                            vec4 q = k == 0 ? q0 : (k == 1 ? q1 : q2);
+                            int dk = k == 0 ? dd.x : (k == 1 ? dd.y : dd.z);
+                            vec4 L = boostFromRest(q, P, m);
+                            float mk = spMass(dk);
+                            ssp[top] = dk; smom[top] = vec4(L.xyz, sqrt(dot(L.xyz, L.xyz) + mk * mk)); svtx[top] = at;
+                            top++;
+                        }
+                        done = true;
                     }
-                    continue;
                 }
             }
+            if (done || s == S_NU) continue;
+            vec4 v = smearVec4(vec4(p.xyz, sqrt(pm * pm + m * m)), m, spCharged(s), s == S_G, rng);
+            if (v.w > eA) { eB = eA; pB = pA; mBv = mAv; eA = v.w; pA = v.xyz; mAv = m; }
+            else if (v.w > eB) { eB = v.w; pB = v.xyz; mBv = m; }
         }
-        if (s == S_NU) continue;
-        vec4 v = smearVec4(vec4(p.xyz, sqrt(pm * pm + m * m)), m, spCharged(s), rng);
-        if (v.w > eA) { eB = eA; pB = pA; mBv = mAv; eA = v.w; pA = v.xyz; mAv = m; }
-        else if (v.w > eB) { eB = v.w; pB = v.xyz; mBv = m; }
     }
     float mPair = eB >= 0.0 ? pairMass(pA, mAv, pB, mBv) : 0.0;
 

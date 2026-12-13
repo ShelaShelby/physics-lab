@@ -91,6 +91,11 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(true, "blackhole.retro_radii", BenchKind::BlackHoleRetroRadii, -1, "Black Hole Lab, the disc against the top spin with the special radii, circled",
             "A feeding hole at the top spin (0.99), the gas disc going round against the spin (retrograde), Show special radii on, the moving gas at the fastest "
             "rate, at the closest distance with the widest view; dragged round as blackhole.circle_spin (each new view finds the radii's curves again).");
+        // 0.118.0: the detector's material (collider/detector.h, DetectorModel::Realistic): Z0 -> q qbar, the most tracks, shower slices and conversions of the
+        // lab's processes, each slice a 3D box; the 3D view with every layer at the top field, turned as a drag does, a new event often (stepped again each time)
+        add(true, "collider.material", BenchKind::ColliderMaterial, -1, "Collider Lab, Z0 to quark jets in the detector's material, turning",
+            "e+e- -> q qbar at 91.19 GeV, the real detector (material: energy loss, scattering, conversions, showers in slices), 3D view, every layer, "
+            "zoom 1, the top field, turning 0.5 rad/s and tilting, Collide every 0.4 s shown whole (no flight).");
         // ---- All scenes: the scenes that run with room to spare (0.83.0: moved from the Hard list, ids and set-ups the same), then the easy ones and the old processor twins ----
         // 0.91.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026: 1 % low 684.4 fps in bench_0.85.2, at least 1.5 x 255 Hz) to make room for atom.slice_dense
         // 0.92.0: moved here from the Hard list by the owner's rule (DECISIONS.md, 24 Nov 2026) to make room for orbit.porkchop and its wait: 1 % low 524.3 and 406.2 fps in bench_0.85.2, over 1.5 x 255 Hz

@@ -3,6 +3,7 @@
 // module's (collider/ee_sim.h, detector.h, pdg.h); this file only formats them.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -34,11 +35,6 @@ std::string energyText(double gev) {                                   // GeV, M
     if (a >= 1 || a == 0) return sig(gev, 4) + " GeV";
     if (a >= 1e-3) return sig(gev * 1e3, 4) + " MeV";
     return sig(gev * 1e6, 4) + " keV";
-}
-// 0.107.1: the left-out resonance-background interference at a resonance's peak, at most 2 sqrt(sigma_cont sigma_res), in % of the resonance (ee_sim.h)
-std::string interferencePercent(int res, collider::Channel ch) {
-    const double M = collider::mass(res), r = collider::sigma(ch, M);
-    return r > 0 ? sig(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) : std::string("?");
 }
 std::string lengthText(double m) {
     const double a = std::fabs(m);
@@ -144,9 +140,39 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
         text(p.dl, Type::Caption, false, ImVec2(lx, ly), cMuted(), hypName(h.id));
     }
     if (th > 0) p.dl->AddCircle(c, static_cast<float>(th / thMax) * R, cAccent(0.95f), 128, 2.5f);
+    // 0.118.0: the colours. n(lambda): the photons spread between the 400 nm (blue) and 700 nm (red) rings; 48 photons drawn from the Frank-Tamm
+    // spectrum, each at its own wavelength's angle and a random azimuth (the same photons each frame: seeded by the track)
+    const bool chroma = rd.sellmeierTerms > 0 && th > 0;
+    if (chroma) {
+        const auto lamCol = [](double l, float a) {                         // a drawing choice: the visible band from blue to red
+            const float f = static_cast<float>(std::clamp((l - collider::kLambdaMin) / (collider::kLambdaMax - collider::kLambdaMin), 0.0, 1.0));
+            const float r = std::clamp(2.0f * f - 0.6f, 0.0f, 1.0f), g = std::clamp(1.0f - std::fabs(2.0f * f - 1.0f) * 1.2f, 0.0f, 1.0f), b = std::clamp(1.0f - 2.0f * f, 0.0f, 1.0f);
+            return IM_COL32(static_cast<int>(40 + 215 * r), static_cast<int>(40 + 215 * g), static_cast<int>(40 + 215 * b), static_cast<int>(255 * a));
+        };
+        for (double l : {collider::kLambdaMin, collider::kLambdaMax}) {
+            const double tl = collider::cherenkovAngleAt(rd, pm, m, l);
+            if (tl > 0) p.dl->AddCircle(c, static_cast<float>(std::min(1.0, tl / thMax)) * R, lamCol(l, 0.9f), 128, 1.2f);
+        }
+        collider::Rng rr(static_cast<std::uint64_t>(t.gen + 7) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(pm * 1e6));
+        for (int k = 0; k < 48; k++) {
+            const double l = collider::sampleWavelength(rd, pm, m, [&rr] { return rr.uniform(); });
+            const double tl = collider::cherenkovAngleAt(rd, pm, m, l);
+            if (!(tl > 0)) continue;
+            const double a = 2 * collider::kPi * rr.uniform();
+            const float rad = static_cast<float>(std::min(1.0, tl / thMax)) * R;
+            p.dl->AddCircleFilled(ImVec2(c.x + std::cos(static_cast<float>(a)) * rad, c.y + std::sin(static_cast<float>(a)) * rad), 2.2f, lamCol(l, 0.95f), 8);
+        }
+    }
     p.y += side + 6.0f;
+    if (th > 0) {
+        const double perCm = collider::frankTammYield(rd, pm, m) / 100;
+        pStat(p, "Photons, 400-700 nm", sig(perCm, 3) + " per cm (Frank-Tamm, PDG 2025 Eq. (34.44))");
+        if (chroma) pStat(p, "θc from 400 to 700 nm", sig(collider::cherenkovAngleAt(rd, pm, m, collider::kLambdaMin) * 1e3, 4) + " to " + sig(collider::cherenkovAngleAt(rd, pm, m, collider::kLambdaMax) * 1e3, 4) +
+                                                       " mrad (n " + sig(collider::refractiveIndex(rd, collider::kLambdaMin), 5) + " to " + sig(collider::refractiveIndex(rd, collider::kLambdaMax), 5) + ", " + rd.dispersionSource + ")");
+    }
     pCaption(p, std::string("Solid: this particle's ring. Dashed: e, μ, π, K, p of the same momentum.") + (dark.empty() ? "" : " No light at this momentum: " + dark + ".") +
-                " Same track, different mass, different ring. Ideal ring: one fixed n (no dispersion), no scattering.");
+                " Same track, different mass, different ring." + (chroma ? " Coloured dots: photons by wavelength; coloured circles: 400 and 700 nm." : rd.sellmeierTerms == 0 ? " This radiator: one n for every colour (no published fit saved)." : "") +
+                " No scattering in the radiator.");
     char b[260];
     std::snprintf(b, sizeof b, "corich track=%d clicked=%d id=%d rad=%s n=%.9g p=%.12g theta=%.12g yield=%.9g thr=%.12g", t.gen, clicked ? 1 : 0, t.id, rd.key, n, pm, th,
                   collider::cherenkovYieldRel(pm, m, n), thr);
@@ -158,7 +184,7 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
 ChipInfo colliderChip(const AppState& app) {
     ChipInfo c;
     c.title = "Collider  ·  e⁺e⁻ at " + energyText(app.collider.sqrtS);
-    c.sub = "A calculated model: lowest order, PDG 2025 data, an ideal detector";   // (short: the five lab tabs fit beside it at 1280 points)
+    c.sub = app.collider.realistic ? "A calculated model: lowest order, PDG 2025 data, a modelled detector" : "A calculated model: lowest order, PDG 2025 data, an ideal detector";   // (short: the five lab tabs fit beside it at 1280 points)
     c.play = false;
     auditNote("cochip " + c.title);
     return c;
@@ -172,7 +198,7 @@ void colliderCard(AppState& app, Panel& p) {
     const collider::State& st = app.colliderState;
     const collider::Reco& r = st.reco;
     pStat(p, "Collision energy √s", energyText(s.sqrtS) + "  ·  each beam " + energyText(s.sqrtS / 2));
-    pStat(p, "Magnetic field", sig(s.B, 3) + " T along the beam");
+    pStat(p, "Magnetic field", sig(s.B, 3) + " T along the beam" + (s.realistic ? " inside the coil, " + sig(collider::yokeField(s.B), 3) + " T in the iron yoke" : std::string()));
     if (!st.event.ok) {
         pCaption(p, std::string("No event: ") + collider::processName(s.process) + " is closed at this energy (below its threshold, or off the resonance's peak).", false);
         auditNote("coevent ok=0");
@@ -204,6 +230,9 @@ void colliderCard(AppState& app, Panel& p) {
             else pStat(p, "This one flew", lengthText(t.length) + " of its drawn " + lengthText(t.decayLength) + " (it " + collider::endName(t.end_) + " first)");
         }
         pStat(p, "Ended", collider::endName(t.end_));
+        if (t.stepped && (t.eDep > 0 || t.eLost > 0))                     // 0.118.0: the realistic detector's energy account
+            pStat(p, "Energy left", energyText(t.eDep) + " in the calorimeters, " + energyText(t.eLost) + " in uninstrumented material or out of the back");
+        if (t.material) pCaption(p, "Made in the detector's material (a bremsstrahlung photon or a photon conversion's electron), not in the collision.");
         if (t.charge != 0) richSection(app, p, t, true);
         else pCaption(p, "Neutral: no Cherenkov light (only charged particles make it).");
     } else if (st.selDeposit >= 0 && st.selDeposit < static_cast<int>(r.deposits.size())) {
@@ -264,8 +293,9 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
         endPanel(p);
     }
     char b[340];
-    std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d neutrinos=%d met=%d", s.sqrtS, s.B, static_cast<int>(s.process),
-                  s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0);
+    std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d neutrinos=%d met=%d material=%d", s.sqrtS, s.B, static_cast<int>(s.process),
+                  s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0,
+                  s.realistic ? 1 : 0);
     auditNote(b);
     {   const collider::State& st = app.colliderState;                    // 0.108.0: the flight's clock (checks)
         char f[200];
@@ -298,8 +328,13 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         pStat(p, "Field B", sig(s.B, 3) + " T");
         float b = static_cast<float>(s.B);
         if (pSlider(p, "collider.field", &b, 0.0f, static_cast<float>(collider::kBMax))) s.B = std::round(static_cast<double>(b) * 20) / 20;   // 0.05 T steps
-        pCaption(p, "Along the beam, the same everywhere. A charged particle circles with radius R = pT / (0.2998 |q| B) (R in m, pT in GeV/c, B in tesla). "
-                    "Change it and the same event curves again at once; at 0 T the tracks are straight.");
+        if (s.realistic)
+            pCaption(p, "Along the beam inside the solenoid's coil (radius 3 m). The iron return yoke outside carries the coil's flux back: there the field is "
+                        "B × (3 m)² / ((5.5 m)² − (3.2 m)²) = " + sig(collider::yokeField(s.B), 3) + " T, the other way, so a muon bends back in the muon chambers. "
+                        "None between them, and none in the end caps (left out). A charged particle circles with radius R = pT / (0.2998 |q| B) (R in m, pT in GeV/c, B in tesla).");
+        else
+            pCaption(p, "Ideal detector: along the beam, the same everywhere. A charged particle circles with radius R = pT / (0.2998 |q| B) (R in m, pT in GeV/c, B in tesla). "
+                        "Change it and the same event curves again at once; at 0 T the tracks are straight.");
     }
     if (section("process", "Process", true)) {
         for (int i = 0; i < static_cast<int>(collider::Process::Count); i++) {
@@ -321,10 +356,11 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (!shown) pCaption(p, "None of the lab's processes is open at this energy.");
         if (far) pCaption(p, "Resonances more than 10 % of their mass away from this energy are not listed: so far from the peak a fixed-width Breit-Wigner is no longer a real cross section.");
         if (s.process == collider::Process::Natural)
-            pCaption(p, "Natural mix: only these modelled processes, in proportion. Quark jets and Bhabha scattering are not made, so away from a resonance γγ takes a large share.");
-        pCaption(p, "e⁺e⁻ → γγ is counted for photons more than 18° from the beams (|cos θ| < 0.95).");
+            pCaption(p, "Natural mix: these modelled processes, in proportion. At the Z most events are quark jets (about 70 %) or invisible neutrino pairs (about 20 %); away from it Bhabha scattering leads.");
+        pCaption(p, "e⁺e⁻ → γγ and Bhabha scattering are counted for particles more than 18° from the beams (|cos θ| < 0.95).");
     }
     if (section("layers", "Detector layers & visibility", true)) {
+        if (pRow(p, "collider.detector.material", "Detector material (energy loss, scattering, showers)", s.realistic)) s.realistic = !s.realistic;   // 0.118.0
         if (pRow(p, "collider.show.neutrinos", "Invisible neutrino paths", s.showNeutrinos)) s.showNeutrinos = !s.showNeutrinos;
         if (pRow(p, "collider.show.met", "Missing pT arrow", s.showMet)) s.showMet = !s.showMet;
         if (pRow(p, "collider.layer.tracker", "Tracker (silicon layers)", s.tracker)) s.tracker = !s.tracker;
@@ -332,7 +368,7 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (pRow(p, "collider.layer.hcal", "Hadron calorimeter", s.hcal)) s.hcal = !s.hcal;
         if (pRow(p, "collider.layer.muon", "Muon chambers", s.muon)) s.muon = !s.muon;
         pCaption(p, "Real neutrinos leave no track in a detector; turn on Invisible neutrino paths as a teaching aid. "
-                    "Solid lines: charged particles. Dashed: neutral ones. Blocks: energy left in a calorimeter, taller for more. Pink arrow: missing pT.");
+                    "Solid lines: charged particles. Dashed: neutral ones. Blocks: energy left in a calorimeter (with the material on: one block per slice of a shower or of a track's path, wider for more). Pink arrow: missing pT.");
         pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point. 3D is a perspective view; End-on is orthographic, so radii read true.");
     }
     if (section("replay", "Collision replay", false)) {                      // 0.108.0: the flight's clock
@@ -350,7 +386,7 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
             if (st.scrubT >= 0 && pButton(p, "collider.time.whole", "Show the whole event")) st.scrubT = -1;
         }
         pCaption(p, "Collide and Replay play the collision slowed down: the lab clock from t = 0 to the last particle, every particle at its true speed v = (p / E) c. "
-                    "The bunches before t = 0 are a sketch. After t = 0 the times are exact for the model's ideal layers (no energy loss, uniform field). "
+                    "The bunches before t = 0 are a sketch. After t = 0 each step of a path takes its own time (a particle slows as it loses energy in the material). "
                     "Settings › Motion: Reduce shows the whole event at once.");
     }
     if (section("rich", "Cherenkov radiator (RICH)", false)) {                   // 0.106.0
@@ -361,23 +397,36 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         }
         pCaption(p, "The card shows the Cherenkov ring of the clicked charged track (or the fastest one) in this radiator. Refractive indices: PDG 2025, Review 35. "
                     "Silica aerogel is left out: the review gives only its range (about 1.003 to 1.26).");
+        pCaption(p, "Colour: n depends on the wavelength. Fused silica (Malitson 1965) and liquid C₆F₁₄ (Chang et al. 2024) by their published Sellmeier fits, over 400-700 nm; "
+                    "blue light leaves at a larger angle than red. C₅F₁₂ gas: no published fit saved, so one n for every colour.");
     }
     if (section("limits", "Model limits", false)) {
-        pCaption(p, "Lowest order only: no radiation from the products, no running of α. Radiation from the beams (ISR) only in Discovery Mode's energy scans, when switched on. Electron-positron pairs come only from the J/ψ and Υ; "
-                    "Bhabha scattering, W pairs, the Higgs and quark jets are not made.", false);
-        pCaption(p, "The Z, the photon and their interference are exact at this order, with PDG 2025's mass and width, G_F and sin²θ_eff (Review 51). "
-                    "Resonances follow a Breit-Wigner of fixed width.", false);
-        pCaption(p, "φ(1020), J/ψ and Υ(1S) are added to the γ/Z background incoherently: their interference with it is left out. "
-                    "Whatever its phase it is at most 2√(σ_background σ_resonance), at the J/ψ peak (μ⁺μ⁻) " + interferencePercent(collider::kJpsi, collider::Channel::JpsiMuMu) +
-                    " % of the resonance.", false);
-        pCaption(p, "τ decays are unpolarised, and the τ⁺ and τ⁻ decay independently: no spin correlations between them.", false);
+        pCaption(p, "Lowest order, with the running of α (the photon's vacuum polarisation: leptons at one loop, the hadronic part from PDG 2025 Review 10's input at the Z): "
+                    "no radiation from the products. Radiation from the beams (ISR) only in Discovery Mode's energy scans, when switched on. W pairs and the Higgs are not made.", false);
+        pCaption(p, "The Z, the photon and their interference are exact at this order with the fermion's mass in every term (the vector part goes as β(3 − β²)/2, the axial part as β³), "
+                    "with PDG 2025's mass and width, G_F and sin²θ_eff (Review 51).", false);
+        pCaption(p, "In μ⁺μ⁻ the J/ψ and Υ(1S) are added to the photon's amplitude (vector-meson dominance, Actis et al. 2010): the cross section dips just below each peak and is raised just above it. "
+                    "Their e⁺e⁻ peaks and φ(1020) → kaons are added without interference. The φ's kaon widths grow as the kaon momentum cubed (P wave); its other widths are held fixed.", false);
+        pCaption(p, "Quark jets (u, d, s, c, b with three colours and the factor 1 + αs/π, PDG 2025 Review 9) are made by the lab's own simple fragmentation: "
+                    "new quark pairs u:d:s = 1:1:0.3, each meson taking a share z of what is left with (1 − z), 0.35 GeV of transverse momentum per direction; "
+                    "c and b are made as light quarks (no charmed or bottom hadrons), no gluon radiation, no baryons. Each event keeps energy, momentum and charge exactly. It is a sketch, not tuned to data.", false);
+        pCaption(p, "Bhabha scattering: the s- and t-channel photons with α at each one's own q², and the Z in the s channel (its t-channel exchange is left out), for |cos θ| ≤ 0.95.", false);
+        pCaption(p, "τ decays are unpolarised, and the τ⁺ and τ⁻ decay independently: no spin correlations between them. τ → π π⁰ ν follows the ρ(770)'s Breit-Wigner; "
+                    "the lab makes the listed modes only (their fractions renormalised).", false);
         pCaption(p, "Decays use measured branching fractions, only those listed; τ and μ decays follow the V-A law, others even phase space. "
                     "Lifetimes are exact and every vertex conserves energy and momentum.", false);
-        pCaption(p, "The detector is idealised: no energy loss, no scattering, no showers, a uniform field, perfect measurements. "
-                    "Discovery Mode's Measured resolution option adds a Gaussian smearing model with illustrative numbers chosen by the lab (not measured data, not a Geant4 simulation).", false);
-        pCaption(p, "Cherenkov rings are ideal: one fixed refractive index per radiator (no chromatic dispersion), no multiple scattering, no photon counting.", false);
-        pCaption(p, "The flight: before t = 0 the beams' bunches are a sketch. From t = 0 each particle moves at v = (p / E) c in vacuum between ideal layers; a daughter starts "
-                    "when its parent decays. The calorimeter blocks' size and height scale are drawing choices, not a measured shower.", false);
+        if (s.realistic)
+            pCaption(p, "Detector material (PDG 2025 Atomic and Nuclear Properties): a beryllium beam pipe, silicon layers, a lead tungstate ECAL, iron for the HCAL and the return yoke (a real HCAL samples; here it is solid iron). "
+                        "Mean energy loss by the Bethe equation (its density effect in the high-energy form only: up to 4 % high near minimum ionisation; electrons at minimum ionisation), "
+                        "Highland's multiple scattering, bremsstrahlung and photon conversions in the thin layers (complete screening), electromagnetic showers by the Gamma profile of Review 34. "
+                        "Hadron showers start after an exponential number of interaction lengths and then fall off as e^(−λ) along the axis: the lab's sketch, not a fitted profile. "
+                        "No Landau fluctuations, no δ-rays, no muon bremsstrahlung, no field in the end caps.", false);
+        else
+            pCaption(p, "The ideal detector: no energy loss, no scattering, no showers, a uniform field. Every calorimeter takes a particle's whole energy at its inner surface.", false);
+        pCaption(p, "Discovery Mode's Measured resolution option adds a Gaussian smearing model with illustrative numbers chosen by the lab (not measured data, not a Geant4 simulation).", false);
+        pCaption(p, "Cherenkov rings: no multiple scattering in the radiator, no detector resolution. n(λ) from published Sellmeier fits for fused silica and C₆F₁₄; C₅F₁₂ one fixed n.", false);
+        pCaption(p, "The flight: before t = 0 the beams' bunches are a sketch. From t = 0 each particle moves at v = (p / E) c; a daughter starts "
+                    "when its parent decays. The calorimeter blocks' sizes are drawing choices.", false);
     }
 }
 

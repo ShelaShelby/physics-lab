@@ -47,3 +47,25 @@ Added in native 0.106.0 (read 8 Dec 2026; the originals are in the private repo,
       beta = (2 alpha/pi)(L - 1) (after Kuraev and Fadin, Sov. J. Nucl. Phys. 41, 466 (1985)). The lab keeps the first-order terms.
   actis2010_isr.extract.txt        https://arxiv.org/pdf/0912.0749 (Eur. Phys. J. C 66, 585 (2010))
       Eq. (34): the same beta, a second source for it.
+
+Added in native 0.118.0 (read 13 Dec 2026; the originals are in the private repo, native/data/SOURCES.md lists each):
+  pdg2025_qcd.extract.txt          https://pdg.lbl.gov/2025/reviews/rpp2025-rev-qcd.pdf
+      Review 9, Eqs. (9.7)-(9.9a): R = N_c sum e_q^2 (1 + alpha_s/pi + ...); Eq. (9.25): alpha_s(M_Z^2) = 0.1180.
+  pdg2025_standard_model.extract.txt  https://pdg.lbl.gov/2025/reviews/rpp2025-rev-standard-model.pdf
+      Review 10, Eq. (10.20): the running of alpha to M_Z, Delta alpha_had^(5)(M_Z^2) = 0.02760.
+  pdg2025_gauge_bosons.extract.txt https://pdg.lbl.gov/2025/tables/rpp2025-sum-gauge-higgs-bosons.pdf
+      The Z's fractions (hadrons, invisible, e+e-, mu+mu-, tau+tau-) that the Natural mix at the Z is tested against.
+  actis2010_vp.extract.txt         https://arxiv.org/pdf/0912.0749 (Eur. Phys. J. C 66, 585 (2010))
+      Eqs. (21), (22), (24), (25): the photon's self-energy from the lepton loops and a narrow resonance; Eq. (61): Bhabha in the s and t channels.
+  pdg2025_passage_detector.extract.txt  https://pdg.lbl.gov/2025/reviews/rpp2025-rev-passage-particles-matter.pdf
+      Review 34: Bethe (34.4)-(34.6), Highland (34.16), bremsstrahlung (34.29), (34.30), pair production (34.31), (34.32),
+      the shower's Gamma profile and t_max (34.35), (34.36), the Moliere radius (34.37), Frank-Tamm (34.44).
+  pdg2025_anp_{beryllium,silicon,pbwo4,iron}.extract.txt  https://pdg.lbl.gov/2025/AtomicNuclearProperties/HTML/<material>.html
+      D. E. Groom (PDG), Atomic and Nuclear Properties of Materials: density, Z/A, I, minimum ionisation, X_0, lambda_I, E_c, R_M.
+      The Sternheimer density-effect parameters are not used: the lab takes the density effect's high-energy form only.
+  dispersion_silica_malitson.extract.txt  https://refractiveindex.info/database/data/main/SiO2/nk/Malitson.yml (CC0)
+      I. H. Malitson, J. Opt. Soc. Am. 55, 1205 (1965): three-term Sellmeier fit of fused silica, 0.21-6.7 um.
+  dispersion_c6f14_chang.extract.txt     https://refractiveindex.info/database/data/organic/C6F14%20-%20perfluorohexane/nk/Chang.yml (CC0)
+      H.-J. Chang et al., Opt. Mater. Express 14, 1253 (2024): one-term Sellmeier fit of liquid C6F14. The database gives 0.4-2.0 um as
+      the fit's range; the paper's title says it measured from 0.5 um. The lab uses 400-700 nm.
+  No dispersion source for C5F12 gas was found and saved: the lab keeps its one index (1.0017) for every colour and says so.

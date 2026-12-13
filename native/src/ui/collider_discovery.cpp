@@ -39,7 +39,9 @@ struct DiscoveryUi {
     int resIdx = 0;                                      // 0: Ideal, 1: Measured
     bool showTheory = true;
     bool isr = false;                                    // 0.106.0: energy scans with initial-state radiation (off: the Born curve)
+    int spreadIdx = 0;                                   // 0.118.0: the beams' energy spread (kSpreads)
 };
+constexpr double kSpreads[4] = {0.0, 0.0005, 0.002, 0.010};   // 0.118.0: sigma of sqrt(s), GeV (the lab's choices of a control, not one machine's)
 DiscoveryUi D;
 
 std::string fmtNum(double v, int digits = 4) { return fmt::precision(v, digits); }
@@ -57,6 +59,7 @@ collider::BurstInput makeBurstInput(const AppState& app, int count) {
     in.seed = colliderRunner().nextSeed();
     in.count = count;
     in.resolution = D.resIdx == 1 ? collider::Resolution::Measured : collider::Resolution::Ideal;
+    in.B = app.collider.B;                               // 0.118.0: the tracker's resolution scales with the field
     in.nBins = 61;   // 0.106.1: odd, so sqrt(s) (the middle of the default 0.85 to 1.15 sqrt(s) range) is a bin's centre, not an edge that rounding splits
     return in;
 }
@@ -70,6 +73,7 @@ collider::ScanInput makeScanInput(const AppState& app) {
     in.targetPeakCounts = kScanPeakCounts[std::clamp(D.batchIdx, 0, 2)];
     in.resolution = D.resIdx == 1 ? collider::Resolution::Measured : collider::Resolution::Ideal;
     in.isr = D.isr;
+    in.beamSpread = kSpreads[std::clamp(D.spreadIdx, 0, 3)];
     return in;
 }
 
@@ -86,24 +90,6 @@ void peakPair(collider::ScanWindow w, collider::Process pr, double& born, double
         keyW = static_cast<int>(w); keyP = static_cast<int>(pr);
     }
     born = b; isr = i;
-}
-
-// 0.107.1: the bound on the left-out resonance-background interference at the J/psi and Upsilon(1S) peaks, mu+ mu- (the lab's own cross sections,
-// ee_sim.h interferenceBound), as a share of the resonance's own peak
-std::string interferenceNote() {
-    static std::string note;
-    if (note.empty()) {
-        std::string out;
-        for (const auto& [res, ch, name] : {std::tuple<int, collider::Channel, const char*>{collider::kJpsi, collider::Channel::JpsiMuMu, "J/ψ"},
-                                            std::tuple<int, collider::Channel, const char*>{collider::kUpsilon, collider::Channel::UpsMuMu, "Υ(1S)"}}) {
-            const double M = collider::mass(res), r = collider::sigma(ch, M);
-            if (!(r > 0)) continue;
-            if (!out.empty()) out += ", ";
-            out += "at the " + std::string(name) + " peak (μ⁺μ⁻) " + fmtNum(100.0 * collider::interferenceBound(collider::Channel::MuMu, ch, M) / r, 2) + " % of the peak";
-        }
-        note = out;
-    }
-    return note;
 }
 
 void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel, const std::string& yLabel,
@@ -264,6 +250,21 @@ void colliderDiscoveryBenchScanIsr(AppState& app) {
     D.windowIdx = static_cast<int>(collider::ScanWindow::Z);
     D.resIdx = 0;
     D.isr = true;
+    D.spreadIdx = 0;                                                     // 0.118.0: no beam spread (response.collider_spread_scan has it)
+    collider::ScanInput in = makeScanInput(app);
+    in.process = collider::Process::Natural;
+    colliderRunner().startScan(in);
+}
+
+// 0.118.0: the benchmark's wait: the same Z0 scan with ISR and the widest beam-energy spread the control reaches (each point a 64-node average on the card)
+void colliderDiscoveryBenchScanSpread(AppState& app) {
+    D.open = true;
+    D.mode = 1;
+    D.batchIdx = 1;
+    D.windowIdx = static_cast<int>(collider::ScanWindow::Z);
+    D.resIdx = 0;
+    D.isr = true;
+    D.spreadIdx = 3;
     collider::ScanInput in = makeScanInput(app);
     in.process = collider::Process::Natural;
     colliderRunner().startScan(in);
@@ -273,10 +274,10 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
     ColliderRunner& R = colliderRunner();
     const auto logAudit = [&] {
         char b[240];
-        std::snprintf(b, sizeof b, "codisc open=%d mode=%d batch=%d win=%d res=%d theory=%d isr=%d scanisr=%d burst=%u scan=%u gpu=%d busy=%d",
+        std::snprintf(b, sizeof b, "codisc open=%d mode=%d batch=%d win=%d res=%d theory=%d isr=%d scanisr=%d burst=%u scan=%u gpu=%d busy=%d spread=%d",
                       D.open ? 1 : 0, D.mode, kBatchSizes[D.batchIdx], D.windowIdx, D.resIdx, D.showTheory ? 1 : 0, D.isr ? 1 : 0, R.hasScan() && R.scan().in.isr ? 1 : 0,
                       R.hasBurst() ? R.burst().total : 0u, R.hasScan() ? R.scan().totalCounts : 0u,
-                      R.lastWasGpu() ? 1 : 0, R.busy() ? 1 : 0);
+                      R.lastWasGpu() ? 1 : 0, R.busy() ? 1 : 0, D.spreadIdx);
         auditNote(b);
     };
     if (!D.open) { logAudit(); return Rect{0, 0, 0, 0}; }
@@ -314,6 +315,13 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
             pSegmented(p, "collider.disc.win", winLabels, &D.windowIdx, &winNames);
             if (pCheck(p, "collider.disc.isr", "Initial-state radiation (ISR)", &D.isr) && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
             if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the peak drops and gains a tail above the mass");
+            // 0.118.0: the beams' energy spread: the cross section seen is the true one averaged over a Gaussian spread of sqrt(s)
+            pHeading(p, "Beam energy spread σ(√s)");
+            static const std::vector<std::string> spLabels = {"None", "0.5 MeV", "2 MeV", "10 MeV"};
+            static const std::vector<std::string> spNames = {"collider.disc.spread.0", "collider.disc.spread.1", "collider.disc.spread.2", "collider.disc.spread.3"};
+            const int before = D.spreadIdx;
+            pSegmented(p, "collider.disc.spread", spLabels, &D.spreadIdx, &spNames);
+            if (D.spreadIdx != before && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
         }
 
         // Detector resolution toggle. 0.106.1: only for bursts. A scan is a cross section and has no detector in it.
@@ -386,12 +394,17 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
 
         // Honest limits
         pHeading(p, "Model limits");
-        pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths. Without ISR the peaks are symmetric Breit-Wigner curves.");
+        pCaption(p, "Lowest-order e⁺e⁻ physics with PDG 2025 masses and widths and the running of α (vacuum polarisation, PDG 2025 Review 10). "
+                    "In μ⁺μ⁻ the J/ψ and Υ(1S) interfere with the photon (a dip just below each peak); the φ's kaon widths grow as p³ (P wave).");
         pCaption(p, "ISR (energy scans): the leading-log radiator to first order (Kuraev and Fadin 1985, as written by Benayoun et al. 1999), with the photon taking at most 75 % of one beam's energy (37.5 % of √s, so √s′ ≥ √s / 2). "
-                    "No second-order terms, no pair emission, no vacuum polarisation and no beam-energy spread. The histogram's events are made without ISR.");
-        pCaption(p, "φ(1020), J/ψ and Υ(1S) are added to the γ/Z background without their interference with it. Whatever its phase, that left-out term is at most 2√(σ_background σ_resonance): " + interferenceNote() + ".");
-        pCaption(p, "Natural mix: only the lab's own processes, in proportion to their cross sections. Quark jets, hadrons other than φ → kaons, and Bhabha scattering (e⁺e⁻ → e⁺e⁻) are not made, so away from a resonance γγ takes a large share. τ decays are unpolarised and τ⁺ and τ⁻ decay independently (no spin correlations).");
-        pCaption(p, "Measured resolution is an illustrative model with the lab's own numbers, not measured data and not a Geant4 detector simulation: σ(p)/p = √((0.0005 pT)² + 0.015²), σ(E)/E = √(0.05²/E + 0.01²) (pT and E in GeV). "
+                    "No second-order terms and no pair emission. The histogram's events are made without ISR.");
+        pCaption(p, "Beam energy spread (energy scans): the cross section averaged over a Gaussian spread of √s of the chosen width. The widths offered are the lab's choices, not one machine's. "
+                    "A narrow peak is lowered and widened; its area stays the same.");
+        pCaption(p, "The J/ψ and Υ(1S) → e⁺e⁻ peaks and φ(1020) → kaons are added to the background without their interference with it.");
+        pCaption(p, "Natural mix: the lab's own processes, in proportion to their cross sections: μ, τ and γ pairs, Bhabha scattering (|cos θ| ≤ 0.95), quark jets (u d s c b), "
+                    "invisible ν pairs at the Z, and the resonances. No W pairs, no Higgs. τ decays are unpolarised and τ⁺ and τ⁻ decay independently (no spin correlations).");
+        pCaption(p, "Measured resolution is an illustrative model with the lab's own numbers, not measured data and not a Geant4 detector simulation: σ(p)/p = √((0.0005 pT)² + 0.015²) × (2 T / B), "
+                    "photons σ(E)/E = √(0.05²/E + 0.01²), neutral hadrons √(0.5²/E + 0.03²), and the direction σ(θ) = σ(φ) = 1 mrad (pT and E in GeV). "
                     "Real detectors differ: PDG 2025 Review 35 lists each experiment's own resolution.");
 
         endPanel(p);

@@ -4,7 +4,7 @@
 # Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update: the masses and widths for Monte Carlo programs (2025 edition, generated 22-Apr-2025)
 # URL: https://pdg.lbl.gov/2025/mcdata/mass_width_2025.txt
 # Date read: 2026-12-08
-# Place in the original: one data line per particle (columns: MC id, mass GeV, errors, width GeV, errors, name)
+# Place in the original: one data line per particle (columns: MC id, mass GeV, errors, width GeV, errors, name). 0.118.0: rho(770)+ (213), D0 (421), B+ (521)
 
 #--- begin mc.11
       11                          5.1099895000E-04  +1.5E-13 -1.5E-13  0.E+00            +0.0E+00 -0.0E+00 e                   -
@@ -51,3 +51,12 @@
 #--- begin mc.2212
     2212                          9.3827208816E-01  +2.9E-10 -2.9E-10  0.E+00            +0.0E+00 -0.0E+00 p                   +
 #--- end mc.2212
+#--- begin mc.213
+     213                          7.7511E-01        +3.4E-04 -3.4E-04  1.491E-01         +8.0E-04 -8.0E-04 rho(770)            +
+#--- end mc.213
+#--- begin mc.421
+     421                          1.86484E+00       +5.0E-05 -5.0E-05  1.604E-12         +4.0E-15 -4.0E-15 D                   0
+#--- end mc.421
+#--- begin mc.521
+     521                          5.27941E+00       +7.0E-05 -7.0E-05  4.018E-13         +1.0E-15 -1.0E-15 B                   +
+#--- end mc.521

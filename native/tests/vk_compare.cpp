@@ -1113,18 +1113,23 @@ static void gpuCollider(render::Renderer2D& R) {
         const int id = C.begin(j);
         if (id <= 0) return false;
         render::JobState st = render::JobState::Pending;
-        for (int t = 0; t < 4000 && st == render::JobState::Pending; t++) {
+        for (int t = 0; t < 30000 && st == render::JobState::Pending; t++) {   // (0.118.0: 60 s: the first batch also waits for the software driver to compile the larger program)
             st = C.poll(id, out);
             if (st == render::JobState::Pending) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         return st == render::JobState::Done;
     };
     // 1. Energy scans across all 4 PDG 2025 resonances, Born and (0.106.0) with initial-state radiation
-    for (int k = 0; k < 2 * static_cast<int>(collider::ScanWindow::Count); k++) {
-        const int wi = k % static_cast<int>(collider::ScanWindow::Count);
-        const bool isr = k >= static_cast<int>(collider::ScanWindow::Count);
+    //    0.118.0, WRITTEN BEFORE the code: the same 4 with the beams' energy spread (discovery.h spreadConvolve; job mode 3), and J/psi with spread and ISR
+    const int nW = static_cast<int>(collider::ScanWindow::Count);
+    for (int k = 0; k < 3 * nW + 1; k++) {
+        const int wi = k < 3 * nW ? k % nW : static_cast<int>(collider::ScanWindow::Jpsi);
+        const bool isr = (k >= nW && k < 2 * nW) || k == 3 * nW;
+        const bool spread = k >= 2 * nW;
         collider::ScanInput in;
         in.isr = isr;
+        // the spreads: of the order of the real machines' (a lab choice, not a measured value): VEPP-2000 at the phi, BEPC at J/psi, CESR at the Upsilon, LEP at the Z
+        if (spread) in.beamSpread = wi == 0 ? 0.0004 : (wi == 1 ? 0.0009 : (wi == 2 ? 0.004 : 0.04));
         in.window = static_cast<collider::ScanWindow>(wi);
         in.process = collider::Process::Natural;
         in.nPoints = 41;
@@ -1145,7 +1150,7 @@ static void gpuCollider(render::Renderer2D& R) {
             worstRel = std::max(worstRel, err);
             expSum += rV * lumi;
         }
-        const std::string what = std::string("collider scan ") + collider::scanWindowName(in.window) + (isr ? " with ISR" : "");
+        const std::string what = std::string("collider scan ") + collider::scanWindowName(in.window) + (isr ? " with ISR" : "") + (spread ? " with beam spread" : "");
         std::printf("%s: worst rel err %.3e, GPU total=%u (expected %.1f)\n", what.c_str(), worstRel, g.totalCounts, expSum);
         check(what + ": GPU theory matches CPU double (< 1e-4)", worstRel < 1e-4);
         check(what + ": GPU Poisson total within 5 sigma of theory",
@@ -1211,13 +1216,21 @@ static void gpuCollider(render::Renderer2D& R) {
     //    flight against the barrel and end caps). Statistics: the means and the standard deviations within 5 standard errors (the CPU sample's own moments),
     //    and the two histograms by the two-sample chi^2 (Press et al., Numerical Recipes, 14.3.2) under dof + 5 sqrt(2 dof).
     //    0.106.0 made up the tau's visible energy and decayed every K0S to pi+ pi- and no K+-.
-    struct BC { collider::Process pr; double sqrtS; collider::Resolution res; const char* what; };
+    //    0.118.0, WRITTEN BEFORE the code: the natural mix at the Z0 (hadrons, invisible neutrinos, Bhabha), q qbar jets (ee_sim.cpp fragment), Bhabha, and
+    //    the measured resolution at half the field (discovery.cpp smearParticle: the tracker's terms scale as B_ref / B); also the 13 channels' counts.
+    struct BC { collider::Process pr; double sqrtS; collider::Resolution res; const char* what; double B = 2.0; };
     for (const BC& bc : {BC{collider::Process::TauTau, collider::mass(collider::kZ), collider::Resolution::Ideal, "tau pairs at the Z0"},
                          BC{collider::Process::TauTau, 10.0, collider::Resolution::Ideal, "tau pairs at 10 GeV"},
                          BC{collider::Process::TauTau, 10.0, collider::Resolution::Measured, "tau pairs at 10 GeV, measured resolution"},
                          BC{collider::Process::PhiKaons, collider::mass(collider::kPhi), collider::Resolution::Ideal, "phi(1020) -> kaons"},
-                         BC{collider::Process::PhiKaons, collider::mass(collider::kPhi), collider::Resolution::Measured, "phi(1020) -> kaons, measured resolution"}}) {
+                         BC{collider::Process::PhiKaons, collider::mass(collider::kPhi), collider::Resolution::Measured, "phi(1020) -> kaons, measured resolution"},
+                         BC{collider::Process::Natural, collider::mass(collider::kZ), collider::Resolution::Ideal, "natural mix at the Z0"},
+                         BC{collider::Process::Hadrons, 10.0, collider::Resolution::Ideal, "q qbar jets at 10 GeV"},
+                         BC{collider::Process::Hadrons, collider::mass(collider::kZ), collider::Resolution::Measured, "q qbar jets at the Z0, measured, B = 1 T", 1.0},
+                         BC{collider::Process::Bhabha, 10.0, collider::Resolution::Measured, "Bhabha at 10 GeV, measured"},
+                         BC{collider::Process::MuMu, collider::mass(collider::kZ), collider::Resolution::Measured, "mu pairs at the Z0, measured, B = 1 T", 1.0}}) {
         collider::BurstInput in;
+        in.B = bc.B;
         in.process = bc.pr;
         in.sqrtS = bc.sqrtS;
         in.count = 40000;
@@ -1232,7 +1245,7 @@ static void gpuCollider(render::Renderer2D& R) {
             const collider::Event ev = collider::generate(in.process, in.sqrtS, evSeed);
             if (!ev.ok) continue;
             collider::Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
-            const double m = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng);
+            const double m = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng, in.B);
             m1 += m; n++;
         }
         const double mean = n ? m1 / double(n) : 0;
@@ -1242,7 +1255,7 @@ static void gpuCollider(render::Renderer2D& R) {
             const collider::Event ev = collider::generate(in.process, in.sqrtS, evSeed);
             if (!ev.ok) continue;
             collider::Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
-            const double d = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng) - mean;
+            const double d = collider::pairMassEvent(ev, in.resolution, in.resParams, smearRng, in.B) - mean;
             c2 += d * d; c4 += d * d * d * d;
         }
         const double var = n ? c2 / double(n) : 0, mu4 = n ? c4 / double(n) : 0, sd = std::sqrt(var);
@@ -1268,6 +1281,20 @@ static void gpuCollider(render::Renderer2D& R) {
         check(std::string("collider ") + bc.what + ": the GPU's mean pair mass = the CPU's within 5 standard errors", std::fabs(g.meanMass - mean) <= 5 * seMean);
         check(std::string("collider ") + bc.what + ": the GPU's std = the CPU's within 5 standard errors", std::fabs(g.stdMass - sd) <= 5 * seSd);
         check(std::string("collider ") + bc.what + ": the two histograms agree (chi^2 " + std::to_string(chi2) + " for " + std::to_string(dof) + " dof)", dof > 0 && chi2 <= dof + 5 * std::sqrt(2.0 * dof));
+        {   // 0.118.0: the channels' counts, the same two-sample chi^2
+            double ca = 0, cb = 0, cchi = 0;
+            int cdof = -1;
+            for (int c = 0; c < static_cast<int>(collider::Channel::Count); c++) { ca += double(ref.channelCounts[c]); cb += double(g.channelCounts[c]); }
+            for (int c = 0; c < static_cast<int>(collider::Channel::Count) && ca > 0 && cb > 0; c++) {
+                const double x = double(ref.channelCounts[c]), y = double(g.channelCounts[c]);
+                if (x + y <= 0) continue;
+                const double d = std::sqrt(cb / ca) * x - std::sqrt(ca / cb) * y;
+                cchi += d * d / (x + y); cdof++;
+            }
+            std::printf("collider %s: channels chi2 %.1f for %d dof\n", bc.what, cchi, cdof);
+            check(std::string("collider ") + bc.what + ": the channels' counts agree (chi^2 " + std::to_string(cchi) + " for " + std::to_string(cdof) + " dof)",
+                  ca == cb && (cdof <= 0 || cchi <= cdof + 5 * std::sqrt(2.0 * cdof)));
+        }
         // 0.107.1, WRITTEN BEFORE the code (fails on 0.107.0, where 98 % of the phi -> kaons events fell below 0.85 sqrt(s) and the test had 1 dof):
         // the kaons' decay spectrum lies inside the histogram, so the chi^2 compares at least 10 bins.
         if (bc.pr == collider::Process::PhiKaons)
@@ -1278,7 +1305,8 @@ static void gpuCollider(render::Renderer2D& R) {
     //    against the CPU's generate(): <cos theta> and <cos^2 theta> within 5 standard errors. 0.106.0 drew 1 + cos^2 theta for all of them.
     struct AC { collider::Process pr; double sqrtS; const char* what; };
     for (const AC& ac : {AC{collider::Process::MuMu, collider::mass(collider::kZ), "mu pairs at the Z0"}, AC{collider::Process::TauTau, collider::mass(collider::kZ), "tau pairs at the Z0"},
-                         AC{collider::Process::TauTau, 4.0, "tau pairs at 4 GeV"}, AC{collider::Process::MuMu, 60.0, "mu pairs at 60 GeV"}}) {
+                         AC{collider::Process::TauTau, 4.0, "tau pairs at 4 GeV"}, AC{collider::Process::MuMu, 60.0, "mu pairs at 60 GeV"},
+                         AC{collider::Process::Bhabha, 10.0, "Bhabha at 10 GeV"}, AC{collider::Process::MuMu, collider::mass(collider::kJpsi) - 0.002, "mu pairs 2 MeV below J/psi"}}) {   // 0.118.0
         collider::BurstInput in;
         in.process = ac.pr; in.sqrtS = ac.sqrtS; in.count = 400000; in.seed = 5151;
         double s1 = 0, s2 = 0, s4 = 0;

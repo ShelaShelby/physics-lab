@@ -16,8 +16,9 @@
 namespace render {
 
 struct ColliderJob {
-    int mode = 0;                                // 0: burst histogram, 1: energy scan, 2 (0.106.1, tests only): the burst's first fermion cos theta per event in f32
-    int count = 0;                               // events (mode 0) or energy points (mode 1)
+    int mode = 0;                                // 0: burst histogram, 1: energy scan, 2 (0.106.1, tests only): the burst's first fermion cos theta per event in f32,
+                                                 // 3 (0.118.0): energy scan with the beams' energy spread (one workgroup of kSpreadNodes threads per point)
+    int count = 0;                               // events (mode 0) or energy points (modes 1, 3)
     int process = 0;                             // collider::Process
     int resMode = 0;                             // 0: Ideal, 1: Measured
     int nBins = 60;                              // histogram bins (mode 0)
@@ -29,12 +30,18 @@ struct ColliderJob {
     float trackA = 0.0005f, trackB = 0.015f, calStoch = 0.05f, calConst = 0.01f;
     float lumiNbInv = 1.0f;                      // integrated luminosity per point, nb^-1 (mode 1)
     int isr = 0;                                 // 0.106.0: mode 1 with initial-state radiation (collider/discovery.h isrConvolve)
-    std::vector<float> deltas;                   // mode 1: double(E_i - M_res) per energy point
+    float B = 2.0f, bRef = 2.0f;                 // 0.118.0: the field and the field the tracker terms are quoted at, T
+    float hadStoch = 0.5f, hadConst = 0.03f;     // 0.118.0: HCAL terms (neutral hadrons)
+    float sigTheta = 0.001f, sigPhi = 0.001f;    // 0.118.0: the measured direction's errors, rad
+    float spread = 0.0f;                         // 0.118.0: mode 3: the beams' spread of sqrt(s), GeV
+    float winM = 0.0f, winG = 1.0f;              // 0.118.0: mode 3: the window's resonance mass and width (collider/discovery.h spreadNode)
+    float rhoMax = 1.0f;                         // 0.118.0: collider/ee_sim.h rhoShapeMax
+    std::vector<float> deltas;                   // modes 1, 3: double(E_i - M_res) per energy point
 };
 
 struct ColliderOut {
-    std::vector<std::uint32_t> u32;              // mode 0: [bins..., underflow, overflow, total, ch0..ch9]; mode 1: [counts...]
-    std::vector<float> f32;                      // mode 0: [per-event pair mass...]; mode 1: [sigmaTheoryNb...]
+    std::vector<std::uint32_t> u32;              // mode 0: [bins..., underflow, overflow, total, ch0..ch12]; modes 1, 3: [counts...]
+    std::vector<float> f32;                      // mode 0: [per-event pair mass...]; modes 1, 3: [sigmaTheoryNb...]
 };
 
 std::string colliderShaderId();                  // "collider <hash>": what its guard keeps

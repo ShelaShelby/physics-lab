@@ -19,7 +19,9 @@
 //    a linear sigma_0; the peak lowered and the tail above the mass (Z, J/psi); alpha -> 0 and ISR off give the Born curve; the quadrature
 //    converged (16 times the nodes); the Z peak lowered by about the "~25 %" of PDG 2025 Review 55;
 //  - Discovery's decay-or-stop test: a steep particle uses the end cap's distance (h / |cos theta|), not the barrel's radius.
+#include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -197,12 +199,16 @@ static void testCrossSections() {
     const double a2 = kAlpha * kAlpha;
     for (double rs : {5.0, 10.0, 30.0}) {
         const double s = rs * rs;
-        check(rel(sigmaBorn(rs, 0, -1, -0.5, true, false), 4 * kPi * a2 / (3 * s), 1e-12), "(51.3) at sqrt s = " + f(rs));
+        // 0.118.0 (REPORT, References changed on purpose): alpha runs, alpha(s) from the vacuum polarisation (ee_sim.h alphaQED); 0.117.0 used alpha(0)
+        const double as2 = alphaQED(s) * alphaQED(s);
+        check(alphaQED(s) > kAlpha, "alpha(s) > alpha(0) at sqrt s = " + f(rs));
+        check(rel(sigmaBorn(rs, 0, -1, -0.5, true, false), 4 * kPi * as2 / (3 * s), 1e-12), "(51.3) at sqrt s = " + f(rs));
     }
     const double mt = mass(kTau);
     for (double rs : {3.6, 4.0, 6.0}) {
         const double b = std::sqrt(1 - 4 * mt * mt / (rs * rs));
-        check(rel(sigmaBorn(rs, mt, -1, -0.5, true, false), 4 * kPi * a2 / (3 * rs * rs) * b * (3 - b * b) / 2, 1e-12), "(51.2) integrated, tau pairs at " + f(rs));
+        const double as2 = alphaQED(rs * rs) * alphaQED(rs * rs);   // (0.118.0: alpha(s), as above)
+        check(rel(sigmaBorn(rs, mt, -1, -0.5, true, false), 4 * kPi * as2 / (3 * rs * rs) * b * (3 - b * b) / 2, 1e-12), "(51.2) integrated, tau pairs at " + f(rs));
     }
     check(sigma(Channel::TauTau, 3.5) == 0, "no tau pairs below threshold");
     // the Z alone at its peak: (51.1) with k = sqrt(s) / 2, B_in = B_out = Gamma_ll / Gamma, Gamma_ll from (51.24)
@@ -255,7 +261,9 @@ static void testCrossSections() {
     // the Natural mix: only channels open at this energy
     Rng r(7);
     bool ok = false;
-    { bool all = true; for (int i = 0; i < 200; i++) { const Channel c = pickChannel(Process::Natural, 2.0, r, ok); all = all && ok && (c == Channel::MuMu || c == Channel::GammaGamma); } check(all, "at 2 GeV: mu pairs or photon pairs only"); }
+    { bool all = true; for (int i = 0; i < 200; i++) { const Channel c = pickChannel(Process::Natural, 2.0, r, ok); all = all && ok && (c == Channel::MuMu || c == Channel::GammaGamma || c == Channel::Bhabha || c == Channel::QQbar); }
+      // 0.118.0 (REPORT, References changed on purpose): Bhabha and q qbar (from kQQMinSqrtS = 2 GeV) are in the mix; still no tau pairs below 2 m_tau
+      check(all, "at 2 GeV: mu pairs, photon pairs, Bhabha or q qbar only"); }
 }
 
 // ---- events ----
@@ -695,7 +703,11 @@ static void testIsr() {
         const double born = sigmaProcessNb(Process::Natural, M), isr = sigmaProcessIsrNb(Process::Natural, M);
         check(isr < born, n + ": the ISR peak is lower than the Born peak (" + f(isr) + " vs " + f(born) + " nb)");
         const double up = sigmaProcessIsrNb(Process::Natural, M + 2 * G), dn = sigmaProcessIsrNb(Process::Natural, M - 2 * G);
-        check(up > dn, n + ": radiative tail, sigma(M + 2 Gamma) > sigma(M - 2 Gamma) (" + f(up) + " vs " + f(dn) + " nb)");
+        // 0.118.0 (REPORT, References changed on purpose): at the phi the natural mix is mostly Bhabha (falling as 1/s) and the phi's width grows with p_K^3,
+        // so the Born curve itself is lower at M + 2 Gamma. The radiative tail is then shown as ISR / Born, raised above the mass and lowered below it.
+        const double bUp = sigmaProcessNb(Process::Natural, M + 2 * G), bDn = sigmaProcessNb(Process::Natural, M - 2 * G);
+        if (w == ScanWindow::Phi) check(up / bUp > 1.0 && up / bUp > dn / bDn, n + ": radiative tail, ISR / Born at M + 2 Gamma > 1 and > at M - 2 Gamma (" + f(up / bUp) + " vs " + f(dn / bDn) + ")");
+        else check(up > dn, n + ": radiative tail, sigma(M + 2 Gamma) > sigma(M - 2 Gamma) (" + f(up) + " vs " + f(dn) + " nb)");
         for (double e : {M - 2 * G, M, M + 2 * G}) {
             const double b0 = sigmaProcessNb(Process::Natural, e), a0 = sigmaProcessIsrNb(Process::Natural, e, 1e-9);
             check(rel(a0, b0, 1e-6), n + ": alpha -> 0 gives the Born cross section at " + f(e) + " (" + f(a0) + " vs " + f(b0) + ")");
@@ -747,15 +759,15 @@ static void testStopGeometry() {
     const ResolutionParams rp;
     // flight 2.5 m: across the beam the K0S reaches the hadron calorimeter (r = 1.60 m) first; at cos theta = 0.98 the end cap
     // (h = 3.40 m: 3.40 / 0.98 = 3.47 m away) is beyond 2.5 m, so it decays inside and its two pions make the K0S mass
-    const double across = pairMassEvent(kshortAlong(0.0, 2.5), Resolution::Ideal, rp, r);
-    const double steep = pairMassEvent(kshortAlong(0.98, 2.5), Resolution::Ideal, rp, r);
+    const double across = pairMassEvent(kshortAlong(0.0, 2.5), Resolution::Ideal, rp, r, 2.0);
+    const double steep = pairMassEvent(kshortAlong(0.98, 2.5), Resolution::Ideal, rp, r, 2.0);
     check(across == 0.0, "K0S across the beam, 2.5 m flight: stopped in the barrel calorimeter (1.60 m), no pair");
     check(near(steep, mass(kKS), 1e-9), "K0S at cos theta = 0.98, 2.5 m flight: the end cap is 3.47 m away, it decays inside (" + f(steep) + ")");
     // flight 3.6 m at cos theta = 0.98: beyond the end cap (3.47 m), stopped
-    check(pairMassEvent(kshortAlong(0.98, 3.6), Resolution::Ideal, rp, r) == 0.0, "K0S at cos theta = 0.98, 3.6 m flight: stopped by the end cap");
+    check(pairMassEvent(kshortAlong(0.98, 3.6), Resolution::Ideal, rp, r, 2.0) == 0.0, "K0S at cos theta = 0.98, 3.6 m flight: stopped by the end cap");
     // at 45 degrees: barrel 1.60 / 0.7071 = 2.263 m, end cap 3.40 / 0.7071 = 4.81 m: the barrel decides
     const double c45 = std::sqrt(0.5);
-    check(near(pairMassEvent(kshortAlong(c45, 2.2), Resolution::Ideal, rp, r), mass(kKS), 1e-9) && pairMassEvent(kshortAlong(c45, 2.3), Resolution::Ideal, rp, r) == 0.0,
+    check(near(pairMassEvent(kshortAlong(c45, 2.2), Resolution::Ideal, rp, r, 2.0), mass(kKS), 1e-9) && pairMassEvent(kshortAlong(c45, 2.3), Resolution::Ideal, rp, r, 2.0) == 0.0,
           "K0S at 45 degrees: decays at 2.2 m, stopped at 2.3 m (barrel 2.263 m)");
 }
 
@@ -1077,6 +1089,8 @@ static void testFlightState0108() {
     check(kFlightInWall + kFlightOutWall >= 1.2 && kFlightInWall + kFlightOutWall <= 1.8, "0.108.0 replay: the flight lasts 1.2 to 1.8 s");
 }
 
+#include "test_collider0118.inc"
+
 int main() {
     testAtRest01073();
     testQuotes();
@@ -1101,6 +1115,7 @@ int main() {
     testFlightPath0108();
     testPerspective0108();
     testFlightState0108();
+    test0118();
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

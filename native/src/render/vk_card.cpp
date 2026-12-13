@@ -1592,9 +1592,11 @@ public:
     int begin(const ColliderJob& s) override {
         if (!built() || !c_.ok() || s.count <= 0 || s.count > (1 << 20) || jobs_.size() >= 8) return 0;
         const int nBins = std::max(4, std::min(512, s.nBins));
-        const std::size_t u32N = s.mode == 0 ? static_cast<std::size_t>(nBins + 13) : static_cast<std::size_t>(s.count);
+        // 0.118.0: mode 3 runs kSpreadNodes (64) threads for each energy point
+        const int threads = s.mode == 3 ? s.count * 64 : s.count;
+        const std::size_t u32N = s.mode == 0 ? static_cast<std::size_t>(nBins + 16) : static_cast<std::size_t>(s.count);
         const std::size_t f32N = static_cast<std::size_t>(s.count);
-        const std::size_t inN = s.mode == 1 ? std::max<std::size_t>(1, s.deltas.size()) : 1u;
+        const std::size_t inN = (s.mode == 1 || s.mode == 3) ? std::max<std::size_t>(1, s.deltas.size()) : 1u;
         Job j;
         j.id = nextId_++;
         j.u32Count = u32N;
@@ -1604,10 +1606,10 @@ public:
             !c_.makeBuffer(VkDeviceSize(inN * 4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, j.inF32, "collider discovery in")) { drop(j); return 0; }
         std::memset(j.outU32.map, 0, u32N * 4);
         std::memset(j.outF32.map, 0, f32N * 4);
-        if (s.mode == 1 && !s.deltas.empty()) std::memcpy(j.inF32.map, s.deltas.data(), s.deltas.size() * 4);
+        if ((s.mode == 1 || s.mode == 3) && !s.deltas.empty()) std::memcpy(j.inF32.map, s.deltas.data(), s.deltas.size() * 4);
         else std::memset(j.inF32.map, 0, inN * 4);
         VkUniforms& u = k_.u;
-        u.i("uMode", &s.mode, 1); u.i("uCount", &s.count, 1); u.i("uProcess", &s.process, 1);
+        u.i("uMode", &s.mode, 1); u.i("uCount", &threads, 1); u.i("uProcess", &s.process, 1);
         u.i("uResMode", &s.resMode, 1); u.i("uNBins", &nBins, 1); u.i("uScanRes", &s.scanRes, 1);
         u.u("uSeedLo", &s.seedLo, 1); u.u("uSeedHi", &s.seedHi, 1);
         u.f("uSqrtS", &s.sqrtS, 1);
@@ -1617,7 +1619,12 @@ public:
         u.f("uCalStoch", &s.calStoch, 1); u.f("uCalConst", &s.calConst, 1);
         u.f("uLumiNbInv", &s.lumiNbInv, 1);
         u.i("uIsr", &s.isr, 1);
-        if (!c_.dispatch(k_, {&j.outU32, &j.outF32, &j.inF32}, static_cast<std::uint32_t>((s.count + 63) / 64))) { drop(j); return 0; }
+        u.f("uB", &s.B, 1); u.f("uBRef", &s.bRef, 1);
+        u.f("uHadStoch", &s.hadStoch, 1); u.f("uHadConst", &s.hadConst, 1);
+        u.f("uSigTheta", &s.sigTheta, 1); u.f("uSigPhi", &s.sigPhi, 1);
+        u.f("uSpread", &s.spread, 1); u.f("uWinM", &s.winM, 1); u.f("uWinG", &s.winG, 1);
+        u.f("uRhoMax", &s.rhoMax, 1);
+        if (!c_.dispatch(k_, {&j.outU32, &j.outF32, &j.inF32}, static_cast<std::uint32_t>((threads + 63) / 64))) { drop(j); return 0; }
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToHost);
         j.ticket = c_.flush(false);
         if (!j.ticket) { drop(j); return 0; }

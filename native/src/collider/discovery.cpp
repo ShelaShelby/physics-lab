@@ -34,22 +34,37 @@ std::uint32_t samplePoisson(double mu, Rng& r) {
     return x > 0.0 ? static_cast<std::uint32_t>(std::llround(x)) : 0u;
 }
 
-P4 smearParticle(int id, const P4& p, const ResolutionParams& rp, Rng& r) {
+// 0.118.0: the field scales the tracker's terms (bRef / B, B at least 0.01 T), photons take the ECAL's terms and neutral hadrons the HCAL's, then the
+// direction is turned by Gaussian errors in theta (kept in [0, pi]) and phi
+P4 smearParticle(int id, const P4& p, const ResolutionParams& rp, double B, Rng& r) {
     const int q = charge(id);
     const double m = mass(id);
+    P4 o;
     if (q != 0) {
-        const double relSig = std::hypot(rp.trackA * p.pt(), rp.trackB);
+        const double k = rp.bRef / std::max(0.01, std::fabs(B));
+        const double relSig = std::hypot(rp.trackA * p.pt(), rp.trackB) * k;
         const double f = std::max(0.05, 1.0 + gaussian(r) * relSig);
         const double px = p.px * f, py = p.py * f, pz = p.pz * f;
-        return {std::sqrt(px * px + py * py + pz * pz + m * m), px, py, pz};
+        o = {std::sqrt(px * px + py * py + pz * pz + m * m), px, py, pz};
+    } else {
+        const bool em = kind(id) == Kind::Photon;
+        const double st = em ? rp.calStoch : rp.hadStoch, co = em ? rp.calConst : rp.hadConst;
+        const double E0 = std::max(1e-9, p.E);
+        const double relSig = std::hypot(st / std::sqrt(std::max(0.01, E0)), co);
+        const double E = std::max(m, E0 * std::max(0.05, 1.0 + gaussian(r) * relSig));
+        const double pm0 = p.p();
+        const double pm = std::sqrt(std::max(0.0, E * E - m * m));
+        const double f = pm0 > 0.0 ? pm / pm0 : 0.0;
+        o = {E, p.px * f, p.py * f, p.pz * f};
     }
-    const double E0 = std::max(1e-9, p.E);
-    const double relSig = std::hypot(rp.calStoch / std::sqrt(std::max(0.01, E0)), rp.calConst);
-    const double E = std::max(m, E0 * std::max(0.05, 1.0 + gaussian(r) * relSig));
-    const double pm0 = p.p();
-    const double pm = std::sqrt(std::max(0.0, E * E - m * m));
-    const double f = pm0 > 0.0 ? pm / pm0 : 0.0;
-    return {E, p.px * f, p.py * f, p.pz * f};
+    const double pm = o.p();
+    if (!(pm > 0.0)) return o;
+    double th = std::acos(std::max(-1.0, std::min(1.0, o.pz / pm))) + rp.sigTheta * gaussian(r);
+    th = std::fabs(th);
+    if (th > kPi) th = 2 * kPi - th;
+    const double ph = std::atan2(o.py, o.px) + rp.sigPhi * gaussian(r);
+    const double sn = std::sin(th);
+    return {o.E, pm * sn * std::cos(ph), pm * sn * std::sin(ph), pm * std::cos(th)};
 }
 
 }  // namespace
@@ -90,10 +105,12 @@ double sigmaProcessNb(Process p, double sqrtS) {
     case Process::TauTau: sum = sigma(Channel::TauTau, sqrtS); break;
     case Process::GammaGamma: sum = sigma(Channel::GammaGamma, sqrtS); break;
     case Process::PhiKaons: sum = sigma(Channel::PhiKK, sqrtS) + sigma(Channel::PhiKSKL, sqrtS); break;
+    case Process::Hadrons: sum = sigma(Channel::QQbar, sqrtS); break;
+    case Process::Bhabha: sum = sigma(Channel::Bhabha, sqrtS); break;
     case Process::Natural:
     default:
         for (int i = 0; i < static_cast<int>(Channel::Count); i++)
-            sum += sigma(static_cast<Channel>(i), sqrtS);
+            if (inNaturalMix(static_cast<Channel>(i))) sum += sigma(static_cast<Channel>(i), sqrtS);
         break;
     }
     return sum * kGeV2mb * 1e6;
@@ -165,6 +182,22 @@ double sigmaProcessIsrNb(Process p, double sqrtS, double alpha, int nodes) {
     return isrConvolve(sqrtS, [p](double e) { return sigmaProcessNb(p, e); }, alpha, nodes);
 }
 
+void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk) {
+    const double hw = 0.5 * G;
+    const double v0 = std::asinh((E - kSpreadSigmas * sigmaE - M) / hw), v1 = std::asinh((E + kSpreadSigmas * sigmaE - M) / hw);
+    const double dv = (v1 - v0) / kSpreadNodes, v = v0 + (k + 0.5) * dv;
+    const double sh = std::sinh(v);
+    Ek = M + hw * sh;
+    const double z = (Ek - E) / sigmaE;
+    wk = std::exp(-0.5 * z * z) / (sigmaE * std::sqrt(2 * kPi)) * hw * std::cosh(v) * dv;
+}
+double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0) {
+    if (!(sigmaE > 0.0)) return sigma0(E);
+    double sum = 0;
+    for (int k = 0; k < kSpreadNodes; k++) { double Ek = 0, wk = 0; spreadNode(E, sigmaE, M, G, k, Ek, wk); if (Ek > 0.0) sum += wk * sigma0(Ek); }
+    return sum;
+}
+
 namespace {
 // the straight path (m) from x0 along the unit direction d to the surface of the closed cylinder c (0 if x0 is not inside)
 double pathToSurface(const V3& x0, const V3& d, const Cyl& c) {
@@ -182,7 +215,7 @@ double pathToSurface(const V3& x0, const V3& d, const Cyl& c) {
 }
 }  // namespace
 
-double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r) {
+double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r, double B) {
     if (!e.ok || e.parts.empty()) return 0.0;
     const auto stopCyl = [](int id) -> const Cyl& {              // as detector.cpp's stopOf
         switch (kind(id)) {
@@ -223,7 +256,7 @@ double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp,
         }
         if (kind(g.id) != Kind::Neutrino) {
             P4 p = labP[i];
-            if (res == Resolution::Measured) p = smearParticle(g.id, p, rp, r);
+            if (res == Resolution::Measured) p = smearParticle(g.id, p, rp, B, r);
             vis.push_back({g.id, p});
         }
     }
@@ -255,7 +288,7 @@ BurstResult runBurstCpu(const BurstInput& in) {
         if (!ev.ok) continue;
         out.channelCounts[static_cast<int>(ev.channel)]++;
         Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
-        const double m = pairMassEvent(ev, in.resolution, in.resParams, smearRng);
+        const double m = pairMassEvent(ev, in.resolution, in.resParams, smearRng, in.B);
         out.total++;
         const double delta = m - out.meanMass;
         out.meanMass += delta / static_cast<double>(out.total);
@@ -310,7 +343,8 @@ ScanResult runScanCpu(const ScanInput& in) {
     for (int i = 0; i < nPts; i++) {
         const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
         const double E = eMin + (eMax - eMin) * f;
-        const double sig = in.isr ? sigmaProcessIsrNb(in.process, E) : sigmaProcessNb(in.process, E);
+        const auto born = [&](double e) { return in.isr ? sigmaProcessIsrNb(in.process, e) : sigmaProcessNb(in.process, e); };
+        const double sig = in.beamSpread > 0.0 ? spreadConvolve(E, in.beamSpread, out.pdgMass, out.pdgWidth, born) : born(E);
         const double mu = sig * out.lumiNbInv;
         const std::uint32_t k = samplePoisson(mu, r);
         ScanPoint pt;

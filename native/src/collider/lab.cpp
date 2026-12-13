@@ -13,7 +13,7 @@
 namespace collider {
 
 namespace {
-const char* const kProcessKeys[static_cast<int>(Process::Count)] = {"natural", "mumu", "tautau", "gammagamma", "phi"};
+const char* const kProcessKeys[static_cast<int>(Process::Count)] = {"natural", "mumu", "tautau", "gammagamma", "phi", "hadrons", "bhabha"};
 bool number(const std::map<std::string, std::string>& in, const char* key, double& out) {
     const auto it = in.find(key);
     if (it == in.end() || it->second.empty()) return false;
@@ -73,6 +73,7 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["pitch"] = num(s.pitch);
     out["zoom"] = num(s.zoom);
     out["seed"] = std::to_string(s.seed);
+    out["detector"] = s.realistic ? "real" : "ideal";             // 0.118.0
 }
 
 Settings loadSettings(const std::map<std::string, std::string>& in) {
@@ -86,6 +87,7 @@ Settings loadSettings(const std::map<std::string, std::string>& in) {
     if (const auto it = in.find("rich"); it != in.end())
         for (std::size_t i = 0; i < radiators().size(); i++) if (it->second == radiators()[i].key) s.radiator = static_cast<int>(i);
     if (const auto it = in.find("view"); it != in.end()) s.endOn = it->second == "endon";
+    if (const auto it = in.find("detector"); it != in.end()) s.realistic = it->second != "ideal";   // 0.118.0
     number(in, "yaw", s.yaw);
     number(in, "pitch", s.pitch);
     number(in, "zoom", s.zoom);
@@ -153,9 +155,12 @@ bool refresh(const Settings& s, State& st) {
         st.flying = false; st.scrubT = -1;                               // (0.108.0: a new event by the settings is shown whole)
         changed = true;
     }
-    if (st.madeB != s.B) {
-        st.reco = reconstruct(st.event, s.B);
+    const int model = s.realistic ? 1 : 0;
+    if (st.madeB != s.B || st.madeModel != model) {
+        // 0.118.0: the material's random numbers (scattering, conversions, showers) follow the event's seed, so the same event looks the same each time
+        st.reco = reconstruct(st.event, s.B, DetectorOptions{s.realistic ? DetectorModel::Realistic : DetectorModel::Ideal, s.seed * 0x2545F4914F6CDD1Dull + 7});
         st.madeB = s.B;
+        st.madeModel = model;
         if (st.selTrack >= static_cast<int>(st.reco.tracks.size())) st.selTrack = -1;
         if (st.selDeposit >= static_cast<int>(st.reco.deposits.size())) st.selDeposit = -1;
         changed = true;
@@ -218,7 +223,7 @@ int pickTrack(const Reco& r, const Projection& P, double x, double y, double tol
 // 0.108.0: the click's distance to the tower's axis on the screen, less the tower's half width there (inside the tower: 0)
 int pickDeposit(const Reco& r, const Projection& P, double x, double y, double tol) {
     int best = -1;
-    double bd = tol;
+    double bd = tol, bestMid = 0;
     for (int i = 0; i < static_cast<int>(r.deposits.size()); i++) {
         const Tower t = depositTower(r, i);
         double ax = 0, ay = 0, ad = 0, bx = 0, by = 0, bdp = 0;
@@ -226,7 +231,9 @@ int pickDeposit(const Reco& r, const Projection& P, double x, double y, double t
         P.toScreen(t.tip, bx, by, bdp);
         const double halfPx = t.half * P.scaleAt(0.5 * (ad + bdp));
         const double dist = std::max(0.0, segDist(x, y, ax, ay, bx, by) - halfPx);
-        if (dist < bd || (dist == 0 && best < 0)) { bd = dist; best = i; }
+        // 0.118.0: shower slices overlap on the screen. Inside several boxes, the one whose centre is nearest the click wins.
+        const double mid = std::hypot(x - 0.5 * (ax + bx), y - 0.5 * (ay + by));
+        if (dist < bd || (dist == 0 && (best < 0 || mid < bestMid))) { bd = dist; best = i; bestMid = mid; }
     }
     return best;
 }
@@ -235,6 +242,19 @@ Tower depositTower(const Reco& r, int i) {
     Tower t;
     if (i < 0 || i >= static_cast<int>(r.deposits.size())) return t;
     const Deposit& dp = r.deposits[static_cast<std::size_t>(i)];
+    if (dp.len > 0) {                                                    // 0.118.0: a slice of a shower or of a track's ionisation: a box along its path
+        const double top = std::max(1.0, r.sqrtS);
+        const double f = std::max(0.15, std::min(1.0, 0.15 + 0.85 * std::log10(1 + dp.E / 0.01) / std::log10(1 + top / 2 / 0.01)));
+        t.base = dp.pos - dp.dir * (0.5 * dp.len);
+        t.tip = dp.pos + dp.dir * (0.5 * dp.len);
+        const V3 a = std::fabs(dp.dir.z) < 0.9 ? V3{0, 0, 1} : V3{1, 0, 0};
+        V3 u{dp.dir.y * a.z - dp.dir.z * a.y, dp.dir.z * a.x - dp.dir.x * a.z, dp.dir.x * a.y - dp.dir.y * a.x};
+        const double ul = std::sqrt(u.dot(u));
+        t.u = ul > 0 ? u * (1.0 / ul) : V3{1, 0, 0};
+        t.v = {dp.dir.y * t.u.z - dp.dir.z * t.u.y, dp.dir.z * t.u.x - dp.dir.x * t.u.z, dp.dir.x * t.u.y - dp.dir.y * t.u.x};
+        t.half = (dp.layer == Layer::Ecal ? kTowerHalfEcal : kTowerHalfHcal) * f;
+        return t;
+    }
     const Cyl& in = dp.layer == Layer::Ecal ? kEcalIn : kHcalIn;
     const double depth = dp.layer == Layer::Ecal ? kEcalOut.r - kEcalIn.r : kHcalOut.r - kHcalIn.r;
     const double rho = std::hypot(dp.pos.x, dp.pos.y);

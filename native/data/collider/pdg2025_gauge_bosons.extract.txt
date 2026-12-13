@@ -1,0 +1,19 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that tests/test_collider.cpp reads, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-sum-gauge-higgs-bosons.txt.gz
+# sha256 of the original: 434f05a8daa1eadb4f236e747d1dc3f8931b2deb66fd31f8733c60cbea5c2195
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Gauge and Higgs Boson Summary Table (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/tables/rpp2025-sum-gauge-higgs-bosons.pdf
+# Date read: 2026-12-13
+# Place in the original: Z decay modes: the fractions of e+ e-, mu+ mu-, tau+ tau-, invisible and hadrons
+#--- begin z.br
+Z DECAY MODES                                     Fraction (Γi /Γ)          Conﬁdence level (MeV/c)
+
+e+ e−                                               ( 3.3632± 0.0042) %                                45594
+µ+ µ−                                               ( 3.3662± 0.0066) %                                45594
+τ+ τ−                                               ( 3.3696± 0.0083) %                                45559
+ℓ+ ℓ−                                      [c]      ( 3.3658± 0.0023) %                                   –
+ℓ+ ℓ− ℓ+ ℓ−                                 [i]     ( 4.55 ± 0.17 ) × 10−6                             45594
+invisible                                           (20.000 ± 0.055 ) %                                   –
+hadrons                                             (69.911 ± 0.056 ) %                                   –
+     ( uu +cc )/2                                   (11.6    ± 0.6     )%                                 –
+#--- end z.br

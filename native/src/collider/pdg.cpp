@@ -23,7 +23,8 @@ std::vector<Particle> makeTable() {
          {{0.1737, 3, {kMuon, -kNuMu, kNuTau}, 1},                                                          // tau.br.mununu
           {0.1785, 3, {kElectron, -kNuE, kNuTau}, 1},                                                       // tau.br.enunu
           {0.1082, 2, {-kPiPlus, kNuTau, 0}, 0},                                                            // tau.br.pinu
-          {0.2549, 3, {-kPiPlus, kPi0, kNuTau}, 0}}, 0});                                                   // tau.br.pipi0nu (flat phase space: the rho's shape is not used)
+          {0.2549, 3, {-kPiPlus, kPi0, kNuTau}, 2}}, 0});                                                   // tau.br.pipi0nu (0.118.0: the rho(770)'s shape in m(pi pi0))
+    // (the other 28.5 % of tau decays, mostly three pions and K modes, are not made: the lab picks among these four in proportion to their fractions)
     add({kNuTau, "tau neutrino", "ν_τ", "ν̄_τ", 0, 0, 0, 0, Kind::Neutrino, {}, 0});
     // gauge bosons
     add({kPhoton, "photon", "γ", "", 0, 0, 0, 0, Kind::Photon, {}, 0});
@@ -34,6 +35,7 @@ std::vector<Particle> makeTable() {
          {{0.98823, 2, {kPhoton, kPhoton, 0}, 0}}, 0});                                                     // pi0.br.gg
     add({kPiPlus, "charged pion", "π⁺", "π⁻", 1, 1.3957039e-1, 2.5284e-17, 2.6033e-8, Kind::ChargedHadron,   // mc.211; pi.life
          {{0.9998770, 2, {-kMuon, kNuMu, 0}, 0}}, 0});                                                      // pi.br.munu
+    add({kRhoPlus, "rho(770) meson", "ρ⁺", "ρ⁻", 1, 7.7511e-1, 1.491e-1, 0, Kind::Resonance, {}, 0});        // mc.213 (0.118.0: only its shape in tau -> pi pi0 nu; never made)
     add({kKL, "long-lived neutral kaon", "K⁰L", "", 0, 4.97611e-1, 1.287e-17, 5.116e-8, Kind::NeutralHadron,   // mc.130; KL.life
          {{0.4055 / 2, 3, {-kPiPlus, -kElectron, kNuE}, 0}, {0.4055 / 2, 3, {kPiPlus, kElectron, -kNuE}, 0},   // KL.br.pienu (the sum of both charges, split equally)
           {0.2704 / 2, 3, {-kPiPlus, -kMuon, kNuMu}, 0}, {0.2704 / 2, 3, {kPiPlus, kMuon, -kNuMu}, 0},           // KL.br.pimunu
@@ -45,6 +47,8 @@ std::vector<Particle> makeTable() {
          {{0.6356, 2, {-kMuon, kNuMu, 0}, 0}, {0.2067, 2, {kPiPlus, kPi0, 0}, 0}}, 0});                     // K.br.munu, K.br.pipi0
     add({kPhi, "phi meson", "φ(1020)", "", 0, 1.019460, 4.249e-3, 0, Kind::Resonance,                     // mc.333
          {{0.499, 2, {kKPlus, -kKPlus, 0}, 0}, {0.336, 2, {kKL, kKS, 0}, 0}}, 0});                          // phi.br.KK, phi.br.KLKS
+    add({kD0, "D0 meson", "D⁰", "D̄⁰", 0, 1.86484, 1.604e-12, 0, Kind::Resonance, {}, 0});                 // mc.421 (0.118.0: only its mass, the c quark's threshold)
+    add({kBPlus, "B+ meson", "B⁺", "B⁻", 1, 5.27941, 4.018e-13, 0, Kind::Resonance, {}, 0});               // mc.521 (0.118.0: only its mass, the b quark's threshold)
     add({kJpsi, "J/psi", "J/ψ", "", 0, 3.096900, 9.26e-5, 0, Kind::Resonance,                              // mc.443
          {{0.05971, 2, {-kElectron, kElectron, 0}, 0}, {0.05961, 2, {-kMuon, kMuon, 0}, 0}}, 0});            // jpsi.br.ee, jpsi.br.mumu
     add({kUpsilon, "Upsilon(1S)", "Υ(1S)", "", 0, 9.46040, 5.40e-5, 0, Kind::Resonance,                    // mc.553
@@ -99,6 +103,8 @@ const std::vector<Quote>& quotes() {
         {"pdg2025_mass_width.extract.txt", "mc.333", 1.019460, -1}, {"pdg2025_mass_width.extract.txt", "mc.333", 4.249e-3, -2},
         {"pdg2025_mass_width.extract.txt", "mc.443", 3.096900, -1}, {"pdg2025_mass_width.extract.txt", "mc.443", 9.26e-5, -2},
         {"pdg2025_mass_width.extract.txt", "mc.553", 9.46040, -1}, {"pdg2025_mass_width.extract.txt", "mc.553", 5.40e-5, -2},
+        {"pdg2025_mass_width.extract.txt", "mc.213", 7.7511e-1, -1}, {"pdg2025_mass_width.extract.txt", "mc.213", 1.491e-1, -2},
+        {"pdg2025_mass_width.extract.txt", "mc.421", 1.86484, -1}, {"pdg2025_mass_width.extract.txt", "mc.521", 5.27941, -1},
         {"pdg2025_leptons.extract.txt", "mu.life", 2.1969811e-6, 0}, {"pdg2025_leptons.extract.txt", "mu.br.enunu", 1.0, 3},
         {"pdg2025_leptons.extract.txt", "tau.life", 290.3e-15, 0}, {"pdg2025_leptons.extract.txt", "tau.br.mununu", 0.1737, 0},
         {"pdg2025_leptons.extract.txt", "tau.br.enunu", 0.1785, 0}, {"pdg2025_leptons.extract.txt", "tau.br.pinu", 0.1082, 0},

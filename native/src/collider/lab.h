@@ -28,6 +28,7 @@ struct Settings {
     bool endOn = false;                          // the view along the beam
     double yaw = 1.15, pitch = 0.32, zoom = 1.0; // the 3D camera (radians) and the zoom (both views)
     std::uint64_t seed = 1;                      // the event on screen
+    bool realistic = true;                       // 0.118.0: the detector's material (detector.h DetectorModel::Realistic); false: the ideal detector
 };
 Settings settingsDefaults();
 void saveSettings(const Settings& s, std::map<std::string, std::string>& out);
@@ -46,6 +47,7 @@ struct State {
     Reco reco;
     Process madeProcess = Process::Count;
     double madeSqrtS = -1, madeB = -1;
+    int madeModel = -1;                          // 0.118.0: the detector model of reco
     std::uint64_t madeSeed = 0;
     int selTrack = -1;                           // the clicked track (or the track of a clicked deposit)
     int selDeposit = -1;

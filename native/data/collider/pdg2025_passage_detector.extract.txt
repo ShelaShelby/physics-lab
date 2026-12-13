@@ -1,0 +1,95 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/detector.cpp, src/collider/cherenkov.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-passage-particles-matter.txt.gz
+# sha256 of the original: b7f912ae22fbfcacf87353420d18155828557f65edd6bd442794b6b70493e3d0
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 34, Passage of Particles Through Matter (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-passage-particles-matter.pdf
+# Date read: 2026-12-13
+# Place in the original: Table 34.1 (K, E_s), Eq. (34.4) W_max, Eq. (34.5) the Bethe equation, Eq. (34.6) the density effect at high energy, Eq. (34.16) the Highland formula, Eq. (34.29) bremsstrahlung, Eq. (34.30) the number of photons, Eq. (34.31) the pair's energy sharing, Eq. (34.32) pair production 7/9, Eqs. (34.34)-(34.37) the shower profile and the Moliere radius, Eq. (34.44) Frank-Tamm
+#--- begin pass.K
+                   K 4πNA re2 me c2                          0.307 075 MeV mol−1 cm2
+#--- end pass.K
+#--- begin pass.Es
+                                                          21.2052 MeV
+#--- end pass.Es
+#--- begin pass.wmax
+                                                2me c2 β 2 γ 2
+                                Wmax =                            .                              (34.4)
+                                          1 + 2γme /M + (me /M )2
+#--- end pass.wmax
+#--- begin pass.bethe
+                                                                          2Z                             δ(βγ)
+                                                               
+                                                         −          = Kz   2
+                                                                              ln        2
+                                                                                                  − β2 −       .                                (34.5)
+                                                           dx            Aβ 2         I                    2
+#--- end pass.bethe
+#--- begin pass.delta
+                                                δ(βγ)/2 → ln(~ωp /I) + ln βγ − 1/2 ,                (34.6)
+#--- end pass.delta
+#--- begin pass.highland
+                                                  r
+                             θ0 =          z             1 + 0.088 log10 (        )
+                                     βcp              X0                   X0 β 2
+                                                          "                      #
+                                  13.6 MeV            x                x z2
+                                                  r
+                                =          z             1 + 0.038 ln(        )                             (34.16)
+                                     βcp              X0               X0 β 2
+#--- end pass.highland
+#--- begin pass.brems
+we have
+                                     dσ         A    
+                                                       4   4
+                                                                    
+                                                                   2 .
+                                         =               −   y + y                                (34.29)
+                                     dk      X0 NA k 3 3
+#--- end pass.brems
+#--- begin pass.nphoton
+                          d 4
+                                    
+                                      kmax
+                                                                 2
+                                               4(kmax − kmin ) kmax       2
+                                                                      − kmin
+                   Nγ =          ln          −                +                .             (34.30)
+                          X0 3        kmin          3E              2E 2
+#--- end pass.nphoton
+#--- begin pass.pairx
+                                    dσ    A h                 i
+                                       =       1 − 34 x(1 − x)                                 (34.31)
+                                    dx   X0 NA
+#--- end pass.pairx
+#--- begin pass.pair
+                                           σ = 97 (A/X0 NA ).                                  (34.32)
+#--- end pass.pair
+#--- begin pass.ty
+                                    t = x/X0 ,         y = E/Ec ,                             (34.34)
+#--- end pass.ty
+#--- begin pass.profile
+
+                                        dE        (bt)a−1 e−bt
+                                           = E0 b                                               (34.35)
+                                        dt           Γ (a)
+The maximum tmax occurs at (a − 1)/b. We have made fits to shower profiles in elements ranging
+from carbon to uranium, at energies from 1 GeV to 100 GeV. The energy deposition profiles are
+well described by Eq. (34.35) with
+
+                         tmax = (a − 1)/b = 1.0 × (ln y + Cj ),      j = e, γ,                  (34.36)
+
+where Ce = −0.5 for electron-induced cascades and Cγ = +0.5 for photon-induced cascades. To use
+Eq. (34.35), one finds (a − 1)/b from Eq. (34.36) and Eq. (34.34), then finds a either by assuming
+b ≈ 0.5 or by finding a more accurate value from Fig. 34.21. The results are very similar for
+#--- end pass.profile
+#--- begin pass.moliere
+                                          RM = X0 Es /Ec ,                                      (34.37)
+
+where Es ≈ 21 MeV (Table 34.1), and the Rossi definition of Ec is used.
+#--- end pass.moliere
+#--- begin pass.franktamm
+                                 d2 N   2παz 2              1
+                                                                    
+                                      =                1− 2 2            .                    (34.44)
+                                 dxdλ     λ2             β n (λ)
+#--- end pass.franktamm

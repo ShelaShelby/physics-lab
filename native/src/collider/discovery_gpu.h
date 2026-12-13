@@ -35,6 +35,13 @@ inline render::ColliderJob gpuBurstJobOf(const BurstInput& in) {
     j.trackB = static_cast<float>(in.resParams.trackB);
     j.calStoch = static_cast<float>(in.resParams.calStoch);
     j.calConst = static_cast<float>(in.resParams.calConst);
+    j.B = static_cast<float>(in.B);                          // 0.118.0: the field, the HCAL and the direction's terms
+    j.bRef = static_cast<float>(in.resParams.bRef);
+    j.hadStoch = static_cast<float>(in.resParams.hadStoch);
+    j.hadConst = static_cast<float>(in.resParams.hadConst);
+    j.sigTheta = static_cast<float>(in.resParams.sigTheta);
+    j.sigPhi = static_cast<float>(in.resParams.sigPhi);
+    j.rhoMax = static_cast<float>(rhoShapeMax());
     return j;
 }
 
@@ -45,13 +52,13 @@ inline BurstResult burstOfCard(const BurstInput& in, const render::ColliderOut& 
     if (in.massMax > in.massMin) { out.massMin = in.massMin; out.massMax = in.massMax; }
     else defaultMassRange(in.process, in.sqrtS, out.massMin, out.massMax);
     out.bins.assign(static_cast<std::size_t>(out.nBins), 0u);
-    const std::size_t needU = static_cast<std::size_t>(out.nBins) + 13u;
+    const std::size_t needU = static_cast<std::size_t>(out.nBins) + 16u;   // 0.118.0: 13 channels
     if (o.u32.size() >= needU) {
         for (int i = 0; i < out.nBins; i++) out.bins[static_cast<std::size_t>(i)] = o.u32[static_cast<std::size_t>(i)];
         out.underflow = o.u32[static_cast<std::size_t>(out.nBins)];
         out.overflow = o.u32[static_cast<std::size_t>(out.nBins + 1)];
         out.total = o.u32[static_cast<std::size_t>(out.nBins + 2)];
-        for (int c = 0; c < static_cast<int>(Channel::Count) && c < 10; c++)
+        for (int c = 0; c < static_cast<int>(Channel::Count) && c < 13; c++)
             out.channelCounts[c] = o.u32[static_cast<std::size_t>(out.nBins + 3 + c)];
     }
     const std::size_t n = std::min(o.f32.size(), static_cast<std::size_t>(std::max(0, in.count)));
@@ -92,6 +99,13 @@ inline render::ColliderJob gpuScanJobOf(const ScanInput& in, double& outLumiNbIn
     j.lumiNbInv = static_cast<float>(outLumiNbInv);
     j.isr = in.isr ? 1 : 0;
     j.sqrtS = static_cast<float>(M);
+    j.rhoMax = static_cast<float>(rhoShapeMax());
+    if (in.beamSpread > 0.0) {                               // 0.118.0: the beams' energy spread (discovery.h spreadConvolve): one workgroup per point
+        j.mode = 3;
+        j.spread = static_cast<float>(in.beamSpread);
+        j.winM = static_cast<float>(M);
+        j.winG = static_cast<float>(G);
+    }
     j.deltas.resize(static_cast<std::size_t>(nPts));
     for (int i = 0; i < nPts; i++) {
         const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);

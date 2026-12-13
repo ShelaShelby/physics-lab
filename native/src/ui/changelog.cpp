@@ -19,6 +19,19 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.118.0", "Collider Lab: quark jets, Bhabha and invisible Z decays, a detector made of real material, beam spread, and Cherenkov rings in colour",
+     "Collider Lab: the Natural mix now holds every main process. Quark pairs (u, d, s, c, b above their thresholds, with three colours and the first QCD "
+     "correction) fly apart as two jets of pions and kaons; Bhabha scattering (e⁺e⁻ → e⁺e⁻) peaks along the beams and is kept within |cos θ| ≤ 0.95; "
+     "at the Z about one event in five goes to neutrinos and leaves the detector empty. The photon's coupling now runs with the energy (1/137 at rest, "
+     "about 1/129 at the Z). Muon pairs now show the real interference with the J/ψ and Υ(1S): a dip just below each peak and a rise just above it. "
+     "The φ's width to kaons grows from zero at threshold, and τ → π π⁰ ν goes through the ρ(770). Heavy quarks and leptons near threshold keep their exact mass terms. "
+     "The detector is now made of material (turn off Detector material for the old picture): particles lose energy by ionisation, scatter, "
+     "electrons radiate and photons convert in the beam pipe and silicon, and electrons, photons and hadrons shower through the calorimeters in slices "
+     "instead of stopping at one point. The field turns round in the iron yoke, so muons bend back outside the coil. "
+     "Discovery Mode: the measured mass now includes the angle errors, the field's effect on the momentum error and separate ECAL and HCAL energy "
+     "errors; energy scans can include the beams' energy spread, which smooths a narrow peak but keeps its area. Both run on the graphics card as before. "
+     "Cherenkov rings: fused silica and liquid C₆F₁₄ now bend each colour by its own refractive index (published fits), and photons are drawn by the "
+     "Frank-Tamm spectrum, so the ring is blue on the outside. The limits are said in the app."},
     {"0.117.0", "Atom Lab: the Density look on light nuclei, a clearer dive into one nucleon, the Stark effect with fine structure, the Zeeman B² term",
      "Atom Lab: Nuclear look Density now draws the measured charge density of light nuclei too (deuterium with its spin shapes, helium-4, carbon-12, oxygen-16 up to "
      "calcium-40) at Nucleus zoom; until now they quietly showed nucleons there. Dived into one proton or neutron of a big nucleus, its neighbours fade to faint context, "

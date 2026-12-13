@@ -1,0 +1,23 @@
+# Extract for the Collider Lab (native 0.118.0): the lines of the original that src/collider/ee_sim.cpp and tests/test_collider.cpp read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-qcd.txt.gz
+# sha256 of the original: a9dd49b3f3596cebdc59d61e9bef500483aaea1aca58f036d805fee97274cd9d
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 9, Quantum Chromodynamics (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-qcd.pdf
+# Date read: 2026-12-13
+# Place in the original: Sec. 9.2.1, Eqs. (9.7)-(9.9a): R = R_EW (1 + delta_QCD), R_EW = N_c sum e_q^2, c1 = 1; Eq. (9.25): the PDG 2025 average alpha_s(m_Z^2)
+#--- begin qcd.R
+                                           ≡ R(Q) = REW (Q)(1 + δQCD (Q)) ,                      (9.7)
+                      σ(e+ e− → µ+ µ− , Q)
+where REW (Q) is the purely electroweak prediction for the ratio and δQCD (Q) is the correction due
+to QCD effects.
+    For the sake of simplicity, we can focus on energies where Q  mZ , where the primary con-
+tribution to the process comes from photon exchange (while disregarding electroweak and finite-
+quark-mass corrections) denoted as REW = Nc q e2q , with eq representing the electric charges of
+                                                P
+#--- end qcd.R
+#--- begin qcd.c1
+                         c1 =1 ,        c2 = 1.9857 − 0.1152nf ,                               (9.9a)
+#--- end qcd.c1
+#--- begin qcd.alphas
+                                  αs (m2Z ) = 0.1180 ± 0.0009       (PDG 2025 average) .                    (9.25)
+#--- end qcd.alphas

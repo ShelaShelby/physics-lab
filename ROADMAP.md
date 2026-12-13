@@ -129,15 +129,17 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **fix**: the thick disc on the spin-0 table path (disc.cpp discRayTable): a surface hit takes the cylindrical R as its radius for the shift and the light, while at height z the point is at the spherical radius sqrt(R^2 + z^2).
 
 ## Collider Lab
-- Single-event helix stepping in detector.cpp runs on the CPU (about 0.2 ms mean, 1.3 ms worst on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
-- The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
-- New processes: W+W- pair production and 4-fermion events, QCD corrections to quark pairs, hadronisation into jets.
-- ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events, the beam-energy spread.
-- **source needed**: coherent resonance-background interference for phi(1020), J/psi and Upsilon(1S) on the CPU and the GPU (kColliderCS). The saved PDG Review 51 lines give no phase convention or hadronic vacuum polarisation for the gamma + V amplitude. Until then the app states the omission and its bound 2 sqrt(sigma_bg sigma_res).
-- tau pairs: tau polarisation and the spin correlations between tau+ and tau- (now unpolarised and independent, said in the app).
+- Single-event stepping in detector.cpp runs on the CPU (0.118.0 with the material: about 0.6 ms median, 1 ms worst for Z -> q qbar on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
+- The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces; 0.118.0: more with the shower slices) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
+- New processes: W+W- pair production and 4-fermion events, the Z in Bhabha's t channel (now the photon only there), alpha_s running with the energy and its higher orders.
+- Quark jets: the fragmentation is the lab's own sketch (no tuned parameters, no gluon radiation, no charm or bottom hadrons). A published fragmentation model with its parameters would replace it.
+- ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events.
+- **source needed**: the phi(1020)'s interference with the non-resonant K K continuum (only mu+mu- has the J/psi and Upsilon(1S) interference, 0.118.0).
+- tau pairs: tau polarisation and the spin correlations between tau+ and tau- (now unpolarised and independent, said in the app); modes beyond e, mu, pi, pi pi0 (28.5 % of the decays by the saved fractions; the lab renormalises the kept four, said in the app).
 - Measured resolution: named detector numbers (one experiment's tracker and calorimeter, from its own paper) in place of the illustrative ones. PDG 2025 Review 35 gives only per-experiment tables.
-- **source needed**: a single refractive index for silica aerogel and for C4F10 (PDG 2025 Review 35 gives aerogel only as a range and no C4F10 value). Chromatic dispersion and photon counting in the RICH view.
-- The Natural mix leaves out Bhabha scattering (t-channel e+e-), quark pairs and neutrino pairs. The photon's coupling is fixed at alpha(0) (no running to the Z). Each calorimeter stops its particles at one point (its inner surface), and the field is uniform everywhere, also through the muon chambers.
+- **source needed**: a single refractive index for silica aerogel and for C4F10 (PDG 2025 Review 35 gives aerogel only as a range and no C4F10 value). A published dispersion curve for C5F12 gas (it keeps one index for every colour).
+- **source needed**: a published hadron-shower profile (Gflash's parameters) in place of the lab's exp(-depth / lambda_I) fall-off after the first interaction; the Sternheimer density-effect parameters per material (now its high-energy form only, up to 4.5 % high near the minimum).
+- Detector material: no Landau fluctuations of the energy loss (the mean only), no field in the end caps' iron, the HCAL is solid iron (a real one samples), showers do not cross from the ECAL into the HCAL as one cascade.
 
 ## Whole app
 - Benchmark: confirm on GitHub ui-1 that response.lab_switch.blackhole_orbit after orbit.porkchop is no longer capped (0.98.2 shows the Orbit Lab first in the preparation). If it still is, check_6b prints the PLBENCH-WAIT and PLBENCH-PREP lines with the blocker.

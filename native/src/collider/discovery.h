@@ -32,11 +32,18 @@ const char* scanWindowName(ScanWindow w);        // "φ(1020)", "J/ψ", "Υ(1S)"
 const char* resolutionName(Resolution r);        // "Ideal detector", "Measured resolution"
 
 // Parametric Gaussian detector resolution: an illustrative model, the lab's own choice of numbers (not measured; said in Discovery Mode and the guide)
+// 0.118.0: separate ECAL (photons) and HCAL (neutral hadrons) terms, the tracker's terms scale as bRef / B (the curvature's and the multiple scattering's
+// share of sigma(p_T)/p_T both go as 1/B for a fixed tracker; PDG 2025 Review 35, Sec. 35.12, sigma(p_T)/p_T proportional to p_T / (B L^2) and
+// to 1 / (B L sqrt(X0)) ...), and the measured direction has Gaussian errors in theta and phi. Still the lab's illustrative numbers.
 struct ResolutionParams {
-    double trackA = 0.0005;                      // GeV^-1: magnetic curvature term
-    double trackB = 0.015;                       // 1.5 % multiple-scattering floor
-    double calStoch = 0.05;                      // GeV^(1/2): 5 % / sqrt(E) stochastic term
-    double calConst = 0.01;                      // 1 % constant term
+    double trackA = 0.0005;                      // GeV^-1: magnetic curvature term (at bRef)
+    double trackB = 0.015;                       // 1.5 % multiple-scattering floor (at bRef)
+    double calStoch = 0.05;                      // GeV^(1/2): 5 % / sqrt(E) stochastic term (ECAL: photons)
+    double calConst = 0.01;                      // 1 % constant term (ECAL)
+    double hadStoch = 0.5;                       // 0.118.0: GeV^(1/2), 50 % / sqrt(E) (HCAL: neutral hadrons)
+    double hadConst = 0.03;                      // 0.118.0: 3 % (HCAL)
+    double sigTheta = 0.001, sigPhi = 0.001;     // 0.118.0: rad, the measured direction's errors
+    double bRef = 2.0;                           // 0.118.0: T, the field the tracker terms are given at
 };
 
 struct BurstInput {
@@ -49,6 +56,7 @@ struct BurstInput {
     int nBins = 60;
     double massMin = 0.0;                        // GeV/c^2 (0,0 => defaultMassRange)
     double massMax = 0.0;
+    double B = 2.0;                              // 0.118.0: the field, T (the tracker's resolution scales as bRef / B)
 };
 
 struct BurstResult {
@@ -73,6 +81,7 @@ struct ScanInput {
     Resolution resolution = Resolution::Ideal;
     ResolutionParams resParams;
     bool isr = false;                            // 0.106.0: the theory and the sampled counts with initial-state radiation
+    double beamSpread = 0.0;                     // 0.118.0: the Gaussian spread of sqrt(s), GeV (0: none; the user's choice)
 };
 
 struct ScanPoint {
@@ -131,7 +140,17 @@ double sigmaProcessIsrNb(Process p, double sqrtS, double alpha = kAlpha, int nod
 // 0.106.0: an unstable particle decays inside when its lab flight is shorter than the straight path from its vertex to the surface of the
 // closed cylinder that would stop it (detector.h: kEcalIn for e and photons, kHcalIn for hadrons, kMuonOut otherwise): barrel or end cap,
 // whichever it meets first (r / sin theta or h / |cos theta| from the collision point). The helix's longer path in the field is left out.
-double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r);
+// 0.118.0: B, the field (T), sets the tracker's resolution (ResolutionParams::bRef / B).
+double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp, Rng& r, double B);
+
+// ---- 0.118.0: the beams' energy spread ----
+// sigma_obs(E) = integral G(E' - E; sigmaE) sigma(E') dE' (G a normal density). Nodes: E' = M + (Gamma / 2) sinh(v), v uniform (midpoint rule, kSpreadNodes)
+// over the range that maps to E +- kSpreadSigmas sigmaE, (M, Gamma) the scan window's resonance: dense across the resonance's width and spread out over
+// the Gaussian's. The GPU (kColliderCS job mode 3) takes one node per thread, one workgroup per energy.
+constexpr int kSpreadNodes = 64;
+constexpr double kSpreadSigmas = 6.0;
+void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk);   // node k's energy and weight (sum wk ~ 1)
+double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0);
 
 // CPU double-precision reference implementations (also the fallback when GPU compute is unavailable).
 BurstResult runBurstCpu(const BurstInput& in);
