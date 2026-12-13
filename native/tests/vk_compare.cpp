@@ -1392,11 +1392,15 @@ static void testFuzzTable01021() {
         for (int k = 1; k < 6000; k++) { const double u = k * h; sum += std::exp(-x * std::cosh(u)) * std::cosh(u); }
         return sum * h;
     };
+    // 0.117.0 (REPORT, References changed on purpose): the table has 65 samples and its edge value v_end = x K1(x) at x = 1.9 sqrt(12) is taken off, the rest
+    // scaled back to 1 at the centre: want = (x K1(x) - v_end) / (1 - v_end), at every interior sample
+    const int n = render::Renderer2D::kFuzzN - 1;
+    const double xe = 1.9 * std::sqrt(12.0), vEnd = xe * K1ref(xe);
     double worst = 0;
-    for (int i = 1; i < 16; i++) {
-        const double x = i / 16.0 * 1.9 * std::sqrt(12.0);
-        const double want = std::min(1.0, x * K1ref(x));
-        const double got = render::Renderer2D::fuzzAt(i / 16.0f);
+    for (int i = 1; i < n; i++) {
+        const double x = double(i) / n * 1.9 * std::sqrt(12.0);
+        const double want = (std::min(1.0, x * K1ref(x)) - vEnd) / (1 - vEnd);
+        const double got = render::Renderer2D::fuzzAt(float(i) / float(n));
         worst = std::max(worst, std::fabs(got - want));
     }
     std::printf("fuzzTable 0.102.1: worst |fuzzAt - x K_1(x)| = %.3e (limit 1e-5)\n", worst);

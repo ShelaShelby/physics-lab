@@ -21,3 +21,4 @@
 ## References changed on purpose
 - test_zeeman.inc (Paschen-Back slopes, linear trace per M block): these check the linear part, so their terms set r2 = 0. The B^2 term is tested in test_atom0117.inc.
 - quark_tomo_data.h kTxCum_*: the corrected trapezoid. test_qcd044 still passes.
+- vk_compare testFuzzTable01021: the reference is now (x K1(x) - v_end) / (1 - v_end) at all 63 interior samples of the 65 (the deliberate edge taper). It failed in the first GitHub Linux run of this job (vk_cards). Fixed in a second commit: 923 Vulkan checks, 0 failed here.
