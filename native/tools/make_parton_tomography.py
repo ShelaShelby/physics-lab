@@ -64,7 +64,9 @@ def main():
     out = {}
     for k in kinds:
         f = np.maximum(sp[k](np.log(gx)), 0)      # x f(x) on the output grid (tiny negative wiggles of the grid at x -> 1 set to 0)
-        c = np.concatenate([[0], np.cumsum((f[1:] + f[:-1]) / 2 * np.diff(np.log(gx)) * (gx[1:] + gx[:-1]) / 2)])   # momentum carried below x (trapezoid in ln x of x * xf)
+        # momentum carried below x: the trapezoid rule in ln x of x * xf, the mean of the products at the two ends (0.117.0; until 0.116.0 the product of the two means,
+        # which is not the trapezoid rule and was off by a few 1e-4 of each cell)
+        c = np.concatenate([[0], np.cumsum((f[1:] * gx[1:] + f[:-1] * gx[:-1]) / 2 * np.diff(np.log(gx)))])
         out[k] = (f, c)
     path = os.path.join(ROOT, "src/atom/quark_tomo_data.h")
     def arr(v): return ",".join(f"{a:.9e}" for a in v)

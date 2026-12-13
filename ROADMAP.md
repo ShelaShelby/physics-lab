@@ -35,7 +35,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Benchmark: atom.bfield_drag was dropped in 0.83.0. The field slider remakes nothing heavy (only the readout, the spectrum's lines and the Zeeman tables).
 
 - The Atom Lab decay lines' new placement (0.107.1: off the nuclide label) has no automatic check: no decay fires in a headless run (the decay clock did not start for Be-8 or Po-212 in 150 frames). Find why, then add the check to check_atom_chip.py.
-- Stark mode: no fine structure (stark.h), so a weak field, where the Stark shift is below the fine-structure splitting, is not right. Zeeman up to 100 T: the diamagnetic B^2 term is left out (zeeman.h), and at 100 T it is not small for the higher levels.
+- Stark mode: the line's components are still drawn without fine structure (the levels have it since 0.117.0, stark.h fineSet). The fine structure's effect on the mixing between n is left out.
+- Zeeman: the diamagnetic term (0.117.0) works inside one term: its mixing of l and l ± 2 of one n (hydrogen n >= 3 at tens of tesla) is left out. Atoms with more electrons have no diamagnetic term (**source needed**: <r²> of the outer electron, e.g. from the lab's DHF orbitals).
 
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.

@@ -164,7 +164,8 @@ static void testZeemanLimits() {
         if (i >= 0) terms.push_back(z::termLevel(Z, i));
     }
     const double gs = z::gsCodata();
-    for (const z::Term& t : terms) {
+    for (z::Term t : terms) {
+        t.r2 = 0;   // 0.117.0: these checks are of the paramagnetic part (linear in B); the diamagnetic B^2 term is checked on its own in test_atom0117.inc
         checkTrue("Zeeman: " + t.name + " has a matrix", t.mode == z::Mode::Matrix);
         if (t.mode != z::Mode::Matrix) continue;
         const double gap = z::gapCm(t), L = z::lorentzCmPerT();

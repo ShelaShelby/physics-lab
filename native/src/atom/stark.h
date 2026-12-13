@@ -2,7 +2,8 @@
 // 0.93.0: hydrogen in a static electric field (the Stark effect). No drawing here, so it can be tested (tests/test_stark.inc, ctest atom_physics).
 //
 // The model (the app says what it leaves out: limitsText):
-//  - Non-relativistic hydrogen (Z = 1), no fine structure, no spin, in a uniform field F along +z: H = H0 + F z (atomic units, the electron's charge -e, so the
+//  - Hydrogen (Z = 1) in a uniform field F along +z (0.117.0: the levels with fine structure, spin and the Lamb shift are fineSet below; the parabolic
+//    states here are without them): H = H0 + F z (atomic units, the electron's charge -e, so the
 //    field term is +F z). The reduced mass mu = m_e m_p / (m_e + m_p) is kept: lengths in a0 m_e / mu, energies in mu / m_e hartree, the field in (mu / m_e)^2
 //    of the atomic unit E_h / (e a0) (CODATA 2022, atom_core.h).
 //  - Inside one n the field term is diagonalised exactly in the |n l m> basis (m is kept, so one block per m): its eigenvalues are F times the eigenvalues of z
@@ -96,6 +97,22 @@ double normalisation(const ParSampler& ps);        // int |psi|^2 dV from the sa
 struct Component { Par up, lo; int q = 0; double shiftAu = 0, strength = 0; };   // shift: of the transition energy from the field-free line, hartree
 std::vector<Component> lineComponents(int nu, int nl, double F, double mu = 1.0);
 double fieldFreeStrength(int nu, int nl);          // the field-free sum of |<n_u l m| r_q |n_l l' m'>|^2 over q and all states
+
+// ---- 0.117.0: the fine structure in the field ----
+// Inside one n, H = H_fine + F z + F^2 W2 is diagonalised exactly in the basis |n l m_l m_s> (2 n^2 states; one block per m_j, at most 2n - 1 states):
+//  - H_fine: the lab's zero-field levels of (n, l, j) (fineOffsetAu: dirac.h's Dirac correction, recoil and Lamb shift; the Lamb shift for n = 1, 2 only),
+//    diagonal in |l j m_j>, brought to the basis with the Clebsch-Gordan coefficients (threej.h);
+//  - F z: as in withinN (the spin is a spectator), so with H_fine = 0 the levels are the parabolic states, each twice (m_s = +-1/2);
+//  - W2: the mixing with the other n to second order, diagonal in the parabolic states with secondAu each (stark.h above; Anh-Tai et al. eq. 29-30).
+//    Its parts between parabolic states (order F^3 in the energies) and the fine structure's effect on it are left out.
+// So a weak field (Stark shift below the fine-structure splitting) shifts the levels with the square of the field (2s1/2 against 2p1/2 across the Lamb shift),
+// and a strong one gives back the linear Stark effect (tests/test_atom0117.inc). Hydrogen (Z = 1) only; N: the isotope's neutrons (the recoil term).
+double fineOffsetAu(int n, int l, int twoJ, int N);                // E(n, l, j) + mu / (2 n^2), hartree (0 for an (l, j) that does not exist)
+struct FineLevel { double shiftAu = 0; int l = 0, twoJ = 1; bool paired = false; };   // the shift from -mu / (2 n^2); the zero-field level it joins (paired: that level
+                                                                   // has the same energy as another l with this j, as 3s1/2 and 3p1/2 without a Lamb shift: only j names it)
+struct FineSet { std::vector<FineLevel> level; };                  // lowest first
+FineSet fineSet(int n, int twoMj, double F, double mu, int N);     // one m_j (2 m_j odd; m_j and -m_j have the same levels)
+std::vector<double> fineLevelsAu(int n, int twoMj, double F, double mu, int N);   // the shifts alone
 
 std::string limitsText();                          // the limits in plain words
 }  // namespace atom::stark

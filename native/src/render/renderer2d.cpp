@@ -475,8 +475,10 @@ void Renderer2D::endSoftLayer() {
 
 // the fuzzy nucleon's profile: a proton's charge density falls off as exp(−r/r0), r0 = rms radius/√12 (a neutron has no net charge: for it this is only a size profile);
 // seen from the side that is the column density x·K1(x), x = b/r0. Tabulated out to 1.9× the rms radius.
+// 0.117.0: 65 samples (64 intervals; was 17), and the small value left at the edge (x K1(x) at 1.9 rms radii, 0.0047) taken off and the rest scaled back to 1 at the
+// centre, so the profile reaches 0 at its edge without a step (the step was cut by the edge's one-pixel smoothing).
 static const float* fuzzTable() {
-    static float t[17];
+    static float t[Renderer2D::kFuzzN];
     static bool done = false;
     if (!done) {
         // 0.102.1: halve the u = 0 endpoint weight for O(h^2) trapezoidal quadrature (even integrand -> exponentially accurate)
@@ -485,7 +487,10 @@ static const float* fuzzTable() {
             for (int k = 1; k < 600; k++) { const double u = k * 0.02; sum += std::exp(-x * std::cosh(u)) * std::cosh(u); }
             return sum * 0.02;
         };
-        for (int i = 0; i < 17; i++) { const double x = i / 16.0 * 1.9 / (1 / std::sqrt(12.0)); t[i] = i == 0 ? 1.f : static_cast<float>(std::min(1.0, x * K1(x))); }
+        constexpr int n = Renderer2D::kFuzzN - 1;
+        const auto prof = [&](int i) { const double x = double(i) / n * 1.9 / (1 / std::sqrt(12.0)); return i == 0 ? 1.0 : std::min(1.0, x * K1(x)); };
+        const double end = prof(n);
+        for (int i = 0; i <= n; i++) t[i] = static_cast<float>((prof(i) - end) / (1 - end));
         done = true;
     }
     return t;
@@ -497,8 +502,8 @@ bool logDrawKinds() { return logKinds(); }
 float Renderer2D::fuzzAt(float d) {
     if (!(d < 1.f)) return 0.f;
     const float* t = fuzzTable();
-    const float x = std::max(0.f, d) * 16.f;
-    const int i = std::min(15, int(x));
+    const float x = std::max(0.f, d) * float(kFuzzN - 1);
+    const int i = std::min(kFuzzN - 2, int(x));
     return t[i] + (t[i + 1] - t[i]) * (x - float(i));
 }
 

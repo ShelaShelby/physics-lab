@@ -46,6 +46,21 @@ const char* const kSup[] = {"⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷",
 std::string multText(int S2) { const int m = S2 + 1; return m < 10 ? std::string(kSup[m]) : std::to_string(m); }
 
 // <J M| S_z |J' M> inside the term (L, S): sum over M_S of the two Clebsch-Gordan coefficients times M_S (all arguments doubled)
+// 0.117.0: <L M_L| sin^2 theta |L M_L> = 1 - <cos^2 theta> = 2 (L^2 + L - 1 + M_L^2) / ((2L - 1)(2L + 3)) (the standard angular integral; L = 0: 2/3)
+double sin2Element(int L, int ML2) {
+    const double ml = ML2 / 2.0;
+    return 2.0 * (double(L) * L + L - 1 + ml * ml) / ((2.0 * L - 1) * (2.0 * L + 3));
+}
+// <J M| sin^2 theta |J' M> inside the term: the orbital part through the Clebsch-Gordan coefficients, the spin a spectator
+double diaElement(int L, int S2, int J2a, int J2b, int M2) {
+    double s = 0;
+    for (int MS2 = -S2; MS2 <= S2; MS2 += 2) {
+        const int ML2 = M2 - MS2;
+        if (std::abs(ML2) > 2 * L) continue;
+        s += clebschGordan(2 * L, ML2, S2, MS2, J2a, M2) * clebschGordan(2 * L, ML2, S2, MS2, J2b, M2) * sin2Element(L, ML2);
+    }
+    return s;
+}
 double szElement(int L, int S2, int J2a, int J2b, int M2) {
     double s = 0;
     for (int MS2 = -S2; MS2 <= S2; MS2 += 2) {
@@ -157,6 +172,7 @@ Term termOneElectron(int Z, int N, int n, int l) {
     t.L = l; t.S2 = 1; t.gL = orbitalG(Z, N);
     t.name = orbName(n, l) + " " + termName(l, 1, l % 2 == 1);
     for (int J2 = std::abs(2 * l - 1); J2 <= 2 * l + 1; J2 += 2) { t.J2.push_back(J2); t.cm.push_back(diracQedEV(Z, N, n, l, J2) * cmPerEV()); }
+    t.r2 = 0.5 * n * n * (5.0 * n * n + 1 - 3.0 * l * (l + 1)) / (double(Z) * Z);   // 0.117.0: <r^2>_nl, a0^2 (Bethe & Salpeter 1957, eq. 3.26; an infinitely heavy nucleus)
     decide(t, {});
     return t;
 }
@@ -204,6 +220,9 @@ std::vector<Sub> sublevels(const Term& t, double B, double gs) {
     std::vector<Sub> out;
     if (t.mode == Mode::None || t.J2.empty()) return out;
     const double b = B * lorentzCmPerT();
+    // 0.117.0: the diamagnetic term (e^2 B^2 / 8 m_e) r^2 sin^2 theta = (mu_B B)^2 / (2 E_h) (r / a0)^2 sin^2 theta, cm^-1 (atomic units: B^2 r_perp^2 / 8). Only where the
+    // term knows its electron's <r^2> (t.r2: the one-electron atom); inside the term, so the mixing it brings between l and l +- 2 of one n is left out (zeeman.h)
+    const double hartreeCm = kHartreeEV / kHcEVnm * 1e7, dia = t.r2 > 0 ? b * b / (2 * hartreeCm) * t.r2 : 0.0;
     const std::size_t nJ = t.J2.size();
     const int Jmax = *std::max_element(t.J2.begin(), t.J2.end());
     double mean = 0;                                             // the matrix is built about the term's mean energy, so the field part keeps its digits
@@ -219,10 +238,11 @@ std::vector<Sub> sublevels(const Term& t, double B, double gs) {
                 const int Ja = t.J2[idx[i]], Jb = t.J2[idx[j]];
                 if (t.mode == Mode::Linear) {   // its own g: NIST's measured one, else the LS value with this g_s
                     const double g = t.gMeasured[idx[i]] ? t.gLin[idx[i]] : landeLS(t.L, t.S2, Ja, gs, t.gL);
-                    if (i == j) H[i][i] = t.cm[idx[i]] - mean + b * g * (M2 / 2.0);
+                    if (i == j) H[i][i] = t.cm[idx[i]] - mean + b * g * (M2 / 2.0) + (dia != 0 ? dia * diaElement(t.L, t.S2, Ja, Ja, M2) : 0.0);
                     continue;
                 }
                 H[i][j] = b * (gs - t.gL) * szElement(t.L, t.S2, Ja, Jb, M2);   // 0.96.0: gL J_z + (gs - gL) S_z
+                if (dia != 0) H[i][j] += dia * diaElement(t.L, t.S2, Ja, Jb, M2);
                 if (i == j) H[i][i] += t.cm[idx[i]] - mean + b * t.gL * (M2 / 2.0);
             }
         std::vector<double> w;
@@ -453,7 +473,9 @@ double hyperfineFieldT(int Z, int N, int kind) {
 }
 std::string limitsText(int Z, int N, int kind) {
     std::string s = "Limits: one LS term at a time (no mixing with other terms; in heavy atoms such as mercury the terms are mixed, hence the gap between the LS g and the measured g); "
-                    "no diamagnetic (B²) term; the nucleus's own magnetic moment left out; the nucleus's motion only to lowest order (the orbit's g is 1 − mₑ/M, M the nucleus's mass); "
+                    "the diamagnetic (B²) term (e²B²/8mₑ) r² sin²θ is included for the one-electron atom inside each term (the mixing it brings between l and l ± 2 of one n, "
+                    "an infinitely heavy nucleus in it); for atoms with more electrons it is left out (the lab has no <r²> of their outer electron); "
+                    "the nucleus's own magnetic moment left out; the nucleus's motion only to lowest order (the orbit's g is 1 − mₑ/M, M the nucleus's mass); "
                     "no other small corrections to g (bound-state QED, relativistic terms); no hyperfine structure: ";
     const double Bh = hyperfineFieldT(Z, N, kind);
     if (std::isfinite(Bh)) {

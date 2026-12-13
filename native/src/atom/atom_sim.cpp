@@ -305,6 +305,29 @@ double AtomLab::sizeM() const {
 }
 double AtomLab::pxPerM(double m, std::optional<double> sz) const { return (p.view == "Orbit" ? 0.42 : 0.45) * m / (sz ? *sz : sizeM()); }
 double AtomLab::nucRA0() const { return nuclearRadius(p.Z, p.N) / kFmPerA0; }   // measured charge radius (as a uniform ball) where there is one, else the rule: radii.h
+NucLook AtomLab::nucLook() const {
+    NucLook k;
+    const double m = fitSpan(), pxm = pxPerM(m, s.szCur) * std::pow(10, p.zoom), fmPx = pxm * kFmLab;
+    k.Rpx = nuclearRadius(p.Z, p.N) * fmPx; k.rn = kNucleonR * fmPx;
+    k.layer = k.Rpx < 3 ? "Atom" : k.rn >= 110 ? "Quarks" : (p.Z + p.N > 1 ? k.Rpx < 0.45 * m : k.rn < 40) ? "Nucleus" : "Nucleon";
+    // 0.117.0: the Density look is drawn through the whole Nucleus layer (and below it, while the nucleons are under 40 points, as before). Until 0.116.0 only under
+    // 40 points: at Nucleus zoom the light nuclei's nucleons are 42 to 87 points (1280 x 800), so H-2 .. Ca-40 fell back to the nucleons without a word.
+    // Zooming on to the Nucleon layer (or diving into a nucleon) gives the nucleons, as before.
+    const bool zoomOk = p.Z + p.N > 1 ? (k.layer == "Atom" || k.layer == "Nucleus" || k.rn < 40) : k.rn < 40;
+    k.density = p.style == "Density" && k.rn >= 1.2 && zoomOk && s.focus < 0 && !(p.Z == 0 && p.N == 1);
+    return k;
+}
+// 0.117.0: dived into one nucleon of a nucleus (Nucleon or Quarks zoom), the others are faint context: their glows at 0.15 (0.10 at Quarks zoom), their quark dots at
+// 0.08 (none at Quarks zoom). Until 0.116.0 they were drawn in full, and only the depth fog (never below half) set them back, so in lead or mendelevium the focused
+// nucleon's colours, its legend and its scale bar drowned in its neighbours' dots. A drawing choice: the neighbours are as real as the focused one.
+NucleonContext nucleonContext(const std::string& layer, int focus, int i, int nucleons) {
+    NucleonContext c;
+    if (focus < 0 || nucleons <= 1 || i == focus || (layer != "Nucleon" && layer != "Quarks")) return c;
+    const bool deep = layer == "Quarks";
+    c.glow = deep ? 0.10 : 0.15;
+    c.dots = deep ? 0.0 : 0.08;
+    return c;
+}
 double AtomLab::zoomForNucleus() const {
     const double m = fitSpan();
     // 0.46.5: the deuteron's charge reaches far past its rms radius (a long halo: the pair is more than 3 fm apart about 43 % of the time), so it is shown smaller: its ball at 0.2 of the
@@ -2397,252 +2420,273 @@ std::vector<std::string> AtomLab::info() {
     for (const std::string& t : fieldInfo()) ls.push_back(t);
     return ls;
 }
+// the lines of the Nucleon and Quarks zoom: which nucleon, what the dots are (0.117.0: one function, so the many-electron atoms give them too; until 0.116.0 their
+// readout returned before these lines and kept its whole-atom electron header while zoomed into a nucleon)
+void AtomLab::nucleonLines(std::vector<std::string>& lines, std::vector<std::string>& more) const {
+    const int i = s.focus >= 0 ? s.focus : (p.Z + p.N == 1 ? 0 : -1);
+    const Nucleon* q = i >= 0 && i < int(s.nuc.size()) ? &s.nuc[i] : nullptr;
+    lines.push_back(q ? std::string(q->isP ? "proton: up + up + down  ·  charge +⅔ +⅔ −⅓ = +1" : "neutron: up + down + down  ·  charge +⅔ −⅓ −⅓ = 0") +
+                            "  ·  the dots show where its quarks are found, not quarks (no quark size found: below 4.3×10⁻¹⁹ m)"
+                      : std::string("click a nucleon to dive into it"));
+    // 0.42: CODATA 2022 masses, radius and magnetic moments (atom_core.h); PDG 2024 neutron <r^2>; Kelly, PRC 66, 065203 (2002): rest-frame densities, "positive interior density is balanced by a negative
+    // surface lobe" (model dependent); Miller, PRL 99, 112001 (2007): the model-independent TRANSVERSE density of the neutron is negative at the centre. PDG 2024 quark model review: mu_n / mu_p = -2/3 predicted.
+    // 0.117.0: the proton's rest-frame exponential (the glow's profile) is frame dependent too (Miller, PRL 99, 112001 (2007): only the transverse density is frame-free)
+    if (q && q->isP) more.push_back("proton: 938.272 MeV/c², charge radius 0.8408 fm (CODATA 2022; older electron scattering gave about 0.88 fm), magnetic moment +2.793 nuclear magnetons. "
+                                    "The glow's 3D rest-frame charge density e^(−r / 0.243 fm) depends on the frame as well, as for the neutron: only the transverse density seen along a fast proton's path is frame-free");
+    else if (q) more.push_back("neutron: 939.565 MeV/c², magnetic moment −1.913 nuclear magnetons (the simple quark model predicts −⅔ of the proton's: measured −0.685). Its charge: "
+                               "⟨r²⟩ = −0.1155 fm² (PDG 2024; chiral EFT gives −0.106, not yet settled); seen at rest, a positive core and a negative edge (a model-dependent picture), "
+                               "but the frame-independent transverse density has a negative centre: there is no single true picture of where its charge is");
+    // 0.44: the Accurate dots (quark_tomo.h; native/data/qcd/tomography/README.txt, sources there). Momentum shares at 2 GeV (ABM11 NLO, atom_tests): u_v 0.297, d_v 0.115,
+    // gluons 0.405, u pairs 0.062, d pairs 0.077, s + c 0.045. Valence sqrt<b^2>: u 0.626, d 0.636 fm (Diehl and Kroll table 15: 0.627, 0.638); the 0.43 clouds from BBBA05 + Atac
+    // give <b^2> 0.419 and 0.436 against 0.392 and 0.405 fm^2: 7 % more. Gluons: sqrt 0.28 = 0.53 fm at x ~ 0.1, sqrt 0.35 = 0.59 fm at small x (FSW 2005); the lattice A_g tripole
+    // (m_A = 1.641 GeV, Pefkou et al. 2022) gives <b^2> = 12 / m_A^2 = 0.174 fm^2, rms 0.42 fm, against 0.30 fm^2 weighted by momentum here. Sea: COMPASS 0.58 fm, H1 0.64 fm.
+    {
+        more.push_back("the dots: where the nucleon's momentum is, by kind of parton and by momentum fraction x (nucleon tomography), seen along the direction of a very fast nucleon's motion: "
+                       "no frame-free 3D picture exists. Shares (ABM11 parton densities at 2 GeV): valence up quarks 30 %, valence down 11 %, gluons 40 %, sea pairs 14 %, strange and charm 4.5 % (not drawn)");
+        // 0.45 (review, finding 1): the sizes of the clouds the dots draw are momentum weighted (quark_tomo.h pkDotsMeanB2); 0.44 gave the number-counted 0.63 / 0.64 fm as if they were these
+        more.push_back("fast quarks sit near the centre, slow ones spread out: the widths of the valence quarks at each x are the fit of Diehl and Kroll 2013 to all the measured form factors. "
+                       "The dot clouds, which follow the momentum, have an rms distance from the centre of " + fmt::fixed(std::sqrt(pkDotsMeanB2(Pk::Uv)), 2) + " fm for the up quarks and " +
+                       fmt::fixed(std::sqrt(pkDotsMeanB2(Pk::Dv)), 2) + " fm for the down quark; counting every quark the same, whatever its momentum, 0.63 and 0.64 fm (the independent "
+                       "form factor fits of Bradford et al. 2006 and Atac et al. 2021 give about 7 % more in b²). The soft glow under the dots is the same density");
+        if (p.detail != "Valence") more.push_back("gluons: their spread is from J/ψ photoproduction (Frankfurt, Strikman and Weiss 2005), measured for x ≈ 0.001 to 0.1: rms distance from the centre about 0.59 fm at small x, 0.53 fm at "
+                                                  "x ≈ 0.1. Faster gluons (a third of their momentum) are extrapolated: drawn closer to the centre, as (1 − x)², a choice. Lattice QCD's gluon form factor A_g gives "
+                                                  "a narrower 0.42 fm (Pefkou, Hackett and Shanahan 2022): not yet settled");
+        if (p.detail == "+ Sea") more.push_back("the sea's spread is measured by deeply virtual Compton scattering only at small x: 0.64 fm at x ≈ 0.001 (H1 2009), 0.58 fm at x ≈ 0.03 (COMPASS 2019). "
+                                                "Most of the sea's momentum (about 80 %) is at larger x, where the spread is extrapolated: drawn closer to the centre as (1 − x)², a choice. "
+                                                "Sea quarks and their antiquarks are given the same spread (no difference has been measured)");
+    }
+    // Quark energy 32(4)(4) % of the proton mass at the physical point: Yang et al. 2018, text (its abstract rounds 33 %); masses: PDG 2024.
+    if (p.detail == "+ Sea") more.push_back("sea: more anti-down than anti-up quarks, d̄/ū = 1.3 to 1.6 (SeaQuest 2023, 0.13 < x < 0.45; E866: ∫(d̄ − ū) dx = 0.118 ± 0.012); strange pairs are left out: "
+                                            "how many there are is still debated (ATLAS 2017: about as many as light antiquarks; HERMES 2014: fewer)");
+    if (p.detail != "Valence") more.push_back("spin: the quarks' spins give only about a third of the proton's spin (ΔΣ = 0.26 to 0.36, COMPASS 2016; lattice 0.38, Alexandrou 2020); gluon spin about 0.2 for x > 0.05 (DSSV 2014); the gluon spin at x < 0.05 has not been measured, and the rest is the quarks' and gluons' orbital motion");
+    }
+
 std::vector<std::string> AtomLab::infoBody() {
     const bool msgOn = !s.msg.empty() && nowMs() < s.msgUntil;
     if (p.view == "Orbit" && p.ostyle == "Bohr 1913" && !manyOn()) {   // Bohr 1913: only what Bohr knew (0.39.1: with every electron, the shell readout below)
-        const double r = std::hypot(s.x / kA0, s.y / kA0) * kA0Ang, E = orbitEnergyEV();
-        std::vector<std::string> ls = {"Bohr model, 1913  ·  " + std::string(name(p.Z)) + "  ·  nucleus +" + std::to_string(p.Z) + "  ·  n=" + std::to_string(p.n) +
-                                       "  ·  r " + fmtLen(r) + "  ·  E " + (E < 0 ? "−" : "") + fmtEV(std::fabs(E))};
-        if (!s.last.empty()) ls.push_back(s.last);
-        if (msgOn) ls.push_back(s.msg);
-        if (moreShown()) {
-            ls.push_back("Bohr’s rules: the electron circles only on the allowed orbits (n = 1, 2, 3 …) and does not give off light while it stays on one.");
-            ls.push_back("A jump to another orbit takes or gives exactly one photon, with the energy difference. The nucleus is drawn as one ball, not to scale: in 1913 nobody knew about neutrons (1932), protons as parts (1919) or quarks.");
-        }
-        return ls;
+    const double r = std::hypot(s.x / kA0, s.y / kA0) * kA0Ang, E = orbitEnergyEV();
+    std::vector<std::string> ls = {"Bohr model, 1913  ·  " + std::string(name(p.Z)) + "  ·  nucleus +" + std::to_string(p.Z) + "  ·  n=" + std::to_string(p.n) +
+                                   "  ·  r " + fmtLen(r) + "  ·  E " + (E < 0 ? "−" : "") + fmtEV(std::fabs(E))};
+    if (!s.last.empty()) ls.push_back(s.last);
+    if (msgOn) ls.push_back(s.msg);
+    if (moreShown()) {
+        ls.push_back("Bohr’s rules: the electron circles only on the allowed orbits (n = 1, 2, 3 …) and does not give off light while it stays on one.");
+        ls.push_back("A jump to another orbit takes or gives exactly one photon, with the energy difference. The nucleus is drawn as one ball, not to scale: in 1913 nobody knew about neutrons (1932), protons as parts (1919) or quarks.");
+    }
+    return ls;
+    }
+    if (manyOn() && (s.layer == "Nucleon" || s.layer == "Quarks")) {   // 0.117.0: zoomed into one nucleon of a many-electron atom: its nucleon and quark lines, as for one electron
+    const hf::Atom& a = *manyAtom();
+    std::vector<std::string> ls = {std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + " (" + std::to_string(a.electrons()) + " electrons)  ·  zoomed into one nucleon: the electron cloud is far outside this view"}, more;
+    { const std::string dl = decLine(); if (!dl.empty()) ls.push_back(dl); }
+    if (!s.last.empty()) ls.push_back(s.last);
+    if (msgOn) ls.push_back(s.msg);
+    nucleusLines(*this, ls, 3);
+    nucleonLines(ls, more);
+    if (moreShown()) {
+        ls.insert(ls.end(), more.begin(), more.end());
+        ls.push_back("this nucleus (" + std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + ") in real life: " + isoInfo(p.Z, p.N) + "  ·  zoomed to: " + s.layer);
+    }
+    return ls;
     }
     if (manyOn()) {                                              // 0.39: the neutral atom (atom/hf.h; 0.41: Dirac-Hartree-Fock): what it is, what is measured, what the colours mean, the model's limits
-        const hf::Atom& a = *manyAtom();
-        std::vector<std::string> ls;
-        const hf::NistIe* ni = hf::nistIe(p.Z, 0);
-        ls.push_back(std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + "  ·  neutral atom, " + std::to_string(a.electrons()) + " electrons  ·  " + hf::configText(a));
-        { const std::string dl = decLine(); if (!dl.empty()) ls.push_back(dl); }   // (0.39.1: the nucleus's decay, as in the one-electron readout)
-        if (ni) ls.push_back("first ionization energy " + ni->ie + " eV (NIST, " + hf::nistKind(*ni) + ")  ·  ground level " + hf::levelText(ni->level) + " (NIST)");
-        if (levelOn()) {                                         // 0.47.3: a level atom (levels.h)
-            const JLevel& L = jumpLevels(p.Z)[std::size_t(s.lvl)];
-            const GraspLevel* gl = levelCloud(p.Z, s.lvl);
-            ls.push_back("level: " + levelName(p.Z, s.lvl) + (s.lvl > 0 ? " (excited, " + fmtEV(L.cm * kHcEVnm * 1e-7) + " above the ground level, NIST" + (L.calc ? ": its calculated value" : "") + ")" : " (ground level)") +
-                         (sliceDots() ? sliceShareText(a) : outerDenserText(a)) + "  ·  every electron from a correlated calculation (GRASP2018)  ·  levels and lines: NIST ASD");
-            if (p.view != "Orbit" && manySub() < 0) ls.push_back(levelShapeNote());
-            if (gl) {
-                const double q = gl->qualityPercent();
-                ls.push_back(std::isfinite(q) ? "cloud quality: its calculated energy is " + std::string(q >= 0 ? "+" : "−") + fmt::fixed(std::fabs(q), 2) + " % from NIST's (the energies shown are NIST's)"
-                                              : "cloud quality: the ground level (the reference of every level's calculated energy)");
-            }
-            if (s.trans && s.jb.many) ls.push_back("jumping: " + levelName(p.Z, s.trans->from) + " → " + levelName(p.Z, s.trans->to) + " (drawn as a cross-fade of the two clouds)");
-            if (!sliceDots() && moreShown())
-                ls.push_back(p.vdots == "True share" ? "the outer electrons' dots (outside the closed shells): their true share, " + trueShareText(a) + ", so their cloud and its jumps are faint against the core; "
-                                                       "\"Outer electron's dots: Easier to see\" (Controls) draws them denser"
-                                                     : "the outer electrons' dots (outside the closed shells): " + numText(100 * kValenceDotShare, 2) + " % of the dots more than their true share, so they and their jumps can be seen; Slice shows the true shares");
-            if (moreShown()) ls.push_back(levelModelNote());
+    const hf::Atom& a = *manyAtom();
+    std::vector<std::string> ls;
+    const hf::NistIe* ni = hf::nistIe(p.Z, 0);
+    ls.push_back(std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + "  ·  neutral atom, " + std::to_string(a.electrons()) + " electrons  ·  " + hf::configText(a));
+    { const std::string dl = decLine(); if (!dl.empty()) ls.push_back(dl); }   // (0.39.1: the nucleus's decay, as in the one-electron readout)
+    if (ni) ls.push_back("first ionization energy " + ni->ie + " eV (NIST, " + hf::nistKind(*ni) + ")  ·  ground level " + hf::levelText(ni->level) + " (NIST)");
+    if (levelOn()) {                                         // 0.47.3: a level atom (levels.h)
+        const JLevel& L = jumpLevels(p.Z)[std::size_t(s.lvl)];
+        const GraspLevel* gl = levelCloud(p.Z, s.lvl);
+        ls.push_back("level: " + levelName(p.Z, s.lvl) + (s.lvl > 0 ? " (excited, " + fmtEV(L.cm * kHcEVnm * 1e-7) + " above the ground level, NIST" + (L.calc ? ": its calculated value" : "") + ")" : " (ground level)") +
+                     (sliceDots() ? sliceShareText(a) : outerDenserText(a)) + "  ·  every electron from a correlated calculation (GRASP2018)  ·  levels and lines: NIST ASD");
+        if (p.view != "Orbit" && manySub() < 0) ls.push_back(levelShapeNote());
+        if (gl) {
+            const double q = gl->qualityPercent();
+            ls.push_back(std::isfinite(q) ? "cloud quality: its calculated energy is " + std::string(q >= 0 ? "+" : "−") + fmt::fixed(std::fabs(q), 2) + " % from NIST's (the energies shown are NIST's)"
+                                          : "cloud quality: the ground level (the reference of every level's calculated energy)");
         }
-        if (valenceOn()) {                                       // 0.46 (B3)
-            const AlkOrbital c = valenceNow();
-            const double e = alkaliTermCm(p.Z, c.n, c.l);
-            const GraspLevel* gl = p.mrel != "Non-relativistic" ? graspOfAtom(&a) : nullptr;   // 0.47.2: the GRASP2018 cloud of this level
-            const std::string lvName = gl ? valName(c.n, c.l) + " " + "2" + std::string(1, "SPDF"[c.l]) + std::to_string(gl->j2) + "/2" : valName(c.n, c.l);
-            ls.push_back("outer electron: " + lvName + (s.valN > 0 ? " (excited, " + fmtEV((gl ? gl->nistCm : e) * kHcEVnm * 1e-7) + " above the ground level, NIST)" : " (ground level)") +
-                         (sliceDots() ? sliceShareText(a) : p.vdots == "True share" ? "  ·  its dots at their true share, " + trueShareText(a) + ", so its cloud and its jumps are faint"   // 0.54.1
-                                                              : "  ·  its dots drawn " + numText(kValenceDotShare * a.electrons() + 1 - kValenceDotShare, 2) + "× denser than its true share") +   // 0.48 (review): the factor, Na 3.5 to Cs 14.5
-                         (gl ? std::string("  ·  every electron from a correlated calculation (GRASP2018)") : std::string("  ·  the core kept fixed (a model: frozen-core Dirac-Hartree-Fock)")) +
-                         "  ·  place it with \"Put the outer electron in\" (Photons) or let Emit / Absorb make it jump; levels and lines measured (NIST ASD)");
-            if (gl) {                                            // 0.47.2: the shape is the aligned state M_J = J; the cloud's quality figure
-                const std::string Jt = std::to_string(gl->j2) + "/2";
-                if (p.view != "Orbit" && manySub() < 0)
-                    ls.push_back(gl->j2 == 1 ? "a J = 1/2 level is round in every M_J state, so " + lvName + " is drawn round"
-                                             : s.round ? "drawn round: the free atom, an even mix of all M_J (its average keeps only the round part); \"Lined up\" shows the state M_J = " + Jt
-                                             : "the shape drawn is the aligned state M_J = " + Jt + " (as in a magnetic field along z); a free atom is an even mix of all M_J, and its average is round");
-                const double q = gl->qualityPercent();
-                ls.push_back(std::isfinite(q) ? "cloud quality: its calculated energy is " + std::string(q >= 0 ? "+" : "−") + fmt::fixed(std::fabs(q), 2) + " % from NIST's (the energies shown are NIST's)"
-                                              : "cloud quality: the ground level (the reference of every level's calculated energy)");
-            } else if (c.l > 0 && c.l <= 3 && p.view != "Orbit" && manySub() < 0)   // 0.47: the shape (manyDot, valenceDir)
-                ls.push_back("the outer electron is drawn as its m = 0 orbital (" + valName(c.n, c.l) + std::string(c.l == 1 ? "z" : c.l == 2 ? "z²" : "z³") +
-                             ") pointed along z so you can see its shape; a free atom has no preferred direction, so its true average picture is round");
-            if (!sliceDots() && moreShown()) {   // 0.46.1: the outer electron's dots are drawn denser (manyDot; the main line says so in short)
-                const int ne = a.electrons();
-                if (p.vdots == "True share")     // 0.54.1
-                    ls.push_back("the outer electron's dots: its true share, 1 of " + std::to_string(ne) + " electrons (" + numText(100.0 / ne, 2) + " % of the dots), so its cloud and its jumps are faint against the core; "
-                                 "\"Outer electron's dots: Easier to see\" (Controls) draws it denser");
-                else
-                    ls.push_back("the outer electron's dots: " + numText(100 * (kValenceDotShare + (1 - kValenceDotShare) / ne), 2) + " % of the dots (really 1 of " + std::to_string(ne) +
-                                 " electrons, " + numText(100.0 / ne, 2) + " %): drawn denser so it and its jumps can be seen; Slice shows the true shares");
-            }
-            if (s.trans && s.jb.many) ls.push_back("jumping: outer electron " + valName(alkaliOrbitals(p.Z)[std::size_t(s.trans->from)].n, alkaliOrbitals(p.Z)[std::size_t(s.trans->from)].l) + " → " +
-                                                   valName(alkaliOrbitals(p.Z)[std::size_t(s.trans->to)].n, alkaliOrbitals(p.Z)[std::size_t(s.trans->to)].l) + " (drawn as a cross-fade of the two clouds)");
-            if (moreShown() && gl) ls.push_back(graspModelNote());
-            else if (moreShown()) ls.push_back(alkaliModelNote() + ". The excited orbitals are computed for this app (tools/dhf/valence.py), the method checked against Safronova, Johnson and Derevianko, PRA 60, 4476 (1999)");
+        if (s.trans && s.jb.many) ls.push_back("jumping: " + levelName(p.Z, s.trans->from) + " → " + levelName(p.Z, s.trans->to) + " (drawn as a cross-fade of the two clouds)");
+        if (!sliceDots() && moreShown())
+            ls.push_back(p.vdots == "True share" ? "the outer electrons' dots (outside the closed shells): their true share, " + trueShareText(a) + ", so their cloud and its jumps are faint against the core; "
+                                                   "\"Outer electron's dots: Easier to see\" (Controls) draws them denser"
+                                                 : "the outer electrons' dots (outside the closed shells): " + numText(100 * kValenceDotShare, 2) + " % of the dots more than their true share, so they and their jumps can be seen; Slice shows the true shares");
+        if (moreShown()) ls.push_back(levelModelNote());
+    }
+    if (valenceOn()) {                                       // 0.46 (B3)
+        const AlkOrbital c = valenceNow();
+        const double e = alkaliTermCm(p.Z, c.n, c.l);
+        const GraspLevel* gl = p.mrel != "Non-relativistic" ? graspOfAtom(&a) : nullptr;   // 0.47.2: the GRASP2018 cloud of this level
+        const std::string lvName = gl ? valName(c.n, c.l) + " " + "2" + std::string(1, "SPDF"[c.l]) + std::to_string(gl->j2) + "/2" : valName(c.n, c.l);
+        ls.push_back("outer electron: " + lvName + (s.valN > 0 ? " (excited, " + fmtEV((gl ? gl->nistCm : e) * kHcEVnm * 1e-7) + " above the ground level, NIST)" : " (ground level)") +
+                     (sliceDots() ? sliceShareText(a) : p.vdots == "True share" ? "  ·  its dots at their true share, " + trueShareText(a) + ", so its cloud and its jumps are faint"   // 0.54.1
+                                                          : "  ·  its dots drawn " + numText(kValenceDotShare * a.electrons() + 1 - kValenceDotShare, 2) + "× denser than its true share") +   // 0.48 (review): the factor, Na 3.5 to Cs 14.5
+                     (gl ? std::string("  ·  every electron from a correlated calculation (GRASP2018)") : std::string("  ·  the core kept fixed (a model: frozen-core Dirac-Hartree-Fock)")) +
+                     "  ·  place it with \"Put the outer electron in\" (Photons) or let Emit / Absorb make it jump; levels and lines measured (NIST ASD)");
+        if (gl) {                                            // 0.47.2: the shape is the aligned state M_J = J; the cloud's quality figure
+            const std::string Jt = std::to_string(gl->j2) + "/2";
+            if (p.view != "Orbit" && manySub() < 0)
+                ls.push_back(gl->j2 == 1 ? "a J = 1/2 level is round in every M_J state, so " + lvName + " is drawn round"
+                                         : s.round ? "drawn round: the free atom, an even mix of all M_J (its average keeps only the round part); \"Lined up\" shows the state M_J = " + Jt
+                                         : "the shape drawn is the aligned state M_J = " + Jt + " (as in a magnetic field along z); a free atom is an even mix of all M_J, and its average is round");
+            const double q = gl->qualityPercent();
+            ls.push_back(std::isfinite(q) ? "cloud quality: its calculated energy is " + std::string(q >= 0 ? "+" : "−") + fmt::fixed(std::fabs(q), 2) + " % from NIST's (the energies shown are NIST's)"
+                                          : "cloud quality: the ground level (the reference of every level's calculated energy)");
+        } else if (c.l > 0 && c.l <= 3 && p.view != "Orbit" && manySub() < 0)   // 0.47: the shape (manyDot, valenceDir)
+            ls.push_back("the outer electron is drawn as its m = 0 orbital (" + valName(c.n, c.l) + std::string(c.l == 1 ? "z" : c.l == 2 ? "z²" : "z³") +
+                         ") pointed along z so you can see its shape; a free atom has no preferred direction, so its true average picture is round");
+        if (!sliceDots() && moreShown()) {   // 0.46.1: the outer electron's dots are drawn denser (manyDot; the main line says so in short)
+            const int ne = a.electrons();
+            if (p.vdots == "True share")     // 0.54.1
+                ls.push_back("the outer electron's dots: its true share, 1 of " + std::to_string(ne) + " electrons (" + numText(100.0 / ne, 2) + " % of the dots), so its cloud and its jumps are faint against the core; "
+                             "\"Outer electron's dots: Easier to see\" (Controls) draws it denser");
+            else
+                ls.push_back("the outer electron's dots: " + numText(100 * (kValenceDotShare + (1 - kValenceDotShare) / ne), 2) + " % of the dots (really 1 of " + std::to_string(ne) +
+                             " electrons, " + numText(100.0 / ne, 2) + " %): drawn denser so it and its jumps can be seen; Slice shows the true shares");
         }
-        if (ni && s.valN == 0 && s.lvl == 0 && !hf::configMatchesNist(a, *ni))
-            ls.push_back("NIST's ground configuration is " + hf::shellsText(ni->shells) + "; the one drawn is " + hf::configText(a));
-        if (!ni) ls.push_back("ground configuration " + a.shells + ", level J = " + a.level + " (predicted: " + a.source + ")");
-        const int one = manySub();
-        if (p.view == "Orbit") {                                 // 0.39.1: the shells as rings
-            std::string sh;
-            for (const Ring& g : manyRings()) sh += std::string(sh.empty() ? "" : " ") + hf::shellLetter(g.n) + " " + std::to_string(g.electrons);
-            ls.push_back("rings = the shells (" + sh + "), each at the average distance of its electrons (" + manyModel() + ")  ·  a picture of the shells, not orbits: real electrons are clouds");
-            if (shellsEnlarged() && s.layer == "Atom") ls.push_back("radius NOT to scale: the rings are spread out (the cloud's enlarged-shells mapping) so the inner ones can be seen; Radius: True scale puts each ring at its real average distance");
-        } else if (one < 0) {
-            if (p.view == "Slice") ls.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å  ·  every dot lies on the plane, spread like the whole atom's electron density there");
-            {   std::string letters; int top = 0;               // 0.41: this atom's shells (it listed K to Q for every atom)
-                for (const hf::Subshell& sh : a.sub) top = std::max(top, sh.n);
-                for (int n = 1; n <= top; n++) letters += std::string(n > 1 ? ", " : "") + hf::shellLetter(n);
-                // 0.46.1 (outside review: the readout ran to about 10 lines and covered the picture): the legend in the picture names the shells, so this line waits for More info
-                if (moreShown()) ls.push_back("colours = the shells " + letters + " (inner to outer); each dot is a place where an electron may be found, not an electron"); }
-            // 0.46.6 (outside review: zoomed into uranium's nucleus it still spoke of the shells): the nucleus is drawn at its true size; only the electron dots are spread
-            if (shellsEnlarged() && s.layer != "Atom") ls.push_back("the nucleus is drawn at its true size; the electron dots round it are spread out (Shells enlarged)");
-            else if (shellsEnlarged()) ls.push_back(moreShown() ? "radius NOT to scale: the inner shells are spread out so they can be seen (the outer edge is true); Radius: True scale shows real distances"
-                                                           : "radius NOT to scale (inner shells spread out; Radius: True scale shows real distances)");
-        }
-        else {
-            if (p.view == "Slice") ls.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å  ·  every dot lies on the plane");
-            const hf::Subshell& sh = a.sub[std::size_t(one)];
-            ls.push_back(std::to_string(sh.n) + "spdf"[sh.l] + " orbital of " + lower(name(p.Z)) + " (" + std::to_string(sh.occ) + (sh.occ == 1 ? " electron" : " electrons") +
-                         (sh.l > 0 && a.relativistic ? ": " + hf::jText(sh) : std::string()) + ")  ·  average distance " +
-                         fmtLen(hf::meanRadius(sh) * kA0Ang) + "  ·  " +
-                         (usesWheel() ? "colour = the phase of the wave (see the colour ring)"   // 0.39.1: a complex orientation or Phase Wheel (it said "two colours" there too)
-                                      : sh.n - sh.l - 1 == 0 && sh.l == 0 ? "one colour: no node" : "two colours = the + and − halves of the wave"));
-        }
-        if (!s.last.empty()) ls.push_back(s.last);
-        if (msgOn) ls.push_back(s.msg);
-        nucleusLines(*this, ls, 3);
-        if (a.relativistic && graspOfAtom(&a))   // 0.47.2: a GRASP2018 cloud is correlated (the details are in its own More info line above)
-            ls.push_back("model: GRASP2018 multiconfiguration Dirac-Hartree-Fock and CI with the Breit interaction and QED (core-valence correlation; More info: the details)");
-        else if (a.relativistic)   // (0.46.1: the details wait for More info)
-            ls.push_back(moreShown() ? "model: Dirac-Hartree-Fock (relativistic; each electron in the average field of the others; no electron correlation, the largest missing effect: 2 % in neon's <r²>; no Breit or QED terms)"
-                                     : "model: Dirac-Hartree-Fock (relativistic, no electron correlation; More info: the limits)");
-        else
-            ls.push_back(std::string("model: Hartree-Fock, the non-relativistic limit (for comparison)") +
-                         (p.Z >= 55 ? "  ·  for an atom this heavy relativity shrinks the s and p shells and widens d and f: Model Relativistic shows the real sizes" : ""));
-        if (moreShown()) {
-            ls.push_back(std::string("orbitals: computed for this app (tools/dhf), checked against ") + (a.relativistic ? (p.Z <= 109 ? "Visscher & Dyall, At. Data Nucl. Data Tables 67, 207 (1997)" : "Visscher & Dyall, At. Data Nucl. Data Tables 67, 207 (1997) for Z = 1 to 109 (their table ends at meitnerium, so not this element)")
-                                                                                                    : (p.Z <= 103 ? "the Hartree-Fock orbitals of T. Koga et al. (1999, 2000)" : "the Hartree-Fock orbitals of T. Koga et al. (1999, 2000) for He to Lr (their tables end at lawrencium, so not this element)")) + "  ·  configurations: " + a.source + "  ·  energies and levels: NIST Atomic Spectra Database 5.12");
-            ls.push_back("this nucleus (" + std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + ") in real life: " + isoInfo(p.Z, p.N) + "  ·  zoomed to: " + s.layer);
-        }
-        return ls;
+        if (s.trans && s.jb.many) ls.push_back("jumping: outer electron " + valName(alkaliOrbitals(p.Z)[std::size_t(s.trans->from)].n, alkaliOrbitals(p.Z)[std::size_t(s.trans->from)].l) + " → " +
+                                               valName(alkaliOrbitals(p.Z)[std::size_t(s.trans->to)].n, alkaliOrbitals(p.Z)[std::size_t(s.trans->to)].l) + " (drawn as a cross-fade of the two clouds)");
+        if (moreShown() && gl) ls.push_back(graspModelNote());
+        else if (moreShown()) ls.push_back(alkaliModelNote() + ". The excited orbitals are computed for this app (tools/dhf/valence.py), the method checked against Safronova, Johnson and Derevianko, PRA 60, 4476 (1999)");
+    }
+    if (ni && s.valN == 0 && s.lvl == 0 && !hf::configMatchesNist(a, *ni))
+        ls.push_back("NIST's ground configuration is " + hf::shellsText(ni->shells) + "; the one drawn is " + hf::configText(a));
+    if (!ni) ls.push_back("ground configuration " + a.shells + ", level J = " + a.level + " (predicted: " + a.source + ")");
+    const int one = manySub();
+    if (p.view == "Orbit") {                                 // 0.39.1: the shells as rings
+        std::string sh;
+        for (const Ring& g : manyRings()) sh += std::string(sh.empty() ? "" : " ") + hf::shellLetter(g.n) + " " + std::to_string(g.electrons);
+        ls.push_back("rings = the shells (" + sh + "), each at the average distance of its electrons (" + manyModel() + ")  ·  a picture of the shells, not orbits: real electrons are clouds");
+        if (shellsEnlarged() && s.layer == "Atom") ls.push_back("radius NOT to scale: the rings are spread out (the cloud's enlarged-shells mapping) so the inner ones can be seen; Radius: True scale puts each ring at its real average distance");
+    } else if (one < 0) {
+        if (p.view == "Slice") ls.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å  ·  every dot lies on the plane, spread like the whole atom's electron density there");
+        {   std::string letters; int top = 0;               // 0.41: this atom's shells (it listed K to Q for every atom)
+            for (const hf::Subshell& sh : a.sub) top = std::max(top, sh.n);
+            for (int n = 1; n <= top; n++) letters += std::string(n > 1 ? ", " : "") + hf::shellLetter(n);
+            // 0.46.1 (outside review: the readout ran to about 10 lines and covered the picture): the legend in the picture names the shells, so this line waits for More info
+            if (moreShown()) ls.push_back("colours = the shells " + letters + " (inner to outer); each dot is a place where an electron may be found, not an electron"); }
+        // 0.46.6 (outside review: zoomed into uranium's nucleus it still spoke of the shells): the nucleus is drawn at its true size; only the electron dots are spread
+        if (shellsEnlarged() && s.layer != "Atom") ls.push_back("the nucleus is drawn at its true size; the electron dots round it are spread out (Shells enlarged)");
+        else if (shellsEnlarged()) ls.push_back(moreShown() ? "radius NOT to scale: the inner shells are spread out so they can be seen (the outer edge is true); Radius: True scale shows real distances"
+                                                       : "radius NOT to scale (inner shells spread out; Radius: True scale shows real distances)");
+    }
+    else {
+        if (p.view == "Slice") ls.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å  ·  every dot lies on the plane");
+        const hf::Subshell& sh = a.sub[std::size_t(one)];
+        ls.push_back(std::to_string(sh.n) + "spdf"[sh.l] + " orbital of " + lower(name(p.Z)) + " (" + std::to_string(sh.occ) + (sh.occ == 1 ? " electron" : " electrons") +
+                     (sh.l > 0 && a.relativistic ? ": " + hf::jText(sh) : std::string()) + ")  ·  average distance " +
+                     fmtLen(hf::meanRadius(sh) * kA0Ang) + "  ·  " +
+                     (usesWheel() ? "colour = the phase of the wave (see the colour ring)"   // 0.39.1: a complex orientation or Phase Wheel (it said "two colours" there too)
+                                  : sh.n - sh.l - 1 == 0 && sh.l == 0 ? "one colour: no node" : "two colours = the + and − halves of the wave"));
+    }
+    if (!s.last.empty()) ls.push_back(s.last);
+    if (msgOn) ls.push_back(s.msg);
+    nucleusLines(*this, ls, 3);
+    if (a.relativistic && graspOfAtom(&a))   // 0.47.2: a GRASP2018 cloud is correlated (the details are in its own More info line above)
+        ls.push_back("model: GRASP2018 multiconfiguration Dirac-Hartree-Fock and CI with the Breit interaction and QED (core-valence correlation; More info: the details)");
+    else if (a.relativistic)   // (0.46.1: the details wait for More info)
+        ls.push_back(moreShown() ? "model: Dirac-Hartree-Fock (relativistic; each electron in the average field of the others; no electron correlation, the largest missing effect: 2 % in neon's <r²>; no Breit or QED terms)"
+                                 : "model: Dirac-Hartree-Fock (relativistic, no electron correlation; More info: the limits)");
+    else
+        ls.push_back(std::string("model: Hartree-Fock, the non-relativistic limit (for comparison)") +
+                     (p.Z >= 55 ? "  ·  for an atom this heavy relativity shrinks the s and p shells and widens d and f: Model Relativistic shows the real sizes" : ""));
+    if (moreShown()) {
+        ls.push_back(std::string("orbitals: computed for this app (tools/dhf), checked against ") + (a.relativistic ? (p.Z <= 109 ? "Visscher & Dyall, At. Data Nucl. Data Tables 67, 207 (1997)" : "Visscher & Dyall, At. Data Nucl. Data Tables 67, 207 (1997) for Z = 1 to 109 (their table ends at meitnerium, so not this element)")
+                                                                                                : (p.Z <= 103 ? "the Hartree-Fock orbitals of T. Koga et al. (1999, 2000)" : "the Hartree-Fock orbitals of T. Koga et al. (1999, 2000) for He to Lr (their tables end at lawrencium, so not this element)")) + "  ·  configurations: " + a.source + "  ·  energies and levels: NIST Atomic Spectra Database 5.12");
+        ls.push_back("this nucleus (" + std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + ") in real life: " + isoInfo(p.Z, p.N) + "  ·  zoomed to: " + s.layer);
+    }
+    return ls;
     }
     // 0.46.7 (outside review): zoomed into one nucleon, the electron's cloud is far outside the view, so the first line no longer gives its orbital and radius
     const bool inNucleon = s.layer == "Nucleon" || s.layer == "Quarks";
     std::vector<std::string> lines = {inNucleon ? std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + " (" + ionLabel(p.Z) + ")  ·  zoomed into one nucleon: the electron's cloud is far outside this view"
-                                                : info1()}, more;   // 'more' lines show after a tap on ⓘ (on by default on wide screens)
+                                            : info1()}, more;   // 'more' lines show after a tap on ⓘ (on by default on wide screens)
     { const std::string dl = decLine(); if (!dl.empty()) lines.push_back(dl); }
     if (s.trans) lines.push_back("jumping: " + lvl(s.trans->from) + " → " + lvl(s.trans->to));
     if (!s.last.empty()) lines.push_back(s.last);
     if (msgOn) lines.push_back(s.msg);
     if (p.view != "Orbit" && p.zoom >= 2) {
-        // 0.99.4: from the wave the cloud shows. Until 0.99.3 a Dirac p1/2 state and a parabolic state with m = 0 were said to have no density at the nucleus.
-        int kind = 0;
-        const double P = nucleusChance(&kind);
-        if (!(P > 0)) more.push_back(kind == 1 ? "electron density at the nucleus: 0 (the Dirac wave of a state with j ≥ 3/2 vanishes there)"
-                                     : kind == 2 ? "electron density at the nucleus: 0 (this parabolic state has m ≠ 0, so its wave vanishes on the field's axis)"
-                                                 : "electron density at the nucleus: 0 (this orbital has a node there)");
-        else if (kind == 1) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  Dirac wave of a point nucleus inside the nucleus's radius (the nucleus's own size, which changes the wave there, is left out)");
-        else if (kind == 2) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  from the parabolic state's s part (1 / n of it), non-relativistic, point nucleus");
-        else {
-            // P is |psi(0)|² of the NON-relativistic wave times the nucleus's volume. For heavy atoms relativity makes the density at the nucleus of an s electron larger (the Dirac wave is larger there);
-            // this cloud model does not compute that and gives no correction factor (the Dirac model does: kind 1).
-            more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  non-relativistic estimate: for heavy atoms relativity makes the real value larger, and this lab does not work it out");
-        }
+    // 0.99.4: from the wave the cloud shows. Until 0.99.3 a Dirac p1/2 state and a parabolic state with m = 0 were said to have no density at the nucleus.
+    int kind = 0;
+    const double P = nucleusChance(&kind);
+    if (!(P > 0)) more.push_back(kind == 1 ? "electron density at the nucleus: 0 (the Dirac wave of a state with j ≥ 3/2 vanishes there)"
+                                 : kind == 2 ? "electron density at the nucleus: 0 (this parabolic state has m ≠ 0, so its wave vanishes on the field's axis)"
+                                             : "electron density at the nucleus: 0 (this orbital has a node there)");
+    else if (kind == 1) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  Dirac wave of a point nucleus inside the nucleus's radius (the nucleus's own size, which changes the wave there, is left out)");
+    else if (kind == 2) more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  from the parabolic state's s part (1 / n of it), non-relativistic, point nucleus");
+    else {
+        // P is |psi(0)|² of the NON-relativistic wave times the nucleus's volume. For heavy atoms relativity makes the density at the nucleus of an s electron larger (the Dirac wave is larger there);
+        // this cloud model does not compute that and gives no correction factor (the Dirac model does: kind 1).
+        more.push_back("chance the electron is inside the nucleus at any instant: ≈ " + sci(P) + " (1 in " + sci(1 / P) + ")  ·  non-relativistic estimate: for heavy atoms relativity makes the real value larger, and this lab does not work it out");
+    }
     }
     if (p.view == "Slice") lines.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å");
     if (rabiOn()) {                                              // 0.114.0: the Laser pulse (Rabi) mode (atom/rabi.h)
-        const Bloch& b = s.bloch;
-        lines.push_back("laser on 1s ↔ 2p (m = 0): ground " + numText(100 * blochRho11(b), 3) + " %, excited " + numText(100 * blochRho22(b), 3) + " %, purity " + numText(blochPurity(b), 3) +
-                        "  ·  Bloch vector u " + numText(b.u, 2) + ", v " + numText(b.v, 2) + ", w " + numText(b.w, 2) + (rabiLaserOn() ? "  ·  laser ON" : "  ·  laser off"));
-        lines.push_back("colour = the phase of the pure part relative to 1s; grey = the mixed part (no phase), its share 1 − |r| grows as 2p decays  ·  " + rabiSlowText());
-        more.push_back("model: two levels (1s and 2p, m = 0), one classical laser mode, rotating-wave approximation, spontaneous decay at hydrogen's 2p rate (optical Bloch equations: Steck, Rb-87 D Line Data, eq. 46); "
-                       "no fine or hyperfine structure, no other levels. The cloud is strobed once per cycle of the light (the rotating frame).");
+    const Bloch& b = s.bloch;
+    lines.push_back("laser on 1s ↔ 2p (m = 0): ground " + numText(100 * blochRho11(b), 3) + " %, excited " + numText(100 * blochRho22(b), 3) + " %, purity " + numText(blochPurity(b), 3) +
+                    "  ·  Bloch vector u " + numText(b.u, 2) + ", v " + numText(b.v, 2) + ", w " + numText(b.w, 2) + (rabiLaserOn() ? "  ·  laser ON" : "  ·  laser off"));
+    lines.push_back("colour = the phase of the pure part relative to 1s; grey = the mixed part (no phase), its share 1 − |r| grows as 2p decays  ·  " + rabiSlowText());
+    more.push_back("model: two levels (1s and 2p, m = 0), one classical laser mode, rotating-wave approximation, spontaneous decay at hydrogen's 2p rate (optical Bloch equations: Steck, Rb-87 D Line Data, eq. 46); "
+                   "no fine or hyperfine structure, no other levels. The cloud is strobed once per cycle of the light (the rotating frame).");
+    } else if (inNucleon) {                                      // 0.117.0: zoomed into a nucleon the electron's cloud is not in view: no line about its colours
     } else if (superOn()) { lines.push_back(beatKindText()); lines.push_back("colour = the phase of the wave ψ relative to the first orbital (see the colour ring); it turns once per beat"); }
     else if (diracCloudOn()) lines.push_back("one colour: a Dirac wave has four components, so it has no one sign or phase to draw");   // 0.49.3
     else if (p.view != "Orbit") lines.push_back(usesWheel() ? "colour = the phase of the wave ψ (see the colour ring); it is not a place"
-                                                : orbitals()[orbIndex(p.orb)].n == 1 ? "one colour: ψ has the same sign everywhere (1s has no node)"   // 0.22: a hydrogen-like orbital has n − 1 nodes (Griffiths, Introduction to Quantum Mechanics, 4.2), so only 1s never changes sign
-                                                : "two colours = the + and − halves of the wave ψ (zero where they meet)");
-    if (p.view != "Orbit" && p.outline == "On" && !superOn() && !diracCloudOn() && !starkCloudOn()) {   // 0.107.3: only where the outline is drawn (atom_view.cpp outlineOn)
-        lines.push_back("thin line: the 90% outline (the electron is found inside it 90% of the time)");
-        more.push_back(std::string(p.view == "Slice" ? "90% outline: the line where the cut plane crosses the 90% surface. " : p.view == "Cloud" ? "90% outline: the shadow of the 90% region seen from the side. " : "90% outline: faint lines across the 90% surface, turning with the cloud. ") + "One electron, non-relativistic, hydrogen-like orbital with nuclear charge " + std::to_string(p.Z) + ", the same model as the cloud. It is the boundary of the smallest region that holds 90% of the probability, which follows the orbital's real shape; atoms with more electrons have different shapes.");
+                                            : orbitals()[orbIndex(p.orb)].n == 1 ? "one colour: ψ has the same sign everywhere (1s has no node)"   // 0.22: a hydrogen-like orbital has n − 1 nodes (Griffiths, Introduction to Quantum Mechanics, 4.2), so only 1s never changes sign
+                                            : "two colours = the + and − halves of the wave ψ (zero where they meet)");
+    if (p.view != "Orbit" && p.outline == "On" && !superOn() && !diracCloudOn() && !starkCloudOn() && !inNucleon) {   // 0.107.3: only where the outline is drawn (atom_view.cpp outlineOn)
+    lines.push_back("thin line: the 90% outline (the electron is found inside it 90% of the time)");
+    more.push_back(std::string(p.view == "Slice" ? "90% outline: the line where the cut plane crosses the 90% surface. " : p.view == "Cloud" ? "90% outline: the shadow of the 90% region seen from the side. " : "90% outline: faint lines across the 90% surface, turning with the cloud. ") + "One electron, non-relativistic, hydrogen-like orbital with nuclear charge " + std::to_string(p.Z) + ", the same model as the cloud. It is the boundary of the smallest region that holds 90% of the probability, which follows the orbital's real shape; atoms with more electrons have different shapes.");
     }
     nucleusLines(*this, lines, 1);
     // 0.22 stage 6: always shown, one short line: the model, and (Z > 1) that the picture is the one-electron ion, while the melting point and the card are for the ordinary element
     // 0.46.1 (outside review): from kRelativityZ the energy over the picture is Dirac's (0.46, A4), so the model line no longer calls the whole readout non-relativistic there
     const bool diracHead = p.Z >= kRelativityZ && p.view != "Orbit";   // (the Orbit view's energy is the Bohr circle's, non-relativistic)
     const std::string modelHead = diracCloudOn() ? "model: one electron, Dirac equation (the cloud and the energy)"   // 0.49.3
-                                : diracHead ? "model: one electron; the cloud is non-relativistic, the energy above is the Dirac value" : "model: one electron, non-relativistic";
+                            : diracHead ? "model: one electron; the cloud is non-relativistic, the energy above is the Dirac value" : "model: one electron, non-relativistic";
     lines.push_back(p.Z == 1 ? modelHead
-                             : modelHead + "  ·  the picture is " + ionLabel(p.Z) + " (" + std::to_string(p.Z - 1) + " electrons removed); the card is for ordinary " + lower(name(p.Z)));
+                         : modelHead + "  ·  the picture is " + ionLabel(p.Z) + " (" + std::to_string(p.Z - 1) + " electrons removed); the card is for ordinary " + lower(name(p.Z)));
     more.push_back((p.Z == 1 ? std::string("") : "ordinary " + lower(name(p.Z)) + ": ") + tempLine(p.Z));
     more.push_back("this nucleus (" + std::string(name(p.Z)) + "-" + std::to_string(p.Z + p.N) + ") in real life: " + isoInfo(p.Z, p.N) + "  ·  zoomed to: " + s.layer);
     {   // the model, said at EVERY Z: the cloud is non-relativistic. The Dirac comparison is the lab's own formula (see kRelativityZ in atom_core.h)
-        const double zx = p.Z * kAlpha, zx2 = zx * zx, sq = std::sqrt(1 - zx2), pct = 100 * zx2 / ((1 + sq) * (1 + sq));   // 100 ((1 - sq) / ((Z alpha)^2 / 2) - 1) = 100 (Z alpha)^2 / (1 + sq)^2, written without the subtractions
-        if (diracCloudOn())   // 0.49.3: the Dirac cloud (dirac_cloud.h)
-            more.push_back("model: one electron, Dirac equation, point nucleus (Cloud model: " + p.hrel + "). The cloud is the exact Dirac state " + diracText() + ": its large and small components, " +
-                           numText(100 * diracSmallShare(p.Z, orbitals()[std::size_t(fullOrb())].n, diracKappa(orbitals()[std::size_t(fullOrb())].l, diracJ2())), 3) + " % of the electron in the small one; "
-                           "drawn in one colour (a four-component wave has no one phase). Lined up is the state m = j (as in a magnetic field along z), Round the free atom, every m alike. "
-                           "Not in the wave: the Lamb shift and the size of the nucleus (they are in the energy where known); lengths in the reduced-mass Bohr radius. "
-                           "For a point nucleus the Dirac 1s level lies " + numText(pct, 2) + " % deeper than the non-relativistic one.");
-        else if (!diracHead)
-            more.push_back("model: one electron, non-relativistic (no relativity, fine structure, Lamb shift or spin). For a point nucleus the Dirac equation puts the 1s level " + numText(pct, 2) + " % deeper than this lab's.");
-        else   // 0.46.1: the headline energy is Dirac's here
-            more.push_back("model: one electron. The cloud, the orbitals and the photon jumps are non-relativistic (no fine structure, Lamb shift or spin); the energy over the picture is the Dirac level for a point nucleus, "
-                           "which for 1s lies " + numText(pct, 2) + " % deeper than the non-relativistic one.");
+    const double zx = p.Z * kAlpha, zx2 = zx * zx, sq = std::sqrt(1 - zx2), pct = 100 * zx2 / ((1 + sq) * (1 + sq));   // 100 ((1 - sq) / ((Z alpha)^2 / 2) - 1) = 100 (Z alpha)^2 / (1 + sq)^2, written without the subtractions
+    if (diracCloudOn())   // 0.49.3: the Dirac cloud (dirac_cloud.h)
+        more.push_back("model: one electron, Dirac equation, point nucleus (Cloud model: " + p.hrel + "). The cloud is the exact Dirac state " + diracText() + ": its large and small components, " +
+                       numText(100 * diracSmallShare(p.Z, orbitals()[std::size_t(fullOrb())].n, diracKappa(orbitals()[std::size_t(fullOrb())].l, diracJ2())), 3) + " % of the electron in the small one; "
+                       "drawn in one colour (a four-component wave has no one phase). Lined up is the state m = j (as in a magnetic field along z), Round the free atom, every m alike. "
+                       "Not in the wave: the Lamb shift and the size of the nucleus (they are in the energy where known); lengths in the reduced-mass Bohr radius. "
+                       "For a point nucleus the Dirac 1s level lies " + numText(pct, 2) + " % deeper than the non-relativistic one.");
+    else if (!diracHead)
+        more.push_back("model: one electron, non-relativistic (no relativity, fine structure, Lamb shift or spin). For a point nucleus the Dirac equation puts the 1s level " + numText(pct, 2) + " % deeper than this lab's.");
+    else   // 0.46.1: the headline energy is Dirac's here
+        more.push_back("model: one electron. The cloud, the orbitals and the photon jumps are non-relativistic (no fine structure, Lamb shift or spin); the energy over the picture is the Dirac level for a point nucleus, "
+                       "which for 1s lies " + numText(pct, 2) + " % deeper than the non-relativistic one.");
     }
     if (p.dirac == "On") more.push_back(diracCloudOn()   // 0.49.3: the spectrum's setting and the cloud's model are separate settings
-        ? std::string("relativity setting (spectrum): ON. The spectrum cards show Dirac energies and lines with the nucleus's recoil, and the Lamb shift for n = 1 and 2; the cloud, its energy and its photons are Dirac too (Cloud model).")
-        : std::string("relativity setting (spectrum): ON. The spectrum cards show Dirac energies and lines with the nucleus's recoil, and the Lamb shift for n = 1 and 2. The cloud and the photons of its jumps are non-relativistic here (Cloud model"
-                      ": Dirac draws the Dirac cloud)" + std::string(diracHead ? "; the energy over the picture is the Dirac value from cobalt, Z = 27, on." : ".")));
+    ? std::string("relativity setting (spectrum): ON. The spectrum cards show Dirac energies and lines with the nucleus's recoil, and the Lamb shift for n = 1 and 2; the cloud, its energy and its photons are Dirac too (Cloud model).")
+    : std::string("relativity setting (spectrum): ON. The spectrum cards show Dirac energies and lines with the nucleus's recoil, and the Lamb shift for n = 1 and 2. The cloud and the photons of its jumps are non-relativistic here (Cloud model"
+                  ": Dirac draws the Dirac cloud)" + std::string(diracHead ? "; the energy over the picture is the Dirac value from cobalt, Z = 27, on." : ".")));
     if (p.Z >= kRelativityZ) {   // relativity: the 1s electron of a heavy nucleus moves at a large fraction of light speed
-        const double x = p.Z * kAlpha, model = -levelEV(p.Z, p.N, 1), real = kMecEV * x * x / (1 + std::sqrt(1 - x * x));   // Dirac 1s: mc²(1 − √(1−(Zα)²)) = mc² (Zα)² / (1 + √(1−(Zα)²)), without the subtraction (0.10.8 stage 2)
-        lines.push_back("1s electron speed: "   /* 0.22 stage 6: always shown (not only under More info): from Z = 27 the non-relativistic model is noticeably off */ + fmt::fixed(100 * x, 0) + "% of light speed  ·  Dirac 1s energy −" + fmtEV(real) + " vs −" + fmtEV(model) + " non-relativistic");   // (0.46.1: was "real ... in this lab", but the lab's headline is Dirac's from Z = 27)
+    const double x = p.Z * kAlpha, model = -levelEV(p.Z, p.N, 1), real = kMecEV * x * x / (1 + std::sqrt(1 - x * x));   // Dirac 1s: mc²(1 − √(1−(Zα)²)) = mc² (Zα)² / (1 + √(1−(Zα)²)), without the subtraction (0.10.8 stage 2)
+    lines.push_back("1s electron speed: "   /* 0.22 stage 6: always shown (not only under More info): from Z = 27 the non-relativistic model is noticeably off */ + fmt::fixed(100 * x, 0) + "% of light speed  ·  Dirac 1s energy −" + fmtEV(real) + " vs −" + fmtEV(model) + " non-relativistic");   // (0.46.1: was "real ... in this lab", but the lab's headline is Dirac's from Z = 27)
     }
     nucleusLines(*this, lines, 2);                               // (0.39.1: the Density look line, in its old place)
     if (s.layer != "Atom" && !s.densityDrawn) more.push_back(std::string("the nucleons as drawn are one possible snapshot: really they overlap and are spread through the nucleus as waves; the fastest move at about 0.27 c (Fermi momentum about 265 MeV/c at nuclear density 0.164 per fm³)"));
     if (s.layer != "Atom" && !s.densityDrawn && p.Z + p.N > 1) more.push_back(nucleonBallNote());   // 0.46 (review A10)
     if (s.layer != "Atom" && p.Z + p.N >= 12 && nucShape(p.Z, p.N).beta != 0)   // 0.46.5 (data/qcd/nucleus/star_2024_2401.06625.pdf)
-        more.push_back("the shape drawn is the nucleus's own (intrinsic) shape, held still with its axis across the view. A real nucleus in its ground state turns: slow measurements see it in all "
-                       "directions at once (\"a coherent superposition of wavefunctions in all orientations\"), so its average charge is round; only very fast collisions catch one "
-                       "orientation (STAR, Nature 635, 67 (2024)" + (p.Z == 92 && p.N == 146 ? ", whose collisions give uranium-238 beta2 = 0.297 ± 0.015; drawn: " + fmt::fixed(nucShape(p.Z, p.N).beta, 3) + ")" : std::string(")")));
+    more.push_back("the shape drawn is the nucleus's own (intrinsic) shape, held still with its axis across the view. A real nucleus in its ground state turns: slow measurements see it in all "
+                   "directions at once (\"a coherent superposition of wavefunctions in all orientations\"), so its average charge is round; only very fast collisions catch one "
+                   "orientation (STAR, Nature 635, 67 (2024)" + (p.Z == 92 && p.N == 146 ? ", whose collisions give uranium-238 beta2 = 0.297 ± 0.015; drawn: " + fmt::fixed(nucShape(p.Z, p.N).beta, 3) + ")" : std::string(")")));
     // 0.42: saturation density 0.164 +- 0.007 fm^-3 (Drischler, Hebeler, Schwenk, PRC 93, 054314 (2016), their empirical range; the Pb-208 Fermi fit of de Vries et al. as quoted by Loizides et al. gives 0.160);
     // k_F = (3 pi^2 n / 2)^(1/3) = 1.344 fm^-1, p_F = hbar c k_F = 265 MeV/c, v = p c / E = 265 / sqrt(265^2 + 939^2) = 0.27 c (free Fermi gas; the lab's own arithmetic). Was "move at about a quarter of light speed". (0.43: the text said 0.16 per fm^3, the arithmetic used 0.164)
     if (s.layer != "Atom") more.push_back("nucleon edge: drawn as the proton's charge density ∝ e^(−r / 0.243 fm) (no sharp surface; rms radius 0.8408 fm, CODATA 2022); a neutron is drawn with the same profile, but its charge is not zero everywhere: ⟨r²⟩ = −0.1155 fm² (PDG 2024; −0.106 from chiral EFT, Filin 2020: not yet settled)");
     // 0.43: the drawn skin and its open question (radii.h neutronSkinFm): Klos et al., PRC 76, 014311 (2007), arXiv:nucl-ex/0702016 (data/qcd/nucleus): the fit of all antiprotonic data allows a slope
     // between 0.9 and 1.3 fm (the point-proton analysis gave 0.90 +- 0.15); PREX-II 0.283 +- 0.071 fm (Adhikari et al. 2021).
     if (s.layer != "Atom" && !s.densityDrawn && p.Z + p.N > 16 && p.N > p.Z)
-        more.push_back("neutron skin drawn: the neutrons reach " + fmt::fixed(neutronSkinFm(p.Z, p.N), 2) + " fm farther out than the protons (rms), the antiprotonic-atom fit 0.90 (N − Z)/A − 0.03 fm (Trzcińska et al. 2001); "
-                       "a later analysis of the same data allows 0.9 to 1.3 in place of 0.90 (Kłos et al. 2007), and PREX-II measured 0.28 ± 0.07 fm for lead-208, against 0.16 from the fit");
-    if (s.layer == "Nucleon" || s.layer == "Quarks") {
-        const int i = s.focus >= 0 ? s.focus : (p.Z + p.N == 1 ? 0 : -1);
-        const Nucleon* q = i >= 0 && i < int(s.nuc.size()) ? &s.nuc[i] : nullptr;
-        lines.push_back(q ? std::string(q->isP ? "proton: up + up + down  ·  charge +⅔ +⅔ −⅓ = +1" : "neutron: up + down + down  ·  charge +⅔ −⅓ −⅓ = 0") +
-                                "  ·  the dots show where its quarks are found, not quarks (no quark size found: below 4.3×10⁻¹⁹ m)"
-                          : std::string("click a nucleon to dive into it"));
-        // 0.42: CODATA 2022 masses, radius and magnetic moments (atom_core.h); PDG 2024 neutron <r^2>; Kelly, PRC 66, 065203 (2002): rest-frame densities, "positive interior density is balanced by a negative
-        // surface lobe" (model dependent); Miller, PRL 99, 112001 (2007): the model-independent TRANSVERSE density of the neutron is negative at the centre. PDG 2024 quark model review: mu_n / mu_p = -2/3 predicted.
-        if (q && q->isP) more.push_back("proton: 938.272 MeV/c², charge radius 0.8408 fm (CODATA 2022; older electron scattering gave about 0.88 fm), magnetic moment +2.793 nuclear magnetons");
-        else if (q) more.push_back("neutron: 939.565 MeV/c², magnetic moment −1.913 nuclear magnetons (the simple quark model predicts −⅔ of the proton's: measured −0.685). Its charge: "
-                                   "⟨r²⟩ = −0.1155 fm² (PDG 2024; chiral EFT gives −0.106, not yet settled); seen at rest, a positive core and a negative edge (a model-dependent picture), "
-                                   "but the frame-independent transverse density has a negative centre: there is no single true picture of where its charge is");
-        // 0.44: the Accurate dots (quark_tomo.h; native/data/qcd/tomography/README.txt, sources there). Momentum shares at 2 GeV (ABM11 NLO, atom_tests): u_v 0.297, d_v 0.115,
-        // gluons 0.405, u pairs 0.062, d pairs 0.077, s + c 0.045. Valence sqrt<b^2>: u 0.626, d 0.636 fm (Diehl and Kroll table 15: 0.627, 0.638); the 0.43 clouds from BBBA05 + Atac
-        // give <b^2> 0.419 and 0.436 against 0.392 and 0.405 fm^2: 7 % more. Gluons: sqrt 0.28 = 0.53 fm at x ~ 0.1, sqrt 0.35 = 0.59 fm at small x (FSW 2005); the lattice A_g tripole
-        // (m_A = 1.641 GeV, Pefkou et al. 2022) gives <b^2> = 12 / m_A^2 = 0.174 fm^2, rms 0.42 fm, against 0.30 fm^2 weighted by momentum here. Sea: COMPASS 0.58 fm, H1 0.64 fm.
-        {
-            more.push_back("the dots: where the nucleon's momentum is, by kind of parton and by momentum fraction x (nucleon tomography), seen along the direction of a very fast nucleon's motion: "
-                           "no frame-free 3D picture exists. Shares (ABM11 parton densities at 2 GeV): valence up quarks 30 %, valence down 11 %, gluons 40 %, sea pairs 14 %, strange and charm 4.5 % (not drawn)");
-            // 0.45 (review, finding 1): the sizes of the clouds the dots draw are momentum weighted (quark_tomo.h pkDotsMeanB2); 0.44 gave the number-counted 0.63 / 0.64 fm as if they were these
-            more.push_back("fast quarks sit near the centre, slow ones spread out: the widths of the valence quarks at each x are the fit of Diehl and Kroll 2013 to all the measured form factors. "
-                           "The dot clouds, which follow the momentum, have an rms distance from the centre of " + fmt::fixed(std::sqrt(pkDotsMeanB2(Pk::Uv)), 2) + " fm for the up quarks and " +
-                           fmt::fixed(std::sqrt(pkDotsMeanB2(Pk::Dv)), 2) + " fm for the down quark; counting every quark the same, whatever its momentum, 0.63 and 0.64 fm (the independent "
-                           "form factor fits of Bradford et al. 2006 and Atac et al. 2021 give about 7 % more in b²). The soft glow under the dots is the same density");
-            if (p.detail != "Valence") more.push_back("gluons: their spread is from J/ψ photoproduction (Frankfurt, Strikman and Weiss 2005), measured for x ≈ 0.001 to 0.1: rms distance from the centre about 0.59 fm at small x, 0.53 fm at "
-                                                      "x ≈ 0.1. Faster gluons (a third of their momentum) are extrapolated: drawn closer to the centre, as (1 − x)², a choice. Lattice QCD's gluon form factor A_g gives "
-                                                      "a narrower 0.42 fm (Pefkou, Hackett and Shanahan 2022): not yet settled");
-            if (p.detail == "+ Sea") more.push_back("the sea's spread is measured by deeply virtual Compton scattering only at small x: 0.64 fm at x ≈ 0.001 (H1 2009), 0.58 fm at x ≈ 0.03 (COMPASS 2019). "
-                                                    "Most of the sea's momentum (about 80 %) is at larger x, where the spread is extrapolated: drawn closer to the centre as (1 − x)², a choice. "
-                                                    "Sea quarks and their antiquarks are given the same spread (no difference has been measured)");
-        }
-        // Quark energy 32(4)(4) % of the proton mass at the physical point: Yang et al. 2018, text (its abstract rounds 33 %); masses: PDG 2024.
-        if (p.detail == "+ Sea") more.push_back("sea: more anti-down than anti-up quarks, d̄/ū = 1.3 to 1.6 (SeaQuest 2023, 0.13 < x < 0.45; E866: ∫(d̄ − ū) dx = 0.118 ± 0.012); strange pairs are left out: "
-                                                "how many there are is still debated (ATLAS 2017: about as many as light antiquarks; HERMES 2014: fewer)");
-        if (p.detail != "Valence") more.push_back("spin: the quarks' spins give only about a third of the proton's spin (ΔΣ = 0.26 to 0.36, COMPASS 2016; lattice 0.38, Alexandrou 2020); gluon spin about 0.2 for x > 0.05 (DSSV 2014); the gluon spin at x < 0.05 has not been measured, and the rest is the quarks' and gluons' orbital motion");
-    }
+    more.push_back("neutron skin drawn: the neutrons reach " + fmt::fixed(neutronSkinFm(p.Z, p.N), 2) + " fm farther out than the protons (rms), the antiprotonic-atom fit 0.90 (N − Z)/A − 0.03 fm (Trzcińska et al. 2001); "
+                   "a later analysis of the same data allows 0.9 to 1.3 in place of 0.90 (Kłos et al. 2007), and PREX-II measured 0.28 ± 0.07 fm for lead-208, against 0.16 from the fit");
+    if (s.layer == "Nucleon" || s.layer == "Quarks") nucleonLines(lines, more);   // (0.117.0: also for the many-electron atoms, nucleonLines)
     if (moreShown()) lines.insert(lines.end(), more.begin(), more.end());
     return lines;
 }

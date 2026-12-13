@@ -317,7 +317,7 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
 std::string Renderer2D::drawKindsText() const {
     static const char* names[kdKindCount] = {"rect", "line", "triangle", "disc", "ring", "sphere", "sunDisc", "fadeDisc", "maskedDisc", "squares", "blobs", "spheres", "mesh",
                                              "softLayer", "cloudLayer", "planet", "planetMap", "planetRings", "planetEclipse", "planetAir", "skyMap", "gray",
-                                             "blob0", "blob1", "blob2", "blob3", "blob4", "blob5", "blob6", "blob7", "blob8", "blob9", "blob10"};
+                                             "blob0", "blob1", "blob2", "blob3", "blob4", "blob5", "blob6", "blob7", "blob8", "blob9", "blob10", "blob11"};
     std::string s;
     for (int i = 0; i < kdKindCount; i++) s += std::string(i ? " " : "") + names[i] + "=" + std::to_string(kinds_[i]);
     return s;
@@ -380,7 +380,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setF(VkDraw2D::kCloud, "uLight", &light, 1);
             V.setI(VkDraw2D::kCloud, "uPalWheel", &wheel, 1); V.setI(VkDraw2D::kCloud, "uPalLight", &lightPage, 1);
             V.setF(VkDraw2D::kCloud, "uPalPlus", plus, 4); V.setF(VkDraw2D::kCloud, "uPalMinus", minus, 4);
-            V.setF(VkDraw2D::kCloud, "uFuzz", fuzzTableVk(), 1, 17); V.setI(VkDraw2D::kCloud, "uSphN", &zero, 1);
+            V.setF(VkDraw2D::kCloud, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN); V.setI(VkDraw2D::kCloud, "uSphN", &zero, 1);
             V.setI(VkDraw2D::kCloud, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kCloud, sg.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkGlowPlaces(vkGlow_), vkGlowGroups(vkGlow_), sg.count);
             break;
@@ -393,7 +393,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setF(VkDraw2D::kMolDot, "uSize", size, 2);
             V.setF(VkDraw2D::kMolDot, "uLight", &light, 1);
             V.setF(VkDraw2D::kMolDot, "uColour", d.colour, 4);
-            V.setF(VkDraw2D::kMolDot, "uFuzz", fuzzTableVk(), 1, 17); V.setI(VkDraw2D::kMolDot, "uSphN", &zero, 1);
+            V.setF(VkDraw2D::kMolDot, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN); V.setI(VkDraw2D::kMolDot, "uSphN", &zero, 1);
             V.setI(VkDraw2D::kMolDot, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kMolDot, d.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkMolCloudDots(molCard_), VK_NULL_HANDLE, sg.count);
             break;
@@ -419,7 +419,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         case Kind::Blobs: {
             const int one = 1, zero = 0;
             V.setF(VkDraw2D::kBlob, "uSize", size, 2);
-            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, 17);
+            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN);
             V.setI(VkDraw2D::kBlob, "uPalWheel", sg.pal.wheel ? &one : &zero, 1);
             V.setI(VkDraw2D::kBlob, "uPalLight", sg.pal.light ? &one : &zero, 1);
             const float plus[4] = {sg.pal.sign[0].r, sg.pal.sign[0].g, sg.pal.sign[0].b, sg.pal.sign[0].a}, minus[4] = {sg.pal.sign[1].r, sg.pal.sign[1].g, sg.pal.sign[1].b, sg.pal.sign[1].a};
@@ -462,7 +462,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (!classicOk_[si]) break;
             const int zero = 0, linOut = inCloudHdr ? 1 : 0;
             V.setF(VkDraw2D::kBlob, "uSize", size, 2);
-            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, 17);
+            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN);
             V.setI(VkDraw2D::kBlob, "uPalWheel", &zero, 1);
             V.setI(VkDraw2D::kBlob, "uPalLight", &zero, 1);
             V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
@@ -506,7 +506,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             const ClassicDraw& d = classicDraws_[std::size_t(sg.slot)];
             const int one = 1, zero = 0, linOut = inCloudHdr ? 1 : 0;
             V.setF(VkDraw2D::kBlob, "uSize", size, 2);
-            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, 17);
+            V.setF(VkDraw2D::kBlob, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN);
             V.setI(VkDraw2D::kBlob, "uPalWheel", d.wheel ? &one : &zero, 1);
             V.setI(VkDraw2D::kBlob, "uPalLight", d.light ? &one : &zero, 1);
             V.setF(VkDraw2D::kBlob, "uPalPlus", d.plus, 4);

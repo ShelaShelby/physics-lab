@@ -992,7 +992,7 @@ static void starkCard(AppState& app) {
     const AtomLab& L = app.atom;
     const AtomParams& p = L.p;
     const double mu = L.starkMu(), F = L.starkFieldAu(), top = st::saddleFieldAu(p.starkN, mu), cmPerH = atom::kHartreeEV / atom::kHcEVnm * 1e7;
-    char b[240];
+    char b[420];
     std::snprintf(b, sizeof b, "Hydrogen in %.4g kV/cm (F = %.4g atomic units, %.3g of the n = %d saddle-point field).", p.efield / 1e5, F, F / top, p.starkN);
     ImGui::TextWrapped("%s", displayable(b).c_str());
     const Theme th = panelTheme();
@@ -1007,41 +1007,114 @@ static void starkCard(AppState& app) {
         const ImVec2 ts = Fo->CalcTextSizeA(fs, FLT_MAX, 0, t.c_str());
         dl->AddText(Fo, fs, ImVec2(o.x + float(x) * s - ts.x * float(align), o.y + float(y) * s - Fo->GetFontBaked(fs)->Ascent), c, t.c_str());
     };
-    // (1) the level diagram
+    // (1) the level diagram. 0.117.0: the levels with the fine structure and the Lamb shift (stark.h fineSet: inside each n, every m_j block solved exactly), so a weak
+    // field shifts them with its square; until 0.116.0 the parabolic levels without spin, linear down to F = 0. Worked out again only when the field's range changes.
     const int N = p.starkN;
     const double band = 34, x0 = 44, x1 = W - 12, y0 = 22, H = y0 + band * N + 10;
+    constexpr int kPts = 48;
+    struct Curve { int n, mj2; st::FineLevel at0; std::vector<double> y; };
+    static std::vector<Curve> curves;
+    static double keyTop = -1, keyMu = -1;
+    static int keyN = -1, keyIso = -1;
+    if (keyTop != top || keyMu != mu || keyN != N || keyIso != p.N) {
+        keyTop = top; keyMu = mu; keyN = N; keyIso = p.N;
+        curves.clear();
+        for (int n = 1; n <= N; n++)
+            for (int mj2 = 1; mj2 <= 2 * n - 1; mj2 += 2) {                // (m_j and -m_j have the same levels: drawn once)
+                const std::size_t first = curves.size();
+                for (int i = 0; i <= kPts; i++) {
+                    const st::FineSet fs = st::fineSet(n, mj2, top * i / kPts, mu, p.N);
+                    for (std::size_t k = 0; k < fs.level.size(); k++) {
+                        if (i == 0) curves.push_back(Curve{n, mj2, fs.level[k], {}});
+                        curves[first + k].y.push_back(fs.level[k].shiftAu);
+                    }
+                }
+            }
+    }
     double big = 1e-30;
-    for (int n = 1; n <= N; n++) for (const st::Par& q : st::manifold(n)) big = std::max(big, std::fabs(st::energyAu(q, top, mu) - st::energyAu(q, 0, mu)));
+    for (const Curve& c : curves) big = std::max(big, std::fabs(c.y.back() - c.y.front()));
     const double half = band * 0.45, sc = half / big;
-    text("each n's levels against the field (0 to the n = " + std::to_string(N) + " saddle field); the shifts enlarged alike, the gaps between n not to scale", 12, 12, 0, U32(th.muted));
+    text("each n's levels against the field (0 to the n = " + std::to_string(N) + " saddle field), with fine structure; the shifts enlarged alike, the gaps between n not to scale", 12, 12, 0, U32(th.muted));
     std::string hover;
+    const auto levelName = [](int n, const st::FineLevel& L) {
+        const std::string j = std::to_string(L.twoJ) + "/2";
+        return L.paired ? "n = " + std::to_string(n) + ", j = " + j : std::to_string(n) + std::string(1, "spdfg"[L.l]) + j;
+    };
     for (int n = 1; n <= N; n++) {
         const double yc = y0 + band * (N - n + 0.5);
         text("n = " + std::to_string(n), 8, yc + 4, 0, U32(th.muted));
         dl->AddLine(P(x0, yc), P(x1, yc), U32(th.muted, 0.25f), 1);
-        for (const st::Par& q : st::manifold(n)) {
-            if (q.m < 0) continue;                               // (m and -m have the same energy: drawn once)
-            ImVec2 prev;
-            for (int i = 0; i <= 48; i++) {
-                const double f = top * i / 48.0, y = yc - (st::energyAu(q, f, mu) - st::energyAu(q, 0, mu)) * sc;
-                const ImVec2 pt = P(x0 + (x1 - x0) * i / 48.0, y);
-                if (i > 0) dl->AddLine(prev, pt, q.m == 0 ? U32(th.fg) : U32(th.fg, 0.55f), q.m == 0 ? 1.4f * s : 1.0f * s);
-                prev = pt;
-            }
-            const double ynow = yc - (st::energyAu(q, F, mu) - st::energyAu(q, 0, mu)) * sc, xnow = x0 + (x1 - x0) * F / top;
-            if (ImGui::IsMouseHoveringRect(P(xnow - 4, ynow - 3), P(xnow + 4, ynow + 3))) {
-                std::snprintf(b, sizeof b, "%s of n = %d: shift %+.6g cm⁻¹ at this field (linear %+.6g, second order %+.6g)", st::name(q).c_str(), n,
-                              (st::energyAu(q, F, mu) - st::energyAu(q, 0, mu)) * cmPerH, st::linearAu(q) * F / mu * cmPerH, st::secondAu(q) * F * F / (mu * mu * mu) * cmPerH);
-                hover = b;
-            }
-        }
     }
     const double xnow = x0 + (x1 - x0) * F / top;
+    for (const Curve& c : curves) {
+        const double yc = y0 + band * (N - c.n + 0.5);
+        const bool lowest = c.mj2 == 1;
+        ImVec2 prev;
+        for (int i = 0; i <= kPts; i++) {
+            const ImVec2 pt = P(x0 + (x1 - x0) * i / kPts, yc - (c.y[std::size_t(i)] - c.y.front()) * sc);
+            if (i > 0) dl->AddLine(prev, pt, lowest ? U32(th.fg) : U32(th.fg, 0.55f), lowest ? 1.4f * s : 1.0f * s);
+            prev = pt;
+        }
+        const std::vector<double> now = st::fineLevelsAu(c.n, c.mj2, F, mu, p.N);
+        std::size_t k = 0;
+        for (const Curve& d : curves) { if (&d == &c) break; if (d.n == c.n && d.mj2 == c.mj2) k++; }
+        if (k >= now.size()) continue;
+        const double ynow = yc - (now[k] - c.y.front()) * sc;
+        if (ImGui::IsMouseHoveringRect(P(xnow - 4, ynow - 3), P(xnow + 4, ynow + 3))) {
+            std::snprintf(b, sizeof b, "n = %d, m_j = ±%d/2, from %s: shift %+.6g cm⁻¹ at this field from the field-free level (which lies %+.6g cm⁻¹ from the n = %d Bohr level)", c.n, c.mj2,
+                          levelName(c.n, c.at0).c_str(), (now[k] - c.y.front()) * cmPerH, c.y.front() * cmPerH, c.n);
+            hover = b;
+        }
+    }
     dl->AddLine(P(xnow, y0 - 4), P(xnow, y0 + band * N), U32(th.accent), 1.5f * s);
     text("0", x0, H + 4, 0.5, U32(th.muted));
     text(numText(top * st::fieldUnitVm() / 1e5, 3) + " kV/cm", x1, H + 4, 1, U32(th.muted));
     ImGui::Dummy(ImVec2(W * s, float(H + 12) * s));
-    mutedWrapped("Bright lines: m = 0; faint lines: |m| > 0 (m and −m have the same energy). The upper states have the electron pushed against the field (n1 > n2).", 12.0f / 16);
+    mutedWrapped("Bright lines: m_j = ±1/2; faint lines: |m_j| > 1/2 (m_j and −m_j have the same energy). At this scale the fine structure is too small to see: the panel below shows n = 2 in weak fields.", 12.0f / 16);
+    // (1b) 0.117.0: n = 2 in a weak field, 0 to 8 times the field where its largest linear shift equals the fine-structure splitting: the shift turns from quadratic to linear.
+    // Dashed: the same levels without the fine structure (the lab before 0.117.0).
+    if (N >= 2) {
+        const double Fw = 8 * st::fineCrossFieldAu(2), hW = 120;
+        std::snprintf(b, sizeof b, "n = 2 in a weak field (0 to %.3g kV/cm): 2s1/2 lies %.4f cm⁻¹ above 2p1/2 (the Lamb shift) and 2p3/2 %.4f cm⁻¹ above that, so the shift starts with the square of the field.",
+                      Fw * st::fieldUnitVm() / 1e5, (st::fineOffsetAu(2, 0, 1, p.N) - st::fineOffsetAu(2, 1, 1, p.N)) * cmPerH, (st::fineOffsetAu(2, 1, 3, p.N) - st::fineOffsetAu(2, 0, 1, p.N)) * cmPerH);
+        ImGui::TextWrapped("%s", displayable(b).c_str());
+        o = ImGui::GetCursorScreenPos();
+        struct WCurve { int mj2; std::vector<double> y; };
+        std::vector<WCurve> wc;
+        double lo = 0, hi = 0;
+        for (int mj2 : {1, 3}) {
+            std::vector<std::vector<double>> per;
+            for (int i = 0; i <= kPts; i++) {
+                const std::vector<double> v = st::fineLevelsAu(2, mj2, Fw * i / kPts, mu, p.N);
+                if (per.empty()) per.resize(v.size());
+                for (std::size_t k = 0; k < v.size() && k < per.size(); k++) { per[k].push_back(v[k] * cmPerH); lo = std::min(lo, v[k] * cmPerH); hi = std::max(hi, v[k] * cmPerH); }
+            }
+            for (auto& y : per) wc.push_back(WCurve{mj2, y});
+        }
+        const double lin = 3 * Fw / mu * cmPerH;                          // the no-fine-structure lines: 0 and +-3 F / mu (the second order is far below a pixel here)
+        lo = std::min(lo, -lin); hi = std::max(hi, lin);
+        const double wx0 = 44, wx1 = W - 12, wy0 = 10, wy1 = wy0 + hW;
+        const auto WY = [&](double cm) { return wy1 - (cm - lo) / (hi - lo) * (wy1 - wy0); };
+        const auto WX = [&](int i) { return wx0 + (wx1 - wx0) * i / kPts; };
+        dl->AddLine(P(wx0, WY(0)), P(wx1, WY(0)), U32(th.muted, 0.25f), 1);
+        for (const double sgn : {-1.0, 0.0, 1.0})                         // dashed
+            for (int i = 0; i < kPts; i += 2) dl->AddLine(P(WX(i), WY(sgn * lin * i / kPts)), P(WX(i + 1), WY(sgn * lin * (i + 1) / kPts)), U32(th.muted, 0.7f), 1.0f * s);
+        for (const WCurve& c : wc) {
+            ImVec2 prev;
+            for (int i = 0; i <= kPts && i < static_cast<int>(c.y.size()); i++) {
+                const ImVec2 pt = P(WX(i), WY(c.y[std::size_t(i)]));
+                if (i > 0) dl->AddLine(prev, pt, c.mj2 == 1 ? U32(th.fg) : U32(th.fg, 0.55f), c.mj2 == 1 ? 1.4f * s : 1.0f * s);
+                prev = pt;
+            }
+        }
+        if (F <= Fw) dl->AddLine(P(wx0 + (wx1 - wx0) * F / Fw, wy0 - 2), P(wx0 + (wx1 - wx0) * F / Fw, wy1 + 2), U32(th.accent), 1.5f * s);
+        text(numText(hi, 3) + " cm⁻¹", 4, wy0 + 8, 0, U32(th.muted));
+        text(numText(lo, 3), 4, wy1, 0, U32(th.muted));
+        text("0", wx0, wy1 + 14, 0.5, U32(th.muted));
+        text(numText(Fw * st::fieldUnitVm() / 1e5, 3) + " kV/cm", wx1, wy1 + 14, 1, U32(th.muted));
+        ImGui::Dummy(ImVec2(W * s, float(wy1 + 20) * s));
+        mutedWrapped("Energy from the n = 2 Bohr level. Solid: with the fine structure and the Lamb shift (bright m_j = ±1/2, faint ±3/2). Dashed: without them, as the lab drew it until 0.117.0.", 12.0f / 16);
+    }
     // (2) the line's components
     const std::vector<std::pair<int, int>> lines = L.starkLines();
     if (lines.empty()) return;
@@ -1078,7 +1151,7 @@ static void starkCard(AppState& app) {
     if (!hover.empty()) ui::SetTooltip("%s", displayable(hover).c_str());
     ImGui::Dummy(ImVec2(W * s, float(base + 26) * s));
     mutedWrapped(st::limitsText(), 12.0f / 16);
-    std::snprintf(b, sizeof b, "starkcard F=%.6g N=%d line=%d-%d comps=%d seen=%d", F, N, ln.first, ln.second, static_cast<int>(comps.size()), seen);
+    std::snprintf(b, sizeof b, "starkcard F=%.6g N=%d line=%d-%d comps=%d seen=%d fine=%d", F, N, ln.first, ln.second, static_cast<int>(comps.size()), seen, static_cast<int>(curves.size()));
     cap(b);   // (for the automatic checks, PL_LOG_CARD)
 }
 

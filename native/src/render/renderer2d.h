@@ -190,6 +190,7 @@ public:
     // Gaussian, 0); a blob's c0 is the colour and the Gaussians' strength, fx the profile's strength, fy how far its quad reaches (units of r, at most 1).
     static constexpr int kMaxGlow = 16;
     void glowStacks(const Blob* b, int count, bool additive, const float* table, int n);
+    static constexpr int kFuzzN = 65;   // 0.117.0: the fuzzy profile's samples, 0 .. 1 (was 17; the shader's uFuzz has the same size)
     static float fuzzAt(float d);   // 0.46.5: the fuzzy nucleon's profile (kind 1 blobs) at d = distance / blob radius, 0..1 (1 at the centre, 0 beyond the edge), as the shader draws it
     // 0.40: kind 9, spheres with a true depth at every pixel: x, y, r as a blob; fx = the sphere's index in this call (0, 1, ...), fy = its centre's depth in points (larger = nearer),
     // f0 = the outline's width in points; c0 the outline, c1 the lit colour, c2 the shadow. A pixel of one sphere is dropped where another of the same call is nearer, so the
@@ -553,11 +554,11 @@ private:
     bool vkCardsFrame(bool forShot, int fbW, int fbH);
     bool vkMap_[static_cast<int>(Map::Count)] = {};
     enum DrawKind { kdRect, kdLine, kdTriangle, kdDisc, kdRing, kdSphere, kdSunDisc, kdFadeDisc, kdMaskedDisc, kdSquares, kdBlobs, kdSpheres, kdMesh, kdSoftLayer,
-                    kdCloudLayer, kdPlanet, kdPlanetMap, kdPlanetRings, kdPlanetEclipse, kdPlanetAir, kdSkyMap, kdGray, kdBlobKind0, kdKindCount = kdBlobKind0 + 11 };   // (0.66.0: blob kinds 0 .. 10)
+                    kdCloudLayer, kdPlanet, kdPlanetMap, kdPlanetRings, kdPlanetEclipse, kdPlanetAir, kdSkyMap, kdGray, kdBlobKind0, kdKindCount = kdBlobKind0 + 12 };   // (0.66.0: blob kinds 0 .. 10; 0.117.0: 11)
     mutable long kinds_[kdKindCount] = {};
     int (*vkMeshCreate_)(VkDraw2D*, const void*, std::size_t) = nullptr;   // 0.60.0: set by useVulkan (render/renderer2d_vk.cpp)
     void (*vkMeshDelete_)(VkDraw2D*, int) = nullptr;
-    void kindOf(const Blob& b) const { const int k = static_cast<int>(b.kind + 0.5f); if (k >= 0 && k < 11) kinds_[kdBlobKind0 + k]++; }
+    void kindOf(const Blob& b) const { const int k = static_cast<int>(b.kind + 0.5f); if (k >= 0 && k < 12) kinds_[kdBlobKind0 + k]++; }
 };
 
 }  // namespace render

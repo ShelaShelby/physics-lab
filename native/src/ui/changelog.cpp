@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.117.0", "Atom Lab: the Density look on light nuclei, a clearer dive into one nucleon, the Stark effect with fine structure, the Zeeman B² term",
+     "Atom Lab: Nuclear look Density now draws the measured charge density of light nuclei too (deuterium with its spin shapes, helium-4, carbon-12, oxygen-16 up to "
+     "calcium-40) at Nucleus zoom; until now they quietly showed nucleons there. Dived into one proton or neutron of a big nucleus, its neighbours fade to faint context, "
+     "so its colours, legend and scale read clearly. The soft glow under the quark dots is now as wide as the dots (it was cut too early and looked 16 % too tight "
+     "in its mean square), the antiquark rings have smooth edges, and the gluons are a true grey, apart from the cool blue of the down quarks. Zoomed into a nucleon, "
+     "atoms with every electron now say which nucleon it is and what its dots are, and hydrogen no longer describes the electron's colours there. "
+     "Electric field (Stark): the levels now include the fine structure and the Lamb shift, so in a weak field they shift with the square of the field and only "
+     "turn linear above it; a new panel shows n = 2 in weak fields. Magnetic field (Zeeman): the diamagnetic B² term is added for the one-electron atom, "
+     "which pushes the big orbits up by several cm⁻¹ at 100 T. The limits are said in the app."},
     {"0.116.0", "Atom Lab: the cartoon Simple quark style is removed",
      "Atom Lab: zooming into a proton or neutron now always shows the Accurate cloud of dots: where its quarks and gluons carry the momentum, by flavour, "
      "from measured form factors and parton densities. The Simple style (three balls on wobbling paths, joined by flux tubes, with flickering sea pairs) was a "

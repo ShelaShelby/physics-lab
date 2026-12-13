@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 
 #include "atom/atom_core.h"
+#include "atom/dirac.h"
 #include "atom/threej.h"
 #include "orbit/belts.h"
 
@@ -392,17 +394,107 @@ double diracFineSplitAu(int n) {
 double fineCrossFieldAu(int n) { return n >= 2 ? diracFineSplitAu(n) / (1.5 * n * (n - 1)) : 0; }
 
 std::string limitsText() {
-    char fs[400];
+    char fs[1100];
     const double u = fieldUnitVm() / 1e5;   // kV/cm per atomic unit
-    std::snprintf(fs, sizeof fs, " With fine structure, in fields where the Stark shift is smaller than the fine-structure splitting, the levels shift with the square "
-                  "of the field. The lab leaves this out. The outermost levels of n = 2 reach the splitting at %.2g kV/cm, n = 3 at %.2g, n = 4 at %.2g and n = 5 at %.2g "
-                  "(Dirac): below that field the picture of that n is not right.", fineCrossFieldAu(2) * u, fineCrossFieldAu(3) * u, fineCrossFieldAu(4) * u, fineCrossFieldAu(5) * u);
-    return "Hydrogen only, without relativity: no fine structure, no spin, no Lamb shift. The levels are worked out to second order in the field: the linear "
-           "shift inside each n (exact there) and the second-order shift from the mixing between different n. Below the saddle-point field F_c = W²/4 of the "
-           "highest n shown (W: that level's binding energy) the electron stays bound; above it, it can leave over the saddle of the potential. The lab draws "
-           "no ionisation and no level widths, so the field stops at F_c. The nucleus is a point with the mass of the isotope shown (H-1, H-2 or H-3: the reduced mass is kept in the energies). "
-           "A parabolic state's cloud is the state the field picks at first order (its shape does not change with the field's size); its lengths include the reduced "
-           "mass, as the lab's other hydrogen clouds do (for H-1 0.05 % longer than for an infinitely heavy nucleus)." + std::string(fs);
+    std::snprintf(fs, sizeof fs, " The level diagram and its readout include the fine structure and the Lamb shift (0.117.0): where the Stark shift is smaller than the "
+                  "fine-structure splitting the levels shift with the square of the field, and they turn linear above it. The outermost levels of n = 2 reach the splitting "
+                  "at %.2g kV/cm, n = 3 at %.2g, n = 4 at %.2g and n = 5 at %.2g (Dirac). The fine structure is worked out inside each n only (exactly there); its effect on "
+                  "the mixing between different n is left out. The Lamb shift is known to the lab for n = 1 and 2 only (Yerokhin and Shabaev 2015): for n = 3 to 5 the "
+                  "Dirac levels are used, so 3s1/2 and 3p1/2 start together.", fineCrossFieldAu(2) * u, fineCrossFieldAu(3) * u, fineCrossFieldAu(4) * u, fineCrossFieldAu(5) * u);
+    return "Hydrogen only. The levels are worked out to second order in the field: the linear shift inside each n (exact there) and the second-order shift from "
+           "the mixing between different n. Below the saddle-point field F_c = W²/4 of the highest n shown (W: that level's binding energy) the electron stays bound; "
+           "above it, it can leave over the saddle of the potential. The lab draws no ionisation and no level widths (no tunnelling), so the field stops at F_c. "
+           "The nucleus is a point with the mass of the isotope shown (H-1, H-2 or H-3: the reduced mass is kept in the energies). A parabolic state's cloud is "
+           "the state the field picks at first order, without spin or fine structure (its shape does not change with the field's size); its lengths include the reduced "
+           "mass, as the lab's other hydrogen clouds do (for H-1 0.05 % longer than for an infinitely heavy nucleus). The line's components are drawn without the "
+           "fine structure." + std::string(fs);
+}
+
+// 0.117.0: the fine structure. The zero-field levels of (n, l, j) are the lab's own (dirac.h): the Dirac correction for a point nucleus, the recoil beyond the reduced mass
+// and the Lamb shift (n = 1, 2 only: Yerokhin & Shabaev 2015), measured from the reduced-mass Bohr level -mu / (2 n^2).
+double fineOffsetAu(int n, int l, int twoJ, int N) {
+    if (n < 1 || l < 0 || l >= n || twoJ < 1 || std::abs(twoJ - 2 * l) != 1) return 0;
+    return (diracCorrectionEV(1, n, twoJ) + diracRecoilEV(1, N, n, twoJ) + lambShiftEV(1, n, l, twoJ)) / kHartreeEV;
+}
+
+namespace {
+// the within-n basis of one m_j: |n l m_l m_s>, m_l + m_s = m_j, l = 0 .. n - 1
+struct FineBasis { std::vector<int> l, ml, ms2; };
+FineBasis fineBasis(int n, int twoMj) {
+    FineBasis b;
+    for (int l = 0; l < n; l++)
+        for (int ms2 : {1, -1}) {
+            if ((twoMj - ms2) % 2 != 0) continue;
+            const int ml = (twoMj - ms2) / 2;
+            if (std::abs(ml) > l) continue;
+            b.l.push_back(l); b.ml.push_back(ml); b.ms2.push_back(ms2);
+        }
+    return b;
+}
+// the parabolic states of (n, m) as within-n eigenvectors, kept (withinN integrates the radial functions)
+const Block& blockOf(int n, int m) {
+    static std::deque<Block> kept;                                 // (a deque: what was handed out stays in place)
+    for (const Block& b : kept) if (b.n == n && b.m == std::abs(m)) return b;
+    kept.push_back(withinN(n, std::abs(m)));
+    return kept.back();
+}
+}  // namespace
+
+FineSet fineSet(int n, int twoMj, double F, double mu, int N) {
+    FineSet out;
+    if (n < 1 || twoMj % 2 == 0 || std::abs(twoMj) > 2 * n - 1) return out;
+    const FineBasis B = fineBasis(n, twoMj);
+    const std::size_t D = B.l.size();
+    std::vector<std::vector<double>> H(D, std::vector<double>(D, 0.0)), V;
+    const double f = F / mu, f2 = F * F / (mu * mu * mu);         // the field term (F / mu) z with z in a0; the other n's (F^2 / mu^3) E2 (energyAu's scaling)
+    // (1) the fine structure: diagonal in |l j m_j>, here through the Clebsch-Gordan coefficients <l m_l 1/2 m_s | j m_j>
+    for (std::size_t a = 0; a < D; a++)
+        for (std::size_t c = 0; c < D; c++) {
+            if (B.l[a] != B.l[c]) continue;
+            const int l = B.l[a];
+            for (int twoJ : {2 * l - 1, 2 * l + 1}) {
+                if (twoJ < 1 || std::abs(twoMj) > twoJ) continue;
+                H[a][c] += fineOffsetAu(n, l, twoJ, N) * clebschGordan(2 * l, 2 * B.ml[a], 1, B.ms2[a], twoJ, twoMj) * clebschGordan(2 * l, 2 * B.ml[c], 1, B.ms2[c], twoJ, twoMj);
+            }
+        }
+    // (2) the field inside n, F z (spin a spectator), and (3) the mixing with the other n to second order: diagonal in the parabolic states, E2 F^2 each
+    for (std::size_t a = 0; a < D; a++)
+        for (std::size_t c = 0; c < D; c++) {
+            if (B.ms2[a] != B.ms2[c] || B.ml[a] != B.ml[c]) continue;
+            const int la = B.l[a], lc = B.l[c], m = B.ml[a], am = std::abs(m);
+            if (std::abs(la - lc) == 1) H[a][c] += f * radialR(n, la, n, lc) * angZ(la, lc, am);
+            const Block& K = blockOf(n, m);
+            for (std::size_t i = 0; i < K.z.size(); i++) {
+                const int k = K.k[i];
+                Par q; q.n = n; q.m = m; q.n1 = (k + n - am - 1) / 2; q.n2 = q.n1 - k;
+                H[a][c] += f2 * secondAu(q) * K.vec[i][std::size_t(la - am)] * K.vec[i][std::size_t(lc - am)];
+            }
+        }
+    std::vector<double> w;
+    jacobi(H, w, &V);
+    std::vector<std::size_t> order(D);
+    for (std::size_t i = 0; i < D; i++) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t c) { return w[a] < w[c]; });
+    // the zero-field level each one joins: levels of one m_j never cross (they mix), so the k-th lowest joins the k-th lowest (l, j) of the block
+    std::vector<std::pair<double, std::pair<int, int>>> zero;
+    for (int l = 0; l < n; l++)
+        for (int twoJ : {2 * l - 1, 2 * l + 1})
+            if (twoJ >= 1 && std::abs(twoMj) <= twoJ) zero.push_back({fineOffsetAu(n, l, twoJ, N), {l, twoJ}});
+    std::sort(zero.begin(), zero.end());
+    for (std::size_t r = 0; r < D; r++) {
+        FineLevel L;
+        L.shiftAu = w[order[r]];
+        L.l = zero[r].second.first; L.twoJ = zero[r].second.second;
+        L.paired = (r > 0 && zero[r - 1].first == zero[r].first && zero[r - 1].second.second == L.twoJ) ||
+                   (r + 1 < D && zero[r + 1].first == zero[r].first && zero[r + 1].second.second == L.twoJ);
+        out.level.push_back(L);
+    }
+    return out;
+}
+std::vector<double> fineLevelsAu(int n, int twoMj, double F, double mu, int N) {
+    std::vector<double> v;
+    for (const FineLevel& L : fineSet(n, twoMj, F, mu, N).level) v.push_back(L.shiftAu);
+    return v;
 }
 
 }  // namespace atom::stark

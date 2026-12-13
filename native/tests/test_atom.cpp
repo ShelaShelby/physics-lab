@@ -4662,7 +4662,10 @@ static void testGraspLazyBound01022() {
     }
 }
 
+#include "test_atom0117.inc"   // 0.117.0: Density look, nucleon focus, glow width, info plate, Stark fine structure, Zeeman diamagnetic term
+
 int main() {
+    testAtom0117();
     testAtom01062();
     testAtom01063();
     testGraspLazyBound01022();

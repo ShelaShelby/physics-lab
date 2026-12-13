@@ -199,6 +199,12 @@ struct AtomState {
     bool showChain = true, walkAuto = false;
 };
 
+// 0.117.0: what the nucleus view draws at the lab's zoom and view size (atom_view.cpp uses it; tests/test_atom0117.inc checks it)
+struct NucLook { double Rpx = 0, rn = 0; std::string layer = "Atom"; bool density = false; };   // nucleus radius and nucleon radius (points), the zoom layer, the Density look drawn
+// 0.117.0: how strongly a nucleon is drawn while one is focused (dived into) at the Nucleon or Quarks zoom: its glow and its quark dots, 1 = as before
+struct NucleonContext { double glow = 1, dots = 1; };
+NucleonContext nucleonContext(const std::string& layer, int focus, int i, int nucleons);
+
 class AtomLab {
 public:
     AtomLab();
@@ -319,6 +325,8 @@ public:
 
     // ---- the readout ----
     std::vector<std::string> info();
+    NucLook nucLook() const;                              // 0.117.0
+    void nucleonLines(std::vector<std::string>& lines, std::vector<std::string>& more) const;   // 0.117.0: the Nucleon / Quarks zoom's lines
     std::vector<std::string> infoBody();                  // info() without the field's lines
     std::vector<std::string> fieldInfo() const;           // 0.54.0: the level's g values in the field (LS and NIST's measured one, the gap); empty with the field off
     std::string info1();

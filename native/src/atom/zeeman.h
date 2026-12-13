@@ -22,7 +22,12 @@
 //    <J_u M_u| d_q |J_l M_l> = (-1)^(J_u - M_u) (J_u 1 J_l; -M_u q M_l) <J_u||d||J_l>. In weak fields both give the 3j-squared pattern.
 //  - Seen at the angle theta to the field: pi ~ sin^2 theta, sigma ~ (1 + cos^2 theta) / 2 (the dipole patterns; across: pi and sigma, linearly polarised;
 //    along: sigma only, circular). Strengths are relative to the line's field-free total.
-// Left out (said in the app): mixing with other terms (one LS term only), the diamagnetic B^2 term, hyperfine structure, the nucleus's own moment.
+//  - 0.117.0: the diamagnetic term (e^2 B^2 / 8 m_e) r^2 sin^2 theta = (mu_B B)^2 / (2 E_h) (r / a0)^2 sin^2 theta for the one-electron atom: inside the term, in the
+//    |M_L M_S> basis it is <r^2>_nl <L M_L| sin^2 theta |L M_L>, <r^2>_nl = (n^2 / 2)(5 n^2 + 1 - 3 l (l + 1)) a0^2 / Z^2 (Bethe & Salpeter eq. 3.26),
+//    <sin^2 theta> = 2 (L^2 + L - 1 + M_L^2) / ((2L - 1)(2L + 3)); 1s: 2 a0^2. Hydrogen n = 5 at 100 T: 2 to 5 cm^-1, against 47 cm^-1 for mu_B B.
+//    With an infinitely heavy nucleus (the nucleus's motion changes it by about m_e / m_p). Its parts between l and l +- 2 of one n (r^2 sin^2 theta has a rank-2
+//    part) and between different n are left out: the lab works with one term at a time. Atoms with more electrons: left out (no <r^2> of their outer electron here).
+// Left out (said in the app): mixing with other terms (one LS term only), the diamagnetic term of the many-electron atoms, hyperfine structure, the nucleus's own moment.
 #include <string>
 #include <vector>
 
@@ -50,6 +55,7 @@ struct Term {
     Mode mode = Mode::None;
     std::string name;                   // "3s3p ³P°", "3p ²P°"
     std::string why;                    // Linear / None: one sentence why there is no matrix
+    double r2 = 0;                      // 0.117.0: <r^2> of the electron, a0^2 (the one-electron atom: (n^2 / 2)(5 n^2 + 1 - 3 l (l + 1)) / Z^2); 0: no diamagnetic term
 };
 // The terms from the lab's data. measured g looked up in lande_data.inc.
 Term termOneElectron(int Z, int N, int n, int l);       // the lab's Dirac levels with the Lamb shift (dirac.h diracQedEV)

@@ -109,4 +109,14 @@ inline PkGlow pkGlow(int nk, int n = 6) {
     return g;
 }
 
+// the glow's kernel as the shader draws one Gaussian (d = distance / its quad's radius) and that radius, fm, for a Gaussian of width w (fm^2)
+// 0.117.0: the shader cuts a Gaussian exp(-b^2 / w') at 3 sqrt(w') and takes off its pedestal e^-9 there, so it reaches 0 smoothly. Until 0.116.0 it was cut at
+// 2 sqrt(w) (exp(-4 d^2)), which kept only 84 % of <b^2>: the glow looked tighter than the dots. The 3-sigma cut and the pedestal still take 0.5 % off <b^2>
+// (pkGlowCutMoment), so the drawn Gaussian is made that much wider (w' = w / pkGlowCutMoment): the drawn glow's <b^2> is then exactly w (tests/test_atom0117.inc).
+constexpr double kGlowE9 = 1.2340980408667956e-4;   // e^-9
+inline double pkGlowKernel(double d) { return d > 1 ? 0.0 : (std::exp(-9 * d * d) - kGlowE9) / (1 - kGlowE9); }
+// <b^2> / w' of the cut kernel: 9 int_0^1 t (e^{-9t} - e^-9) dt / int_0^1 (e^{-9t} - e^-9) dt (t = d^2), worked out by hand: 0.994996
+inline double pkGlowCutMoment() { return 9 * ((1 - 10 * kGlowE9) / 81 - kGlowE9 / 2) / ((1 - kGlowE9) / 9 - kGlowE9); }
+inline double pkGlowRadius(double w) { return 3 * std::sqrt(w / pkGlowCutMoment()); }
+
 }  // namespace atom

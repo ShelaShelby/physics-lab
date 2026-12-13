@@ -166,7 +166,7 @@ std::vector<LearnSection> lookSections(const AtomParams& p, const std::string& l
         "between, by solving the term's levels in the field exactly.</p>"
         "\n<p class=\"lrnP\">Light with M unchanged (π) is polarised along the field and is not seen along it; light with M changing by one (σ+, σ−) is seen from every side, circularly "
         "polarised along the field. Look switches between the two views.</p>"
-        "\n<p class=\"lrnP lrnMuted\">Limits: one LS term at a time, no B² term, no hyperfine structure, the nucleus's own magnet left out. NIST's measured g is shown beside the "
+        "\n<p class=\"lrnP lrnMuted\">Limits: one LS term at a time; the diamagnetic B² term (it pushes big orbits up: 2 to 5 cm⁻¹ for hydrogen n = 5 at 100 T) only for the one-electron atom, inside each term; no hyperfine structure, the nucleus's own magnet left out. NIST's measured g is shown beside the "
         "calculated one; in heavy atoms such as mercury and ytterbium they differ, because real levels are mixtures of terms.</p>"});
     return D;
 }

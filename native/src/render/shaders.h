@@ -177,7 +177,7 @@ flat in vec4 vFocal;
 flat in vec4 vC0;
 flat in vec4 vC1;
 flat in vec4 vC2;
-uniform float uFuzz[17];
+uniform float uFuzz[65];                    // 0.117.0: 65 samples (was 17)
 uniform vec4 uSph[64];                      // 0.40, kind 9: every sphere of the draw (Renderer2D::spheres): x, y (points), z (points, towards the viewer), r (points)
 uniform int uSphN;
 uniform int uLinOut;                        // 0.99.3, kind 9: 1 = drawn through sRGB view; 0.102.0 (Bug #19): inside HDR cloud layer, decode sRGB dot colours to linear light
@@ -229,17 +229,20 @@ void main() {
             float di = d / S.x;
             if (S.z > 0.5) {
                 float aa = max(fw / S.x, 1e-4);
-                float x = clamp(di, 0.0, 1.0) * 16.0;
-                int j = int(min(floor(x), 15.0));
+                float x = clamp(di, 0.0, 1.0) * 64.0;
+                int j = int(min(floor(x), 63.0));
                 a += vFocal.x * S.y * mix(uFuzz[j], uFuzz[j + 1], x - float(j)) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, di));
-            } else a += vC0.a * S.y * (exp(-4.0 * di * di) - 0.0183156) * 1.018657 * step(di, 1.0);
+            } else a += vC0.a * S.y * (exp(-9.0 * di * di) - 1.2340980e-4) * 1.00012342 * step(di, 1.0);   // 0.117.0: cut at 3 sigma (atom/quark_tomo.h pkGlowKernel; was exp(-4 d^2))
         }
         fragColor = vec4(blobRgb(vC0.rgb), a);
         return;
     }
-    if (kind == 7) {                                         // a ring (0.16 stage 5): a hard-edged band, half width vFocal.z round the circle of radius vFocal.x (units of r), as Renderer2D::ring's line pieces
-        if (abs(length(vLocal) - vFocal.x) > vFocal.z) discard;
-        fragColor = vC0; return;
+    if (kind == 7) {                                         // a ring (0.16 stage 5): a band of half width vFocal.z round the circle of radius vFocal.x (units of r)
+        float e = abs(length(vLocal) - vFocal.x) - vFocal.z;   // 0.117.0: its edges smoothed over one pixel (was a hard discard: jagged at the antiquarks' few-point rings)
+        float aa = max(fwidth(length(vLocal)), 1e-4);
+        float cov = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, e);
+        if (cov <= 0.0) discard;
+        fragColor = vec4(vC0.rgb, vC0.a * cov); return;
     }
     if (kind == 8) {                                         // a line (0.16 stage 5): from -vFocal.xy to +vFocal.xy, half width vFocal.z, hard-edged and without caps, as Renderer2D::line
         vec2 a = vFocal.xy;
@@ -251,14 +254,19 @@ void main() {
     float aa = max(fwidth(d), 1e-4);
     float edge = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
     if (kind == 3) { fragColor = vec4(blobRgb(vC0.rgb), vC0.a * edge); return; }
+    if (kind == 11) {                                        // 0.117.0: a nucleon's quark-density Gaussian on its own (PL_NUC_OLDGLOW's reference), cut at 3 sigma as in kind 10
+        float g = (exp(-9.0 * d * d) - 1.2340980e-4) * 1.00012342;   // exp(-9) = 1.2340980e-4 (atom/quark_tomo.h pkGlowKernel)
+        fragColor = vec4(blobRgb(vC0.rgb), vC0.a * g * step(d, 1.0));
+        return;
+    }
     if (kind == 4) {                                         // soft round dot: a Gaussian falloff that reaches exactly 0 at the edge (the electron cloud's glow)
         float g = (exp(-4.0 * d * d) - 0.0183156) * 1.018657;    // exp(-4) = 0.0183156
         fragColor = vec4(blobRgb(vC0.rgb), vC0.a * g * step(d, 1.0));
         return;
     }
     if (kind == 1) {                                         // fuzzy nucleon: the tabulated column-density profile
-        float x = clamp(d, 0.0, 1.0) * 16.0;
-        int i = int(min(floor(x), 15.0));
+        float x = clamp(d, 0.0, 1.0) * 64.0;
+        int i = int(min(floor(x), 63.0));
         float a = mix(uFuzz[i], uFuzz[i + 1], x - float(i));
         fragColor = vec4(blobRgb(vC0.rgb), vC0.a * a * edge);
         return;

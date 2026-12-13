@@ -16,6 +16,7 @@
 #include "quark_light.h"
 #include "quark_tomo.h"
 #include "radii.h"
+#include "render/shading.h"
 
 #include <algorithm>
 #include <cctype>
@@ -184,9 +185,8 @@ struct Proj {
     }
 };
 
-// 0.22: the Density look: up to which nucleon size on screen (points) the whole nucleus is drawn that way (beyond it: the nucleons, as Fuzzy). (0.54.1: no points any more, the
-// density is projected exactly)
-constexpr double kDensityLookRn = 40;   // (the whole "Nucleus" layer: from 40 points the quarks start to show, atom_view qa)
+// 0.22: the Density look: the whole nucleus drawn as its measured charge density. 0.117.0: drawn through the whole Nucleus zoom layer (AtomLab::nucLook); until
+// 0.116.0 only while a nucleon was under 40 points across, so light nuclei (H-2 to Ca-40), whose nucleons are bigger at Nucleus zoom, silently showed nucleons.
 
 // (0.116.0: the Simple style's tumbling triangle of valence quarks, quarkPts, is gone with the style.)
 
@@ -643,6 +643,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
     if (!cloud && eBehind && !lab.manyOn()) drawE();                     // (0.39.1: with every electron the rings carry them)
 
     // the nucleus at its real size: a speck at atom scale, then protons and neutrons, then (deep zoom) quarks
+    const NucLook look = lab.nucLook();                                    // 0.117.0: the layer and the Density look, worked out where the tests can reach them
     const double Rpx = nuclearRadius(p.Z, p.N) * fmPx, rn = kNucleonR * fmPx;
     s.densityDrawn = false;
     g_nst = NucleusStats();
@@ -651,7 +652,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
     bool shownP = true;                                                    // 0.52.1: the nucleon the quark view shows (for the mass bar): the one dived into, else the one nearest the middle
     const auto nucT0 = std::chrono::steady_clock::now();
     const double qa = clamp01((rn - 40) / 120);                            // 0 = solid nucleon balls, 1 = full quark view
-    s.layer = Rpx < 3 ? "Atom" : rn >= 110 ? "Quarks" : (p.Z + p.N > 1 ? Rpx < 0.45 * m : rn < 40) ? "Nucleus" : "Nucleon";
+    s.layer = look.layer;
     if (bohr) {                                                            // Bohr 1913: the nucleus is one small positive ball, NOT to scale
         s.layer = "Atom";
         const double br = 7.5 + 2 * std::min(4.0, std::log2(p.Z + 1.0));
@@ -661,7 +662,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         if (px / p.Z > 48) T.draw("nucleus  +" + std::to_string(p.Z), cx, cy + br + 15, 12, css.fg, 0.5);
     } else if (rn < 1.2) {
         R.disc(cx, cy, 1.6, css.fg);
-    } else if ((s.densityDrawn = p.style == "Density" && rn < kDensityLookRn && s.focus < 0 && !(p.Z == 0 && p.N == 1))) {   // (0.46, review A5: a lone neutron has no net charge: no charge cloud, it is drawn as the neutron)   // 0.22: the whole nucleus as its measured charge density (no nucleons: zoom in further for a snapshot of them)
+    } else if ((s.densityDrawn = look.density)) {   // (0.46, review A5: a lone neutron has no net charge: no charge cloud, it is drawn as the neutron)   // 0.22: the whole nucleus as its measured charge density (no nucleons: zoom in further for a snapshot of them)
         char key[160];
         std::snprintf(key, sizeof key, "%s|%.6f,%.6f,%.6f|%d", s.nucKey.c_str(), s.nucAxis[0], s.nucAxis[1], s.nucAxis[2], deuteronSpinIndex(p.dspin));
         if (densKey_ != key) { densKey_ = key; densModel_ = nucleusChargeDensity(p.Z, p.N, s.nucAxis[0], s.nucAxis[1], s.nucAxis[2], deuteronSpinIndex(p.dspin)); densGridKey_.clear(); densTable_.clear(); densVersion_++; }
@@ -726,11 +727,14 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         }
         std::stable_sort(list.begin(), list.end(), [](const Item& a, const Item& b) { return a.dep > b.dep; });   // far ones first
         int nq = 0;                                                        // quarks only for the 45 nearest on-screen nucleons
+        const double reachQ = 2.4 * rn / kNucleonR;                        // 0.117.0: how far an Accurate dot can lie from its nucleon's centre (2.4 fm), points
+        const int nucA = int(s.nuc.size());
+        const auto ctxOf = [&](int i) { return nucleonContext(s.layer, s.focus, i, nucA); };   // 0.117.0: a focused nucleon stands out (atom_sim.cpp nucleonContext)
         if (qa > 0) {
             std::vector<const Item*> on;
             for (const Item& u : list) {
                 const double X = cx + u.bx * pxm, Y = cy - u.by * pxm;
-                if (X > -1.1 * rn && X < w + 1.1 * rn && Y > -1.1 * rn && Y < h + 1.1 * rn) on.push_back(&u);
+                if (X > -reachQ && X < w + reachQ && Y > -reachQ && Y < h + reachQ) on.push_back(&u);   // 0.117.0: the dots' 2.4 fm reach (was 1.1 rn)
             }
             std::reverse(on.begin(), on.end());                            // nearest first
             auto has = [](const std::vector<int>& v, int i) { return std::find(v.begin(), v.end(), i) != v.end(); };
@@ -776,6 +780,8 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         auto fogOf = [&](double d) {                                       // depth fog: quarks deeper in the nucleus fade back
             return soft && std::isfinite(dNear) ? 0.5 + 0.5 * std::exp(-std::max(0.0, d - dNear) / (1.8 * kFmLab)) : 1.0;
         };
+        // 0.117.0: with a nucleon dived into, the others' dots are dimmed much more than the fog's floor of 0.5 (or left out): its own cloud, colours and legend read clearly
+        auto dimOf = [&](const Item& q) { return ctxOf(q.i).dots; };
         // Draw calls go in order; the soft layer collects the blurry things (drawn at half resolution)
         // and is laid over the picture before the sharp things.
         // Draw calls keep their order. The soft layer collects the blurry things (drawn at half
@@ -818,7 +824,8 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             if (phase == 1) return;
             const double k = rn / kNucleonR, t = now + q.ph, sd0 = std::fmod(q.ph * 1000.0, 9973.0);   // k: pixels per fm
             if (outside(X, Y, X, Y, 2.4 * k)) return;                    // nothing can reach the picture (the dots are kept inside 2.4 fm)
-            static const double kUp[3] = {255, 196, 128}, kDown[3] = {150, 182, 230}, kGlue[3] = {222, 226, 238};
+            // 0.117.0: the gluons a true neutral grey (was 222, 226, 238 and 84, 88, 104: a blue cast that ran them into the cool down quarks, worst on neutrons with the sea)
+            static const double kUp[3] = {255, 196, 128}, kDown[3] = {150, 182, 230}, kGlue[3] = {226, 226, 226};
             // the kinds drawn and their shares of the momentum (a proton's; a neutron swaps up and down)
             const Pk* kKinds = pkDrawOrder();
             const int nk = p.detail == "Valence" ? 2 : p.detail == "+ Gluons" ? 3 : 7;
@@ -827,7 +834,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             const int qN = int(std::lround(std::min(1200.0, std::max(150.0, 8.0 * pb))));   // dots per nucleon: 1,200 for one nucleon, 360 each for the 45 nearest (about 16,000 at most)
             const double r = std::min(3.0, std::max(1.3, 0.018 * rn)), Af = A * fog;   // a dot marks a place, it is not an object: a few points at any zoom (as the electron dots)
             double cu[3], cd[3], cg[3];
-            if (css.light) { lightQuarkColour(kUp, cu); lightQuarkColour(kDown, cd); cg[0] = 84; cg[1] = 88; cg[2] = 104; }
+            if (css.light) { lightQuarkColour(kUp, cu); lightQuarkColour(kDown, cd); cg[0] = 92; cg[1] = 92; cg[2] = 92; }
             else for (int i = 0; i < 3; i++) { cu[i] = kUp[i]; cd[i] = kDown[i]; cg[i] = kGlue[i]; }
             // 0.67.0: a dot keeps its kind and place for its whole life (its seed sd is the same until its cycle ends, about 2 s): they are kept with the seed
             // they came from and worked out again only for a new seed (a new cycle, another nucleon or detail); the same numbers, about 1 dot in 120 a frame
@@ -845,7 +852,10 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                     while (ki < nk - 1 && u0 > cum[ki]) ki++;
                     const Pk kind0 = kKinds[ki];
                     const double x = pkSampleX(kind0, rnd(sd + 1)), wb = pkMeanB2(kind0, x);   // (wb, not w: w is the window's width)
-                    const double b = std::min(2.4, std::sqrt(-wb * std::log(std::max(1e-12, 1 - rnd(sd + 2))))), an = 2 * kPi * rnd(sd + 3);   // a 2D Gaussian with <b^2> = w
+                    // a 2D Gaussian with <b^2> = w, kept inside 2.4 fm: 0.117.0 draws b from the Gaussian truncated there (the inverse of its cumulative on 0 .. 2.4 fm), so no dot
+                    // lands on a ring at 2.4 fm (until 0.116.0 the rare tail samples were all set to 2.4 fm)
+                    const double cut = 1 - std::exp(-2.4 * 2.4 / wb);
+                    const double b = std::sqrt(-wb * std::log(std::max(1e-300, 1 - rnd(sd + 2) * cut))), an = 2 * kPi * rnd(sd + 3);
                     D.sd = sd; D.tot = tot; D.nk = nk; D.ki = ki; D.b = b; D.ca = std::cos(an); D.sa = std::sin(an);
                 }
                 const Pk kind = kKinds[D.ki];
@@ -867,7 +877,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         // brightest place (where most nucleon matter lies on one line) is at full strength, so the brightness everywhere is proportional to the summed profiles (no clipping).
         // The glows are drawn at full resolution (until 0.46.4 they went into the half-resolution soft layer, which blurred them on top of their own soft profile).
         if (rn >= 5) {
-            struct G { double X, Y, w; };
+            struct G { double X, Y, f, g; };                               // a nucleon's place and its two strengths (rest profile, quark-density Gaussians)
             std::vector<G> gl;
             std::vector<Blob> glowB;
             // 0.66.0: a nucleon's glows (its rest profile, kind 1, and the Gaussians of its quarks' density, kind 4) in one quad, a glow stack (kind 10): until 0.66.0 a
@@ -879,22 +889,34 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             for (int i = 0; i < Gl.n; i++) peak += Gl.weight[i] / Gl.w[i];
             const double kf = rn / kNucleonR;                              // pixels per fm
             double Rmax = 1.9 * rn;
-            for (int i = 0; i < Gl.n; i++) Rmax = std::max(Rmax, 2 * std::sqrt(Gl.w[i]) * kf);
+            for (int i = 0; i < Gl.n; i++) Rmax = std::max(Rmax, pkGlowRadius(Gl.w[i]) * kf);   // 0.117.0: each Gaussian cut at 3 sigma (quark_tomo.h; was 2 sqrt(w))
             float table[4 * render::Renderer2D::kMaxGlow] = {};            // (radius / Rmax, relative strength, 1: kind 1's profile, 0: a Gaussian)
             int tn = 0;
             table[0] = float(1.9 * rn / Rmax); table[1] = 1; table[2] = 1; tn = 1;
-            for (int i = 0; i < Gl.n && tn < render::Renderer2D::kMaxGlow; i++, tn++) { table[4 * tn] = float(2 * std::sqrt(Gl.w[i]) * kf / Rmax); table[4 * tn + 1] = float((Gl.weight[i] / Gl.w[i]) / peak); }
+            for (int i = 0; i < Gl.n && tn < render::Renderer2D::kMaxGlow; i++, tn++) { table[4 * tn] = float(pkGlowRadius(Gl.w[i]) * kf / Rmax); table[4 * tn + 1] = float((Gl.weight[i] / Gl.w[i]) / peak); }
+            // the light of a nucleon's glows at rho (units of Rmax) from its centre, as the shader sums it (f: the rest profile's strength, g: the Gaussians')
+            const auto profile = [&](double f, double g, double rho) {
+                double a = 0;
+                for (int i = 0; i < tn; i++) {
+                    const bool rest = table[4 * i + 2] > 0.5;
+                    if (rest ? f == 0 : g == 0) continue;                  // (most nucleons have no quark glow: only the rest profile is summed for them)
+                    const double di = rho / table[4 * i];
+                    if (rest) a += f * table[4 * i + 1] * render::Renderer2D::fuzzAt(float(di));
+                    else a += g * table[4 * i + 1] * pkGlowKernel(di);
+                }
+                return a;
+            };
             struct Stack { double X, Y; Color tint; double f, g; };       // f: the profile's strength, g: the Gaussians'
             std::vector<Stack> stacks;
             for (const Item& q : list) {
                 const double X = cx + q.x * pxm, Y = cy - q.y * pxm;
-                if (X < -2 * rn || X > w + 2 * rn || Y < -2 * rn || Y > h + 2 * rn) continue;
-                const double qai = qa * q.qf;
+                if (X < -Rmax || X > w + Rmax || Y < -Rmax || Y > h + Rmax) continue;   // 0.117.0: the glow's own reach (was 2 rn)
+                const double qai = qa * q.qf, cg = ctxOf(q.i).glow;                 // cg: 0.117.0, a neighbour of the focused nucleon is faint context
                 // 0.45 (review, finding 9): this profile is the nucleon at rest, the Accurate dots are the nucleon seen moving very fast; drawn together the dots seemed to fill only its
                 // inner half. As the Accurate quarks fade in, the glow changes into the dots' own density (quark_tomo.h pkGlow: a sum of soft Gaussians with the dots' momentum spread).
                 const double gq = q.q ? std::min(1.0, std::max(0.0, qai)) : 0.0;
                 const Color tint = q.isP ? rgba(224, 80, 106) : rgba(150, 150, 146);
-                const double af = (0.93 - 0.45 * qai) * (1 - gq);
+                const double af = (0.93 - 0.45 * qai) * (1 - gq) * cg;
                 if (oldGlow) {                                             // (until 0.66.0, and the check's reference: a blob for each glow)
                 if (gq < 1) {
                     Blob b{};
@@ -903,30 +925,31 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                     glowB.push_back(b);
                 }
                 if (gq > 0) {
-                    for (int i = 0; i < Gl.n; i++) {                       // a Gaussian exp(-b^2 / w): the shader's soft dot (kind 4) of radius 2 sqrt(w)
+                    for (int i = 0; i < Gl.n; i++) {                       // a Gaussian exp(-b^2 / w): the shader's kind 11 (0.117.0: cut at 3 sigma, as kind 10; was kind 4, cut at 2)
                         Blob b{};
-                        b.x = float(X); b.y = float(Y); b.r = float(2 * std::sqrt(Gl.w[i]) * kf); b.kind = 4;
-                        b.c0 = withA(tint, float(0.55 * gq * (Gl.weight[i] / Gl.w[i]) / peak));
+                        b.x = float(X); b.y = float(Y); b.r = float(pkGlowRadius(Gl.w[i]) * kf); b.kind = 11;
+                        b.c0 = withA(tint, float(0.55 * gq * cg * (Gl.weight[i] / Gl.w[i]) / peak));
                         glowB.push_back(b);
                     }
                 }
-                } else if (gq < 1 || gq > 0) stacks.push_back({X, Y, tint, gq < 1 ? af : 0.0, gq > 0 ? 0.55 * gq : 0.0});
-                gl.push_back({X, Y, af + 0.55 * gq});                       // its strength at its own centre (the kind 4 sum is close to the kind 1 profile there: the exposure only)
+                } else if (gq < 1 || gq > 0) stacks.push_back({X, Y, tint, gq < 1 ? af : 0.0, gq > 0 ? 0.55 * gq * cg : 0.0});
+                gl.push_back({X, Y, af, gq > 0 ? 0.55 * gq * cg : 0.0});
             }
             double top = 0;                                                // the summed strength at each nucleon's centre; the largest sets the exposure
-            const double ext = 1.9 * rn;
+            const double ext = Rmax;                                       // 0.117.0: summed with the profile drawn (the Gaussians too, when the quarks show), out to its reach (was the rest profile to 1.9 rn)
             // 0.67.0: worked out again only when the nucleons' places, strengths or size on the picture changed (a still view: the same sum)
             static std::vector<double> topKey;
             static double topKept = 0;
             std::vector<double> tk;
             tk.reserve(3 * gl.size() + 1);
             tk.push_back(ext);
-            for (const G& a : gl) { tk.push_back(a.X); tk.push_back(a.Y); tk.push_back(a.w); }
+            for (const G& a : gl) { tk.push_back(a.X); tk.push_back(a.Y); tk.push_back(a.f); tk.push_back(a.g); }
+            for (int i = 0; i < 4 * tn; i++) tk.push_back(table[i]);
             if (tk == topKey) top = topKept;
             else {
                 for (const G& a : gl) {
                     double sum = 0;
-                    for (const G& b : gl) { const double dx = a.X - b.X, dy = a.Y - b.Y; if (std::fabs(dx) < ext && std::fabs(dy) < ext) sum += b.w * render::Renderer2D::fuzzAt(float(std::hypot(dx, dy) / ext)); }
+                    for (const G& b : gl) { const double dx = a.X - b.X, dy = a.Y - b.Y; if (std::fabs(dx) < ext && std::fabs(dy) < ext) sum += profile(b.f, b.g, std::hypot(dx, dy) / ext); }
                     top = std::max(top, sum);
                 }
                 topKey.swap(tk); topKept = top;
@@ -937,16 +960,10 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 // the light a stack adds at rho (units of Rmax) from its centre, as the shader sums it; it falls with rho. A stack whose light on the picture stays below
                 // its share of half a level (0.5 / 255 shared by all the stacks) is left out, and a stack's quad reaches only as far as its light is above that share:
                 // the left-out light is under half a level at every pixel together
-                const auto light = [&](const Stack& t, double rho) {
-                    double a = 0;
-                    for (int i = 0; i < tn; i++) {
-                        const double di = rho / table[4 * i];
-                        if (table[4 * i + 2] > 0.5) a += t.f * table[4 * i + 1] * render::Renderer2D::fuzzAt(float(di));
-                        else if (di <= 1) a += t.g * table[4 * i + 1] * (std::exp(-4 * di * di) - 0.0183156) * 1.018657;
-                    }
-                    return a * k;
-                };
-                const double share = 0.5 / 255 / double(stacks.size());
+                const auto light = [&](const Stack& t, double rho) { return profile(t.f, t.g, rho) * k; };
+                // 0.117.0: half an 8-bit level of the shown picture in the layer's linear light, srgbDecode(0.5 / 255) = 0.5 / 255 / 12.92 (was 0.5 / 255 itself: 13 times too
+                // much was left out at the dark end, where the glows fade)
+                const double share = render::srgbDecode(0.5 / 255) / double(stacks.size());
                 // 0.67.0: each stack's reach kept with what it was worked out from (its strengths, its distance from the picture, the share, the exposure and
                 // the table): a still view finds the same reach without the search
                 struct Reach { double f, g, d, share, k, Rmax; double hi; bool culled; };
@@ -994,16 +1011,18 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         if (rn > 0) g_qViewFm = w / (rn / kNucleonR);                     // (0.45: also when every nucleon is off screen)
         for (const Item& q : list) {
             const double X = cx + q.x * pxm, Y = cy - q.y * pxm;
-            if (X < -2 * rn || X > w + 2 * rn || Y < -2 * rn || Y > h + 2 * rn) continue;   // off screen
-            if (rn >= 5) s.hits.push_back({X, Y, rn, q.dep, q.i});
-            const double qai = qa * q.qf;
+            const double reach = std::max(2 * rn, q.q ? reachQ : 0.0);       // 0.117.0: a nucleon with quark dots reaches 2.4 fm (was 2 rn for all)
+            if (X < -reach || X > w + reach || Y < -reach || Y > h + reach) continue;   // off screen
+            if (rn >= 5 && X > -2 * rn && X < w + 2 * rn && Y > -2 * rn && Y < h + 2 * rn) s.hits.push_back({X, Y, rn, q.dep, q.i});
+            const double dim = dimOf(q);
+            const double qai = qa * q.qf * dim;
             const int pb = std::max(45, int(std::lround(700.0 / std::max(nq, 1))));   // its gluon-particle budget
             const bool far = soft && std::isfinite(dNear) && q.dep - dNear > DOF;    // out of focus: whole into the blurred layer
             const Nucleon& nu = s.nuc[q.i];
             if (rn < 5) {                                                  // tiny nucleons: a flat dot is enough
                 put(MAIN, flat(X, Y, rn * 1.3, withA(hexColor(q.isP ? "#e0506a" : "#969692"), 0.9)));
             }                                                              // (0.46.5: the fuzzy glow of each nucleon is drawn before this loop, all of them adding up: see glowB)
-            if (!q.q) continue;
+            if (!q.q || !(dim > 0)) continue;                              // (0.117.0: a neighbour's dots left out in the Quarks layer)
             if (!soft) quarks(MAIN, nu, X, Y, qai, pb, 1);
             else if (far) quarks(SOFT, nu, X, Y, qai, pb, fogOf(q.dep));
             else { field(MAIN, nu, X, Y, qai, pb, 1, SOFT, 1); sharp.push_back({&q, X, Y, qai, pb, 0}); }
