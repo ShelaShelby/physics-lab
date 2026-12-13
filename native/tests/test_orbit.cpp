@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <limits>
 #include <map>
@@ -49,6 +50,7 @@
 #include "orbit/saturn_profile.h"
 #include "render/shaders.h"
 #include "orbit/sky.h"
+#include "orbit/star_spectra.h"
 #include "orbit/star_light.h"
 #include "orbit/spin.h"
 #include "orbit/sun_facts.h"
@@ -815,48 +817,181 @@ static void testShading050() {
     }
 }
 
-// 0.50 (review item 4): a star's drawn colour, decoded back to CIE xy (IEC 61966-2-1 transfer function and matrix, written here), equals the chromaticity of a
-// black body at the Ballesteros (2012, eq. 14) temperature of its B-V, within 0.002. No published Planckian-locus table could be saved (CIE's site was refused),
-// so the reference is computed here from the saved CIE 1931 2-degree table (data/stars/colour-science_v0.4.7_cmfs.py, parsed here) and Planck's law.
-static void testStarColours050() {
-    std::FILE* fp = std::fopen(PL_DATA_DIR "/stars/colour-science_v0.4.7_cmfs.py", "rb");
-    check(fp != nullptr, "the saved CIE 1931 table is there");
-    if (!fp) return;
-    std::string t; char buf[4096]; size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) t.append(buf, n);
-    std::fclose(fp);
-    const size_t a = t.find("\"CIE 1931 2 Degree Standard Observer\": {", t.find("DATA_CMFS_STANDARD_OBSERVER")), b = t.find('}', a);
-    std::vector<std::array<double, 4>> cmf;
-    for (size_t p = a; p < b;) {
-        const size_t q = t.find(": (", p);
-        if (q == std::string::npos || q > b) break;
-        size_t s0 = t.rfind(' ', q) + 1;
-        double l = std::atof(t.substr(s0, q - s0).c_str()), x = 0, y = 0, z = 0;
-        if (std::sscanf(t.c_str() + q + 3, "%lf, %lf, %lf", &x, &y, &z) == 3) cmf.push_back({l, x, y, z});
-        p = q + 3;
+// 0.115.0, written before the code (it did not compile on 0.114.0): the stars' colours from the Pickles (1998) dwarf spectra (orbit/star_spectra.h).
+// Until 0.114.0 (testStarColours050) a star's colour was a black body at the Ballesteros (2012) eq. (14) temperature; 0.97.0 showed that temperature is far
+// too cool for B and O stars. Independent references, all read here: the CIE 1931 table as saved (data/stars/colour-science_v0.4.7_cmfs.py), Bessell 1990's
+// B and V with the SVO's Vega zero points (data/photometry/bessell1990_BV.txt), Mamajek's dwarf sequence (data/stars/eem_dwarf_2022.extract.txt), the
+// library's README (data/stars/pickles1998.extract.txt). The spectra are the saved files' own 32-bit values (orbit::picklesValue); the mixing to a B-V,
+// the synthetic photometry, the CIE sums, the IEC 61966-2-1 matrix and the gamut rule are written again here.
+namespace starref {
+using Band = std::vector<std::array<double, 2>>;
+struct Ref { Band B, V; double zpB = 0, zpV = 0; std::vector<std::array<double, 4>> cmf; struct Row { std::string spt; double teff, bv; }; std::vector<Row> eem; };
+static const Ref& refData() {
+    static const Ref r = [] {
+        Ref o;
+        std::ifstream in(PL_DATA_DIR "/photometry/bessell1990_BV.txt");
+        for (std::string l; std::getline(in, l);) {
+            if (l.empty() || l[0] == '#') continue;
+            std::istringstream w(l); std::string a; w >> a;
+            if (a == "zpB") w >> o.zpB; else if (a == "zpV") w >> o.zpV;
+            else { double nm = 0, s = 0; w >> nm >> s; (a == "B" ? o.B : o.V).push_back({nm, s}); }
+        }
+        std::ifstream c(PL_DATA_DIR "/stars/colour-science_v0.4.7_cmfs.py", std::ios::binary);
+        const std::string t((std::istreambuf_iterator<char>(c)), std::istreambuf_iterator<char>());
+        const size_t a = t.find("\"CIE 1931 2 Degree Standard Observer\": {", t.find("DATA_CMFS_STANDARD_OBSERVER")), b = t.find('}', a);
+        for (size_t p = a; a != std::string::npos && p < b;) {
+            const size_t q = t.find(": (", p);
+            if (q == std::string::npos || q > b) break;
+            const size_t s0 = t.rfind(' ', q) + 1;
+            double l = std::atof(t.substr(s0, q - s0).c_str()), x = 0, y = 0, z = 0;
+            if (std::sscanf(t.c_str() + q + 3, "%lf, %lf, %lf", &x, &y, &z) == 3) o.cmf.push_back({l, x, y, z});
+            p = q + 3;
+        }
+        std::ifstream e(PL_DATA_DIR "/stars/eem_dwarf_2022.extract.txt");
+        for (std::string l; std::getline(e, l);) {
+            if (l.empty() || l[0] == '#') continue;
+            std::istringstream w(l); std::string spt, f[8]; w >> spt; for (auto& x : f) w >> x;
+            if (spt.size() < 2 || std::string("OBAFGKM").find(spt[0]) == std::string::npos) continue;
+            o.eem.push_back({spt, std::atof(f[0].c_str()), std::atof(f[7].c_str())});
+        }
+        return o;
+    }();
+    return r;
+}
+// the saved spectrum at lambda (A), linear between its 5 A points (inside 1150-24950 A only)
+static double flux(int i, double lA) {
+    const double u = (lA - 1150) / 5;
+    const int k = std::min(static_cast<int>(u), 4769);
+    return picklesValue(i, k) + (u - k) * (static_cast<double>(picklesValue(i, k + 1)) - picklesValue(i, k));
+}
+static double bandMean(int i, const Band& S) {
+    double num = 0, den = 0;
+    for (std::size_t q = 0; q + 1 < S.size(); q++)
+        for (int j = 0; j < 20; j++) {
+            const double l = S[q][0] + (S[q + 1][0] - S[q][0]) * (j + 0.5) / 20, s = S[q][1] + (S[q + 1][1] - S[q][1]) * (j + 0.5) / 20;
+            num += flux(i, 10 * l) * s; den += s;
+        }
+    return num / den;
+}
+// the mix at B-V x: weights on the saved spectra (so its synthetic B-V is x), from this file's own band means
+struct Mix { int i = 0, j = 0; double a = 0, b = 0; };
+static Mix mixAt(double x) {
+    const Ref& R = refData();
+    static const std::vector<std::array<double, 3>> m = [] { std::vector<std::array<double, 3>> v; for (int i = 0; i < picklesCount(); i++) { const double b = bandMean(i, refData().B), w = bandMean(i, refData().V); v.push_back({b, w, -2.5 * std::log10(b / w) + 2.5 * std::log10(refData().zpB / refData().zpV)}); } return v; }();
+    const int n = static_cast<int>(m.size());
+    Mix o;
+    if (x <= m[0][2]) { o.a = 1 / m[0][1]; return o; }
+    if (x >= m[std::size_t(n - 1)][2]) { o.i = o.j = n - 1; o.a = 1 / m[std::size_t(n - 1)][1]; return o; }
+    int j = 1; while (m[std::size_t(j)][2] < x) j++;
+    const double bi = m[std::size_t(j - 1)][0] / m[std::size_t(j - 1)][1], bj = m[std::size_t(j)][0] / m[std::size_t(j)][1];
+    const double w = (std::pow(10.0, -0.4 * (x - 2.5 * std::log10(R.zpB / R.zpV))) - bi) / (bj - bi);
+    o.i = j - 1; o.j = j; o.a = (1 - w) / m[std::size_t(j - 1)][1]; o.b = w / m[std::size_t(j)][1];
+    return o;
+}
+// XYZ: the sum over the spectrum's own 5 A points from 360 to 830 nm of S x the observer (linear between its 1 nm rows here)
+static std::array<double, 3> xyzAt(double x) {
+    const Mix m = mixAt(x);
+    const auto& C = refData().cmf;
+    std::array<double, 3> s{0, 0, 0};
+    for (int k = 720; k <= 1660; k++) {
+        const double nm = k / 2.0, F = m.a * flux(m.i, 5.0 * k) + m.b * flux(m.j, 5.0 * k);
+        const std::size_t i = std::min<std::size_t>(static_cast<std::size_t>(nm - 360), 469);
+        const double t = nm - 360 - static_cast<double>(i);
+        for (int q = 1; q <= 3; q++) s[std::size_t(q - 1)] += F * (C[i][std::size_t(q)] + t * (C[i + 1][std::size_t(q)] - C[i][std::size_t(q)]));
     }
-    check(cmf.size() == 471 && cmf.front()[0] == 360 && cmf.back()[0] == 830, "CIE 1931 table: 360-830 nm in 1 nm steps (" + std::to_string(cmf.size()) + " rows)");
-    const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23;
-    const auto dec = [](int byte) { const double v = byte / 255.0; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
-    for (double bv : {-0.3, 0.0, 0.4, 0.65, 1.0, 1.5}) {
-        const double T = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));   // Ballesteros 2012, eq. (14)
-        double X = 0, Y = 0, Z = 0;
-        for (const auto& r : cmf) { const double l = r[0] * 1e-9, p = 2 * h * c * c / std::pow(l, 5) / std::expm1(h * c / (l * k * T)); X += p * r[1]; Y += p * r[2]; Z += p * r[3]; }
-        const auto rgb = bvRGB(bv);
-        const double R = dec(rgb[0]), G = dec(rgb[1]), B = dec(rgb[2]);
-        const double dX = 0.4124 * R + 0.3576 * G + 0.1805 * B, dY = 0.2126 * R + 0.7152 * G + 0.0722 * B, dZ = 0.0193 * R + 0.1192 * G + 0.9505 * B;
-        const std::string what = "star B-V " + std::to_string(bv) + " (" + std::to_string(int(T)) + " K): drawn colour's CIE ";
-        near(dX / (dX + dY + dZ), X / (X + Y + Z), 1.0, 0.002, what + "x = the black body's");
-        near(dY / (dX + dY + dZ), Y / (X + Y + Z), 1.0, 0.002, what + "y = the black body's");
+    return s;
+}
+static std::array<double, 3> unitRgb(const std::array<double, 3>& X) {
+    const double M[3][3] = {{3.2406, -1.5372, -0.4986}, {-0.9689, 1.8758, 0.0415}, {0.0557, -0.2040, 1.0570}};   // IEC 61966-2-1
+    std::array<double, 3> l{};
+    for (int c = 0; c < 3; c++) l[std::size_t(c)] = M[c][0] * X[0] + M[c][1] * X[1] + M[c][2] * X[2];
+    double y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+    const double mn = std::min({l[0], l[1], l[2]});
+    if (mn < 0) { const double t = y / (y - mn); for (double& v : l) v = y + t * (v - y); y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; }
+    for (double& v : l) v /= y;
+    return l;
+}
+}  // namespace starref
+
+static void testStarColours0115() {
+    using namespace starref;
+    const Ref& R = refData();
+    check(R.cmf.size() == 471 && R.cmf.front()[0] == 360 && R.cmf.back()[0] == 830 && R.B.size() == 21 && R.V.size() == 24 && R.eem.size() == 80 &&
+          R.eem.back().spt == "M6V", "CIE 1931 table, Bessell B and V, Mamajek O3V-M6V read");
+    {   // the library's grid, as its README states it
+        std::ifstream in(PL_DATA_DIR "/stars/pickles1998.extract.txt");
+        const std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        check(t.find("The output wavelength grid was chosen to be 1150-25000 Angstrom,") != std::string::npos && t.find("with a sampling interval of 5 Angstrom") != std::string::npos &&
+              t.find("1-45                 O5-M6 V") != std::string::npos, "Pickles README: 1150-25000 A every 5 A, files 1-45 are the dwarfs");
+        check(picklesCount() == 36 && picklesPoints() == 4771 && picklesLambda0A() == 1150 && picklesStepA() == 5 && (25000 - 1150) / 5 + 1 == 4771,
+              "36 solar dwarf spectra of 4771 points from 1150 A every 5 A");
+    }
+    // 1. each template's synthetic B-V, recomputed here; sorted; against Mamajek's sequence
+    double rms = 0, prev = -9; int swaps = 0; bool same = true, sorted = true, eemOk = true;
+    std::map<std::string, std::pair<double, double>> eem;
+    for (const auto& r : R.eem) eem.emplace(r.spt, std::make_pair(r.teff, r.bv));
+    std::map<double, double> byMamajek;   // Mamajek B-V -> synthetic
+    for (int i = 0; i < picklesCount(); i++) {
+        const PicklesTemplate& P = picklesTemplate(i);
+        const double b = bandMean(i, R.B), v = bandMean(i, R.V), bv = -2.5 * std::log10(b / v) + 2.5 * std::log10(R.zpB / R.zpV);
+        same = same && std::fabs(b / P.meanB - 1) < 1e-7 && std::fabs(v / P.meanV - 1) < 1e-7 && std::fabs(bv - P.bv) < 1e-6;
+        sorted = sorted && bv > prev + 0.005; prev = bv;
+        const auto e = eem.find(P.teffSpt);
+        eemOk = eemOk && e != eem.end() && e->second.first == P.teffK && e->second.second == P.mamajekBv;
+        if (e != eem.end()) { rms += (bv - e->second.second) * (bv - e->second.second); byMamajek[e->second.second] = bv; }
+        if (std::string(P.spt) == "A0V") check(std::fabs(bv) < 0.02, "A0V's synthetic B-V is 0 within 0.02 (Vega's zero point: " + std::to_string(bv) + ")");
+        std::printf("  %-6s synthetic B-V %+.3f, Mamajek %+.3f (%+.3f), V = %+.3f, Teff %.0f K\n", P.spt, bv, P.mamajekBv, bv - P.mamajekBv, -2.5 * std::log10(v / R.zpV), P.teffK);
+    }
+    double last = -9;
+    for (const auto& kv : byMamajek) { if (kv.second < last) swaps++; last = kv.second; }
+    rms = std::sqrt(rms / picklesCount());
+    std::printf("  synthetic against Mamajek: rms %.3f, %d out of order\n", rms, swaps);
+    check(same, "every template's <F>_B, <F>_V and synthetic B-V are those recomputed here from the saved values");
+    check(sorted, "the templates are sorted by synthetic B-V, no two closer than 0.005 (the mix to a B-V is well defined)");
+    check(eemOk, "every template's Teff and Mamajek B-V are those of Mamajek's row for its type");
+    check(swaps == 2, "the synthetic B-V follows Mamajek's sequence in order but for two neighbours (O9V/B0V, K7V/M0V): " + std::to_string(swaps));
+    check(picklesTemplate(0).bv < -0.4 && picklesTemplate(picklesCount() - 1).bv > 1.79, "the templates span B-V -0.41 to +1.80");
+    // 2. the table (tools/star_colour.py) and the sky's buckets against the CIE sums done here
+    double worstL = 0; int worstB = 0;
+    for (int i = 0; i <= 240; i++) {
+        const double bv = -0.40 + 0.01 * i;
+        const std::array<double, 3> u = unitRgb(xyzAt(bv));
+        const auto lin = bvLinearRGB(bv); const auto byt = bvRGB(bv);
+        const double m = std::max({u[0], u[1], u[2]});
+        for (int k = 0; k < 3; k++) {
+            worstL = std::max(worstL, std::fabs(lin[std::size_t(k)] - u[std::size_t(k)]));
+            const double e = u[std::size_t(k)] / m, s = e <= 0.0031308 ? 12.92 * e : 1.055 * std::pow(e, 1 / 2.4) - 0.055;
+            worstB = std::max(worstB, std::abs(byt[std::size_t(k)] - static_cast<int>(std::lround(255 * s))));
+        }
+    }
+    check(worstL < 2e-6 && worstB <= 1, "bvLinearRGB and bvRGB (B-V -0.40 to 2.00) are the Pickles mix under CIE 1931, unit Y (worst " + std::to_string(worstL) + ", " + std::to_string(worstB) + " levels)");
+    const Sky& S = skyData();
+    double worstS = 0;
+    for (int k = 0; k < kSkyColourBuckets; k++) {
+        const std::array<double, 3> u = unitRgb(xyzAt(bucketBV(k)));
+        for (int c = 0; c < 3; c++) worstS = std::max(worstS, std::fabs(S.linearColours[std::size_t(k)][std::size_t(c)] - u[std::size_t(c)]));
+    }
+    check(worstS < 1e-6, "the sky's 12 bucket colours are the Pickles mix at each bucket's own B-V (worst " + std::to_string(worstS) + ")");
+    // 3. hot stars: bluer than 0.114.0's black body at eq. (14)'s temperature, at the same B-V
+    for (double bv : {-0.30, -0.25, -0.20, -0.15, -0.10}) {
+        const double T = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));   // Ballesteros 2012, eq. (14): 0.114.0's rule
+        const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23;
+        std::array<double, 3> bb{0, 0, 0};
+        for (const auto& r : R.cmf) { const double l = r[0] * 1e-9, p = 2 * h * c * c / std::pow(l, 5) / std::expm1(h * c / (l * k * T)); for (int q = 0; q < 3; q++) bb[std::size_t(q)] += p * r[std::size_t(q) + 1]; }
+        const std::array<double, 3> P = xyzAt(bv);
+        const double xp = P[0] / (P[0] + P[1] + P[2]), yp = P[1] / (P[0] + P[1] + P[2]), xb = bb[0] / (bb[0] + bb[1] + bb[2]), yb = bb[1] / (bb[0] + bb[1] + bb[2]);
+        const auto lin = bvLinearRGB(bv);
+        const auto old = unitRgb(bb);
+        std::printf("  B-V %+.2f: Pickles x %.4f y %.4f, eq. (14) %.0f K black body x %.4f y %.4f; blue/red %.3f against %.3f\n", bv, xp, yp, T, xb, yb, lin[2] / lin[0], old[2] / old[0]);
+        check(xp < xb && yp < yb && lin[2] / lin[0] > old[2] / old[0], "B-V " + std::to_string(bv) + ": the Pickles colour is bluer than 0.114.0's black body at " + std::to_string(int(T)) + " K");
     }
 }
 
-// 0.97.0 (the outside review of 28 Nov 2026, second, part 2): what eq. (14)'s temperature is, against independent references:
-//  - E. Mamajek's dwarf sequence, version 2022.04.16 (Pecaut & Mamajek 2013): each dwarf's B-V and Teff (data/stars/eem_dwarf_2022.extract.txt, read here);
-//  - a black body's own Johnson B-V: Planck's law through Bessell 1990's B and V passbands (Table 2) with the SVO's Vega zero points (data/photometry/bessell1990_BV.txt),
-//    the energy-counter mean, as tools/bv_blackbody.py.
-// Ballesteros 2012 states no range for eq. (14). The checks: for every G and K dwarf eq. (14) is closer to Teff than the temperature of a black body with the
-// same B-V (for F6V-F9V the two are about as close: printed); for B and O dwarfs eq. (14) is below both. The gaps are printed (REPORT), not used as pass limits.
+// 0.97.0 (the outside review of 28 Nov 2026, second, part 2) showed eq. (14)'s temperature is below Teff for B and O dwarfs. 0.115.0 (the reference changed
+// on purpose, REPORT 0.115.0): the app no longer uses eq. (14). Its stars are the Pickles spectra, and the temperature they carry (the Planck tails outside
+// Pickles' measured range) is Mamajek's Teff of each template's type. Checked here: those Teff against Mamajek's rows; the tails recomputed from the saved
+// values and Planck's law; and a black body at the template's Teff is NOT the template's colour (printed). For O5V and B0V the measured template is bluer
+// in B-V than both Mamajek's value and a black body at Teff (-0.413 against -0.323 and -0.317 for O5V): reported as a doubtful value (REPORT 0.115.0).
 static double bbBV(double T, const std::vector<std::array<double, 2>>& B, const std::vector<std::array<double, 2>>& V, double zpB, double zpV) {
     const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23;
     const auto mean = [&](const std::vector<std::array<double, 2>>& S) {
@@ -871,51 +1006,42 @@ static double bbBV(double T, const std::vector<std::array<double, 2>>& B, const 
     return -2.5 * std::log10(mean(B) / mean(V)) + 2.5 * std::log10(zpB / zpV);
 }
 static void testStarTemperature097() {
-    std::vector<std::array<double, 2>> B, V;
-    double zpB = 0, zpV = 0;
-    {
-        std::ifstream in(PL_DATA_DIR "/photometry/bessell1990_BV.txt");
-        for (std::string l; std::getline(in, l);) {
-            if (l.empty() || l[0] == '#') continue;
-            std::istringstream w(l); std::string a; w >> a;
-            if (a == "zpB") w >> zpB; else if (a == "zpV") w >> zpV;
-            else { double nm = 0, r = 0; w >> nm >> r; (a == "B" ? B : V).push_back({nm, r}); }
+    using namespace starref;
+    const Ref& R = refData();
+    std::map<std::string, double> teff;
+    for (const auto& r : R.eem) teff.emplace(r.spt, r.teff);
+    check(teff.at("B0V") == 31400 && teff.at("O5V") == 41400 && teff.at("G2V") == 5770 && teff.at("M6V") == 2810 && teff.at("B6V") == 14500, "Mamajek's Teff: B0V 31,400 K, O5V 41,400 K, G2V 5,770 K, M6V 2,810 K, B6V 14,500 K");
+    bool tOk = true, falls = true;
+    double worstTail = 0;
+    const auto planck = [](double lA, double T) { const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23, l = lA * 1e-10; return 1 / (std::pow(l, 5) * std::expm1(h * c / (l * k * T))); };
+    for (int i = 0; i < picklesCount(); i++) {
+        const PicklesTemplate& P = picklesTemplate(i);
+        const std::string s = P.spt;
+        tOk = tOk && P.teffK == teff.at(s == "B57V" ? "B6V" : s) && std::string(P.teffSpt) == (s == "B57V" ? "B6V" : s);
+        double mh = 0, ph = 0, ml = 0, pl = 0;
+        for (int k = 0; k < picklesPoints(); k++) {
+            const double l = 1150 + 5.0 * k;
+            if (l <= 1300) { ml += std::max(0.0f, picklesValue(i, k)); pl += planck(l, P.teffK); }
+            if (l >= 24500 && l <= 24950) { mh += std::max(0.0f, picklesValue(i, k)); ph += planck(l, P.teffK); }
         }
+        for (double l : {25000.0, 40000.0, 80000.0}) worstTail = std::max(worstTail, std::fabs(picklesFlux(i, l) / (mh / ph * planck(l, P.teffK)) - 1));
+        if (ml > 0) worstTail = std::max(worstTail, std::fabs(picklesFlux(i, 1000) / (ml / pl * planck(1000, P.teffK)) - 1));
+        else falls = falls && picklesFlux(i, 1000) == 0;
+        if (s == "O5V" || s == "B0V" || s == "B57V" || s == "A0V" || s == "G2V" || s == "M0V")
+            std::printf("  %-5s Teff %.0f K: a black body at Teff has B-V %+.3f, the spectrum %+.3f\n", P.spt, P.teffK, bbBV(P.teffK, R.B, R.V, R.zpB, R.zpV), P.bv);
     }
-    check(B.size() == 21 && V.size() == 24 && zpB == 6.13268e-9 && zpV == 3.62708e-9, "Bessell 1990 B and V and the SVO zero points read");
-    const auto tOf = [&](double bv) { double lo = 1500, hi = 1e7; for (int i = 0; i < 200; i++) { const double m = std::sqrt(lo * hi); (bbBV(m, B, V, zpB, zpV) > bv ? lo : hi) = m; } return std::sqrt(lo * hi); };
-    struct Row { std::string spt; double teff, bv; };
-    std::vector<Row> rows;
-    {
-        std::ifstream in(PL_DATA_DIR "/stars/eem_dwarf_2022.extract.txt");
-        for (std::string l; std::getline(in, l);) {
-            if (l.empty() || l[0] == '#') continue;
-            std::istringstream w(l); std::string spt, t[8]; w >> spt; for (auto& x : t) w >> x;
-            if (spt.size() < 2 || std::string("OBAFGKM").find(spt[0]) == std::string::npos) continue;
-            rows.push_back({spt, std::atof(t[0].c_str()), std::atof(t[7].c_str())});
-        }
+    for (int i = 0; i + 1 < picklesCount(); i++) {
+        const std::string a = picklesTemplate(i).spt, b = picklesTemplate(i + 1).spt;
+        if (!((a == "B0V" && b == "O9V") || (a == "M0V" && b == "K7V"))) falls = falls && picklesTemplate(i + 1).teffK < picklesTemplate(i).teffK;
     }
-    check(rows.size() == 68 && rows.front().spt == "O3V" && rows.back().spt == "M0V", "Mamajek 2022: rows O3V to M0V read (" + std::to_string(rows.size()) + ")");
-    bool closer = true; double worst[3] = {0, 0, 0};
-    for (const Row& r : rows) {
-        const double t14 = bvTemperatureK(r.bv);
-        const int cls = std::string("FGK").find(r.spt[0]);
-        if (cls >= 0 && cls < 3) {
-            const double tb = tOf(r.bv);
-            if (cls > 0) closer = closer && std::fabs(t14 - r.teff) < std::fabs(tb - r.teff);
-            else if (std::fabs(t14 - r.teff) >= std::fabs(tb - r.teff)) std::printf("  %s: eq. (14) %.0f K, black body %.0f K, Teff %.0f K\n", r.spt.c_str(), t14, tb, r.teff);
-            worst[cls] = std::max(worst[cls], std::fabs(t14 / r.teff - 1));
-        }
-    }
-    std::printf("  eq. (14) against Teff, worst: F %.1f %%, G %.1f %%, K %.1f %%\n", 100 * worst[0], 100 * worst[1], 100 * worst[2]);
-    check(closer, "G and K dwarfs: eq. (14) is closer to Teff than a black body with the same B-V");
-    for (const Row& r : rows) {
-        if (r.spt != "B0V" && r.spt != "O5V" && r.spt != "B5V") continue;
-        const double t14 = bvTemperatureK(r.bv), tb = tOf(r.bv);
-        std::printf("  %s: B-V %+.3f, Teff %.0f K, eq. (14) %.0f K, a black body of that B-V %.0f K; the black body at eq. (14)'s T has B-V %+.3f\n", r.spt.c_str(), r.bv, r.teff, t14, tb, bbBV(t14, B, V, zpB, zpV));
-        check(t14 < r.teff && t14 < tb, r.spt + ": eq. (14) is below both Teff and the black body of the same B-V");
-        if (r.spt == "B0V") check(r.teff == 31400 && r.bv == -0.301 && std::lround(t14 / 100) == 166 && std::lround(tb / 1000) == 36,
-                                  "B0V: the app's text numbers (31,400 K, 16,600 K, about 36,000 K) are these");
+    check(tOk, "each template's Teff is Mamajek's for its type (B5-7V: B6V)");
+    check(falls, "Teff falls as the synthetic B-V rises (but for the two neighbours out of type order); no blue tail where nothing was measured");
+    check(worstTail < 1e-9, "the tails outside 1150-24950 A: Planck at Teff, scaled to the measured mean over 1150-1300 A and 24500-24950 A (" + std::to_string(worstTail) + ")");
+    for (const char* s : {"O5V", "B0V"}) {
+        for (int i = 0; i < picklesCount(); i++)
+            if (std::string(picklesTemplate(i).spt) == s)
+                check(bbBV(picklesTemplate(i).teffK, R.B, R.V, R.zpB, R.zpV) > picklesTemplate(i).bv + 0.05 && picklesTemplate(i).mamajekBv > picklesTemplate(i).bv + 0.05,
+                      std::string(s) + ": the template's B-V is bluer by more than 0.05 than both Mamajek's and a black body at Teff (a doubtful value: REPORT 0.115.0)");
     }
 }
 
@@ -2311,7 +2437,7 @@ int main() {
     testFarOcclusion077();
     testStarBrightness050();
     testStarsExposure086();
-    testStarColours050();
+    testStarColours0115();
     testStarTemperature097();
     testShading050();
     testVisuals0512();

@@ -48,6 +48,9 @@
 #include "blackhole/returning.h"
 #include "orbit/far_masses.h"
 #include "blackhole/lab.h"
+#include "orbit/sky.h"
+#include "orbit/star_spectra.h"
+#include "render/cie1931.h"
 #include "blackhole/looks.h"
 #include "blackhole/light.h"
 #include "blackhole/tone.h"
@@ -440,26 +443,72 @@ static void testCameraShift() {
             }
         check(n > 20 && w < 8 * 2.4 / (2 * 255.0), "1000 M: the disc within 3.76 % of 0.83.0's light, under 8 levels (" + f(w) + ", " + std::to_string(n) + " pixels)");
     }
-    // a star: its colour temperature f x its catalogue temperature (the colour by the black body's ratio, largest channel 255), its V light by the black
-    // body's eye's light at f T over that at T; all light by f^4
-    {   const std::array<int, 3> c{255, 244, 234};
-        const double T = 6000;
-        const StarSeen one = starSeen(c, T, 1.0);
-        check(one.rgb == c && one.dmag == 0 && one.vRatio == 1 && one.boloRatio == 1, "a star at f = 1 is unchanged (0.83.0's dot)");
-        for (double fc : {0.8, 1.3, 3.3}) {
-            const StarSeen q = starSeen(c, T, fc);
-            const std::array<double, 3> a = blackBodyLinearFast(T), b = blackBodyLinearFast(fc * T);
-            const auto lin = [](int v) { const double e = v / 255.0; return e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4); };
-            double l[3], m = 0;
-            for (int k = 0; k < 3; k++) { l[k] = lin(c[std::size_t(k)]) * b[std::size_t(k)] / a[std::size_t(k)]; m = std::max(m, l[k]); }
-            const auto enc = [](double x) { x = std::clamp(x, 0.0, 1.0); return int(std::lround(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055))); };
-            bool same = true;
-            for (int k = 0; k < 3; k++) same = same && q.rgb[std::size_t(k)] == enc(l[k] / m);
-            check(same, "a star at f = " + f(fc) + ": its colour that of a black body at f T");
-            check(std::fabs(q.vRatio / (visibleVsSunFast(fc * T) / visibleVsSunFast(T)) - 1) < 1e-14 && std::fabs(q.dmag + 2.5 * std::log10(q.vRatio)) < 1e-14, "its V light by the black body at f T");
-            check(std::fabs(q.boloRatio / std::pow(fc, 4) - 1) < 1e-14, "its whole light by f^4");
+    // 0.115.0, written before the code (it did not compile on 0.114.0): a star is its Pickles (1998) spectrum (orbit/star_spectra.h) seen as
+    // S_f(lambda) = f^5 S(f lambda): I_nu / nu^3 is invariant, so I_lambda(lambda) = f^5 I_lambda,emitted(f lambda) (a black body at T becomes one at f T).
+    // The reference: the shifted spectrum summed here over the CIE 1931 rows (render/cie1931.h), from the saved 32-bit values (orbit::picklesValue), the
+    // mix to the B-V and the Planck tails at Teff written again here. Until 0.114.0: a black body at the Ballesteros temperature (testCameraShift's old part).
+    {   const auto planck = [](double lA, double T) { const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23, l = lA * 1e-10; return 1 / (std::pow(l, 5) * std::expm1(h * c / (l * k * T))); };
+        const auto F = [&](int i, double lA) {   // the saved spectrum, the tails outside 1150-24950 A
+            const orbit::PicklesTemplate& P = orbit::picklesTemplate(i);
+            if (lA < 1150 || lA > 24950) {
+                double m = 0, p = 0;
+                for (int k = 0; k < orbit::picklesPoints(); k++) {
+                    const double l = 1150 + 5.0 * k;
+                    if (lA < 1150 ? l <= 1300 : (l >= 24500 && l <= 24950)) { m += std::max(0.0f, orbit::picklesValue(i, k)); p += planck(l, P.teffK); }
+                }
+                return m / p * planck(lA, P.teffK);
+            }
+            const double u = (lA - 1150) / 5; const int k = std::min(static_cast<int>(u), 4769);
+            return orbit::picklesValue(i, k) + (u - k) * (static_cast<double>(orbit::picklesValue(i, k + 1)) - orbit::picklesValue(i, k));
+        };
+        // f^4 x the sum over the spectrum's 5 A points L of S(L) x the observer at L / f (linear between its 1 nm rows here) x 0.5 nm
+        const auto xyz = [&](double bv, double fc) {
+            int j = 1; while (j < orbit::picklesCount() - 1 && orbit::picklesTemplate(j).bv < bv) j++;
+            const orbit::PicklesTemplate &P = orbit::picklesTemplate(j - 1), &Q = orbit::picklesTemplate(j);
+            const double w = (std::pow(10.0, -0.4 * (bv - 2.5 * std::log10(6.13268e-9 / 3.62708e-9))) - P.meanB / P.meanV) / (Q.meanB / Q.meanV - P.meanB / P.meanV);
+            std::array<double, 3> x{0, 0, 0};
+            for (long k = static_cast<long>(std::ceil(720 * fc)); k <= static_cast<long>(std::floor(1660 * fc)); k++) {
+                const double L = 5.0 * k, nm = L / (10 * fc);
+                if (nm < 360 || nm > 830) continue;
+                const double S = (1 - w) / P.meanV * F(j - 1, L) + w / Q.meanV * F(j, L);
+                const int i = std::min(static_cast<int>(nm - 360), 469);
+                const double t = nm - 360 - i;
+                for (int a = 0; a < 3; a++) x[std::size_t(a)] += S * (cie::kCmf[i][a] + t * (cie::kCmf[i + 1][a] - cie::kCmf[i][a]));
+            }
+            for (double& v : x) v *= std::pow(fc, 4) * 0.5;
+            return x;
+        };
+        const orbit::Sky& S = orbit::skyData();
+        bool rest = true;
+        for (int k = 0; k < orbit::kSkyColourBuckets; k++) {
+            const StarSeen one = starSeen(orbit::bucketBV(k), 1.0), tb = starSeenBucket(k, 1.0);
+            for (int a = 0; a < 3; a++) rest = rest && static_cast<float>(one.linearRgb[std::size_t(a)]) == S.linearColours[std::size_t(k)][std::size_t(a)] && tb.linearRgb == one.linearRgb;
+            rest = rest && one.rgb == S.colours[std::size_t(k)] && tb.rgb == one.rgb && one.dmag == 0 && one.vRatio == 1 && one.boloRatio == 1 && tb.dmag == 0 && tb.vRatio == 1;
         }
-        check(starSeen(c, T, 1.4).rgb[2] > c[2] - 1 && starSeen(c, T, 1.4).rgb[0] < c[0] + 1 && starSeen(c, T, 1.4).dmag < 0, "bluer and brighter falling in");
+        check(rest, "a star at f = 1 is unchanged: the catalogue's own colour, dmag 0 (all 12 buckets, direct and table)");
+        double worstC = 0, worstV = 0, worstTc = 0, worstTv = 0;
+        for (double bv : {-0.30, -0.091, 0.20, 0.65, 1.50}) {
+            const std::array<double, 3> x1 = xyz(bv, 1.0);
+            const StarSeen r1 = starSeen(bv, 1.0);
+            for (double fc : {0.5, 0.7, 0.95, 1.05, 1.4, 2.0, 3.3, 5.0, 8.9}) {
+                const StarSeen q = starSeen(bv, fc);
+                const std::array<double, 3> x = xyz(bv, fc);
+                const std::array<double, 3> u = orbit::unitLinearRgb(x);
+                for (int a = 0; a < 3; a++) worstC = std::max(worstC, std::fabs(q.linearRgb[std::size_t(a)] - u[std::size_t(a)]));
+                worstV = std::max(worstV, std::fabs(q.vRatio / (x[1] / x1[1]) - 1));
+                check(std::fabs(q.dmag + 2.5 * std::log10(q.vRatio)) < 1e-12 && std::fabs(q.boloRatio / std::pow(fc, 4) - 1) < 1e-14, "f = " + f(fc) + ": dmag = -2.5 log10 vRatio, whole light f^4");
+                if (fc == 1.4 || fc == 0.7) std::printf("  B-V %+.3f, f %.1f: blue/red %.3f (at rest %.3f), dmag %+.3f\n", bv, fc, q.linearRgb[2] / q.linearRgb[0], r1.linearRgb[2] / r1.linearRgb[0], q.dmag);
+            }
+        }
+        check(worstC < 1e-9 && worstV < 1e-9, "starSeen: the CIE sums of f^5 S(f lambda), redshift and blueshift (colour " + f(worstC) + ", V light " + f(worstV) + ")");
+        for (int k = 0; k < orbit::kSkyColourBuckets; k++)
+            for (double fc = 0.3; fc < 14; fc *= 1.0937) {
+                const StarSeen d = starSeen(orbit::bucketBV(k), fc), t = starSeenBucket(k, fc);
+                for (int a = 0; a < 3; a++) worstTc = std::max(worstTc, std::fabs(t.linearRgb[std::size_t(a)] - d.linearRgb[std::size_t(a)]));
+                worstTv = std::max(worstTv, d.vRatio > 1e-200 ? std::fabs(t.vRatio / d.vRatio - 1) : t.vRatio);
+            }
+        check(worstTc < 1e-4 && worstTv < 1e-4, "starSeenBucket's table within 1e-4 of starSeen, f 0.3 to 14 (colour " + f(worstTc) + ", V light " + f(worstTv) + ")");
+        check(starSeen(-0.30, 1.4).dmag < 0 && starSeen(1.5, 1.4).dmag < 0 && starSeen(0.65, 0.7).dmag > 0, "brighter falling in (f 1.4), fainter climbing out (f 0.7)");
     }
 }
 
@@ -760,7 +809,7 @@ static void testStarCutAfterShift0983() {
     const double rO = 3.0;
     LensTable T(rO);
     const int bucket = 6;
-    const StarSeen sn = starSeen(S.colours[std::size_t(bucket)], orbit::bvTemperatureK(orbit::bucketBV(bucket)), hoverBlueshift(rO));
+    const StarSeen sn = starSeen(orbit::bucketBV(bucket), hoverBlueshift(rO));
     check(sn.dmag < -0.3, "cut after the shift: at 3M the camera's blueshift brightens a star (dmag " + f(sn.dmag) + ")");
     // a direction 60 degrees from the hole's
     const Vec3 er = hole * -1.0, c0 = cross(er, std::fabs(er.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}), side = c0 * (1 / length(c0));
@@ -946,19 +995,30 @@ static void testDiscNumbers() {
 }
 
 static void testDiscLight() {
-    // the colour by tools/star_colour.py's rule: every row of src/orbit/star_colours.inc (its T printed to 0.1 K) within one count
-    const std::string t = readSrc("orbit/star_colours.inc");
+    // the colour of a black body, written again here (Planck's law, CODATA 2018 h, c, k, under the CIE 1931 rows, the IEC 61966-2-1 matrix, towards D65 white
+    // at fixed luminance where a channel is below 0), at the 241 temperatures Ballesteros 2012 eq. (14) gives for B-V -0.40 to 2.00 (3,169 K to 21,707 K),
+    // within one count. 0.115.0: until 0.114.0 the reference was src/orbit/star_colours.inc's rows (tools/star_colour.py), which are now the stars' measured
+    // Pickles spectra, not black bodies (REPORT 0.115.0).
     int rows = 0, worst = 0;
-    for (std::size_t at = t.find("    {"); at != std::string::npos; at = t.find("    {", at + 1)) {
-        double bv, T; int R, G, B;
-        if (std::sscanf(t.c_str() + at, " {%lf, %lf, %d, %d, %d}", &bv, &T, &R, &G, &B) != 5) continue;
+    for (int n = 0; n <= 240; n++) {
+        const double bv = -0.40 + 0.01 * n, T = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));
+        const double h = 6.62607015e-34, c = 299792458.0, k = 1.380649e-23;
+        double X[3] = {0, 0, 0};
+        for (int i = 0; i < cie::kCmfN; i++) { const double l = (360.0 + i) * 1e-9, p = 2 * h * c * c / std::pow(l, 5) / std::expm1(h * c / (l * k * T)); for (int a = 0; a < 3; a++) X[a] += p * cie::kCmf[i][a]; }
+        double L[3];
+        for (int a = 0; a < 3; a++) L[a] = cie::kSrgbFromXyz[a][0] * X[0] + cie::kSrgbFromXyz[a][1] * X[1] + cie::kSrgbFromXyz[a][2] * X[2];
+        const double y = 0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2];
+        double s0 = 0;
+        for (double v : L) if (v < 0) s0 = std::max(s0, -v / (y - v));
+        for (double& v : L) v += s0 * (y - v);
+        const double mx = std::max({L[0], L[1], L[2]});
         const auto l = blackBodyLinear(T);
         const double m = std::max({l[0], l[1], l[2]});
-        const auto enc = [&](double v) { v /= m; return static_cast<int>(std::lround((v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055) * 255)); };
-        worst = std::max({worst, std::abs(enc(l[0]) - R), std::abs(enc(l[1]) - G), std::abs(enc(l[2]) - B)});
+        const auto enc = [](double v) { return static_cast<int>(std::lround((v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055) * 255)); };
+        for (int a = 0; a < 3; a++) worst = std::max(worst, std::abs(enc(l[std::size_t(a)] / m) - enc(L[a] / mx)));
         rows++;
     }
-    check(rows == 241 && worst <= 1, "black-body colours = tools/star_colour.py's table (" + std::to_string(rows) + " rows, worst " + std::to_string(worst) + ")");
+    check(rows == 241 && worst <= 1, "black-body colours = Planck under CIE 1931, written here (" + std::to_string(rows) + " rows, worst " + std::to_string(worst) + ")");
     // the yardstick: the Sun's surface at JPL's 5772 K (orbit/sun_facts.h) is 1; the visible light of a very hot black body grows like T (Rayleigh-Jeans)
     check(sunTeff() == 5772 && std::fabs(visibleVsSun(5772) - 1) < 1e-14, "the Sun's surface is the unit of visible brightness");
     check(std::fabs(visibleVsSun(2e8) / visibleVsSun(1e8) - 2) < 1e-3, "far above the visible, brightness grows like T");

@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.115.0", "Star colours from real measured star spectra; the Black Hole Lab shifts each star's own spectrum",
+     "Orbit Lab and Black Hole Lab: each background star is now drawn in the colour of a real measured star spectrum of its B−V colour, from Pickles's (1998) "
+     "library of dwarf stars (O5 to M6), mixed so the B−V matches and seen through the CIE 1931 colour response. Until now a star was a black body at a "
+     "temperature from Ballesteros's (2012) formula, which is far too cool for blue B and O stars (16,600 K for a B0 star whose surface is at 31,400 K), so "
+     "hot stars looked too pale; they are now clearly bluer. In the Black Hole Lab, a star seen by the camera held near the hole is its spectrum moved in "
+     "wavelength by the shift factor f, with the light scaled as relativity requires (f⁵ S(fλ)), instead of a shifted black body. Limits: every star takes "
+     "a main-sequence spectrum of its B−V (giants are drawn as dwarfs of the same colour), dust reddening is not taken out, and outside the library's "
+     "measured 0.115–2.5 µm a black body at the star type's temperature stands in. About › Where the facts come from lists the library."},
     {"0.114.0", "Atom Lab: drive hydrogen with a laser and watch the cloud flip between 1s and 2p",
      "Atom Lab, hydrogen, Cloud 3D: a new choice, \"Laser pulse (Rabi)\", drives the electron between 1s and 2p (pz) with a laser tuned to the line. "
      "Fire the laser, or give one timed pulse: π/2 (half and half), π (all to 2p) or 2π (all the way back to 1s). Sliders set the laser's strength (Ω) and "

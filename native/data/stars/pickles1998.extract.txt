@@ -1,0 +1,42 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/stars/pickles1998/AA_README
+# Reference: STScI CDBS, the README of A. J. Pickles, "A Stellar Spectral Flux Library: 1150-25000 A", PASP 110, 863 (1998), as installed in CDBS (the 36 dwarf spectra used are saved next to it, data/stars/pickles1998/pickles_uk_<n>.fits). The paper itself could not be reached (IOP and ADS refused, 2026-12-13).
+# URL: https://archive.stsci.edu/hlsps/reference-atlases/cdbs/grid/pickles/AA_README
+# Date read: 2026-12-13
+# sha256 of the original: 228d8749be60d7777fe0aeb9b92006fcc64fb8e74493ea674a67ad6798745bf5
+# Place in the original: the title (lines 1-2); the wavelength grid and the infrared coverage (lines 36-42); Table 1 (lines 54-64); the flux units (lines 92-95)
+# Used by: tools/star_colour.py; src/orbit/star_spectra.h (the limits stated there and in the app); native/tests/test_orbit.cpp testStarColours0115 (1150 A, 5 A, 4771 points)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin title
+A STELLAR SPECTRAL FLUX LIBRARY BY A.J. PICKLES (1998)
+(PASP 110, 863)
+#--- end
+#--- begin grid and infrared coverage
+The output wavelength grid was chosen to be 1150-25000 Angstrom,
+with a sampling interval of 5 Angstrom per pixel and resolution of
+~500 Angstrom. In the end, two separate libraries were created, UVILIB and
+UVKLIB, that cover the spectral range 1150-10620 Angstrom, and 1150-25000
+Angstrom, respectively. In fact, only half of all spectral types in the
+library (mainly later types of solar abundance) have longer spectral coverages
+available.
+#--- end
+#--- begin Table 1
+                      Table 1: Pickles library spectra:
+
+                spectrum id no.        spectral types
+                                     and luminosity class
+
+                    1-45                 O5-M6 V
+                   46-59                 B2-K3 IV
+                   60-105                O8-M10 III
+                  106-113                B2-M3 II
+                  114-131                B0-M2 I
+
+#--- end
+#--- begin units
+and the second column gives the flux. Fluxes are tabulated in units of
+erg/s/cm^2/A and were calculated by normalizing the original fluxes in the
+Pickles V band to a 0 magnitude in vegamag. In the vegamag system, Vega has
+magnitude zero in all passbands.
+#--- end

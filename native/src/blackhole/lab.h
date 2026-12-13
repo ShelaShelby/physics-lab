@@ -246,11 +246,16 @@ inline void discLightSeen(const Settings& s, double r, double g, double b, DiscP
 // 0.110.0: sd on the surface (spin_sky.h SpinDisc surf): the tilted surface's angle (disc.h surfaceEmissionCos, dh/dR from the disc's height table)
 struct SpinDisc;
 double spinEmissionCos(const Settings& s, double th, double chi, double g, double r, const SpinDisc* sd = nullptr);
-// a catalogue star seen by the camera at factor f: its dot's colour (sRGB 0-255, largest channel 255 as the catalogue's colours) is that of a black body at
-// f x its colour temperature T (the catalogue colour times the black body's ratio at f T over T, channel by channel, in linear light); its V light by the
-// black body's eye's light at f T over T (vRatio; dmag = -2.5 log10 vRatio); its whole light by f^4 (boloRatio). f = 1: the catalogue's dot, unchanged.
+// a catalogue star seen by the camera at factor f (0.115.0): its spectrum is the Pickles (1998) dwarf spectrum of its B-V (orbit/star_spectra.h; until 0.114.0
+// a black body at the Ballesteros eq. (14) temperature, too cool for B and O stars), seen as S_f(lambda) = f^5 S(f lambda) (I_nu / nu^3 invariant; outside
+// Pickles' measured 1150-24950 A a Planck tail at the template's Teff: f above 3.0 takes part of the visible from the red tail, above 6.9 all of it).
+// Its colour: unit-Y linear sRGB and sRGB bytes (largest channel 255) of S_f under the CIE 1931 observer; its V light by the eye's light Y of S_f over that
+// of S (vRatio; dmag = -2.5 log10 vRatio: Y stands for V, as before); its whole light by f^4 (boloRatio, exact for any spectrum). f = 1: the catalogue's
+// dot, unchanged (orbit::skyData's bucket colours are the same numbers).
 struct StarSeen { std::array<int, 3> rgb{0, 0, 0}; std::array<double, 3> linearRgb{1, 1, 1}; double vRatio = 1, boloRatio = 1, dmag = 0; };
-StarSeen starSeen(const std::array<int, 3>& rgb, double T, double f);
+StarSeen starSeen(double bv, double f);                 // direct: the CIE sums of the shifted spectrum (the reference)
+StarSeen starSeenBucket(int bucket, double f);          // the sky bucket's star (orbit::bucketBV) from a table made once (lab.cpp; within 1e-4 of starSeen)
+void starSeenWarm();                                    // starts that table on a worker below normal priority (main.cpp, at start-up: about 75 ms on 4 cores)
 // 0.98.3 (28 Nov review): a star image is drawn when its magnitude after the camera's shift is within the catalogue's faint end: mag + dmag <= kImageMagLimit.
 // The lens search (starImagesFast, SpinSky::images) is cut before the shift at kImageMagLimit - dmag, so an image brightened by the blueshift (dmag < 0)
 // is not dropped first (until 0.98.2 it was cut at kImageMagLimit before the shift).

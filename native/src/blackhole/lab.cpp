@@ -20,6 +20,9 @@
 #include "blackhole/returning.h"
 #include "blackhole/spin.h"
 #include "blackhole/spin_sky.h"
+#include "orbit/sky.h"
+#include "orbit/star_spectra.h"
+#include "render/cie1931.h"
 #include "orbit/camera_motion.h"
 #include "orbit/sky.h"
 #include "orbit/units.h"
@@ -440,34 +443,87 @@ double spinEmissionCos(const Settings& s, double th, double chi, double g, doubl
     return emissionCos(g, ray.c[1], r);
 }
 void discLightSeen(const Settings& s, double r, double g, double b, double mu, DiscPixel& o) { discLight(s, r, g * heldCameraShift(s, b), mu, o); }
-StarSeen starSeen(const std::array<int, 3>& rgb, double T, double f) {
+// 0.115.0: the star's Pickles spectrum (orbit/star_spectra.h) shifted by f: S_f(lambda) = f^5 S(f lambda), under the CIE 1931 observer (orbit::starXYZ)
+StarSeen starSeen(double bv, double f) {
     StarSeen o;
-    o.rgb = rgb;
-    double l[3];
-    for (int k = 0; k < 3; k++) {
-        const double e = rgb[std::size_t(k)] / 255.0;
-        l[k] = e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4);   // IEC 61966-2-1
-    }
-    const auto setUnitY = [&](const double v[3]) {
-        const double y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
-        if (y > 0) for (int k = 0; k < 3; k++) o.linearRgb[std::size_t(k)] = v[k] / y;
-    };
-    if (f == 1 || !(T > 0) || !(f > 0)) { setUnitY(l); return o; }
-    const std::array<double, 3> a = blackBodyLinearFast(T), b = blackBodyLinearFast(f * T);
-    double m = 0;
-    for (int k = 0; k < 3; k++) {
-        l[k] = a[std::size_t(k)] > 0 ? l[k] * b[std::size_t(k)] / a[std::size_t(k)] : 0;
-        m = std::max(m, l[k]);
-    }
-    setUnitY(l);
-    for (int k = 0; k < 3; k++) {
-        const double x = m > 0 ? std::clamp(l[k] / m, 0.0, 1.0) : 0;
-        o.rgb[std::size_t(k)] = int(std::lround(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055)));
-    }
-    const double v0 = visibleVsSunFast(T);
-    o.vRatio = v0 > 0 ? visibleVsSunFast(f * T) / v0 : 1;
+    const std::array<double, 3> rest = orbit::starXYZ(bv, 1);
+    o.linearRgb = orbit::unitLinearRgb(rest);
+    o.rgb = orbit::srgbBytes(o.linearRgb);
+    if (f == 1 || !(f > 0)) return o;
+    const std::array<double, 3> x = orbit::starXYZ(bv, f);
+    o.linearRgb = orbit::unitLinearRgb(x);
+    o.rgb = orbit::srgbBytes(o.linearRgb);
+    o.vRatio = rest[1] > 0 ? x[1] / rest[1] : 1;
     o.boloRatio = f * f * f * f;
-    o.dmag = -2.5 * std::log10(o.vRatio);
+    o.dmag = o.vRatio > 0 ? -2.5 * std::log10(o.vRatio) : 99;
+    return o;
+}
+namespace {
+// The 12 sky buckets' shifted light, made once (one thread a bucket; about 75 ms on 4 cores, started at start-up by starSeenWarm): each bucket's mixed spectrum at the 5 A points orbit::starXYZ sums
+// over (the same numbers, so a node is exactly starSeen there), then for kSeenN shifts even in ln f from 0.9 to 10 (the lab reaches about 0.98 to 8.9):
+// ln Y and the unit-Y linear colour. Between the shifts: linear (within 1e-4: tests/test_blackhole.cpp testCameraShift). Outside: starSeen itself.
+constexpr int kSeenN = 1025;
+constexpr double kSeenLo = 0.9, kSeenHi = 10;
+struct SeenTable { double l0 = 0, dl = 0; std::array<double, orbit::kSkyColourBuckets> lnY1{}; std::array<StarSeen, orbit::kSkyColourBuckets> rest{};
+                   std::array<std::vector<double>, orbit::kSkyColourBuckets> lnY, c; };
+const SeenTable& seenTable() {
+    static const SeenTable t = [] {
+        SeenTable r;
+        r.l0 = std::log(kSeenLo); r.dl = (std::log(kSeenHi) - r.l0) / (kSeenN - 1);
+        const double nm0 = cie::kCmfNm0, nm1 = cie::kCmfNm0 + (cie::kCmfN - 1) * cie::kCmfStepNm;
+        const long kLo = static_cast<long>(std::ceil(nm0 * 10 * kSeenLo / 5)) - 1, kHi = static_cast<long>(std::floor(nm1 * 10 * kSeenHi / 5)) + 1;
+        std::vector<std::future<void>> jobs;
+        for (int k = 0; k < orbit::kSkyColourBuckets; k++)
+            jobs.push_back(std::async(std::launch::async, [&r, k, kLo, kHi, nm0, nm1] {
+                const double bv = orbit::bucketBV(k);
+                const orbit::StarMix m = orbit::starMix(bv);
+                std::vector<double> G(static_cast<std::size_t>(kHi - kLo + 1));
+                for (long q = kLo; q <= kHi; q++) G[std::size_t(q - kLo)] = orbit::starFlux(m, 5.0 * q);
+                r.rest[std::size_t(k)] = starSeen(bv, 1);
+                r.lnY1[std::size_t(k)] = std::log(orbit::starXYZ(bv, 1)[1]);
+                r.lnY[std::size_t(k)].resize(kSeenN); r.c[std::size_t(k)].resize(3 * kSeenN);
+                for (int i = 0; i < kSeenN; i++) {
+                    const double f = std::exp(r.l0 + i * r.dl);
+                    std::array<double, 3> x{0, 0, 0};
+                    const long k0 = static_cast<long>(std::ceil(nm0 * 10 * f / 5)), k1 = static_cast<long>(std::floor(nm1 * 10 * f / 5));
+                    for (long q = k0; q <= k1; q++) {
+                        const double F = G[std::size_t(q - kLo)];
+                        const cie::V3 cc = cie::cmf(5.0 * q / (10 * f));
+                        for (int a = 0; a < 3; a++) x[std::size_t(a)] += F * cc[std::size_t(a)];
+                    }
+                    const double w = f * f * f * f * 0.5;
+                    for (double& v : x) v *= w;
+                    const std::array<double, 3> l = orbit::unitLinearRgb(x);
+                    r.lnY[std::size_t(k)][std::size_t(i)] = x[1] > 0 ? std::log(x[1]) : -700;
+                    for (int a = 0; a < 3; a++) r.c[std::size_t(k)][std::size_t(3 * i + a)] = l[std::size_t(a)];
+                }
+            }));
+        for (auto& j : jobs) j.get();
+        return r;
+    }();
+    return t;
+}
+}  // namespace
+void starSeenWarm() {
+    static std::future<void> job = std::async(std::launch::async, [] { lowerThisThread(); seenTable(); });   // (the future waits at exit if still busy)
+    (void)job;
+}
+StarSeen starSeenBucket(int bucket, double f) {
+    const int k = std::clamp(bucket, 0, orbit::kSkyColourBuckets - 1);
+    const SeenTable& t = seenTable();
+    if (f == 1 || !(f > 0)) return t.rest[std::size_t(k)];
+    const double q = (std::log(f) - t.l0) / t.dl;
+    if (!(q >= 0) || q > kSeenN - 1) return starSeen(orbit::bucketBV(k), f);
+    const int i = std::min(static_cast<int>(q), kSeenN - 2);
+    const double w = q - i;
+    StarSeen o;
+    const std::vector<double>& L = t.lnY[std::size_t(k)];
+    const std::vector<double>& C = t.c[std::size_t(k)];
+    for (int a = 0; a < 3; a++) o.linearRgb[std::size_t(a)] = C[std::size_t(3 * i + a)] + w * (C[std::size_t(3 * i + 3 + a)] - C[std::size_t(3 * i + a)]);
+    o.rgb = orbit::srgbBytes(o.linearRgb);
+    o.vRatio = std::exp(L[std::size_t(i)] + w * (L[std::size_t(i) + 1] - L[std::size_t(i)]) - t.lnY1[std::size_t(k)]);
+    o.boloRatio = f * f * f * f;
+    o.dmag = o.vRatio > 0 ? -2.5 * std::log10(o.vRatio) : 99;
     return o;
 }
 Vec3 discAxisView(const HoleView& v) { return Vec3{0, -v.sb, v.cb}; }

@@ -149,9 +149,10 @@ std::vector<BhLearnSection> blackholeLearnSections() {
         p("<b>Drawn: your own place.</b> Held still near the hole, you see all the light that falls in towards you bluer and brighter, the disc and the stars alike: "
           "each colour temperature times the card's factor, the light by its fourth power (Riazuelo 2019, eqs. 52, 53). Without spin it is one factor for the whole "
           "picture; round a spinning hole each ray has its own. Exact for a camera held still (not falling, not orbiting). The faint sky map is not shifted: it has no "
-          "colour temperature. Each star is shifted as a black body at the temperature Ballesteros's (2012) formula gives for its B−V. For blue B and O stars that is "
-          "well below their surface temperature (a B0 star: 16,600 K against 31,400 K, Mamajek's table after Pecaut & Mamajek 2013), so their shifted light is not exact: that needs their "
-          "measured spectra. The automatic exposure follows, so the picture is not simply brighter: it is bluer, and the card says how much brighter it really is.")});
+          "colour temperature. Each star is its real measured spectrum (the dwarf star of its B−V colour from Pickles's 1998 library) moved in wavelength by the "
+          "factor, with the light scaled as relativity requires, so a hot blue star shifts as a real hot star does, not as a black body. Limits: past the "
+          "library's infrared end (2.5 µm; a factor above 3 reaches it) a black body at the star's temperature stands in, and for about half the star types "
+          "the library's light beyond 1.06 µm is filled in rather than measured. The automatic exposure follows, so the picture is not simply brighter: it is bluer, and the card says how much brighter it really is.")});
     // (0.100.2: the guide's Film section is gone with the Film look)
     v.push_back({"moving", "⏱️ Moving gas",
         p("With the disc on, the gas moves (Controls › Gas disc: <b>Streaks and clump</b> Off or On, then <b>Pause</b> and the rate; the rest under More settings › Moving gas). "

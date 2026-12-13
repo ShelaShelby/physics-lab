@@ -74,14 +74,9 @@ float catalogueBrightestMag() { return brightestMag(); }
 
 // One star image as a dot (both pictures' rule): Shown: the night sky's tone map (orbit/sky.h starDraw); 0.55.4, the true exposure (light.h): the star's own
 // light on the disc's scale, spread over its dot, at the screen's white; an image below the screen's faintest step is not drawn (it would draw nothing).
-// 0.84.0: a catalogue star seen by the held camera at its own shift f (lab.h starSeen): the colour of a black body at f x the colour bucket's temperature
-// (orbit/sky.h bucketBV, bvTemperatureK), its V magnitude by the black body's eye's light at f T. Spin 0: one f for every image; a spinning hole: each
-// image's own (its ray's b from the table at the image's place). Gravity's bending off: no hole, no shift.
-static StarSeen starSeenBucket(int bucket, double f) {
-    const orbit::Sky& S = orbit::skyData();
-    const int k = std::clamp(bucket, 0, orbit::kSkyColourBuckets - 1);
-    return starSeen(S.colours[std::size_t(k)], orbit::bvTemperatureK(orbit::bucketBV(k)), f);
-}
+// 0.84.0: a catalogue star seen by the held camera at its own shift f: lab.h starSeenBucket (0.115.0: the Pickles spectrum of the bucket's B-V, shifted;
+// until 0.114.0 a black body at the Ballesteros temperature). Spin 0: one f for every image; a spinning hole: each image's own (its ray's b from the table
+// at the image's place). Gravity's bending off: no hole, no shift.
 bool BlackHoleView::addDot(const Settings& s, const HoleView& v, double X, double Y, double mag, const std::array<double, 3>& linC) {
     orbit::StarDraw d;
     if (trueSkyOn(s)) {

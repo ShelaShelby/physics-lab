@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.114.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.115.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -68,6 +68,7 @@ add_library(orbit_core STATIC
   src/orbit/subject_card.cpp
   src/orbit/belts.cpp
   src/orbit/sky.cpp
+  src/orbit/star_spectra.cpp            # 0.115.0: the Pickles (1998) dwarf spectra (star colours, shifted stars)
   src/orbit/spin.cpp
 )
 target_include_directories(orbit_core PUBLIC src)

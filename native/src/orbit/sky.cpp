@@ -10,6 +10,7 @@
 #include "format.h"
 #include "kepler.h"
 #include "solar_system.h"
+#include "star_spectra.h"
 #include "units.h"
 
 namespace orbit {
@@ -50,19 +51,14 @@ Vec3 lonLat(double lo, double la) {
     return {std::cos(la) * std::cos(lo), std::cos(la) * std::sin(lo), std::sin(la)};
 }
 
-// 0.50 (review item 4): a star's colour = the colour of a black body at the temperature Ballesteros 2012 (EPL 97, 34008, arXiv:1201.1809, eq. 14; data/stars)
-// gives for its B-V, the black body under the CIE 1931 2-degree observer to sRGB, largest channel 1, no white mixed in: tools/star_colour.py wrote the table
-// star_colours.inc (B-V in steps of 0.01). Until 0.49.4: an unnamed curve fit for the black body's RGB, then 30 % white.
-// 0.97.0 (outside review of 28 Nov 2026, second, part 2): what that temperature is. The paper states no range of validity for eq. (14) and says it was tuned
-// ("fine tuning") against stars. tools/bv_blackbody.py (Bessell 1990's B and V passbands, the SVO's Vega zero points, Planck's law) shows it is NOT the
-// temperature of a black body with that B-V: B-V = -0.30 gives 16,640 K, while a black body needs about 36,300 K for that colour. Against Pecaut & Mamajek
-// 2013 (E. Mamajek's table, version 2022.04.16: data/stars/eem_dwarf_2022.extract.txt) it is within 1.0 % of Teff for G dwarfs, 1.6 % for K and 3.8 % for F,
-// but far below Teff for B and O stars (B0V: B-V -0.301, Teff 31,400 K, eq. (14) 16,640 K; O5V 41,400 K against 17,528 K). A black body at 16,640 K has
-// B-V -0.129, not -0.301. So a hot star is drawn redder than both its effective temperature and its own B-V would give, and the Black Hole Lab shifts it as that cooler black body (blackhole_view.cpp
-// starSeenBucket). tests/test_orbit.cpp testStarTemperature097 checks these facts. ROADMAP: the measured spectra of hot stars; the owner decides the colours.
+// 0.50 (review item 4) to 0.114.0: a star's colour was that of a black body at the Ballesteros (2012, EPL 97, 34008, eq. 14) temperature of its B-V.
+// 0.97.0 showed that temperature is far below Teff for B and O stars (B0V: 16,640 K against 31,400 K), so hot stars were drawn too red.
+// 0.115.0: the colour of the measured Pickles (1998) dwarf spectrum mixed to the star's B-V (orbit/star_spectra.h: the rule and its limits), under the
+// CIE 1931 2-degree observer, linear sRGB with unit Y and sRGB bytes with the largest channel 1. tools/star_colour.py wrote the table star_colours.inc
+// (B-V in steps of 0.01, nearest row). The sky's 12 colour buckets take their colour from the spectra directly (skyData below), so the Black Hole Lab's
+// unshifted star (blackhole/lab.h starSeen at f = 1) is exactly the catalogue's colour. tests/test_orbit.cpp testStarColours0115 checks both.
 #include "star_colours.inc"
 double bucketBV(int k) { return -0.3 + 2.3 * k / (kSkyColourBuckets - 1); }   // (0.84.0: named; the same steps as before)
-double bvTemperatureK(double bv) { return 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62)); }   // Ballesteros 2012, eq. (14)
 std::array<int, 3> bvRGB(double bv) {
     const int i = std::clamp(static_cast<int>(std::lround((bv - kStarBvLo) / kStarBvStep)), 0, kStarBvCount - 1);
     return {kStarColours[i].r, kStarColours[i].g, kStarColours[i].b};
@@ -180,7 +176,11 @@ const Sky& skyData() {
         const int bucket = std::clamp(static_cast<int>(std::lround((bv + 0.3) / 2.3 * (kSkyColourBuckets - 1))), 0, kSkyColourBuckets - 1);
         S.stars.push_back({lonLat(lon, lat), static_cast<float>(mag), bucket});
     }
-    for (int k = 0; k < kSkyColourBuckets; k++) { S.colours[k] = bvRGB(bucketBV(k)); S.linearColours[k] = bvLinearRGB(bucketBV(k)); }
+    for (int k = 0; k < kSkyColourBuckets; k++) {   // 0.115.0: from the Pickles spectra at the bucket's own B-V (star_spectra.h)
+        const std::array<double, 3> u = unitLinearRgb(starXYZ(bucketBV(k)));
+        S.colours[k] = srgbBytes(u);
+        S.linearColours[k] = {static_cast<float>(u[0]), static_cast<float>(u[1]), static_cast<float>(u[2])};
+    }
     for (const char* L : kSkyLines) {
         std::vector<std::pair<int, int>> pairs;
         for (std::size_t k = 0; k + 6 <= std::strlen(L); k += 6) pairs.push_back({base36(L + k, 3), base36(L + k + 3, 3)});

@@ -54,3 +54,14 @@ pecaut_mamajek_2013_arxiv1307.2657.pdf
 svo_generic_bessell_{B,V}_2026-11-28.dat and svo_generic_bessell_{B,V}_page_2026-11-28.html
     The SVO Filter Profile Service's Generic/Bessell B and V (the same numbers as Bessell 1990 Table 2) and their pages with the Vega zero points
     (B 6.13268e-9, V 3.62708e-9 erg/cm2/s/A). Typed into ../photometry/bessell1990_BV.txt.
+
+pickles1998/ (0.115.0; in the sources repo, data/stars/pickles1998/, with STScI's AA_README; extract: pickles1998.extract.txt)
+    A. J. Pickles, "A Stellar Spectral Flux Library: 1150-25000 A", PASP 110, 863 (1998): the 36 solar-metallicity dwarf spectra of UVKLIB (pickles_uk_1 to
+    _45 without the metal-weak and metal-rich 17, 19, 21, 22, 24, 25, 28, 29, 32), FITS as served by STScI's CDBS on 13 Dec 2026
+    (https://archive.stsci.edu/hlsps/reference-atlases/cdbs/grid/pickles/dat_uvk/). Wavelength 1150-25000 A every 5 A; F_lambda in erg/s/cm2/A, normalised
+    by STScI to V = 0 vegamag (the synthetic Bessell V of each is 0.000 to +0.025). VizieR (J/PASP/110/863) and the paper itself (IOP, ADS) could not be reached.
+    tools/star_colour.py reads them (standard library) and writes src/orbit/star_spectra.inc (each file's 32-bit values, as bits) and src/orbit/star_colours.inc
+    (the colour of the spectrum mixed to each B-V, -0.40 to 2.00). The synthetic B-V of the templates (Bessell 1990 B and V, the SVO's Vega zero points)
+    runs from -0.413 (O5V) to +1.800 (M6V); against Mamajek's 2022 sequence for the same types it is 0.047 bluer on average, rms 0.069 (REPORT 0.115.0).
+    STScI's README: "only half of all spectral types in the library (mainly later types of solar abundance) have longer spectral coverages available"
+    than 1150-10620 A. Until 0.114.0 the star colours were a black body at Ballesteros's eq. (14) temperature (above).
