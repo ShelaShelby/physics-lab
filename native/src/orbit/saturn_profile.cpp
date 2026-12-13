@@ -1,6 +1,7 @@
 // 0.51.2: Saturn's rings from Cassini's profile (saturn_profile.h).
 #include "orbit/saturn_profile.h"
 #include "orbit/saturn_rings.h"
+#include "orbit/ring_phase.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,12 +41,21 @@ std::vector<ProfileGroup> saturnProfileGroups(double wKm) {
 
 // 0.98.0 (28 Nov review): a measurement's light is albedo x shine (orbit/ring_light.h: an opaque ring lit and seen face-on sends back its albedo); until 0.97
 // albedo / 0.5 x shine, which made an opaque ring of albedo 0.5 the full tint
-ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace) {
+int saturnRegionAt(double rKm) {
+    if (rKm < kRings[1].innerKm) return 0;
+    if (rKm < kRings[2].innerKm) return 1;
+    if (rKm < kRings[3].innerKm) return 2;
+    return rKm < kRings[3].outerKm ? 3 : 4;
+}
+
+ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace, double alpha) {
     double sb = 0, ss = 0;
+    double sg[5] = {1, 1, 1, 1, 1};   // 0.120.0: each region's opposition surge at this phase angle
+    if (alpha >= 0) for (int k = 0; k < 5; k++) sg[k] = surge(saturnRegionSurge(k), alpha);
     for (int j = i0; j < i0 + n; j++) {
         const double tau = kSatProfileTau[j];
         sb += blocked(tau, mu);
-        ss += saturnAlbedoAt(kSatProfileKm[j]) * shine(tau, mu, mu0, sunlitFace);
+        ss += saturnAlbedoAt(kSatProfileKm[j]) * sg[saturnRegionAt(kSatProfileKm[j])] * shine(tau, mu, mu0, sunlitFace);
     }
     return {edgeLo(i0), edgeHi(i0 + n - 1), sb / n, ss / n};
 }

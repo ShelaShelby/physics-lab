@@ -2,6 +2,7 @@
 #include "lagrange.h"
 #include "orbit/star_light.h"
 #include "orbit/close_up.h"
+#include "orbit/ring_phase.h"
 #include "orbit/label_clip.h"
 
 #include <algorithm>
@@ -915,7 +916,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     // 0.5, sends back 0.5 of the light, 0.98.0; the beige tint itself is drawn, not measured). A ring narrower than a pixel is drawn one pixel wide with its
     // coverage (true width / drawn width) folded into its opacity. Where the planet's shadow falls on a ring (the ray from the ring to the Sun,
     // the same light direction as the planet's shading, meets the ball) the ring gets no sunlight and is drawn black (it still stops light).
-    struct RingSet { double eqKm; std::vector<rings::Band> bands; const char* name = ""; bool profile = false; };   // profile (0.51.2): Saturn, drawn from Cassini's profile
+    struct RingSet { double eqKm; std::vector<rings::Band> bands; const char* name = ""; bool profile = false; int phaseLaw = 0; };   // 0.120.0: phaseLaw, giant_rings.h   // profile (0.51.2): Saturn, drawn from Cassini's profile
     const auto ringSet = [&](const std::string& name) {
         RingSet rs;
         if (const BodyShape* sh = bodyShape(name.c_str())) rs.name = sh->name;
@@ -924,7 +925,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             for (const auto& g : rings::kRings) rs.bands.push_back({g.innerKm, g.outerKm, g.tau, 0.5 * (g.albedoLo + g.albedoHi)});   // 0.106.3: Cassini's mean depth (was the sheet's middle)
             rs.bands.push_back({rings::kFRingKm, rings::kFRingKm, rings::kFRingTau, rings::kFRingAlbedo});   // the F ring: narrower than 1,000 km, a hairline
             rs.profile = true;   // 0.51.2: drawn from Cassini's measured profile (orbit/saturn_profile.h); the bands above stay for the cards and the tests
-        } else { const rings::GiantRings g = rings::giantRings(name); rs.eqKm = g.eqRadiusKm; rs.bands = g.bands; }
+        } else { const rings::GiantRings g = rings::giantRings(name); rs.eqKm = g.eqRadiusKm; rs.bands = g.bands; rs.phaseLaw = g.phaseLaw; }
         return rs;
     };
     // Brightness (0.26): a ring is a thin layer of particles, so its light is worked out with the single-scattering formulas for a slab of
@@ -966,7 +967,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         const std::vector<RingBand>* drawnP = &drawnOther;
         if (rs.profile) drawnP = &saturnDrawnBands(rs.eqKm, r);
         else {
-            drawnOther = giantDrawnBands(rs.bands, rs.eqKm, r);   // 0.75.2: orbit/ring_bands.h
+            drawnOther = giantDrawnBands(rs.bands, rs.eqKm, r, rs.phaseLaw);   // 0.75.2: orbit/ring_bands.h
         }
         const std::vector<RingBand>& drawn = *drawnP;
         if (back) farOcc.rings.push_back({fr, drawn});   // 0.77.0: what dims a far marker behind the rings
@@ -993,7 +994,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                     Color cc[3];
                     bool faint = true;
                     for (int c = 0; c < 3; c++) {
-                        const RingValue v = ringBandValue(fr, b, ringMu(fr, qs[c]));
+                        const RingValue v = ringBandValue(fr, b, ringMu(fr, qs[c]), ringPhaseAngle(fr, qs[c]));   // 0.120.0: the phase law
                         faint = faint && v.faint;
                         cc[c] = colourOf(v.alpha, v.light, lit);
                     }

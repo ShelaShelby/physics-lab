@@ -129,6 +129,7 @@ void Renderer2D::planet(double x, double y, double r, Color base, double lx, dou
     sg.nring = rings ? std::min(nRings, kMaxRingBands) : 0;
     for (int i = 0; i < 3 * sg.nring; i++) sg.ring[i] = rings[i];
     sg.lunar = lunar;
+    if (has) if (const MoonSurge* ms = moonSurge(map)) { sg.surge[0] = static_cast<float>(moonSurgeAmp(*ms)); sg.surge[1] = static_cast<float>(moonSurgeK(*ms)); }   // 0.120.0
     if (has) { const MapAlbedo* ma = mapAlbedo(map); sg.albedoK = ma ? static_cast<float>(ma->factor) : 1.0f; }   // 0.77.0: the map's measured brightness
     if (light) for (int i = 0; i < 4; i++) sg.persp[i] = light->persp[i];
     if (has && (map == Map::Jupiter || map == Map::Saturn || map == Map::Uranus || map == Map::Neptune)) {   // 0.96.0: Jupiter's and Saturn's own laws (render/giant_photometry.h); 0.112.0: Uranus's and Neptune's (Minnaert, OPAL's k)
@@ -602,12 +603,12 @@ void Renderer2D::sunBall(double x, double y, double r, const float* K, const flo
     }
 }
 
-void Renderer2D::sunDisc(double x, double y, double r, Color c) {
+void Renderer2D::sunDisc(double x, double y, double r, Color c, int star) {
     PL_KIND(kdSunDisc);
     if (r <= 0) return;
     const double half = r + 1.5;
     beginLinearLight();   // 0.99.3: its edge blended in linear light (kFragmentShader uLinOut)
-    quad(x, y, half, c, 3, 0, 0, static_cast<float>(half / r));
+    quad(x, y, half, c, 3, static_cast<float>(star), 0, static_cast<float>(half / r));   // 0.120.0: the star in vParam.y (uStarLd)
     endLinearLight();
 }
 

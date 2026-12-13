@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.120.0", "Orbit Lab: rings that brighten near opposition and in forward light, Earth's twilight and measured brightness, moons' opposition surge, Alpha Centauri's red edges",
+     "Orbit Lab: Saturn's A, B and C rings and Uranus's rings now brighten as the Sun gets behind you, as Cassini and Voyager measured (Deau et al. 2009); "
+     "Jupiter's dusty rings glow brightest when you look towards the Sun, with the phase law measured for Saturn's dusty G ring (Hedman & Stark 2015). "
+     "Earth's air now keeps a soft twilight just past the day-night line instead of stopping there, and the whole Earth now has its measured brightness "
+     "(geometric albedo 0.226 in the V band, Robinson 2025). Io, Europa, Ganymede, Callisto, Rhea and Triton now brighten near full phase by their measured "
+     "opposition surge, so Europa, Rhea and Triton reach their measured brightness. Alpha Centauri A, B and Proxima now darken towards their edges by colour "
+     "(Claret 2000), so their edges look redder. The rings keep one colour, the moons keep their black-and-white maps, and Venus has no map (the app says why)."},
     {"0.119.0", "Orbit Lab: the Sun's grain fades towards its edge, and sunspots turn faster near the equator",
      "Orbit Lab: the Sun's granulation now fades from the middle of the disc to its edge as Hinode measured it (Wedemeyer-B\xC3\xB6hm & Rouppe van der Voort 2009): "
      "near the edge its contrast is about half the middle's. Sunspot groups now turn at their own latitude's rate (Jha et al. 2021, a century of Kodaikanal "

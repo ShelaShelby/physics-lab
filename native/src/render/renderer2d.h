@@ -159,7 +159,7 @@ public:
     static constexpr int kMaxSunSpots = 64;
     static constexpr int kEqPaperSlot = 30;     // 0.101.0: Black Hole Equations paper texture (VkDraw2D map slots 0-31)
     static constexpr int kSunPhotoSlot = 31;    // 0.94.0: the photo's texture (VkDraw2D map slots 0-31; the maps use 1-18)
-    void sunDisc(double x, double y, double r, Color c);                    // a star's disc (Alpha Centauri): 0.98.0: Eddington's grey limb darkening in linear light (kFragmentShader mode 3)
+    void sunDisc(double x, double y, double r, Color c, int star);          // a star's disc (Alpha Centauri; star 0 A, 1 B, 2 Proxima): 0.120.0: Claret 2000's limb darkening per channel in linear light (kFragmentShader mode 3, uStarLd)
     void fadeDisc(double x, double y, double r, Color c);                   // a soft dot: full colour in the middle, fading to nothing at radius r
 
     // Many small squares of one colour, drawn with ONE instanced draw call (used for the belts'
@@ -452,7 +452,7 @@ public:
 
 private:
     enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
-    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
+    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;
     std::vector<float> sunSpots_;             // 0.85.0: this frame's sunspot groups (Segment::spotFirst, spotN)

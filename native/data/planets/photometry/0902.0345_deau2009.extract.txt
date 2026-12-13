@@ -4,10 +4,10 @@
 # URL: https://arxiv.org/pdf/0902.0345
 # Date read: 2026-11-25
 # sha256 of the original: e7d6263f36bde6e2cb8d519982f7af22586e18a8ce3fddbf8bf4119b662b8b57
-# Place in the original: Equation (7) (logarithmic model), section 2.3.2, Table 3 rows Europa, Rhea, Triton
+# Place in the original: Equation (7) (logarithmic model), section 2.3.2, Table 3 rows Europa, Rhea, Triton; 0.120.0: Equation (5) and the lines after it (the linear-exponential model), Table 3 rows C ring, B ring, A ring (Saturn) and Rings (Uranus), and Io, Ganymede, Callisto (the moons' surge with Europa, Rhea, Triton)
 # Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
 # native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
-# Used by: native/PLAN_REVIEW.md (0.84.1 research); no test reads it yet
+# Used by: native/PLAN_REVIEW.md (0.84.1 research); 0.120.0: src/orbit/ring_phase.h, native/tests/test_orbit0120.inc (the rings' opposition surge)
 #--- begin Equation (7)
                                    I/F = a0 + a1 · ln(α)                          (7)
 #--- end
@@ -22,4 +22,37 @@ Direct output parameters of morphological models using opposition phase curves
 #--- end
 #--- begin Triton
            Triton          0.584        -0.035    0.140          0.560       0.200      0.0049        0.146          0.609         0.049        0.0075
+#--- end
+#--- begin Equation (5)
+                                   I/F = Ib + Is · α + Ip · e− 2w                 (5)
+#--- end
+#--- begin after Equation (5)
+258   As α → 0, exp(−α/2w) → 1 − α/2w + O(α2 ), so that the slope approaches
+#--- end
+#--- begin after Equation (5), next line
+259   Is + Ip /(2w). The degeneracy of these parameters may explain some of the
+#--- end
+#--- begin Table 3 linear-exponential header
+                             Logarithmic fit                  Linear-exponential fit                          Extrapolated linear-exponential fit
+#--- end
+#--- begin C ring
+           C ring          0.056        -0.007    0.033          0.059       0.070      0.0030        0.031          0.056         0.104        0.0021
+#--- end
+#--- begin B ring
+           B ring          0.506        -0.050    0.142          0.502       0.223      0.0155        0.179          0.511         0.143        0.0174
+#--- end
+#--- begin A ring
+           A ring          0.390        -0.046    0.182          0.409       0.060      0.0159        0.150          0.401         0.093        0.0143
+#--- end
+#--- begin Rings
+           Rings           0.038        -0.004    0.003          0.044       0.326      0.0012        0.014          0.045         0.017        0.0012
+#--- end
+#--- begin Io
+           Io              0.726        -0.077    0.100          0.699       0.600      0.0150        0.313          0.652         0.375        0.0107
+#--- end
+#--- begin Ganymede
+           Ganymede        0.379        -0.028    0.100          0.349       0.500      0.0040        0.114          0.355         0.325        0.0041
+#--- end
+#--- begin Callisto
+           Callisto        0.182        -0.025    0.070          0.140       1.500      0.0024        0.091          0.171         0.248        0.0051
 #--- end

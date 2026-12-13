@@ -1,6 +1,6 @@
 body       map mean Y  albedo p  law      plain k  factor   drawn p  clipped px %  ceiling  source
 Mercury       0.1109     0.142  lambert   1.9212   1.9326   0.1420         0.75    0.575  Mallama et al. 2017 Table 7 V
-Earth         0.0936     0.434  lambert   6.9587   1.0000   0.0624         0.00    0.290  Mallama et al. 2017 Table 7 V
+Earth         0.0936     0.226  lambert   3.6236   1.0000   0.0624         0.00    0.290  Robinson 2025 V (0.5-0.6 um)
 Mars          0.1350     0.170  lambert   1.8892   1.9102   0.1700         3.33    0.447  Mallama et al. 2017 Table 7 V
 Jupiter       0.7508     0.538  lambert   1.0749   1.0766   0.5380        13.65    0.626  Mallama et al. 2017 Table 7 V
 Saturn        0.5586     0.499  lambert   1.3399   1.3606   0.4990        15.31    0.543  Mallama et al. 2017 Table 7 V
@@ -9,10 +9,10 @@ Neptune       0.5141     0.442  minnaert   1.0889   1.0889   0.4420         0.05
 Moon          0.4826     0.120  lunar     0.2487   0.2487   0.1200         0.00    0.953  NSSDC Moon fact sheet
 Pluto         0.3973     0.520  lambert   1.9631   2.1535   0.5200        36.66    0.666  NSSDC Pluto fact sheet
 Charon        0.2506     0.420  lambert   2.5135   2.7341   0.4200        10.46    0.666  NSSDC Pluto fact sheet (Charon)
-Io            0.1534     0.620  lambert   6.0620   7.5682   0.6200        58.07    0.667  NSSDC Jovian satellite fact sheet
-Europa        0.3126     0.680  lambert   3.2629   3.2629   0.5827        52.17    0.667  NSSDC Jovian satellite fact sheet
-Ganymede      0.0751     0.440  lambert   8.7939  10.4116   0.4400        32.39    0.667  NSSDC Jovian satellite fact sheet
-Callisto      0.0491     0.190  lambert   5.8066   6.0236   0.1900         2.02    0.667  NSSDC Jovian satellite fact sheet
-Rhea          0.1604     0.700  lambert   6.5450   6.5450   0.5869        52.15    0.667  NSSDC Saturnian satellite fact sheet
-Triton        0.3257     0.720  lambert   3.3163   3.3163   0.5904        80.36    0.667  NSSDC Neptunian satellite fact sheet
+Io            0.1534     0.620  surge     5.3033   5.6917   0.6200        22.79    0.762  NSSDC Jovian satellite fact sheet
+Europa        0.3126     0.680  surge     2.8802   3.5404   0.6800        65.04    0.755  NSSDC Jovian satellite fact sheet
+Ganymede      0.0751     0.440  surge     6.8354   7.3085   0.4400        13.29    0.858  NSSDC Jovian satellite fact sheet
+Callisto      0.0491     0.190  surge     3.8711   3.9446   0.1900         0.80    1.000  NSSDC Jovian satellite fact sheet
+Rhea          0.1604     0.700  surge     5.6995   7.2634   0.7000        62.87    0.766  NSSDC Saturnian satellite fact sheet
+Triton        0.3257     0.720  surge     2.6530   3.1124   0.7200        40.03    0.833  NSSDC Neptunian satellite fact sheet
 Phobos        0.2764     0.070  lambert   0.3799   0.3799   0.0700         0.00    0.667  NSSDC Mars fact sheet (Phobos)

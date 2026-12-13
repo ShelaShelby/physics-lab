@@ -1,0 +1,50 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/planets/rings/arxiv1508.00261_hedman_stark_2015_raw.txt.gz
+# Reference: M. M. Hedman, C. C. Stark, "Saturn's G and D rings provide nearly complete measured scattering phase functions of nearby debris disks", ApJ 811, 67 (2015), arXiv:1508.00261v2 -- this file: the text of the saved PDF (arxiv1508.00261_hedman_stark_2015.pdf) made with pdftotext -raw, gzip -9n
+# URL: https://arxiv.org/pdf/1508.00261
+# Date read: 2026-12-13
+# sha256 of the original: e6a67e85e5d6389a67d62de81ec6821d2afd4158a83c4efd01d36d24aac64230
+# Place in the original: section 4.1, Eq. (1) (the Henyey-Greenstein function) and Eq. (3) (three components); Table 7, the G ring's 3-component row (g1, w1, g2, w2, g3, w3; each value is followed by its error on the next line)
+# Used by: src/orbit/ring_phase.h; native/tests/test_orbit0120.inc
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin Eq. (1)
+p(g, θ) =
+1
+4π
+1 − g2
+[ 1 + g2 − 2g cos θ ]3/2
+, (1)
+where θ is the scattering angle and g is the HG asymmetry parameter,which ranges from -1
+for perfect backscattering to 1 for perfect forward scattering (Henyey & Greenstein 1941).
+#--- end
+#--- begin Eq. (3)
+p3(g1, w1, g2, w2, g3θ) = w1 p(g1, θ) + w2 p(g2, θ) + w3 p(g3, θ) , (3)
+#--- end
+#--- begin Table 7
+Table 7. Best fit HG functions
+Ring χ2/ν pa
+> g1 w1 g2 w2 g3 w3
+G 12.3 < 10−16 0.525+0.475
+−0.525 1.0
+D68 22.8 < 10−16 0.393+0.430
+−0.384 1.0
+G 2.5 0.00045 0.985+0.015
+−0.045 0.447+0.342
+−0.221 0.345+0.255
+−0.305 0.553+0.221
+−0.342
+D68 4.6 1.2 × 10−12 0.995+0.005
+−0.055 0.779+0.07
+−0.443 0.325+0.165
+−0.155 0.221+0.443
+−0.07
+G 0.71 0.84 0.995+0.005
+−0.015 0.643+0.076
+−0.306 0.665+0.085
+−0.185 0.176+0.266
+−0.106 0.035+0.225
+−0.035 0.181+0.291
+−0.101
+D68 1.5 0.15 0.995+0.005
+#--- end

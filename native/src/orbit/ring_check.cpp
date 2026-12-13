@@ -1,4 +1,5 @@
 #include "orbit/ring_check.h"
+#include "orbit/ring_phase.h"
 
 #include <algorithm>
 #include <chrono>
@@ -50,7 +51,7 @@ void ringPictureCpu(const RingFrame& f, const std::vector<RingBand>& bands, int 
                         if (b.i0 >= 0) {   // 0.75.1: a profile band: its opacity and light at this pixel's own slant (the pixel's line of sight meets the plane at q)
                             double q[3];
                             if (!ringPointAtPixel(f, px, py, q)) continue;
-                            const RingValue v = ringBandValue(f, b, ringMu(f, q));
+                            const RingValue v = ringBandValue(f, b, ringMu(f, q), ringPhaseAngle(f, q));   // 0.120.0: and the phase law
                             alpha = v.alpha; light = v.light;
                         }
                         ringOver(&lin[std::size_t(3) * (std::size_t(y) * std::size_t(w) + std::size_t(x))], ringLightOf(alpha, light, isLit, 1.0));
@@ -160,6 +161,8 @@ render::RingsDraw ringsDraw(const RingFrame& f, const std::vector<RingBand>& ban
     d.mu0 = float(f.mu0); d.sunlit = f.sunlit ? 1 : 0;
     d.tau = profileTauForCard();
     { int bnd[4]; double alb[5]; rings::saturnAlbedoRegions(bnd, alb); for (int k = 0; k < 4; k++) { d.albIdx[k] = bnd[k]; d.albVal[k] = float(alb[k]); } d.albF = float(alb[4]); }
+    for (int k = 0; k < 4; k++) { d.surgeA[k] = float(rings::surgeAmp(rings::saturnRegionSurge(k))); d.surgeK[k] = float(rings::surgeK(rings::saturnRegionSurge(k))); }   // 0.120.0
+    for (int i = 0; i < 3; i++) d.sun[i] = float(f.sun[i]);
     d.pp[0] = float(f.ppx); d.pp[1] = float(f.ppy); d.zr = float(f.zr); d.wn = float(f.wn);
     if (f.zr == 0) {
         const double ex = f.r * amax * (std::fabs(f.e1[0]) + std::fabs(f.e2[0])) + 2, ey = f.r * amax * (std::fabs(f.e1[1]) + std::fabs(f.e2[1])) + 2;

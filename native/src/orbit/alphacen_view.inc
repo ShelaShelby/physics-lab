@@ -153,7 +153,7 @@ void OrbitView::drawAlphaCen(render::Renderer2D& R, ImDrawList* dl, double origi
         if (!inPic(q, r)) return;
         const Color c = starCol(s);
         if (bigR(W, H, r)) { R.rect(0, 0, W, H, c); return; }   // zoomed into the star itself: the picture is its surface
-        R.sunDisc(q.first, q.second, r, c);
+        R.sunDisc(q.first, q.second, r, c, s);
         if (rTrue < 2.5) R.ring(q.first, q.second, r + 4, 1.2, c.withAlpha(0.7f));
         if (isOn(k)) hiRing(R, q.first, q.second, r + 7);
         hits_.push_back({{Selection::ACen, 0, k}, q.first, q.second, std::max(r, 9.0)});

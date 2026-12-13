@@ -26,3 +26,10 @@ Pluto: no colour global mosaic (USGS has only the black-and-white LORRI/MVIC one
 madhusudhan_burrows2012_arxiv1112.4476.pdf (0.77.0)
     Saved as received on 23 Nov 2026 from https://arxiv.org/pdf/1112.4476 (ApJ 747, 25). Sec. 3.1: a Lambertian surface's geometric albedo is 2/3 of its
     single-scattering albedo. Used for the maps' brightness factors (tools/map_albedo_scale.py).
+
+earth_robinson_2025.extract.txt (0.120.0)
+    Robinson 2025 (PSJ 7, 12, arXiv:2507.22258), saved in the private repo with its pdftotext text: Earth's band geometric albedos (V 0.226), the reference
+    for Earth's full disc with clouds and air (src/render/planet_maps.cpp).
+rings_hedman_stark_2015.extract.txt (0.120.0)
+    Hedman & Stark 2015 (ApJ 811, 67, arXiv:1508.00261), saved in the private repo with its pdftotext -raw text: the G ring's three Henyey-Greenstein
+    components (Table 7), the phase law of Jupiter's dusty rings (src/orbit/ring_phase.h).

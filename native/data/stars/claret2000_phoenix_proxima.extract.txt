@@ -1,0 +1,22 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/stars/claret2000/phoenix_2600-3200K.tsv
+# Reference: A. Claret, A&A 363, 1081 (2000); VizieR catalogue J/A+A/363/1081, table phoenix (PHOENIX models, 4-coefficient law, = table38.dat), rows Teff 2600-3200 K, as served by vizier.idia.ac.za (ASU tab-separated output)
+# URL: https://vizier.idia.ac.za/viz-bin/asu-tsv?-source=J/A%2BA/363/1081/phoenix&-out.all&-out.max=9999&Teff=2600..3200
+# Date read: 2026-12-13
+# sha256 of the original: bf9885bccd93e914f6b239ac1508eeccf959e0f9690fc561afe5ba39710a56d1
+# Place in the original: the a1-a4 rows of Teff 2800 and 3000 K at log g 5.00 (the table's highest log g) for Proxima Centauri. Columns 12-14 are Johnson B, V, R.
+# Used by: src/orbit/alphacen_limb.h; native/tests/test_orbit0120.inc
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin Teff 2800 log g 5.00
+      77	 2.0	a1 	 5.00	  2800	 0.0	 0.1871	 0.2354	 0.0539	 0.1733	 0.3329	 0.1566	 0.2204	 0.5175	 0.4244	 2.0657	 1.8182	 1.9374	All
+      78	 2.0	a2 	 5.00	  2800	 0.0	 0.8887	 1.0414	 0.5421	 0.6099	 0.6411	 0.7762	 0.5188	 0.0434	 0.6330	-2.4821	-1.9036	-2.5232	All
+      79	 2.0	a3 	 5.00	  2800	 0.0	-0.1077	-0.3518	 0.7322	 0.4338	 0.0569	 0.2031	 0.5092	 0.7537	 0.1195	 1.9891	 1.4064	 2.0439	All
+      80	 2.0	a4 	 5.00	  2800	 0.0	 0.0218	 0.0626	-0.3304	-0.2179	-0.0373	-0.1418	-0.2487	-0.3142	-0.1912	-0.6501	-0.4451	-0.6711	All
+#--- end
+#--- begin Teff 3000 log g 5.00
+      93	 2.0	a1 	 5.00	  3000	 0.0	 0.4019	 0.5361	 0.1137	 0.2899	 0.5273	 0.3189	 0.3436	 0.6460	 0.6061	 2.1327	 1.9033	 1.9371	All
+      94	 2.0	a2 	 5.00	  3000	 0.0	 0.8750	 0.8767	 1.1521	 0.9109	 0.6245	 1.0466	 0.7622	 0.0835	 0.8676	-2.9925	-2.3790	-2.8039	All
+      95	 2.0	a3 	 5.00	  3000	 0.0	-0.4006	-0.6279	-0.2511	-0.1854	-0.2013	-0.4768	-0.0480	 0.5018	-0.7015	 2.5943	 1.9209	 2.3942	All
+      96	 2.0	a4 	 5.00	  3000	 0.0	 0.1073	 0.1966	-0.0230	-0.0279	 0.0313	 0.0990	-0.0718	-0.2584	 0.1881	-0.8890	-0.6361	-0.8098	All
+#--- end

@@ -1,0 +1,24 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/planets/earth/arxiv2507.22258_robinson_2025.txt.gz
+# Reference: T. D. Robinson, "Inferring and interpreting the visual geometric albedo and phase function of Earth", PSJ 7, 12 (2026), arXiv:2507.22258v2 -- this file: the text of the saved PDF (arxiv2507.22258_robinson_2025.pdf) made with pdftotext -layout, gzip -9n
+# URL: https://arxiv.org/pdf/2507.22258
+# Date read: 2026-12-13
+# sha256 of the original: 26a9b09b020e64d635705330f57ec637d83c2259b4d10f0dee0d552fc4f7f2ea
+# Place in the original: Section 4 (results): the visual geometric albedo 0.242 +0.005 -0.004, the spherical albedo and phase integral, and the B, V, R band geometric albedos
+# Used by: src/render/planet_maps.cpp (Earth's p, V band 0.226); native/tests/test_orbit0120.inc; the 0.77.0 test of the full disc (tests/test_orbit.cpp)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin visual
+knowing the center of the variability-affected brightness distribution at full phase. Earth’s visual geometric albedo
+is inferred to be 0.242+0.005
+                         −0.004 for the 16/50/84th percentiles (adopted hereafter; analogous to +/ − 1σ for a Gaussian
+distribution). Integrating a large statistical sample of individual phase curve models over phase angle yields a visual
+spherical albedo (Equation A19) of 0.294+0.002                                                     +0.02
+                                             −0.002 and a phase integral (Equation A22) of 1.22−0.03 . Figure 7 shows
+the posterior distributions that are the constraints on Earth’s spherical albedo and phase integral. Finally, as the
+#--- end
+#--- begin bands
+underlying physical-statistical model is spectrally dependent, constraints derived on Earth’s geometric albedo in B
+(0.4–0.5 µm), V (0.5–0.6 µm), and R (0.6–0.7 µm) bands are, respectively, 0.277+0.005           +0.004            +0.004
+                                                                                  −0.004 , 0.226−0.004 , and 0.221−0.004 .
+#--- end

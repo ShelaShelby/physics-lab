@@ -29,6 +29,7 @@ uniform sampler2D uMask;     // 0.56.0 (mode 6)
 uniform int uMaskOn;
 uniform ivec2 uMaskOrigin;
 uniform int uLinOut;         // 0.99.3: 1 = drawn through the picture's sRGB view, premultiplied (Renderer2D::sphere and sunDisc): modes 2 and 3 give linear light
+uniform vec3 uStarLd[15];    // 0.120.0: mode 3, per star (vParam.y: 0 A, 1 B, 2 Proxima) Claret 2000's a1..a4 and the scale s (r, g, b): orbit/alphacen_limb.h starLdUniform
 out vec4 fragColor;
 // 0.50: IEC 61966-2-1 (sRGB) transfer functions; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 srgbDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -66,8 +67,13 @@ void main() {
         return;
     }
     if (mode == 3) {                                         // a star's disc (0.85.0: Alpha Centauri's stars only; the Sun is kPlanetFS uMode 4, Neckel & Labs 1994).
-        float mu = sqrt(max(1.0 - d * d, 0.0));              // 0.98.0: the grey atmosphere's limb darkening, Eddington's I(mu) / I(1) = 0.4 + 0.6 mu, in linear light
-        vec3 cl = srgbDecode(vColor.rgb) * (0.4 + 0.6 * mu);   // (C++ twin render/shading.h starLimbEddington; 0.85.0's hot middle and red rim were the lab's own bands)
+        // 0.120.0: per channel, Claret 2000's 4-coefficient law I(mu) / I(1) = 1 - sum a_k (1 - mu^(k/2)) (B, V, R for blue, green, red) times s_c, so the disc's
+        // mean colour is the star's measured one (C++ twin orbit/alphacen_limb.h starLimb; until 0.119.0 the grey Eddington 0.4 + 0.6 mu)
+        float mu = sqrt(max(1.0 - d * d, 0.0));
+        int st = clamp(int(vParam.y + 0.5), 0, 2) * 5;
+        float rm = sqrt(mu);
+        vec3 prof = vec3(1.0) - uStarLd[st] * (1.0 - rm) - uStarLd[st + 1] * (1.0 - mu) - uStarLd[st + 2] * (1.0 - mu * rm) - uStarLd[st + 3] * (1.0 - mu * mu);
+        vec3 cl = srgbDecode(vColor.rgb) * (uStarLd[st + 4] * prof);
         float a = vColor.a * edge;
         fragColor = uLinOut == 1 ? vec4(clamp(cl, 0.0, 1.0) * a, a) : vec4(srgbEncode(cl), a);   // 0.99.3: the edge blended in linear light
         return;
@@ -442,12 +448,13 @@ uniform int uOccN;           // 0.51.2: round bodies that can eclipse the Sun he
 uniform vec4 uOcc[4];
 uniform float uSunAng;       // 0.51.2: the Sun's angular radius at this body, radians
 uniform int uAir;            // 0.51.2: 1 = Earth's air (Rayleigh single scattering, render/shading.h earthAirLight), from the table uAirT
-uniform vec3 uAirT[48];      // airTransmit at 48 path lengths, evenly spaced in ln m from uAirK.y to uAirK.z (render/shading.h airTableM)
-uniform vec3 uAirK;          // (k = R / H, ln m of the first row, ln m of the last row)
+uniform vec3 uAirT[64];      // airTransmit at 64 path lengths, evenly spaced in ln(1 + m) from 0 to uAirK.z (render/shading.h airTableM; 0.120.0: was 48 rows in ln m)
+uniform vec3 uAirK;          // (k = R / H, 0, ln(1 + m) of the last row)
 uniform vec2 uShape;         // 0.27: the radii along the 90° E axis and the pole over the equatorial radius (1, 1: a ball)
 uniform vec3 uSpace;         // 0.50: the colour of empty space (sRGB); a lit ball's zero light (render/shading.h)
 uniform int uClouds;         // 0.77.0: 1 = the map's alpha is Earth's cloud cover (render/shading.h cloudsOver)
 uniform int uLunar;          // 0.50: 1 = the Moon: McEwen's lunar photometric function instead of Lambert (render/shading.h mcewenLunar)
+uniform vec2 uSurge;         // 0.120.0: a moon's opposition surge, (Ip / Ib, 1 / 2w in 1/rad): Lambert times 1 + x exp(-alpha y) (render/planet_maps.h moonSurge); (0, 1): none
 uniform int uGiant;          // 0.96.0: 1 = Jupiter (lit times uGiantP per channel), 2 = Saturn (the Barkstrom law, uGiantP = A, B, scale); render/giant_photometry.h
                              // 0.112.0: 3 = Uranus or Neptune, Minnaert's law per channel, uGiantP = (k_r, k_g, k_b) (the Hubble OPAL READMEs)
 uniform vec3 uGiantP;
@@ -536,7 +543,7 @@ vec3 sunlightPast(vec3 s, vec4 o, vec3 L) {
 // C++ twins render/shading.h airMass and airTableLookup
 float airMass(float mu) { mu = clamp(mu, 0.0, 1.0); float k = uAirK.x; return sqrt(k * k * mu * mu + 2.0 * k + 1.0) - k * mu; }
 vec3 airT(float m) {
-    float u = clamp((log(max(m, 2.0)) - uAirK.y) / (uAirK.z - uAirK.y) * 47.0, 0.0, 47.0);
+    float u = clamp(log(1.0 + max(m, 0.0)) / uAirK.z * 63.0, 0.0, 63.0);
     int i = min(int(u), 46);
     return max(mix(uAirT[i], uAirT[i + 1], u - float(i)), vec3(0.0));
 }
@@ -654,6 +661,7 @@ void main() {
         float g = exp(-phi / 60.0);
         lit = ci > 0.0 ? (1.0 - g) * ci + g * 2.0 * ci / (ci + ce) : 0.0;
     }
+    if (uSurge.x > 0.0) lit *= 1.0 + uSurge.x * exp(-2.0 * atan(length(L - vh), length(L + vh)) * uSurge.y);   // 0.120.0: the pixel's phase angle (Deau et al. 2009)
     if (uGiant == 1) c *= uGiantP;   // 0.96.0: Jupiter, I/F = mu0 P_c(alpha) (Dyudina et al. 2016 Eq. 1; P_c from Mayorga et al. 2016): render/giant_photometry.h giantLit
     if (uGiant == 2) {               // 0.96.0: Saturn, the Barkstrom law (Dyudina et al. 2016 Eq. 4, Table 3 red), times (2/3) / Ag(0): giantLit
         float mu0 = dot(n, L), mu = dot(n, vh);
@@ -688,15 +696,29 @@ void main() {
         vec3 sp = P1 + t * Ds;                                  // the point in the screen frame (uK * sp = b), units of the body's radius
         for (int i = 0; i < 4; i++) if (i < uOccN) sunF *= sunlightPast(sp, uOcc[i], L);
     }
-    if (uAir == 1) {   // 0.51.2: Earth's air, render/shading.h earthAirLight (the ring shadow's factor and the eclipse's dim both the surface's light and the air's)
+    if (uAir == 1) {   // 0.51.2: Earth's air, render/shading.h earthAirLightT (the ring shadow's factor and the eclipse's dim both the surface's light and the air's)
         float mu0 = dot(n, L), mu = max(dot(n, vh), 0.0);   // (0.106.1: mu taken as 0 past the outline, as the Moon's cos e)
-        vec3 airL = vec3(0.0);
-        if (mu0 > 0.0) {
-            float X0 = airMass(mu0), X = airMass(mu), cs = -dot(L, vh);
-            vec3 T = airT(X0 + X), Ts = airT(1.0 / mu0 + X);   // 0.98.0: the air's own light on the flat column's sunlight path 1/mu0, so it meets the night side at the terminator
-            airL = c * mu0 * T + 0.75 * (1.0 + cs * cs) / 4.0 * (mu0 * X / (1.0 + mu0 * X)) * (vec3(1.0) - Ts);
+        float k = uAirK.x, X = airMass(mu), cs = -dot(L, vh);
+        vec3 airL = mu0 > 0.0 ? c * mu0 * airT(airMass(mu0) + X) : vec3(0.0);
+        // 0.120.0: the column's lit part (above the Earth's shadow, xs; render/shading.h airShadowHeight) in 24 steps (x = 1 - (1 - xs) v^3, v even), the Sun's chord through the shell to each height
+        // (airSunChord) plus the view's X (1 - x); on each step int tau exp(-tau m) dx = (T(m1) - T(m0)) dx / (m0 - m1): light continues past the terminator (twilight)
+        float xs = mu0 >= 0.0 ? 0.0 : k * (inversesqrt(max(1.0 - mu0 * mu0, 1e-30)) - 1.0);
+        if (xs < 1.0) {
+            vec3 s = vec3(0.0);
+            float x0 = xs, rho = k + xs;
+            float m0 = sqrt(max(0.0, rho * rho * mu0 * mu0 + (1.0 - xs) * (2.0 * k + 1.0 + xs))) - rho * mu0 + X * (1.0 - xs);
+            vec3 T0 = airT(m0);
+            for (int i = 1; i <= 24; i++) {
+                float v = 1.0 - float(i) / 24.0, w = (1.0 - xs) * v * v * v, x1 = 1.0 - w;   // (w = 1 - x1, kept apart: no cancellation near the top)
+                rho = k + x1;
+                float m1 = sqrt(max(0.0, rho * rho * mu0 * mu0 + w * (2.0 * k + 1.0 + x1))) - rho * mu0 + X * w;
+                vec3 T1 = airT(m1);
+                s += m0 - m1 > 1e-6 ? (T1 - T0) * ((x1 - x0) / (m0 - m1)) : (x1 - x0) * (airT(m1 - 1e-3) - airT(m1 + 1e-3)) / 2e-3;
+                x0 = x1; m0 = m1; T0 = T1;
+            }
+            airL += 0.75 * (1.0 + cs * cs) / 4.0 * X * s;
         }
-        float ringF = mu0 > 0.0 ? lit / mu0 : 0.0;
+        float ringF = mu0 > 0.0 ? lit / mu0 : 1.0;   // (0.120.0: past the terminator the ring factor is 1: Earth has no rings)
         fragColor = outColour(srgbDecode(uSpace) + airL * ringF * sunF * uLightK, vColor.a * edge);
         return;
     }
@@ -4045,6 +4067,9 @@ uniform float uAlbF;
 uniform vec2 uPP;           // 0.75.0: the pinhole camera (orbit/ring_draw.h RingFrame): the principal point (points), zr (the radius over the middle's distance
 uniform float uZr;          // in front of the camera; 0: the flat map) and the near plane over that distance
 uniform float uWn;
+uniform vec3 uSun;          // 0.120.0: the unit direction to the Sun (screen frame): each pixel's phase angle (orbit/ring_phase.h ringPhaseAngle)
+uniform vec4 uSurgeA;       // 0.120.0: the opposition surge of regions C, B, Division, A (Deau et al. 2009 Table 3): Ip / Ib, and 1 / 2w in 1/rad
+uniform vec4 uSurgeK;
 uniform vec4 uSplit;        // 0.99.3: the halves' plane (orbit/ring_draw.h ringSplitPlane): front where dot(uSplit.xyz, q) > uSplit.w; in 3D the ball's polar plane from the camera
 vec3 ringDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 float ringShadow(vec3 q) {
@@ -4091,6 +4116,15 @@ vec4 ringAt(vec2 p) {
         mu = abs(uPole.x * ux + uPole.y * uy - uPole.z) / length(vv);
     }
     mu = max(mu, 0.004);
+    // 0.120.0: the phase angle at the point (orbit/ring_phase.h ringPhaseAngle): the Sun's direction against the camera's, 2 atan2(|s - v|, |s + v|), and each region's
+    // opposition surge 1 + (Ip / Ib) exp(-alpha / 2w) times its albedo (the F ring and the Cassini Division: none)
+    vec3 vw = vec3(0.0, 0.0, 1.0);
+    if (uZr != 0.0) {
+        float Fl = uR / uZr, ux = (uCen.x - uPP.x) / Fl, uy = -(uCen.y - uPP.y) / Fl;
+        vw = normalize(vec3(-(ux + uZr * q.x), -(uy + uZr * q.y), 1.0 - uZr * q.z));
+    }
+    float ph = 2.0 * atan(length(uSun - vw), length(uSun + vw));
+    vec4 albV = uAlbVal * (vec4(1.0) + uSurgeA * exp(-ph * uSurgeK));
     // the means over the band's measurements: the blocked share 1 - exp(-tau / mu) and the light (albedo / 0.5 x shine(tau, mu, mu0, face): orbit/saturn_rings.h),
     // every measurement alike; the dark face's (exp(-tau/mu0) - exp(-tau/mu)) mu0 / (mu0 - mu) as tau / mu exp(-tau m) phi(-u), m and u below
     // (the same function without the difference of two nearly equal numbers, which single precision cannot hold when mu is near mu0)
@@ -4100,7 +4134,7 @@ vec4 ringAt(vec2 p) {
     for (int j = i0; j < i0 + n; j++) {
         float tau = uTau[j >> 2][j & 3];
         sb += 1.0 - exp(-tau * imu);
-        float alb = j < uAlbIdx.x ? uAlbVal.x : j < uAlbIdx.y ? uAlbVal.y : j < uAlbIdx.z ? uAlbVal.z : j < uAlbIdx.w ? uAlbVal.w : uAlbF;
+        float alb = j < uAlbIdx.x ? albV.x : j < uAlbIdx.y ? albV.y : j < uAlbIdx.z ? albV.z : j < uAlbIdx.w ? albV.w : uAlbF;
         float sh;
         if (uSunlit != 0) sh = (1.0 / (1.0 + mu * imu0)) * (1.0 - exp(-tau * (imu + imu0)));
         else {

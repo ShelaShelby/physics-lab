@@ -65,3 +65,8 @@ pickles1998/ (0.115.0; in the sources repo, data/stars/pickles1998/, with STScI'
     runs from -0.413 (O5V) to +1.800 (M6V); against Mamajek's 2022 sequence for the same types it is 0.047 bluer on average, rms 0.069 (REPORT 0.115.0).
     STScI's README: "only half of all spectral types in the library (mainly later types of solar abundance) have longer spectral coverages available"
     than 1150-10620 A. Until 0.114.0 the star colours were a black body at Ballesteros's eq. (14) temperature (above).
+
+claret2000/ (0.120.0; in the private repo ShelaShelby/physics-lab-sources, lines in native/data/SOURCES.md)
+    Claret 2000 (A&A 363, 1081), VizieR J/A+A/363/1081: the ATLAS rows round Alpha Centauri A and B and the PHOENIX rows round Proxima, a1-a4 of the
+    four-coefficient law in Johnson B, V, R, saved on 13 Dec 2026 from the mirror vizier.idia.ac.za (the main VizieR site and cdsarc answered 404 that day).
+    Extracts: claret2000_atlas_alphacen.extract.txt, claret2000_phoenix_proxima.extract.txt, claret2000_law.extract.txt. Used by src/orbit/alphacen_limb.h.

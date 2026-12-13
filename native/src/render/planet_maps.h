@@ -7,6 +7,8 @@
 // No graphics here: decoding is plain C++ (stb_image), so the tests can read the maps.
 #pragma once
 
+#include <cmath>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -49,6 +51,18 @@ void pointColour(const std::string& body, const char* markerHex, int rgb[3]);
 // is of the whole planet with clouds and air; the ground map alone is scaled by nothing). Map::None and the sky: nullptr.
 struct MapAlbedo { double p; double factor; double drawnP; bool reached; const char* source; };
 const MapAlbedo* mapAlbedo(Map m);
+
+// 0.120.0: the opposition surge of a moon (kPlanetFS uSurge): its Lambert light times s(alpha) = 1 + (Ip / Ib) exp(-alpha / 2w) at the pixel's phase angle alpha
+// (the angle between the Sun and the viewer at the point). Deau, Dones, Rodriguez, Charnoz & Brahic 2009 (arXiv:0902.0345), Eq. (5) and Table 3, the
+// linear-exponential fit of each moon's measured phase curve near opposition (data/planets/photometry/0902.0345_deau2009.extract.txt): Io, Europa,
+// Ganymede, Callisto, Rhea, Triton. Fully lit the ball's albedo is then (2/3)(1 + Ip / Ib) <rho>, so Europa, Rhea and Triton, brighter than any Lambert ball
+// can be (2/3), reach their measured p (tools/map_albedo_scale.py law 'surge'). Limits: the fits are of whole discs (the same factor at every point);
+// the slope Is and the phase law beyond the surge are left out (Lambert there). nullptr: no surge (every other body).
+struct MoonSurge { double ip, ib, wDeg; };
+const MoonSurge* moonSurge(Map m);
+inline double moonSurgeAmp(const MoonSurge& s) { return s.ip / s.ib; }
+inline double moonSurgeK(const MoonSurge& s) { return 1.0 / (2.0 * s.wDeg * 3.14159265358979323846 / 180.0); }   // 1 / 2w in 1/rad
+inline double moonSurgeAt(const MoonSurge* s, double alpha) { return s ? 1.0 + moonSurgeAmp(*s) * std::exp(-alpha * moonSurgeK(*s)) : 1.0; }
 
 struct MapImage { int w = 0, h = 0; std::vector<uint8_t> rgba; };
 // Decodes a built-in map to RGBA (4 bytes per pixel). False if it is missing or not the expected size. 0.77.0: Earth's alpha is its cloud cover

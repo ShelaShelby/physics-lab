@@ -33,6 +33,7 @@ struct RingFrame {
     // Sun lights (the same for every point: the camera is on one side of the plane, the Sun far away). ringMu(f, q) is the point's mu.
     double pole[3] = {0, 0, 1}, mu0 = 0.5;
     bool sunlit = true;
+    double sun[3] = {0, 0, 1};                           // 0.120.0: the unit direction to the Sun (screen frame) for the phase angle (ring_phase.h ringPhaseAngle)
 };
 constexpr double kRingMuMin = 0.004;                      // the smallest slant drawn (edge-on: opaque, no width); the card's shader has the same number
 // 0.75.1: the sine of the angle between the line of sight to a ring point q (planet radii, in the ring plane, screen frame) and the ring plane:
@@ -112,7 +113,7 @@ inline int ringSegments(const RingFrame& f, double a, double sagPx = 0.05) {
 // 0.75.1: a band of Saturn's profile (i0 >= 0) has no fixed opacity and light: they are the means over its measurements i0 .. i0 + n - 1 at each point's own slant
 // (orbit/saturn_profile.h saturnGroupMeans), times cover (the share of the drawn width that is the band's own); alpha and k are then the values at the middle's slant.
 // 0.75.2: a band of Jupiter's, Uranus's or Neptune's rings (giant_rings.h; tauBand) has its optical depth tau and albedo here and, like Saturn's, takes each point's own slant (ringBandValue).
-struct RingBand { double a0 = 0, a1 = 0; float alpha = 0, light = 0; int i0 = -1, n = 0; double cover = 1; bool tauBand = false; double tau = 0, albedo = 0; };
+struct RingBand { double a0 = 0, a1 = 0; float alpha = 0, light = 0; int i0 = -1, n = 0; double cover = 1; bool tauBand = false; double tau = 0, albedo = 0; int phaseLaw = 0; };   // 0.120.0: phaseLaw, ring_phase.h RingPhaseLaw (the other giants' bands)
 
 // The ring plane and the Sun for a pole (px, py, pz on the screen, not necessarily unit), the Sun's direction (Lx, Ly, Lz: right, up, towards you).
 // K: nullptr without a spin model (the Sun's direction is then used as it is).
@@ -131,6 +132,7 @@ inline RingFrame ringFrame(double x, double y, double r, double px, double py, d
     else { for (int i = 0; i < 3; i++) Lb[i] = f.K[3 * i] * Lx + f.K[3 * i + 1] * Ly + f.K[3 * i + 2] * Lz; Lb[2] /= f.sz; }
     for (int i = 0; i < 3; i++) f.Lb[i] = Lb[i];
     f.LL = Lb[0] * Lb[0] + Lb[1] * Lb[1] + Lb[2] * Lb[2];
+    { const double ln = std::sqrt(Lx * Lx + Ly * Ly + Lz * Lz); if (ln > 0) { f.sun[0] = Lx / ln; f.sun[1] = Ly / ln; f.sun[2] = Lz / ln; } }
     return f;
 }
 

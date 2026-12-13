@@ -5,6 +5,7 @@
 #include "renderer2d.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -16,6 +17,7 @@
 
 #include "app/gpu_guard.h"
 #include "app/gpu_helper.h"
+#include "orbit/alphacen_limb.h"
 #include "orbit/saturn_profile.h"
 #include "orbit/saturn_rings.h"
 #include "shading.h"
@@ -302,7 +304,7 @@ bool Renderer2D::loadMapsVulkan(std::string& why) {
     float t[3 * kAirTableN];
     for (int i = 0; i < kAirTableN; i++) for (int c = 0; c < 3; c++) t[3 * i + c] = static_cast<float>(airTransmit(c, airTableM(i)));
     vk_->setF(VkDraw2D::kPlanet, "uAirT", t, 3, kAirTableN);
-    const float k3[3] = {static_cast<float>(kEarthAirK), static_cast<float>(airTableLnLo()), static_cast<float>(airTableLnHi())};
+    const float k3[3] = {static_cast<float>(kEarthAirK), static_cast<float>(airTableLnLo()), static_cast<float>(airTableLnHi())};   // 0.120.0: ln(1 + m) rows from 0
     vk_->setF(VkDraw2D::kPlanet, "uAirK", k3, 3);
     // 0.102.0: Saturn's 1024-sample Cassini UVIS ring optical-depth profile (256 vec4s = 4 KB, uploaded once) for crisp ring shadows on the globe
     float rProf[1024];
@@ -535,6 +537,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setMat3T(VkDraw2D::kPlanet, "uK", sg.K);
             V.setI(VkDraw2D::kPlanet, "uMode", &mode, 1);
             V.setI(VkDraw2D::kPlanet, "uLunar", &lunar, 1);
+            V.setF(VkDraw2D::kPlanet, "uSurge", sg.surge, 2);                    // 0.120.0: a moon's opposition surge (render/planet_maps.h moonSurge)
             const int linOut = linearOn() ? 1 : 0;                               // 0.99.3 / 0.102.0 (Bug #18): planets AND sRGB sky maps (modes 2-3) in linear light
             V.setI(VkDraw2D::kPlanet, "uLinOut", &linOut, 1);
             V.setF(VkDraw2D::kPlanet, "uPersp", sg.persp, 4);                    // 0.99.3: the 3D pinhole (orthographic: 0, 0, 0, 1)
@@ -608,6 +611,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setI(VkDraw2D::kTri, "uMaskOrigin", origin, 2);
             const int linOut = V.linear() ? 1 : 0;                               // 0.99.3: a lit ball's and a star's disc in linear light (Renderer2D::sphere, sunDisc)
             V.setI(VkDraw2D::kTri, "uLinOut", &linOut, 1);
+            { static const std::array<float, 45> ld = orbit::acen::starLdUniform(); V.setF(VkDraw2D::kTri, "uStarLd", ld.data(), 3, 15); }   // 0.120.0: mode 3's limb darkening
             if (maskOn) V.setExternal(0, vkbh_->mask());
             V.draw(VkDraw2D::kTri, V.linear() ? VkDraw2D::kPremul : VkDraw2D::kNormal, vb, sg.first, sg.count, 0, 0, 0, maskOn ? -3 : 0);   // (0.98.0: in linear light, premultiplied)
             break;

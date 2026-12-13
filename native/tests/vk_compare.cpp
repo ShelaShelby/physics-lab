@@ -45,6 +45,7 @@
 #include "orbit/lines_check.h"
 #include "orbit/sky.h"
 #include "orbit/star_light.h"
+#include "orbit/alphacen_limb.h"   // 0.120.0
 #include "atom/atom_card.h"
 #include "atom/dirac_cloud.h"   // 0.91.0
 #include "render/lines_card.h"
@@ -1585,6 +1586,42 @@ static void cardFillEarly() {
     check("0.103.0 card fill early check, no GPU timestamps: a 600 ms fill pumped at 255 Hz finishes", noTs.finished && noTs.projected == 0);
 }
 
+// 0.120.0: the star discs (kFragmentShader mode 3, Renderer2D::sunDisc) of Alpha Centauri A, B and Proxima on Vulkan against the CPU law (orbit/alphacen_limb.h
+// starLimb: Claret 2000 per channel): inside 0.97 of the radius, at most 1 % of the pixels more than 8 levels apart in a channel
+static void starDiscs0120(render::Renderer2D& R) {
+    const int W = 256, H = 256;
+    const double cx = 128, cy = 128, rad = 100;
+    const Color col{0.95f, 0.85f, 0.70f, 1.0f};
+    const auto dec = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
+    const char* names[3] = {"A", "B", "Proxima"};
+    for (int s = 0; s < 3; s++) {
+        const Picture gpu = draw1(R, W, H, Color{0, 0, 0, 1}, [&] { R.sunDisc(cx, cy, rad, col, s); });
+        const double lin[3] = {dec(col.r), dec(col.g), dec(col.b)};
+        int n = 0, over = 0, worst = 0;
+        double redCentre = 0, redEdge = 0;
+        for (int j = 0; j < H; j++)
+            for (int i = 0; i < W; i++) {
+                const double d = std::hypot(i + 0.5 - cx, j + 0.5 - cy) / rad;
+                if (d > 0.97) continue;
+                const double mu = std::sqrt(std::max(0.0, 1 - d * d));
+                int far = 0;
+                for (int c = 0; c < 3; c++) {
+                    const int want = int(std::lround(255 * enc(lin[c] * orbit::acen::starLimb(s, c, mu))));
+                    far = std::max(far, std::abs(int(gpu.px[(std::size_t(j) * W + i) * 4 + c]) - want));
+                }
+                n++; over += far > 8; worst = std::max(worst, far);
+                const unsigned char* q = &gpu.px[(std::size_t(j) * W + i) * 4];
+                if (d < 0.05) redCentre = double(q[0]) / std::max(1, int(q[2]));
+                if (std::fabs(d - 0.95) < 0.004) redEdge = double(q[0]) / std::max(1, int(q[2]));
+            }
+        check(std::string("0.120.0 star disc ") + names[s] + ": Vulkan against Claret's law per channel, " + std::to_string(over) + " of " + std::to_string(n) +
+              " pixels over 8 levels (worst " + std::to_string(worst) + "; limit 1 %)", n > 20000 && over <= n / 100);
+        check(std::string("0.120.0 star disc ") + names[s] + ": on Vulkan the edge is redder than the middle (red / blue " + std::to_string(redEdge) + " at 0.95 R, " +
+              std::to_string(redCentre) + " at the centre)", redEdge > redCentre && redCentre > 0);
+    }
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);                          // 0.85.2: unbuffered (the owner's Radeon crashed it with the last lines still in the buffer)
     const std::string dir = argc > 1 ? argv[1] : "";
@@ -1624,6 +1661,7 @@ int main(int argc, char** argv) {
     if (want("chartPictures")) { part("chartPictures"); chartPictures(R, dir); }
     if (want("chartShaderRules")) { part("chartShaderRules"); chartShaderRules(R); }
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
+    if (want("starDiscs0120")) { part("starDiscs0120"); starDiscs0120(R); }   // 0.120.0
     if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
     if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
     if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); cardFillQueue(); }   // 0.103.0 (0.103.1: and on the card's queues)

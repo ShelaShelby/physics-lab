@@ -28,7 +28,10 @@ struct ProfileGroup { int i0, n; double innerKm, outerKm; };
 std::vector<ProfileGroup> saturnProfileGroups(double wKm);
 // The mean over measurements i0 .. i0 + n - 1 of the blocked share 1 - exp(-tau / mu) and of the light (albedo x shine(tau, mu, mu0, sunlitFace); 0.98.0): every
 // measurement counts alike (they are 10 km apart to within 0.04 km, so the area weights saturnProfileBins uses differ from these by under 0.4 % of a term).
-ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace);
+// 0.120.0: alpha >= 0, the phase angle (radians): each measurement's light times its region's opposition surge (ring_phase.h saturnRegionSurge); alpha < 0: none
+ProfileBin saturnGroupMeans(int i0, int n, double mu, double mu0, bool sunlitFace, double alpha = -1);
+// 0.120.0: the region of a radius as saturnAlbedoRegions numbers them (0 C and D, 1 B, 2 Cassini Division, 3 A, 4 beyond)
+int saturnRegionAt(double rKm);
 // The measurement indices where the albedo's ring region changes (the first measurement of the B ring, the Cassini Division, the A ring and beyond it) and the
 // albedos of the five regions (C and D, B, Division, A, beyond), for the card: saturnAlbedoAt(km) = albedo[number of bounds the index has passed].
 void saturnAlbedoRegions(int bounds[4], double albedo[5]);

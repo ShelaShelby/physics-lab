@@ -90,6 +90,7 @@ static void runSteps(SolarSystem& sys, double tspeed, int steps) {
 #include "test_review085.inc"   // 0.85.0: the outside review of 25 Nov 2026, the Orbit Lab (PLAN_REVIEW.md R1-R4)
 #include "test_sun094.inc"      // 0.94.0: the Sun's surface: dark sunspots, granulation, NASA SDO/HMI's photo of the day
 #include "test_orbit0119.inc"    // 0.119.0: the granulation against mu, the sunspots' differential rotation
+#include "test_orbit0120.inc"    // 0.120.0: Alpha Centauri's limb per channel, the rings' phase laws, Earth's twilight and Robinson 2025, the moons' surge
 #include "test_persp0993.inc"    // 0.99.3: the balls through the 3D pinhole, the rings' split plane, the maps' albedo before the mips
 #include "test_grey0983.inc"     // 0.98.3: the grey pass in linear light
 #include "test_review0752.inc"   // 0.75.2: the outside review's corrections (gravity and spin, Simple running vs a jump, orbit numbers, rings of the other giants ...)
@@ -696,22 +697,9 @@ static void testVisuals0512() {
         }
         check(render::earthAirLight(2, 0, 1, 1, -1) > render::earthAirLight(1, 0, 1, 1, -1) && render::earthAirLight(1, 0, 1, 1, -1) > render::earthAirLight(0, 0, 1, 1, -1),
               "a black sea under the air looks blue (Rayleigh)");
-        check(render::earthAirLight(0, 0.3, 0, 1, -1) == 0, "Earth's night side: no sunlight to scatter");
-        // 0.98.0 (28 Nov review), WRITTEN BEFORE the code: the terminator. In single scattering the light of a lit layer is P/4 x (1/mu) / (1/mu0 + 1/mu) x (1 - T)
-        // (Chandrasekhar 1960), which goes to 0 with mu0 (the sunlight's path through the layer grows as 1/mu0). So the day side's value must meet the night
-        // side's 0 at the terminator with no step: at the disc's centre (mu = 1) and near the limb (mu = 0.3, 0.05), for a black sea and a bright ground.
-        // 0.51.2 put the shell's finite air mass X0 = airMass(mu0) in place of 1/mu0, so the air kept X / (X0 + X) of its light at mu0 -> 0+ (about 1/40 at
-        // the centre, about 1/2 near the limb) and then dropped to 0: a bright line along the terminator.
-        for (int c = 0; c < 3; c++)
-            for (double mu : {1.0, 0.3, 0.05})
-                for (double rho : {0.0, 0.3}) {
-                    const double day = render::earthAirLight(c, rho, 0.5, mu, -0.5), e3 = render::earthAirLight(c, rho, 1e-3, mu, 0.0), e6 = render::earthAirLight(c, rho, 1e-6, mu, 0.0);
-                    check(day > 0 && e6 >= 0 && e6 <= 1e-4 * day && e6 <= e3 && e3 <= 0.05 * day,
-                          "Earth's air: no step at the terminator (channel " + std::to_string(c) + ", mu " + std::to_string(mu) + ", ground " + std::to_string(rho) +
-                          "): day " + std::to_string(day) + ", mu0 1e-3 " + std::to_string(e3) + ", mu0 1e-6 " + std::to_string(e6));
-                    // and the light falls at least as fast as mu0 (the textbook factor mu0 / (mu0 + mu) and the ground's mu0 T)
-                    check(e6 <= 2e-3 * e3 + 1e-12, "Earth's air: the light near the terminator falls in proportion to mu0 (" + std::to_string(e3) + " at 1e-3, " + std::to_string(e6) + " at 1e-6)");
-                }
+        check(render::earthAirLight(0, 0.3, -0.06, 1, -1) == 0, "Earth's night side: no sunlight to scatter (0.120.0: past the twilight, 3.4 degrees beyond the terminator; at mu0 = 0 the shell's air is lit)");
+        // (0.98.0's check that the air's light falls to 0 at the terminator was replaced in 0.120.0 by the twilight: the light is positive and continuous across
+        // mu0 = 0, test_orbit0120.inc (d))
         double tab[3 * render::kAirTableN];
         for (int i = 0; i < render::kAirTableN; i++) for (int c = 0; c < 3; c++) tab[3 * i + c] = render::airTransmit(c, render::airTableM(i));
         double worst = 0;
@@ -782,24 +770,7 @@ static void testShading050() {
         check(fs.find("ce = max(dot(n, vh), 0.0)") != std::string::npos && fs.find("mu = max(dot(n, vh), 0.0)") != std::string::npos && fs.find("ce > 0.0") == std::string::npos && fs.find("if (mu0 > 0.0 && mu > 0.0)") == std::string::npos,   // (the giant planets' Minnaert law keeps its mu > 0 guard: mu^(k - 1) has k < 1)
               "planet shader: cos e taken as 0 past the limb for the Moon and Earth's air (no drop to the colour of space on the anti-aliased edge)");
     }
-    // 0.98.0 (28 Nov review), WRITTEN BEFORE the code: a star's disc (Alpha Centauri A, B, Proxima: kFragmentShader mode 3) by the grey atmosphere's limb
-    // darkening in the Eddington approximation: the source function S(tau) = (3/4) F (tau + 2/3) gives I(0, mu) = int S exp(-tau / mu) dtau / mu = (3/4) F (mu + 2/3),
-    // so I(mu) / I(1) = (2 + 3 mu) / 5: 1 at the centre, 0.4 at the edge, and the disc's mean int 2 mu I dmu = 4/5 (worked out again here). In linear light.
-    near(render::starLimbEddington(1.0), 1.0, 1.0, 1e-15, "star disc: the centre is the star's own colour");
-    near(render::starLimbEddington(0.0), 0.4, 1.0, 1e-15, "star disc: the edge is 2/5 of the centre (grey atmosphere, Eddington)");
-    {
-        double s = 0;
-        const int n = 200000;
-        for (int i = 0; i < n; i++) { const double mu = (i + 0.5) / n; s += 2 * mu * render::starLimbEddington(mu) / n; }
-        near(s, 0.8, 1.0, 1e-9, "star disc: the mean over the disc is 4/5 of the centre (Eddington's grey atmosphere)");
-    }
-    {   // the shader's twin (mode 3): its text uses the same law in linear light and none of 0.85.0's painted bands (the lab's own blend of hot and rim colours)
-        const std::string s = render::kFragmentShader;
-        const std::size_t a = s.find("if (mode == 3)"), b = s.find("if (mode == 5)");
-        const std::string m3 = a != std::string::npos && b != std::string::npos ? s.substr(a, b - a) : "";
-        check(m3.find("0.4 + 0.6 * mu") != std::string::npos && m3.find("srgbDecode") != std::string::npos && m3.find("srgbEncode") != std::string::npos && m3.find("0.47, 0.16") == std::string::npos,
-              "star disc shader: Eddington's limb darkening (0.4 + 0.6 mu) in linear light, no painted colour bands");
-    }
+    // (0.98.0's grey Eddington star disc was replaced in 0.120.0 by Claret 2000's law per channel: test_orbit0120.inc (b))
     // 0.98.0: the Molecule Lab's space-filling balls (kBlobFS kind 9) and Density surface (kSurfaceCS): Lambert in linear light (render/shading.h shadeEncoded),
     // no Phong highlights, no flat 62 % floor
     {
@@ -1462,6 +1433,7 @@ static double fullPhaseAlbedo(render::Map m, double k, bool lunar, bool earth = 
                 const render::GiantLight gl = render::giantLight(m == render::Map::Uranus ? 3 : m == render::Map::Neptune ? 4 : 0, 1.0);
                 double f[3];
                 for (int ch = 0; ch < 3; ch++) f[ch] = lunar ? render::mcewenLunar(mu, mu, 0.0) : render::giantLit(gl, ch, mu, mu);
+                for (int ch = 0; ch < 3; ch++) f[ch] *= render::moonSurgeAt(render::moonSurge(m), 0.0);   // 0.120.0: a moon's opposition surge, at phase 0 everywhere on the disc
                 disc += 0.2126 * c[0] * f[0] + 0.7152 * c[1] * f[1] + 0.0722 * c[2] * f[2];
                 n++;
             }
@@ -1573,10 +1545,10 @@ static void testAlbedo077() {
     // the shading law itself: a uniform white Lambert ball has p = 2/3 (Madhusudhan & Burrows 2012, ApJ 747, 25, Sec. 3.1: Ag = 2/3 omega)
     { double c[3] = {0.6, 0.6, 0.6}; render::albedoScaled(c, 2.0); near(c[0], 1.0, 1.0, 1e-12, "albedoScaled: a grey pushed over 1 is clipped to 1"); }
     { double c[3] = {0.5, 0.25, 0.1}; render::albedoScaled(c, 4.0); near(c[1] / c[0], 0.5, 1.0, 1e-12, "albedoScaled: a clipped pixel keeps its hue"); near(c[0], 1.0, 1.0, 1e-12, "albedoScaled: its largest channel is 1"); }
-    {   // 0.77.0 item 2: Earth's full disc with its clouds and air, against its measured geometric albedo (Mallama 2017 Table 7 V: 0.434). Reported, not a limit:
+    {   // 0.77.0 item 2: Earth's full disc with its clouds and air, against its measured geometric albedo (0.120.0: Robinson 2025, V band 0.226; Mallama 2017 Table 7 V gave 0.434, which Robinson finds 30-40 % too high). Reported, not a limit:
         // the ground alone gives far less; clouds and air bring it up (printed for REPORT.md).
         const double ground = fullPhaseAlbedo(Map::Earth, 1.0, false, false, 64, 48), full = fullPhaseAlbedo(Map::Earth, 1.0, false, true, 64, 48);
-        std::printf("  Earth fully lit: ground alone %.3f, with clouds and air %.3f (measured 0.434, Mallama 2017 Table 7 V)\n", ground, full);
+        std::printf("  Earth fully lit: ground alone %.3f, with clouds and air %.3f (measured 0.226, Robinson 2025 V; the ground at factor 1 here)\n", ground, full);
         check(full > ground + 0.05, "Earth: the clouds and the air brighten the fully lit disc");
     }
     for (const auto& r : ref) {
@@ -2423,6 +2395,7 @@ int main() {
     testReview085();
     testSun094();
     testSun0119();
+    testOrbit0120();
     testGrey0983();
     testCometTail078();
     testOrbitFixes0982();

@@ -1,22 +1,25 @@
-# Report: native 0.119.0
+# Report: native 0.120.0
 
 ## What changed
-- 0.118.0's red check_shell.py gpuhelper_two: the Collider's helper took 18.7 s on the software driver (pipeline 3.3 s, first small run 14.9 s: llvmpipe compiles the machine code at the first dispatch). GitHub's runner passed the 30 s limit, so the collider was switched off. Locally 300 frames also ended before that helper finished. Fix: the collider gets the 180 s limit of the other large shaders (lens, sky). A test switch PL_HELPERS_SETTLE keeps the app open until the helper queue is empty. Tried and dropped: the helper's pipeline cache for the card's second build (no gain on llvmpipe) and [[dont_unroll]] on kColliderCS's channel loops (22 s, slower).
-- Sun granulation: the contrast now falls towards the limb as Wedemeyer-Böhm & Rouppe van der Voort 2009 Table 2 (19 mu bins, 3 bands) shows. It is Mathew et al.'s deconvolved disc centre times the table's ratio. kPlanetFS gets 19 nodes (uGranC[19]), the CPU twin uses the same interpolation (sun_surface.h granContrastRgbAt).
-- Sunspots turn differentially: Omega = 14.381 − 2.72 sin²(lat) deg/day sidereal (Jha et al. 2021, Kodaikanal) against the Carrington rate 14.1844 (sunspots.h spotTurned). The card line, About and the changelog say so.
-- belts.cpp, belt_layer.cpp: 6.2832 replaced by 2π (Oort azimuth, the unused Trojan sway phase).
-- Sources saved (private repo, SOURCES.md, extracts for the two used): arXiv 0905.0705, 0804.4230, 2101.01941, 1210.4727, 2305.07190, 2507.22258, 2207.13495, 2612.04525. check_sources: ok. VERSION 0.119.0.
+- Rings (CPU and GPU, kRingsPart): Saturn's A, B and C rings and Uranus's rings brighten towards phase 0 by Deau et al. 2009's linear-exponential surge (Table 3). Jupiter's dusty rings take Hedman & Stark 2015's three Henyey-Greenstein terms (G ring, Table 7). Cassini Division and Neptune stay even. New orbit/ring_phase.h. The phase angle is 2 atan2(|s - v|, |s + v|).
+- Earth: full disc 0.226 (Robinson 2025, V band; was Mallama 2017's 0.434, drawn 0.208). The map's factor is 2.1269, solved so the disc with clouds and air gives 0.226. The air now has twilight: the column above the Earth's shadow is integrated in 24 steps, x = 1 - (1 - x_s) v^3. It is continuous across mu0 = 0 and ends 2.96 degrees past the terminator. The air table is 64 rows in ln(1 + m), up to 4 horizon air masses.
+- Moons: Io, Europa, Ganymede, Callisto, Rhea and Triton take Deau 2009's surge (kPlanetFS uSurge). Europa, Rhea and Triton now reach 0.68, 0.70 and 0.72 (reached = true). map_albedo_scale.py has a 'surge' law; its new factors are in planet_maps.cpp.
+- Alpha Cen A, B and Proxima: Claret 2000's four-coefficient law per channel (B, V, R for b, g, r) replaces grey Eddington, on CPU (orbit/alphacen_limb.h) and GPU (kFragmentShader mode 3, uStarLd[15]). Each channel is scaled so the disc keeps its colour. starLimbEddington is removed.
+- Sources (private repo, pushed): Claret 2000 tables from the VizieR mirror, Hedman & Stark 2015, Robinson 2025's text, and the USGS mosaics page. SOURCES.md, extracts, About, guide, changelog and VERSION 0.120.0 are updated.
 
 ## Tests run
-- Written first: tests/test_orbit0119.inc. Against 0.118.0 it does not build (28 errors: no kGranClv, granContrastRgbAt, spotTurned). Now: orbit_tests 3625 checks, 0 failed. rms at mu = 0.3 is 0.066/0.089/0.118 (r, g, b) against 0.121/0.165/0.216 at the centre, within 6 % of the source.
-- test_app: a new check that the collider's helper limit is 180 s.
-- check_shell.py gpuhelper_two by hand: failed on 0.118.0 here (collider missing), now 5 checks, 0 failed, 31 s. check_orbit_ui.py sun094 19 of 19 (GPU vs twin: 1015 of 334800 pixels over 8 levels) and review085 35 of 35.
-- `check.sh job`: quick 19 of 19, ui_smoke 1 of 1.
+- Written first: tests/test_orbit0120.inc (sections a-e). On 0.119.0 it does not build: alphacen_limb.h, ring_phase.h and moonSurge are missing. Its run on the first new build also failed 18 checks (twilight 0, Europa, Rhea, Triton, Earth). Now orbit_tests: 3637 checks, 0 failed.
+- vk_compare_tests, new part starDiscs0120: the three star discs on Vulkan against Claret's law, within 1 % of pixels over 8 levels, and the edge redder. 11 checks, 0 failed, validation 0 errors.
+- check.sh job: quick 19 of 19, ui_smoke 1 of 1. ui_orbit_card (563 s) and ui_orbit (386 s) passed. check_orbit_ui.py planets by hand: 36 checks, 0 failed (Europa 0.78 %, Earth 0.25 % of pixels over 8 levels). check_sources: ok (936 lines, 139 extracts).
 
 ## Not done
-- Only part of the requested list was done in this job. These are in ROADMAP with the saved sources: rings (per-ring colours, phase laws), Earth (Robinson 2025, twilight, sunglint), Venus and icy moons, the colour moon mosaics, Alpha Centauri's limb darkening (Claret 2000 is reachable on a VizieR mirror), EIH 1PN, J2 and massive asteroids, librating Trojans, taxonomic belt colours, comet physics.
-- No granulation skewness or faculae: the paper gives them only as figures. Spot morphology still needs the DPD. The 2π fix has no failing test: the difference (1.5e-6 rad) cannot be told apart in 3,000 random points.
-- pc_tests.ps1 on the owner's PC is recommended: kPlanetFS changed (uGranC is now an array of 19).
+- Per-ring colours: Hedman 2013 gives the VIMS spectra only as figures and Shkuratov parameters, so kRingTint stays one tint. The dense rings' multiple scattering needs a single-scattering albedo and phase function, not saved. Cox & Munk sunglint and the ozone tint: the PSG handbook URL answered 404 on 13 Dec 2026, and no open text of Cox & Munk was saved. All in ROADMAP.
+- Venus: both saved papers give only disc-integrated or UV values, and Venus has no map. Colour moon maps: USGS's catalogue calls its Io colour mosaics false colour (violet, green, 756 nm; page saved), and no true-colour mosaic of Europa, Ganymede or Callisto was found. Both are in ROADMAP.
+- With the surge, Europa's and Rhea's maps clip in about 63-65 % of their pixels at full phase (display mosaics; only the mean is measured).
+- pc_tests.ps1 on the owner's PC is recommended: kPlanetFS (24-step air, uSurge), kRingsPart (surge) and kFragmentShader mode 3 (uStarLd) changed.
 
 ## References changed on purpose
-- None. check_shell.py gpuhelper_two keeps all its checks; it only waits for the helpers to finish (PL_HELPERS_SETTLE).
+- Earth's reference albedo 0.434 (Mallama 2017) is now 0.226 (Robinson 2025, V band), with reached = true. The 0.77.0 print and planet_maps.cpp say so.
+- The 0.98.0 terminator check ("no step at mu0 = 0", air zero past it) and the Eddington star-disc check are removed: twilight and Claret replace them. The night-side check now uses mu0 = -0.06, past the twilight's end.
+- 0.99.3 "Earth (factor 1) keeps its bytes" now checks that Earth's colours are scaled and its cloud alpha is kept, because the factor is no longer 1.
+- The moons' factors in map_albedo_scale.txt changed (surge law). For example, Io went from 7.5682 to 5.6917.

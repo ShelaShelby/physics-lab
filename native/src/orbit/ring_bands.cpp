@@ -5,6 +5,7 @@
 
 #include "orbit/saturn_profile.h"
 #include "orbit/saturn_rings.h"
+#include "orbit/ring_phase.h"
 
 namespace orbit {
 
@@ -62,7 +63,7 @@ const std::vector<RingBand>& saturnDrawnBandsFlat(double eqKm, double r, double 
     return drawn;
 }
 
-std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, double eqKm, double r) {
+std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, double eqKm, double r, int phaseLaw) {
     std::vector<RingBand> drawn;
     for (const auto& bd : bands) {
         const double rin = bd.innerKm / eqKm, rout = bd.outerKm / eqKm, mid = 0.5 * (rin + rout);
@@ -70,22 +71,23 @@ std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, dou
         // a band too faint to show even at the flattest slant is left out (Jupiter's main ring, tau 5e-6); its light is under the albedo (0.03 at most) times its opacity, so nothing either
         if (rings::blocked(bd.tau, kRingMuMin) * cover < 0.002) continue;
         RingBand nb;
-        nb.a0 = mid - 0.5 * drawPx / r; nb.a1 = mid + 0.5 * drawPx / r; nb.cover = cover; nb.tauBand = true; nb.tau = bd.tau; nb.albedo = bd.albedo;
+        nb.a0 = mid - 0.5 * drawPx / r; nb.a1 = mid + 0.5 * drawPx / r; nb.cover = cover; nb.tauBand = true; nb.tau = bd.tau; nb.albedo = bd.albedo; nb.phaseLaw = phaseLaw;
         drawn.push_back(nb);
     }
     return drawn;
 }
 
-RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu) {
+RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu, double phase) {
     if (b.tauBand) {   // 0.75.2: the other giants' rings: the same formulas as the single slant of 0.75.1 (blocked share 1 - exp(-tau / mu), light albedo x the single-scattering shine) at this point's mu
         const float alpha = static_cast<float>(rings::blocked(b.tau, mu) * b.cover);
-        const double shine = b.albedo * rings::shine(b.tau, mu, f.mu0, f.sunlit) * b.cover;   // 0.98.0: albedo x shine (orbit/ring_light.h; until 0.97 albedo / 0.5 x)
+        const double ph = phase >= 0 ? rings::ringPhaseFactor(static_cast<rings::RingPhaseLaw>(b.phaseLaw), phase) : 1.0;   // 0.120.0
+        const double shine = b.albedo * ph * rings::shine(b.tau, mu, f.mu0, f.sunlit) * b.cover;   // 0.98.0: albedo x shine (orbit/ring_light.h; until 0.97 albedo / 0.5 x)
         RingValue v;
         v.alpha = alpha; v.faint = alpha < 0.002f && shine < 0.002;
         v.light = static_cast<float>(shine);
         return v;
     }
-    const rings::ProfileBin m = rings::saturnGroupMeans(b.i0, b.n, mu, f.mu0, f.sunlit);
+    const rings::ProfileBin m = rings::saturnGroupMeans(b.i0, b.n, mu, f.mu0, f.sunlit, phase);
     const float alpha = static_cast<float>(m.blocked * b.cover);
     const double shine = m.shine * b.cover;
     RingValue v;

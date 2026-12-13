@@ -152,7 +152,11 @@ static void testPerspective0993() {
             check(sumOld - sumRef > 1e-2, "0.99.3 albedo before the mips: clipping the coarse level (0.99.2) is brighter by " + std::to_string(sumOld - sumRef));
             render::MapImage e = raw;
             render::MapImage eo;
-            if (render::decodeMap(render::Map::Earth, e)) { eo = e; render::albedoPrescale(render::Map::Earth, e); check(e.rgba == eo.rgba, "0.99.3 albedo before the mips: Earth (factor 1) keeps its bytes"); }
+            if (render::decodeMap(render::Map::Earth, e)) { eo = e; render::albedoPrescale(render::Map::Earth, e);
+                // 0.120.0: Earth's factor is 2.1269 (Robinson 2025's 0.226; it was 1, and the bytes stayed). The clouds in the alpha channel keep their bytes.
+                bool alphaKept = e.rgba.size() == eo.rgba.size(), rgbScaled = false;
+                for (std::size_t i = 0; alphaKept && i + 3 < e.rgba.size(); i += 4) { alphaKept = e.rgba[i + 3] == eo.rgba[i + 3]; rgbScaled = rgbScaled || e.rgba[i] != eo.rgba[i]; }
+                check(alphaKept && rgbScaled, "0.99.3 albedo before the mips: Earth's colours are scaled, its clouds (alpha) keep their bytes"); }
         }
     }
 }

@@ -159,7 +159,7 @@ static void testReview0752() {
             RingFrame f = ringFrame(ppx, ppy, F / h, 0, 0, 1, nullptr, 1.0, 0.5, 0.45, 0.74);
             f.ppx = ppx; f.ppy = ppy; f.zr = 1.0 / h; f.wn = 0.01 / h;
             f.mu0 = 0.4; f.sunlit = true;
-            const std::vector<RingBand> bands = giantDrawnBands(gr.bands, gr.eqRadiusKm, f.r);
+            const std::vector<RingBand> bands = giantDrawnBands(gr.bands, gr.eqRadiusKm, f.r, gr.phaseLaw);
             check(!bands.empty(), std::string(planet) + ": some ring bands are drawn");
             long compared = 0; double worst = 0;
             for (const RingBand& b : bands) {
@@ -193,7 +193,7 @@ static void testReview0752() {
             f.ppx = 640; f.ppy = 400; f.zr = 1.0 / Zc; f.wn = 0.01 / Zc;
             f.mu0 = 0.4; f.sunlit = ringCameraOnPoleSide(f) == true;
             const double mu1 = std::max(std::fabs(f.pole[2]), kRingMuMin);
-            const std::vector<RingBand> bands = giantDrawnBands(gr.bands, gr.eqRadiusKm, f.r);
+            const std::vector<RingBand> bands = giantDrawnBands(gr.bands, gr.eqRadiusKm, f.r, gr.phaseLaw);
             long ring = 0, over = 0;
             for (double sx = 0; sx < 1280; sx += 2) for (double sy = 0; sy < 800; sy += 2) {
                 double q[3];

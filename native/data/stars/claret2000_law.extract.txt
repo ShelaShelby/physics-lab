@@ -1,0 +1,15 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/stars/claret2000/readme_note_G1.html
+# Reference: VizieR catalogue J/A+A/363/1081 (Claret 2000), note G1 of its ReadMe ("Note on linear, quadratic, square root and logarithmic fittings"), as served by vizier.idia.ac.za
+# URL: https://vizier.idia.ac.za/viz-bin/VizieR-n?-source=METAnot&catid=33631081&notid=3&-out=text
+# Date read: 2026-12-13
+# sha256 of the original: e4fab0cb24d0640dd022712cdc57bf76d661a10c7a1a306fff0ca1944c8f56c3
+# Place in the original: equation (6), the non-linear law (the HTML entity &#181; is mu)
+# Used by: src/orbit/alphacen_limb.h
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin law (6)
+     Non-linear law I(&#181;)/I(1) = 1 - a1*(1-&#181;**.5) - a2*(1-&#181;) -
+<BR>a3*(1-&#181;**1.5) - a4*(1-&#181;**2) (6)
+<BR>Where I(1) is the specific intensity at the center of the disk,
+#--- end

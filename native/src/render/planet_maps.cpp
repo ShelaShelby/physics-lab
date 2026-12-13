@@ -75,11 +75,22 @@ Map mapForBody(const std::string& name) {
     return Map::None;
 }
 
+const MoonSurge* moonSurge(Map m) {
+    // Deau et al. 2009, Table 3, linear-exponential fit: Ip, Ib (I/F) and w (degrees)
+    static const struct { Map m; MoonSurge s; } kSurge[] = {
+        {Map::Io, {0.100, 0.699, 0.600}}, {Map::Europa, {0.076, 0.572, 0.230}}, {Map::Ganymede, {0.100, 0.349, 0.500}},
+        {Map::Callisto, {0.070, 0.140, 1.500}}, {Map::Rhea, {0.085, 0.573, 0.379}}, {Map::Triton, {0.140, 0.560, 0.200}},
+    };
+    for (const auto& e : kSurge)
+        if (e.m == m) return &e.s;
+    return nullptr;
+}
+
 const MapAlbedo* mapAlbedo(Map m) {
-    // tools/map_albedo_scale.txt (0.77.0; 0.112.0 the 4096 x 2048 maps and the OPAL Jupiter, Uranus and Neptune laws): p, factor, drawn p (the ball's albedo with the clip), reached
+    // tools/map_albedo_scale.txt (0.77.0; 0.112.0 the 4096 x 2048 maps and the OPAL Jupiter, Uranus and Neptune laws; 0.120.0 the moons' opposition surge, moonSurge): p, factor, drawn p (the ball's albedo with the clip), reached
     static const struct { Map m; MapAlbedo a; } kAlbedo[] = {
         {Map::Mercury, {0.142, 1.9326, 0.1420, true, "Mallama et al. 2017, Table 7, V"}},
-        {Map::Earth, {0.434, 1.0, 0.208, false, "Mallama et al. 2017, Table 7, V (the whole planet: clouds and air)"}},   // drawn: 0.208 with its clouds and air (tests/test_orbit.cpp)
+        {Map::Earth, {0.226, 2.1269, 0.2260, true, "Robinson 2025, V band (0.5-0.6 um), the whole planet: clouds and air"}},   // 0.120.0: factor solved so the full disc with its clouds and air gives 0.226 (tests/test_orbit0120.inc); 0.119.0: Mallama 2017 0.434, factor 1, drawn 0.208
         {Map::Mars, {0.170, 1.9102, 0.1700, true, "Mallama et al. 2017, Table 7, V"}},
         {Map::Jupiter, {0.538, 1.0766, 0.5380, true, "Mallama et al. 2017, Table 7, V"}},   // 0.112.0: the OPAL map (calibrated I/F); 2.9245 with Cassini's display picture (40 % of texels clipped)
         {Map::Saturn, {0.499, 1.3606, 0.4990, true, "Mallama et al. 2017, Table 7, V"}},
@@ -88,12 +99,12 @@ const MapAlbedo* mapAlbedo(Map m) {
         {Map::Moon, {0.12, 0.2487, 0.1200, true, "NSSDC Moon fact sheet"}},
         {Map::Pluto, {0.52, 2.1535, 0.5200, true, "NSSDC Pluto fact sheet"}},   // 0.88.0: 7.6678 with the bytes decoded as sRGB (mean 0.161); linear: mean 0.397
         {Map::Charon, {0.42, 2.7341, 0.4200, true, "NSSDC Pluto fact sheet (Charon)"}},
-        {Map::Io, {0.62, 7.5682, 0.6200, true, "NSSDC Jovian satellite fact sheet"}},
-        {Map::Europa, {0.68, 3.2629, 0.5827, false, "NSSDC Jovian satellite fact sheet"}},
-        {Map::Ganymede, {0.44, 10.4116, 0.4400, true, "NSSDC Jovian satellite fact sheet"}},
-        {Map::Callisto, {0.19, 6.0236, 0.1900, true, "NSSDC Jovian satellite fact sheet"}},
-        {Map::Rhea, {0.7, 6.5450, 0.5869, false, "NSSDC Saturnian satellite fact sheet"}},
-        {Map::Triton, {0.72, 3.3163, 0.5904, false, "NSSDC Neptunian satellite fact sheet"}},
+        {Map::Io, {0.62, 5.6917, 0.6200, true, "NSSDC Jovian satellite fact sheet"}},
+        {Map::Europa, {0.68, 3.5404, 0.6800, true, "NSSDC Jovian satellite fact sheet"}},
+        {Map::Ganymede, {0.44, 7.3085, 0.4400, true, "NSSDC Jovian satellite fact sheet"}},
+        {Map::Callisto, {0.19, 3.9446, 0.1900, true, "NSSDC Jovian satellite fact sheet"}},
+        {Map::Rhea, {0.7, 7.2634, 0.7000, true, "NSSDC Saturnian satellite fact sheet"}},
+        {Map::Triton, {0.72, 3.1124, 0.7200, true, "NSSDC Neptunian satellite fact sheet"}},
         {Map::Phobos, {0.07, 0.3799, 0.0700, true, "NSSDC Mars fact sheet (Phobos)"}},
     };
     for (const auto& e : kAlbedo)
@@ -183,7 +194,7 @@ bool decodeEarthClouds(int& w, int& h, std::vector<std::uint8_t>& grey) {
 
 void albedoPrescale(Map m, MapImage& img) {
     const MapAlbedo* a = mapAlbedo(m);
-    if (!a || img.w <= 0 || img.h <= 0 || a->factor == 1.0) return;   // (Earth: factor 1, no texel over 1: the same bytes)
+    if (!a || img.w <= 0 || img.h <= 0 || a->factor == 1.0) return;   // (factor 1, no texel over 1: the same bytes; the alpha channel (Earth's clouds) is never changed)
     const double k = a->factor;
     const bool lin = mapInfo(m).linear;
     double dec[256], thr[255];

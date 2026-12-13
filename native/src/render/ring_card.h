@@ -30,6 +30,8 @@ struct RingsDraw {
     int sunlit = 1;                                      // ... and whether the face you see is the lit one
     int albIdx[4] = {0, 0, 0, 0};                        // the measurement indices where the albedo's ring region changes, and the albedos of the five regions (saturn_profile.h)
     float albVal[4] = {0, 0, 0, 0}, albF = 0;
+    float sun[3] = {0, 0, 1};                            // 0.120.0: the unit direction to the Sun (screen frame) for each pixel's phase angle (orbit/ring_phase.h)
+    float surgeA[4] = {0, 0, 0, 0}, surgeK[4] = {1, 1, 1, 1};   // 0.120.0: the opposition surge of regions C, B, Division, A: Ip / Ib and 1 / 2w (1/rad), Deau et al. 2009
     float lightK = 1;                                    // 0.85.0 (R1): the sunlight factor (Renderer2D::PlanetLight::k)
     const float* tau = nullptr;                          // the profile's optical depths (4 x kRingCardTauVec4 floats, owned by orbit/ring_check.cpp)
 };
@@ -44,6 +46,7 @@ void ringsUniforms(const RingsDraw& d, F&& f, I&& i) {
     f("uPP", d.pp, 2, 1); f("uZr", &d.zr, 1, 1); f("uWn", &d.wn, 1, 1); f("uSplit", d.split, 4, 1);
     f("uPole", d.pole, 3, 1); f("uMu0", &d.mu0, 1, 1); i("uSunlit", &d.sunlit, 1);
     i("uAlbIdx", d.albIdx, 4); f("uAlbVal", d.albVal, 4, 1); f("uAlbF", &d.albF, 1, 1);
+    f("uSun", d.sun, 3, 1); f("uSurgeA", d.surgeA, 4, 1); f("uSurgeK", d.surgeK, 4, 1);   // 0.120.0
     if (d.tau) f("uTau", d.tau, 4, kRingCardTauVec4);
     const int nb = static_cast<int>(std::min<std::size_t>(d.bands.size() / 4, static_cast<std::size_t>(kRingCardBands)));
     i("uNb", &nb, 1);

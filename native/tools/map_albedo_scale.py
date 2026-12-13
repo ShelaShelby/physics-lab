@@ -13,8 +13,11 @@
 # the same, render/shading.h albedoScaled). The clip loses light, so the factor is then raised (bisection) until the clipped ball gives p again.
 # Where no factor can (p above the ceiling of the clipped map; any Lambert ball is at most 2/3), the plain factor p / (g <Y>) is kept and the ball is darker
 # than measured: the shortfall is printed and stated in the app.
-# Earth: the measured albedo is of the whole planet, clouds and air included. Blue Marble is the ground alone, so its factor is 1 (Earth's check is the
-# test of its full disc with clouds and air, tests/test_orbit.cpp).
+# Earth: the measured albedo is of the whole planet, clouds and air included. Blue Marble is the ground alone, so its factor is not made here: 0.120.0
+# solves it by bisection on the full disc with clouds and air (tests/test_orbit.cpp fullPhaseAlbedo) against Robinson 2025's V-band 0.226: 2.1269
+# (render/planet_maps.cpp); tests/test_orbit0120.inc checks that the full disc gives 0.226.
+# 0.120.0: law 'surge': Lambert times the opposition surge at phase 0, 1 + Ip / Ib (Deau et al. 2009, arXiv:0902.0345, Table 3 linear-exponential fit;
+# render/planet_maps.h moonSurge), so the fully lit ball's albedo is (2/3)(1 + Ip / Ib) <rho>: Europa, Rhea and Triton reach their measured p.
 import sys, os
 import numpy as np
 from PIL import Image
@@ -23,7 +26,7 @@ D = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__)
 # body: (map file, geometric albedo V, source, law)
 P = {
     'Mercury':  ('mercury',  0.142, 'Mallama et al. 2017 Table 7 V', 'lambert'),
-    'Earth':    ('earth',    0.434, 'Mallama et al. 2017 Table 7 V', 'lambert'),
+    'Earth':    ('earth',    0.226, 'Robinson 2025 V (0.5-0.6 um)', 'lambert'),
     'Mars':     ('mars',     0.170, 'Mallama et al. 2017 Table 7 V', 'lambert'),
     'Jupiter':  ('jupiter',  0.538, 'Mallama et al. 2017 Table 7 V', 'lambert'),
     'Saturn':   ('saturn',   0.499, 'Mallama et al. 2017 Table 7 V', 'lambert'),
@@ -32,17 +35,19 @@ P = {
     'Moon':     ('moon',     0.12,  'NSSDC Moon fact sheet', 'lunar'),
     'Pluto':    ('pluto',    0.52,  'NSSDC Pluto fact sheet', 'lambert'),
     'Charon':   ('charon',   0.42,  'NSSDC Pluto fact sheet (Charon)', 'lambert'),
-    'Io':       ('io',       0.62,  'NSSDC Jovian satellite fact sheet', 'lambert'),
-    'Europa':   ('europa',   0.68,  'NSSDC Jovian satellite fact sheet', 'lambert'),
-    'Ganymede': ('ganymede', 0.44,  'NSSDC Jovian satellite fact sheet', 'lambert'),
-    'Callisto': ('callisto', 0.19,  'NSSDC Jovian satellite fact sheet', 'lambert'),
-    'Rhea':     ('rhea',     0.7,   'NSSDC Saturnian satellite fact sheet', 'lambert'),
-    'Triton':   ('triton',   0.72,  'NSSDC Neptunian satellite fact sheet', 'lambert'),
+    'Io':       ('io',       0.62,  'NSSDC Jovian satellite fact sheet', 'surge'),
+    'Europa':   ('europa',   0.68,  'NSSDC Jovian satellite fact sheet', 'surge'),
+    'Ganymede': ('ganymede', 0.44,  'NSSDC Jovian satellite fact sheet', 'surge'),
+    'Callisto': ('callisto', 0.19,  'NSSDC Jovian satellite fact sheet', 'surge'),
+    'Rhea':     ('rhea',     0.7,   'NSSDC Saturnian satellite fact sheet', 'surge'),
+    'Triton':   ('triton',   0.72,  'NSSDC Neptunian satellite fact sheet', 'surge'),
     'Phobos':   ('phobos',   0.07,  'NSSDC Mars fact sheet (Phobos)', 'lambert'),
 }
 W709 = np.array([0.2126, 0.7152, 0.0722])
 # 0.112.0: Uranus and Neptune are drawn with Minnaert's law, I/F = A mu0^k mu^(k-1) per channel (render/giant_photometry.h), k from the Hubble OPAL READMEs
 # (F657N, F547M, F467M for red, green, blue). Fully lit, mu0 = mu: A mu^(2k-1), so the disc's geometric albedo is 2 A / (2k + 1) per channel (k = 1: Lambert's 2/3).
+# 0.120.0: Deau et al. 2009 Table 3, linear-exponential fit: (Ip, Ib) (data/planets/photometry/0902.0345_deau2009.extract.txt)
+SURGE = {'io': (0.100, 0.699), 'europa': (0.076, 0.572), 'ganymede': (0.100, 0.349), 'callisto': (0.070, 0.140), 'rhea': (0.085, 0.573), 'triton': (0.140, 0.560)}
 MINNAERT_K = {'uranus': (0.57, 0.80, 0.85), 'neptune': (0.50, 0.80, 0.88)}
 
 # 0.88.0: Pluto's bytes are LINEAR light, not sRGB: USGS's page says "The original 32bit pixel values were linearly stretched to 8bit (1-255) using the input range of
@@ -84,6 +89,7 @@ for body, (f, p, src, law) in P.items():
     w = np.cos(np.radians(lat))[:, None]
     g = np.full(3, 2.0 / 3.0 if law == 'lambert' else 1.0)
     if law == 'minnaert': g = 2.0 / (2.0 * np.array(MINNAERT_K[f]) + 1.0)
+    if law == 'surge': g = np.full(3, 2.0 / 3.0 * (1 + SURGE[f][0] / SURGE[f][1]))
     m, k0, k, pd, clip, ceil = solve(lin, w, p, g)
     if body == 'Earth': k, pd, clip = 1.0, g[1] * m, 0.0
     print(f'{body:9s} {m:10.4f} {p:9.3f}  {law:7s} {k0:8.4f} {k:8.4f} {pd:8.4f} {clip:12.2f} {ceil:8.3f}  {src}')

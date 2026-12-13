@@ -1,7 +1,7 @@
 // 0.77.0: the CPU picture of one planet or moon with a map, for the GPU-vs-CPU picture check (tests/check_orbit_ui.py planets).
 //   planet_picture out.bin <the fields of one PLPLANET line> <the fields of the PLPLANETX line after it> (the app prints both with PL_LOG_PLANET=1)
 // The C++ twin of kPlanetFS mode 1 (render/shaders.h) for a ball or ellipsoid with ring shadows, eclipses, Earth's clouds (the map's alpha) and air (earthAirLight;
-// the shader reads airTransmit from a 48-row table, this twin computes it): render/ellipsoid.h for the shape,
+// the shader reads airTransmit from a 64-row table (0.120.0), this twin computes it): render/ellipsoid.h for the shape,
 // planetUV for the map, the map's mip levels made as the GPU makes them (each level the mean of 2 x 2 texels of the one above, in linear light) and read
 // as the GPU's sampler does (bilinear in a level, linear between levels, longitude repeated, latitude clamped), the level from the pixel's footprint
 // (the uv change to the next pixel right and down), albedoScaled, Lambert or McEwen's lunar law, then sRGB over the colour of space.
@@ -240,6 +240,11 @@ int main(int argc, char** argv) {
                 const double phi = std::acos(std::clamp(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2], -1.0, 1.0)) * 180 / 3.14159265358979323846;
                 lit = render::mcewenLunar(hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], std::max(hit.ce, 0.0), phi);   // (0.106.1: cos e as 0 past the outline, as kPlanetFS)
             }
+            if (const render::MoonSurge* ms = render::moonSurge(map)) {   // 0.120.0: kPlanetFS's uSurge step, the phase angle 2 atan2(|L - v|, |L + v|)
+                double d2 = 0, s2 = 0;
+                for (int q = 0; q < 3; q++) { d2 += (L[q] - hit.vhat[q]) * (L[q] - hit.vhat[q]); s2 += (L[q] + hit.vhat[q]) * (L[q] + hit.vhat[q]); }
+                lit *= render::moonSurgeAt(ms, 2 * std::atan2(std::sqrt(d2), std::sqrt(s2)));
+            }
             if (giant.kind == 1) for (int q = 0; q < 3; q++) c[q] *= giantF.p[q];   // 0.96.0: kPlanetFS's uGiant step (the shader's float numbers)
             if (giant.kind == 2) lit = render::giantLit(giantF, 0, hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], hit.ce);
             if (giant.kind == 3) {   // 0.112.0: Uranus and Neptune, Minnaert per channel, mu floored as kPlanetFS (render/giant_photometry.h minnaertMuFloor)
@@ -282,7 +287,7 @@ int main(int argc, char** argv) {
             unsigned char* o = &out[4 * (std::size_t(j) * w + i)];
             if (air) {   // kPlanetFS's air branch: earthAirLight, times the ring shadow's factor (lit / mu0) and the eclipse's
                 const double mu0 = hit.n[0] * L[0] + hit.n[1] * L[1] + hit.n[2] * L[2], mu = std::max(hit.ce, 0.0);
-                const double ringF = mu0 > 0 ? lit / mu0 : 0;
+                const double ringF = mu0 > 0 ? lit / mu0 : 1;   // (0.120.0: past the terminator 1, as the shader: the twilight)
                 const double cs = -(L[0] * hit.vhat[0] + L[1] * hit.vhat[1] + L[2] * hit.vhat[2]);
                 for (int q = 0; q < 3; q++)
                     o[q] = static_cast<unsigned char>(std::lround(255 * render::srgbEncode(render::srgbDecode(space[q]) + render::earthAirLight(q, c[q], mu0, mu, cs) * ringF * sunF[q] * lightK)));

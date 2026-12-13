@@ -20,10 +20,13 @@ const std::vector<RingBand>& saturnWaitBands(double eqKm, double r);
 const std::vector<RingBand>& saturnDrawnBandsFlat(double eqKm, double r, double mu, double mu0, bool sunlitFace);
 // 0.75.2: the drawn bands of Jupiter's, Uranus's or Neptune's rings for a planet of r points (giant_rings.h; a narrow ring widened to a pixel, a band too faint to show left out):
 // each carries its tau and albedo (tauBand) and takes each point's own slant through ringBandValue, as Saturn's do
-std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, double eqKm, double r);
+// 0.120.0: phaseLaw, the system's change with phase angle (ring_phase.h RingPhaseLaw; giant_rings.h GiantRings::phaseLaw), kept in each band
+std::vector<RingBand> giantDrawnBands(const std::vector<rings::Band>& bands, double eqKm, double r, int phaseLaw);
 // a band's opacity (blocked share x cover) and light at the slant mu, with the Sun's mu0 and face of f (f.mu0, f.sunlit); light: albedo x shine x cover, in the
 // planets' unit (orbit/ring_light.h; 0.98.0: never capped; until 0.97 k = light / opacity capped at 1); faint: both under 0.002 (nothing to see)
 struct RingValue { float alpha, light; bool faint; };
-RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu);
+// 0.120.0: alpha, the point's phase angle (radians; ring_phase.h ringPhaseAngle): the light times the phase law (Saturn: each region's opposition surge; the other
+// giants: the band's phaseLaw). alpha < 0: no phase law (the opacity alone is wanted: far_occlusion.h, and 0.75 to 0.119's tests)
+RingValue ringBandValue(const RingFrame& f, const RingBand& b, double mu, double alpha = -1);
 
 }  // namespace orbit
