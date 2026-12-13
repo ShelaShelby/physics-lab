@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.113.0", "Black Hole Lab: clocks that show where they are and how fast they run, and time paced by your own clock",
+     "Black Hole Lab: the clocks at the top left now say where each clock is and how fast it runs. \"Outside gravity (∞)\" is a clock infinitely far "
+     "from the hole (until now \"Far away\"). The clock on the clump shows its orbit's radius in GM/c². \"Your clock\" is always shown, with the camera's "
+     "distance in GM/c², and each clock has its rate against the far one (for example 0.577× at 3 GM/c² round a hole with no spin). Before, your clock was "
+     "hidden when it was within 1 % of the far one. A new choice under the moving gas, \"Time paced by\": the clock outside gravity (as before: zoom in and "
+     "your clock slows down) or your clock (zoom in and the far clock and the disc speed up around you). Your clock is that of a camera held at its distance, "
+     "not falling or orbiting."},
     {"0.112.0", "Orbit Lab: sharper planets up close, a new Jupiter, Uranus and Neptune shaded as Hubble measured them",
      "Orbit Lab: Mercury, Earth, the Moon, Mars, Jupiter and Pluto have maps twice as sharp (4096 x 2048), so they stay crisp when a planet fills a large screen. "
      "Jupiter has a new true-colour map from the Hubble Space Telescope (OPAL, 11 December 2025). The old Cassini picture was made for display: scaled to "

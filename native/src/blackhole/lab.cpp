@@ -48,7 +48,7 @@ bool Settings::operator==(const Settings& o) const {
            eqPaper == o.eqPaper &&
            disc == o.disc && feed == o.feed && outer == o.outer && expAuto == o.expAuto && expEV == o.expEV && spin == o.spin && look == o.look &&
            trueSky == o.trueSky && glare == o.glare && allLight == o.allLight && gasMoving == o.gasMoving && gasRun == o.gasRun && gasRateAuto == o.gasRateAuto &&
-           gasClump == o.gasClump && gasPattern == o.gasPattern && gasRate == o.gasRate && gasClumpR == o.gasClumpR && discRetro == o.discRetro &&
+           gasClump == o.gasClump && gasPattern == o.gasPattern && gasRate == o.gasRate && gasClumpR == o.gasClumpR && discRetro == o.discRetro && gasPaceCam == o.gasPaceCam &&
            showRadii == o.showRadii;
 }
 
@@ -111,23 +111,33 @@ void gasTick(const Settings& s, double dt, double& T) {
     if (!(gasOn(s) || paperClockOn(s)) || !s.gasRun || !(dt > 0)) return;
     T += dt * gasRateOf(s) / massTimeSeconds(shown(s).massSun);
 }
+double camRateOf(const Settings& s) {
+    const Settings v = shown(s);
+    const double q = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    return q >= kCamRateFloor ? q : kCamRateFloor;                     // (NaN fails the test and gets the floor too)
+}
 GasClocks gasClocksAt(const Settings& s, double T) {
     const Settings v = shown(s);
     const double far = T * massTimeSeconds(v.massSun);
-    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v)), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v)), qa = camRateOf(s);
     return {far, far * qc, far * qa};
 }
 void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c) {
     if (!(gasOn(s) || paperClockOn(s)) || !s.gasRun || !(dt > 0)) return;
     const Settings v = shown(s);
-    if (T > 0 && c.far == 0 && gasOn(s)) c = gasClocksAt(s, T);
-    const double dFar = dt * gasRateOf(s);
+    const bool gas = gasOn(s);
+    if (T > 0 && c.far == 0 && gas) c = gasClocksAt(s, T);
+    const double qa = camRateOf(s);
+    // 0.113.0: paced by your clock only while the gas's clocks are drawn (the Equations paper's clock alone keeps the far clock's pace)
+    const bool byCam = gas && s.gasPaceCam;
+    const double dCam = byCam ? dt * gasRateOf(s) : 0;
+    const double dFar = byCam ? dCam / qa : dt * gasRateOf(s);
     T += dFar / massTimeSeconds(v.massSun);
-    if (!gasOn(s)) return;
-    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v)), qa = cameraClockRate(v.spin, v.dist, camTheta(v.pitch));
+    if (!gas) return;
+    const double qc = gasClockRate(gasClumpRadius(s), discSpin(v));
     c.far += dFar;
     c.clump += dFar * qc;
-    c.cam += dFar * qa;
+    c.cam += byCam ? dCam : dFar * qa;
 }
 double gasClumpRadius(const Settings& s) {
     const DiscGeom g = discGeom(shown(s));
@@ -295,6 +305,7 @@ void saveSettings(const Settings& s, std::map<std::string, std::string>& out) {
     out["gasclumpr"] = text(s.gasClumpR);
     out["discdir"] = s.discRetro ? "retrograde" : "prograde";          // 0.109.0 (a file without it: prograde)
     out["radii"] = s.showRadii ? "on" : "off";                          // 0.109.0 (a file without it: off)
+    out["gaspace"] = s.gasPaceCam ? "you" : "far";                     // 0.113.0 (a file without it: far)
 }
 
 Settings loadSettings(const std::map<std::string, std::string>& in) { return loadSettings(in, settingsDefaults()); }
@@ -332,6 +343,7 @@ Settings loadSettings(const std::map<std::string, std::string>& in, const Settin
     if (num(in, "gasclumpr", 1, kGasClumpRMax, v)) s.gasClumpR = v;
     if (const auto it = in.find("discdir"); it != in.end() && (it->second == "retrograde" || it->second == "prograde")) s.discRetro = it->second == "retrograde";
     onOff("radii", s.showRadii);
+    if (const auto it = in.find("gaspace"); it != in.end() && (it->second == "you" || it->second == "far")) s.gasPaceCam = it->second == "you";   // 0.113.0
     keepOutsideDisc(s);                                                 // 0.94.1: a saved or typed pitch inside the disc's thickness goes out to its surface
     return s;
 }

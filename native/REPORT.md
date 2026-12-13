@@ -1,24 +1,20 @@
-# Report: native 0.112.0
+# Report: native 0.113.0
 
 ## What changed
-- Maps: Mercury, Earth, Moon, Mars, Jupiter and Pluto are 4096 x 2048 (were 2048 x 1024), re-read from USGS, NASA Blue Marble and the SVS Moon Kit. JPEG quality 92, 4:4:4 colour. The six files are 12.9 MB (were 2.9 MB). Maps are decoded on worker threads at start (1.24 s on one core of the build machine).
-- Jupiter: the Cassini map (PIA07782) is replaced by Hubble OPAL's calibrated true-colour map of 11 Dec 2025 (`map_opal.py jupiter`, 5 filters). Cause of the washout: Cassini's display picture needed a factor of 2.92, so 40 % of its texels clipped to white. OPAL needs 1.077 (13.7 % clipped). Seam: the wrap step is now 1.56, under the largest inner block edge 1.66 (Cassini's was 5.7 against 4.8). Colour r/g 1.06, b/g 0.83 against the measured 1.03, 0.87.
-- Uranus and Neptune: Minnaert's law per channel with the k the OPAL READMEs list (F657N, F547M, F467M: Uranus 0.57, 0.80, 0.85; Neptune 0.50, 0.80, 0.88). Same in `giant_photometry.h`, `kPlanetFS` and `planet_picture.cpp`. Their albedo factors fall to 1.080 and 1.089 (were 1.28, 1.29), and Neptune now reaches its measured 0.442.
-- Close-up: the pink selection ring and the moons' orbit lines fade out when the ball's radius goes from 0.35 to 0.7 of the window's half short side (`orbit/close_up.h`). Nothing changes at system and moon zoom.
-- Earth's clouds stay NASA's 2048 x 1024 layer, read bilinearly onto the 4096 grid. About and the Orbit Lab's text say the new sources and limits.
+- Black Hole clock box: three rows, always. "Outside gravity (∞)" (r → ∞, Boyer-Lindquist t; was "Far away"), "On the clump" / "On the gas" with its orbit radius, and "Your clock" with the camera's distance. Each row has its rate against the far clock (e.g. 0.577× at 3 GM/c², spin 0). The camera row is no longer hidden within 1 %.
+- New setting `gasPaceCam` (saved as `gaspace=far|you`; a file without it: far). Control "Time paced by: Outside gravity (∞) / Your clock" under the moving gas. The paced clock's row is bold.
+- `gasTickClocks`: paced by your clock, dCam = dt gasRateOf, dFar = dCam / alpha, dClump = dFar qc, T += dFar / (GM/c³). Paced by the far clock: unchanged. The Equations paper's clock alone keeps the far pace. `gasTick` and `PL_BH_GAST` unchanged.
+- `camRateOf`: the camera's alpha with a floor `kCamRateFloor` = 0.25. The smallest alpha in reach is (1 − 2/2.2)^1/2 = 0.3015 (spin 0, any theta; a larger spin gives a larger alpha at kDistMin, scanned 0 to 0.99, pole to equator). So 1/alpha is at most 3.32 and the floor never binds in reach.
+- Tooltip, More settings caption and the guide (Moving gas) say where each clock is, both pacing modes, and the limits: a held camera (a FIDO round a spinning hole), not falling or orbiting; gas on circular orbits in the disc's plane. Changelog entry, VERSION 0.113.0.
 
 ## Tests run
-- `orbit_tests`: 3609 checks, 0 failed. New `testPlanets0112`: map sizes, cloud upscale, Jupiter seam, Minnaert k against the extracts, disc integral 2/(2k+1), close-up fade. The map and seam checks fail on 0.111.0's maps.
-- `check_orbit_ui.py` with PL_VK_VALIDATION=1: planets 36/36 (Neptune 241 of 100,821 pixels over 8 levels; ring 1558 pink pixels at 0.45, 0 at 1.55; with the fade off: 653, fails), review085 35/35, cardlines 8/8. Validation: 0 errors, 0 warnings.
-- `check_sources.py`: ok. `check.sh job`: quick 19 of 19, ui_smoke 1 of 1 passed (7.3 min). Quick again after the last edits: 19 of 19.
-- Owner's PC: please run `pc_tests.ps1` (planets, smoke, benchmark `orbit.jupiter_limb`) on the new release. The start time with the larger maps is not measured on real hardware.
+- New `testClockPacing0113` (written first; it did not compile on 0.112.0: no `gasPaceCam`, `camRateOf`, `kCamRateFloor`): exact ratios in both modes, monotone speed-up / slow-down over 1000 to 2.2 GM/c², the closest zoom at spin 0 to 0.99 and pole to equator (finite, alpha min = (1 − 2/2.2)^1/2 to 1e-12), settings round trip. `blackhole_tests`: 1608 checks, 0 failed.
+- `check_blackhole.py gasrow` with PL_VK_VALIDATION=1: 18 checks, 0 failed. New check 5: the click on Your clock paces by it, qa = 3^-1/2 and qc = (5/8)^1/2 at spin 0, cam = far × qa, the labels drawn, the box clear of the controls and top bar at 880 x 560.
+- `check.sh job`: quick 19 of 19, ui_smoke 1 of 1 passed (7.4 min).
+- Screenshots by hand at 880 x 560 and 2560 x 1369: the box is 361 x 100 px at top left, clear of the controls.
 
 ## Not done
-- Earth's limb glow, twilight, multiple scattering, ocean glint: not done. Cox & Munk 1954 is behind a captcha. A water mask and a sourced wind speed are also needed. ROADMAP.
-- Venus's cloud law: arXiv's search timed out from the cloud. ROADMAP.
-- Saturn, Uranus and Neptune stay 2048 x 1024: OPAL's maps are 1800 x 900 and 721 x 361, so a larger file adds no detail.
-- No new benchmark scene. The Minnaert branch is lighter than Jupiter's law, which `orbit.jupiter_limb` already measures.
+- No benchmark scene: the change is text in the existing box, no new drawing. No shader changes. No owner's PC run needed beyond the usual release checks.
 
 ## References changed on purpose
-- `testAlbedo077`: Uranus and Neptune now integrate with the Minnaert law (`fullPhaseAlbedo`). Neptune moved from "not reached" (0.4338) to reached (0.442). New factors are in `tools/map_albedo_scale.txt`.
-- check_orbit_ui planets: Neptune's ball was added at zoom 4. At larger zooms the ball runs under the panels (4-11 % differ, largest 234: the UI, not the shading).
+- None. The `bhgas` audit note keeps its fields (`camshown` is now always 1) and adds `pace` and `dist`.

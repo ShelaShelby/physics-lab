@@ -158,8 +158,13 @@ std::vector<BhLearnSection> blackholeLearnSections() {
           "Each ring goes round at its true speed, Ω = 1 / (r^3/2 + a) in the hole's units (Bardeen, Press and Teukolsky 1972): near the hole more than half "
           "the speed of light. One turn of the innermost gas takes about half an hour round Sagittarius A*, about a month round M87* and a few thousandths "
           "of a second round a hole of 10 Suns; the rate sets how fast the picture runs, from real time to much faster or slower.") +
-        p("<b>What is real.</b> The speeds; the clocks drawn on the picture: far away (the hole's own time), on the clump (a clock riding with the gas runs slow, "
-          "by α (1 − V²)^1/2, Cunningham 1975) and yours when it differs by more than 1 %; the bending of the light and its shifts of colour and brightness; the "
+        p("<b>What is real.</b> The speeds; the clocks drawn on the picture, each with where it is and its rate against the first: outside gravity (∞), a clock "
+          "infinitely far from the hole (r → ∞: the hole's own time t); on the clump, at its orbit's radius (a clock riding with the gas runs slow, "
+          "by α (1 − V²)^1/2, Cunningham 1975); and yours, at the camera's distance r and angle from the spin axis (a camera held there runs slow by α, "
+          "the lapse of the Kerr metric: at spin 0, (1 − 2GM/rc²)^1/2, 0.58× at 3 GM/c²). <b>Time paced by</b> chooses which clock ticks at the rate: "
+          "outside gravity (zoom in and your clock slows), or your clock (zoom in and the far clock and the gas speed up around you, by 1/α). "
+          "Your clock is that of the held camera (What the lab leaves out › You are held still), not of one falling or orbiting; the clump's is for a circular "
+          "orbit in the disc's plane; the bending of the light and its shifts of colour and brightness; the "
           "time the light takes to reach you, worked out exactly for every pixel (Gralla and Lupsasca 2020): each part of the picture shows the gas as it was when "
           "its light left, so the far side and the second image under the hole are older than the near side; and the shearing of the gas into trailing spirals, "
           "because the inner rings go round faster.") +

@@ -509,6 +509,24 @@ def part_gasrow(binary, work):
     check(not a1.scripted_missing(), f"async spin-0 gas toggle: On button was there ({a1.scripted_missing()})")
     if os.path.exists(a0.bmp) and os.path.exists(a1.bmp):
         check(diff(a0, a1) > 2000, f"0.101.0: async spin-0 toggle Off -> On updates picture immediately without moving camera ({diff(a0, a1)} pixels)")
+    # 5. (0.113.0, the owner's note: the clock box was unclear) the three clocks with where each is and its rate against the far one; "Time paced by" switches
+    #    from the far clock (the default) to yours. Spin 0 at 3 GM/c^2: the camera's rate is (1 - 2M/r)^(1/2) = 3^(-1/2) (textbook Schwarzschild lapse), the clump's at 8 GM/c^2
+    #    (1 - 3M/r)^(1/2) (testGas). The clocks keep cam = far x rate in both modes (to the 9 digits printed). The box stays clear of the top bar and the controls at 880 x 560.
+    pc = run_app(binary, work, "bh_gas_pace", dict(BASE, PL_BH_GAS=None, PL_BLACKHOLE="1", PL_PANELS="blackhole.card=c", PL_BH_GAST="0",
+                                                   PL_BH_SET="preset=feeding;glare=off;gasclump=on;gaspattern=on;dist=3", PL_SCRIPT="30:click=blackhole.gaspace.you"),
+                 frames=60, size="880x560")
+    ns = [dict(kv.split("=", 1) for kv in n.split()[1:]) for n in pc.note("bhgas ")]
+    ns = [x for x in ns if x.get("on") == "1"]
+    check(not pc.scripted_missing() and ns and ns[-1]["pace"] == "you" and texts_has(pc, "Zoom in: the gas and the far clock speed up"),
+          f"Time paced by: a click on Your clock paces by it ({pc.scripted_missing()}, {ns[-1:] and ns[-1]['pace']})")
+    ok = all(abs(float(x["qa"]) - 3 ** -0.5) < 1e-8 and abs(float(x["qc"]) - (5 / 8) ** 0.5) < 1e-8 and float(x["cam"]) > 0 and
+             abs(float(x["far"]) * float(x["qa"]) / float(x["cam"]) - 1) < 1e-7 and abs(float(x["far"]) * float(x["qc"]) / float(x["clump"]) - 1) < 1e-7 for x in ns if float(x["far"]) > 0)
+    check(ok and float(ns[-1]["far"]) > 0, f"the clocks: rates 3^-1/2 and (5/8)^1/2, cam = far x rate, clump = far x rate ({ns[-1:]})")
+    check(all(texts_has(pc, w) for w in ("Outside gravity (∞)", "r → ∞", "at 3 GM/c²", "at 8 GM/c²", "0.577×", "0.791×", "Your clock", "Time paced by")),
+          "the box shows where each clock is and its rate; the control is drawn")
+    cr, cp, tb = pc.rects.get("blackholeclocks"), pc.rects.get("panel.controls"), pc.rects.get("topbar")
+    def apart(a, b): return a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
+    check(cr and cp and tb and apart(cr, cp) and apart(cr, tb), f"880 x 560: the clocks' box clear of the controls and the top bar ({cr}, {cp}, {tb})")
 
 def part_gasglare(binary, work):   # 0.100.0: split from part_gasrow
     # 0.99.9 (the owner's 0.99.8: the moving gas "changes the picture a few times a second"): while only the gas moves, the eye's glare over it is made anew

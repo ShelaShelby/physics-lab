@@ -280,39 +280,56 @@ Rect blackholeBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) 
     return r;
 }
 
-// 0.72.0: the moving gas's clocks, drawn on the picture (top left): the far clock (Boyer-Lindquist t, the hole's time), the clump's own (gas.h gasClockRate at
-// its orbit) and the camera's when it differs from the far one by over 1 % (cameraClockRate), all from the far time T (GM/c^3) the app runs
+// 0.72.0: the moving gas's clocks, drawn on the picture (top left), from the clocks gasTickClocks keeps (lab.h).
+// 0.113.0: three rows, always: the far clock (Boyer-Lindquist t, r -> infinity), the clump's (gas.h gasClockRate at its orbit radius) and the hovering
+// camera's (cameraClockRate through lab.h camRateOf at the camera's r and theta). Each row: where the clock is, its time, its rate against the far clock.
+// Until 0.112: "Far away" with no distance, and the camera's row hidden within 1 % of the far clock.
+std::string rateX(double q) { return sig(q, 3) + "×"; }
 Rect blackholeClocks(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     const blackhole::Settings& s = app.blackhole;
     const blackhole::Settings v = blackhole::shown(s);
     if (!blackhole::gasOn(s)) { auditNote("bhgas on=0"); return Rect{0, 0, 0, 0}; }
-    const double mt = blackhole::massTimeSeconds(v.massSun), T = app.bhGasT;
+    const double T = app.bhGasT;
     if (T > 0 && app.bhClocks.far == 0) app.bhClocks = blackhole::gasClocksAt(s, T);
     const double far = app.bhClocks.far, clump = app.bhClocks.clump, camT = app.bhClocks.cam;
-    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, blackhole::discSpin(v)), qa = blackhole::cameraClockRate(v.spin, v.dist, blackhole::camTheta(v.pitch));
-    const bool cam = std::fabs(qa - 1) > 0.01;
-    const std::string lines[3][2] = {{"Far away", clockText(far)}, {v.gasClump ? "On the clump" : "On the gas at " + sig(rc, 2) + " GM/c²", clockText(clump)}, {"Your clock", clockText(camT)}};
-    const int n = cam ? 3 : 2;
-    double lw = 0, vw = 0;
-    for (int i = 0; i < n; i++) { lw = std::max(lw, static_cast<double>(sh::width(Type::Body, false, lines[i][0]))); vw = std::max(vw, static_cast<double>(sh::width(Type::Body, false, "000 min 00 s"))); }
-    const double w = lw + vw + 3.0 * m.s12, h = n * static_cast<double>(m.row) + 2.0 * m.s8;
+    const double rc = blackhole::gasClumpRadius(s), qc = blackhole::gasClockRate(rc, blackhole::discSpin(v)), qa = blackhole::camRateOf(s);
+    const int nc = 4, n = 3;
+    const std::string lines[n][nc] = {{"Outside gravity (∞)", "r → ∞", clockText(far), "1×"},
+                                      {v.gasClump ? "On the clump" : "On the gas", "at " + sig(rc, 3) + " GM/c²", clockText(clump), rateX(qc)},
+                                      {"Your clock", "at " + sig(v.dist, 3) + " GM/c²", clockText(camT), rateX(qa)}};
+    const int paced = s.gasPaceCam ? 2 : 0;                                // the row whose clock ticks at the chosen rate: drawn bold
+    double cw[nc] = {0, 0, static_cast<double>(sh::width(Type::Body, true, "000 min 00 s")), static_cast<double>(sh::width(Type::Body, true, "0.000×"))};
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < nc; j++) cw[j] = std::max(cw[j], static_cast<double>(sh::width(Type::Body, i == paced, lines[i][j])));
+    const double gap = m.s12, w = cw[0] + cw[1] + cw[2] + cw[3] + 3.0 * gap + 2.0 * m.s12, h = n * static_cast<double>(m.row) + 2.0 * m.s8;
     const Rect r{fr.topBar.x + m.s12, fr.topBar.y + fr.topBar.h + m.s12, w, h};
     Panel p;
     if (beginPanel("##blackholeClocks", r, p, Shape::Panel, false)) {
         for (int i = 0; i < n; i++) {
             const float y = p.origin.y + static_cast<float>(i * m.row + (m.row - sh::lineH(Type::Body)) / 2.0);
-            sh::text(p.dl, Type::Body, false, ImVec2(p.origin.x, y), cMuted(), lines[i][0]);
-            sh::text(p.dl, Type::Body, false, ImVec2(p.origin.x + static_cast<float>(lw + m.s12), y), cText(), lines[i][1]);
+            double x = p.origin.x;
+            for (int j = 0; j < nc; j++) {
+                const double tw = sh::width(Type::Body, i == paced, lines[i][j]);
+                const double tx = j >= 2 ? x + cw[j] - tw : x;             // the times and the rates aligned right
+                sh::text(p.dl, Type::Body, i == paced, ImVec2(static_cast<float>(tx), y), j == 0 || j == 1 ? cMuted() : cText(), lines[i][j]);
+                x += cw[j] + gap;
+            }
         }
         endPanel(p);
     }
     if (ImGui::IsMouseHoveringRect(ImVec2(static_cast<float>(r.x), static_cast<float>(r.y)), ImVec2(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h))))
-        ui::SetTooltip("Clocks of the moving gas. Far away: the hole's own time. On the clump: a clock riding with the gas at %s GM/c² runs %s × as fast. "
-                       "%s", sig(rc, 3).c_str(), sig(qc, 4).c_str(), cam ? "Yours: the hovering camera's clock, slowed by the hole's gravity." : "Yours runs within 1 % of the far one (not shown).");
-    (void)mt;
-    char b[300];
-    std::snprintf(b, sizeof b, "bhgas on=1 T=%.9g far=%.9g clump=%.9g cam=%.9g qc=%.9g qa=%.9g rate=%.9g run=%d rc=%.6g camshown=%d", T, far, clump, camT, qc, qa,
-                  blackhole::gasRateOf(s), s.gasRun ? 1 : 0, rc, cam ? 1 : 0);
+        ui::SetTooltip("Clocks of the moving gas. The rate after each is how fast it runs against the clock outside gravity.\n"
+                       "Outside gravity (∞): a clock infinitely far from the hole (r → ∞), outside its gravity: the hole's own time t.\n"
+                       "%s: a clock riding with the gas on its circular orbit at %s GM/c².\n"
+                       "Your clock: the camera hovering at %s GM/c² from the centre, %s° from the spin axis, held at that distance "
+                       "(round a spinning hole, carried round by the turning space with no angular momentum of its own: a FIDO). It neither falls nor orbits. Zoom in and it runs slower.\n"
+                       "Time paced by %s: that clock ticks at the rate you chose (in bold).\n"
+                       "Limits: an ideal hovering camera outside the horizon, and gas on circular orbits in the disc's plane. Distances are the hole's Boyer-Lindquist r.",
+                       v.gasClump ? "On the clump" : "On the gas", sig(rc, 3).c_str(), sig(v.dist, 3).c_str(), sig(blackhole::camTheta(v.pitch) * 180 / 3.14159265358979323846, 3).c_str(),
+                       s.gasPaceCam ? "your clock" : "the clock outside gravity");
+    char b[360];
+    std::snprintf(b, sizeof b, "bhgas on=1 T=%.9g far=%.9g clump=%.9g cam=%.9g qc=%.9g qa=%.9g rate=%.9g run=%d rc=%.6g camshown=1 pace=%s dist=%.9g", T, far, clump, camT, qc, qa,
+                  blackhole::gasRateOf(s), s.gasRun ? 1 : 0, rc, s.gasPaceCam ? "you" : "far", v.dist);
     auditNote(b);
     return r;
 }
@@ -467,8 +484,17 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
                     const double v = blackhole::sliderToGasRate(t), q = std::pow(10.0, std::floor(std::log10(v)) - 1);   // two significant digits
                     blackhole::setGasRate(s, std::round(v / q) * q);
                 }
-                if (ImGui::IsItemHovered()) ui::SetTooltip("How fast the gas moves: %s (More settings: real time, the clump, the streaks)", rateText(blackhole::gasRateOf(s)).c_str());
+                if (ImGui::IsItemHovered()) ui::SetTooltip("How fast the chosen clock runs: %s (More settings: real time, the clump, the streaks)", rateText(blackhole::gasRateOf(s)).c_str());
                 p.y += ch + static_cast<float>(m.s4); p.gap = static_cast<float>(m.s4);
+                // 0.113.0: which clock ticks at the chosen rate (lab.h gasPaceCam)
+                pCaption(p, "Time paced by", false);
+                int pc = s.gasPaceCam ? 1 : 0;
+                const std::vector<std::string> pn{"blackhole.gaspace.far", "blackhole.gaspace.you"};
+                if (pSegmented(p, "blackhole.gaspace", {"Outside gravity (∞)", "Your clock"}, &pc, &pn)) s.gasPaceCam = pc == 1;
+                if (ImGui::IsItemHovered())
+                    ui::SetTooltip("%s", s.gasPaceCam ? "Your clock ticks at the chosen rate. Zoom in and the clock outside gravity and the gas run faster around you (1 / your rate)."
+                                                      : "The clock outside gravity (r → ∞) ticks at the chosen rate. Zoom in and your clock runs slower (its rate drops).");
+                pCaption(p, s.gasPaceCam ? "Zoom in: the gas and the far clock speed up around you." : "Zoom in: your clock slows down.", false);
             } else pCaption(p, s.gasMoving ? "Off: the clump and the streaks are both off in More settings, so the disc is still." : "Off: the disc is still. On sets the streaks and the clump moving.");
         }
     }
@@ -591,12 +617,12 @@ void blackholeControls(AppState& app, Panel& p, const SectionFn& section) {
             }
             if (s.disc) {                                                   // 0.72.0: the moving gas (blackhole/gas.h; PLAN_MOVINGGAS.md)
                 pHeading(p, "Moving gas");
-                pCaption(p, "Real: each ring of gas turns at its true speed (more than half the speed of light near the hole), the clocks (far away, on the clump, yours), "
+                pCaption(p, "Real: each ring of gas turns at its true speed (more than half the speed of light near the hole), the clocks (outside gravity, on the clump, yours), "
                             "the bending of the light, its shifts of colour and brightness, the time the light takes to reach you (each part of the picture shows the gas as it was "
                             "when its light left: the second image under the hole is older than the first), and the shearing of the gas into trailing spirals.");
                 pCaption(p, "A model: where each streak and the clump are, and how strong. No telescope has seen the face of such a disc.");
                 const double rate = blackhole::gasRateOf(s), turn = blackhole::gasPeriod(blackhole::discGeom(blackhole::shown(s)).rIn, blackhole::discSpin(blackhole::shown(s))) * blackhole::massTimeSeconds(blackhole::shown(s).massSun);
-                pStat(p, "Rate", rateText(rate) + (s.gasRateAuto ? " (automatic)" : ""));
+                pStat(p, "Rate", rateText(rate) + (s.gasRateAuto ? " (automatic)" : "") + (s.gasPaceCam ? " on your clock" : " outside gravity"));   // 0.113.0: the paced clock
                 pStat(p, "Innermost turn", spanText(turn) + " far away  ·  " + spanText(turn / rate) + " on the screen");
                 if (pButton(p, "blackhole.gas.realtime", "Real time", Face::Quiet)) blackhole::setGasRate(s, 1);
                 if (pButton(p, "blackhole.gas.auto", "Automatic: one innermost turn in 20 s", Face::Quiet)) s.gasRateAuto = true;

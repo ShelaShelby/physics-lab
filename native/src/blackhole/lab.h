@@ -88,6 +88,9 @@ struct Settings {
     // 0.109.0: the gas disc's direction. discRetro: the gas orbits against the hole's spin (retrograde). It counts only while spin > 0 (at spin 0 there is
     // no "against"; the switch is hidden and the picture is the prograde one bit for bit). showRadii: the special radii drawn over the picture (specialRadii).
     bool discRetro = false, showRadii = false;
+    // 0.113.0: which clock the moving gas's rate paces. false: the far clock (r -> infinity, Boyer-Lindquist t) ticks at gasRate. true: the hovering camera's
+    // own clock ticks at gasRate, so the far clock and the gas run 1 / alpha as fast (gasTickClocks).
+    bool gasPaceCam = false;
     bool operator==(const Settings& o) const;
 };
 Settings settingsDefaults();               // Sagittarius A*, the starting view (kDistDefault, kFovDefault, kTiltDefaultDeg, towards the galactic centre), bending on, our sky
@@ -121,6 +124,13 @@ bool gasOn(const Settings& s);             // the moving gas is drawn: the shown
 bool paperClockOn(const Settings& s);
 void gasTick(const Settings& s, double dt, double& T);   // T (GM/c^3) on by dt seconds of the screen at gasRateOf while gasOn or paperClockOn, and gasRun
 // 0.102.1: accumulated proper-time clocks (seconds) integrated over dt using the current instantaneous rates so moving the camera or clump never causes a clock jump.
+// 0.113.0: gasTickClocks paces either clock (Settings::gasPaceCam). Paced by the far clock: dFar = dt gasRateOf, dCam = dFar alpha. Paced by yours:
+// dCam = dt gasRateOf, dFar = dCam / alpha. Both: dClump = dFar qc, T += dFar / (GM/c^3).
+// camRateOf: the camera's alpha (cameraClockRate at shown dist, spin, camTheta(pitch)), never below kCamRateFloor. The smallest alpha the controls reach is
+// (1 - 2/kDistMin)^(1/2) = 0.3015 (spin 0, any theta; a larger spin gives a larger alpha at kDistMin: tests/test_blackhole.cpp testClockPacing0113),
+// so the floor only guards a distance the controls never reach (1 / alpha at most 3.32 in reach).
+constexpr double kCamRateFloor = 0.25;
+double camRateOf(const Settings& s);
 struct GasClocks { double far = 0, clump = 0, cam = 0; };
 GasClocks gasClocksAt(const Settings& s, double T);
 void gasTickClocks(const Settings& s, double dt, double& T, GasClocks& c);

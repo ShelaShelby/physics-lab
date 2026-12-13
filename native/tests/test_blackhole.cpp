@@ -6215,6 +6215,97 @@ static void testRetroDisc0109() {
     }
 }
 
+// 0.113.0: the clocks paced by the far clock (r -> infinity, Boyer-Lindquist t) or by the hovering camera's own clock (gasPaceCam).
+// References: the hovering (FIDO) camera's dtau/dt = alpha (J15 (A.1)-(A.3), testGas checks it against hoverShift), the gas's dtau/dt = gasClockRate
+// (C75 (A7a), testGas), and at spin 0 alpha = (1 - 2M/r)^(1/2), the Schwarzschild lapse (textbook closed form).
+static void testClockPacing0113() {
+    const auto tick = [](const Settings& s, double dt, double& dT, GasClocks& d) {
+        double T = 0;
+        GasClocks c;
+        gasTickClocks(s, dt, T, c);
+        dT = T; d = c;
+    };
+    Settings s = settingsDefaults();
+    applyPreset(s, kFeedingKey);
+    s.gasMoving = true; s.gasClump = true; s.gasRun = true; s.spin = 0.6; s.dist = 30; s.pitch = 1.2;
+    check(!s.gasPaceCam, "0.113.0 pacing: the far clock (r -> infinity) paces by default");
+    const double dt = 0.5, mt = massTimeSeconds(s.massSun), rate = gasRateOf(s);
+    const double qa = cameraClockRate(s.spin, s.dist, camTheta(s.pitch)), qc = gasClockRate(gasClumpRadius(s), discSpin(s));
+    // 1. exact ratios in both modes
+    {
+        double dT = 0; GasClocks d;
+        tick(s, dt, dT, d);
+        check(d.far == dt * rate && std::fabs(d.cam / d.far / qa - 1) < 1e-14 && std::fabs(d.clump / d.far / qc - 1) < 1e-14 && std::fabs(dT / (d.far / mt) - 1) < 1e-14,
+              "0.113.0 paced by the far clock: dFar = dt rate, dCam / dFar = alpha, dClump / dFar = qc, dT = dFar / (GM/c^3)");
+        s.gasPaceCam = true;
+        tick(s, dt, dT, d);
+        check(d.cam == dt * rate && std::fabs(d.far * qa / d.cam - 1) < 1e-14 && std::fabs(d.clump / d.far / qc - 1) < 1e-14 &&
+              std::fabs(d.clump / d.cam / (qc / qa) - 1) < 1e-14 && std::fabs(dT / (d.far / mt) - 1) < 1e-14,
+              "0.113.0 paced by your clock: dCam = dt rate, dFar = dCam / alpha, dClump = dCam qc / alpha, dT = dFar / (GM/c^3)");
+        check(camRateOf(s) == qa, "0.113.0 camRateOf is the camera's alpha where the floor does not bind");
+        s.gasPaceCam = false;
+    }
+    // 2. zooming in: paced by your clock the far clock and the gas speed up (1 / alpha); paced by the far clock yours slows (alpha)
+    {
+        bool upFar = true, upT = true, downCam = true;
+        double lastFar = 0, lastT = 0, lastCam = 1e300;
+        for (double r : {1000.0, 200.0, 50.0, 20.0, 10.0, 5.0, 3.0, kDistMin}) {
+            s.dist = r;
+            double dT = 0; GasClocks d;
+            s.gasPaceCam = true;
+            tick(s, dt, dT, d);
+            upFar = upFar && d.far / dt > lastFar; upT = upT && dT / dt > lastT;
+            lastFar = d.far / dt; lastT = dT / dt;
+            s.gasPaceCam = false;
+            tick(s, dt, dT, d);
+            downCam = downCam && d.cam / dt < lastCam;
+            lastCam = d.cam / dt;
+        }
+        check(upFar && upT, "0.113.0 paced by your clock: zooming in, the far clock and the gas's time T run strictly faster");
+        check(downCam, "0.113.0 paced by the far clock: zooming in, your clock runs strictly slower");
+        s.dist = 30;
+    }
+    // 3. the closest zoom: alpha is smallest at spin 0, sqrt(1 - 2/2.2) at any theta; the floor stays below it; nothing is NaN or infinite
+    {
+        bool ok = true, exact = true;
+        double qMin = 1;
+        for (double a : {0.0, 0.5, 0.9, kSpinTop})
+            for (double p : {kPitchMin, 0.7, kPi / 2, 2.4, kPitchMax}) {
+                Settings e = s;
+                e.spin = a; e.dist = kDistMin; e.pitch = p; e.gasPaceCam = true; e.massSun = 1; setGasRate(e, kGasRateMax);
+                const double q = camRateOf(e);
+                qMin = std::min(qMin, q);
+                exact = exact && q == cameraClockRate(a, kDistMin, camTheta(p));
+                double T = 0; GasClocks c;
+                for (int i = 0; i < 2000; i++) gasTickClocks(e, 0.05, T, c);
+                ok = ok && q > 0 && std::isfinite(T) && std::isfinite(c.far) && std::isfinite(c.cam) && std::isfinite(c.clump) && T > 0 &&
+                     std::fabs(c.cam / c.far / q - 1) < 1e-12;
+            }
+        check(std::fabs(qMin - std::sqrt(1 - 2 / kDistMin)) < 1e-12, "0.113.0 the camera's slowest clock: spin 0 at the closest zoom, (1 - 2M/r)^(1/2) = " + f(qMin));
+        check(kCamRateFloor > 0 && kCamRateFloor < qMin && exact, "0.113.0 the floor on alpha (" + f(kCamRateFloor) + ") is positive and never binds in reach");
+        check(ok, "0.113.0 the closest zoom at spin 0 to 0.99, pole to equator, paced by your clock: finite clocks, dCam / dFar = alpha");
+        Settings bad = s; bad.gasPaceCam = true; bad.dist = 1.0; bad.spin = 0;   // inside the horizon (not reachable): the guard holds
+        check(camRateOf(bad) == kCamRateFloor, "0.113.0 the floor guards a distance the controls never reach");
+    }
+    // 4. saved and loaded; a 0.112.0 file (without the key) paces by the far clock; a bad value keeps the default
+    {
+        Settings w = settingsDefaults(); w.gasPaceCam = true;
+        std::map<std::string, std::string> m;
+        saveSettings(w, m);
+        check(m["gaspace"] == "you", "0.113.0 saved: gaspace=you");
+        const Settings back = loadSettings(m);
+        check(back.gasPaceCam && back == w, "0.113.0 loaded back the same");
+        Settings w2 = back; w2.gasPaceCam = false;
+        check(!(w2 == back), "0.113.0 the pacing counts in Settings ==");
+        m.erase("gaspace");
+        check(!loadSettings(m).gasPaceCam, "0.113.0 a 0.112.0 file: paced by the far clock");
+        m["gaspace"] = "sometimes";
+        check(!loadSettings(m).gasPaceCam, "0.113.0 a bad value keeps the default");
+        m["gaspace"] = "far";
+        check(!loadSettings(m).gasPaceCam, "0.113.0 gaspace=far");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
@@ -6331,6 +6422,7 @@ int main() {
     testRadialR4_01072();
     testTone01072();
     testRetroDisc0109();
+    testClockPacing0113();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
