@@ -91,7 +91,7 @@ static void testOrbit0120() {
         // Hedman & Stark 2015 Table 7, the G ring's 3-component row (each value then its error on the next line): 0.995 0.643 0.665 0.176 0.035 0.181
         const auto t7 = t085::block("planets/rings_hedman_stark_2015.extract.txt", "Table 7");
         std::string all;
-        for (const auto& l : t7) all += l + "\n";
+        for (std::string l : t7) { if (!l.empty() && l.back() == '\r') l.pop_back(); all += l + "\n"; }   // (0.120.0: Windows checks the extract out with CRLF)
         const bool g3 = all.find("G 0.71 0.84 0.995+0.005\n−0.015 0.643+0.076\n−0.306 0.665+0.085\n−0.185 0.176+0.266\n−0.106 0.035+0.225\n−0.035 0.181+0.291") != std::string::npos;
         check(g3 && rg::kGRingG[0] == 0.995 && rg::kGRingW[0] == 0.643 && rg::kGRingG[1] == 0.665 && rg::kGRingW[1] == 0.176 && rg::kGRingG[2] == 0.035 && rg::kGRingW[2] == 0.181,
               "0.120.0 (a): Hedman & Stark 2015 Table 7, the G ring's three Henyey-Greenstein components are the code's");

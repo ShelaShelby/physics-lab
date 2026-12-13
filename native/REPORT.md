@@ -8,7 +8,7 @@
 - Sources (private repo, pushed): Claret 2000 tables from the VizieR mirror, Hedman & Stark 2015, Robinson 2025's text, and the USGS mosaics page. SOURCES.md, extracts, About, guide, changelog and VERSION 0.120.0 are updated.
 
 ## Tests run
-- Written first: tests/test_orbit0120.inc (sections a-e). On 0.119.0 it does not build: alphacen_limb.h, ring_phase.h and moonSurge are missing. Its run on the first new build also failed 18 checks (twilight 0, Europa, Rhea, Triton, Earth). Now orbit_tests: 3637 checks, 0 failed.
+- Written first: tests/test_orbit0120.inc (sections a-e). On 0.119.0 it does not build: alphacen_limb.h, ring_phase.h and moonSurge are missing. Its run on the first new build also failed 18 checks (twilight 0, Europa, Rhea, Triton, Earth). Now orbit_tests: 3637 checks, 0 failed. The first Windows run failed the Table 7 check: Windows checks the extract out with CRLF. The check now drops the \r. It passes on a CRLF copy here.
 - vk_compare_tests, new part starDiscs0120: the three star discs on Vulkan against Claret's law, within 1 % of pixels over 8 levels, and the edge redder. 11 checks, 0 failed, validation 0 errors.
 - check.sh job: quick 19 of 19, ui_smoke 1 of 1. ui_orbit_card (563 s) and ui_orbit (386 s) passed. check_orbit_ui.py planets by hand: 36 checks, 0 failed (Europa 0.78 %, Earth 0.25 % of pixels over 8 levels). check_sources: ok (936 lines, 139 extracts).
 
