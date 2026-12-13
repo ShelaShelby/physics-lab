@@ -28,6 +28,7 @@
 #include <functional>
 #include <random>
 #include "atom/lifetime.h"
+#include "atom/rabi.h"
 #include "atom/atom_sim.h"
 #include "atom/chart.h"
 #include "atom/chart_view.h"
@@ -4363,6 +4364,7 @@ static void testQuadrupole(double guardMinSepDeformed) {
 #include "test_atom01063.inc"   // 0.106.3: nuclearMassMe from the unrounded AME2020 binding
 #include "test_gpu_colours.inc"   // 0.13 stage 1: phase colours on the GPU
 #include "test_gpu_compute.inc"   // 0.13 stage 2: the superposition and the jump on the GPU (the physics check; the GPU comparison is tests/vk_compare.cpp)
+#include "test_rabi.inc"          // 0.114.0: the laser-driven two-level atom (optical Bloch equations) and the Rabi mode
 #include "test_outline_norm.inc"   // 0.13 stage 3: the exact normalisation (part B) and the 90 % outline
 #include "test_stage4_cloud.inc"   // 0.13 stage 4 part C: the Cloud 2D view's buffers
 #include "test_chart_cache.inc"   // 0.13 stage 4 part B: the chart of nuclides kept on the GPU
@@ -4806,6 +4808,7 @@ int main() {
     testAtom01021();
     testNuclear01061();
     testAtom01073();
+    testRabi01140();
     std::printf("%d atom checks, %d failed (%d on an exact rounding tie, off by one in the last digit).\n", g_checks, g_failed, g_ties);
     return g_failed ? 1 : 0;
 }

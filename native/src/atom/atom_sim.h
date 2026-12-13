@@ -27,6 +27,7 @@
 #include "render/group_compute.h"
 #include "render/atom_card_types.h"
 #include "atom/cloud_sample.h"
+#include "atom/rabi.h"
 
 namespace atom {
 
@@ -56,6 +57,11 @@ struct AtomParams {
     std::string orb2 = "2p";             // the second orbital's shell, and its orientation (the same choices as the first)
     std::string pAx2 = "z", dAx2 = "z2", fAx2 = "z3";
     double mix = 50;                     // the share of the second orbital, 0 to 100 %
+    // 0.114.0: Laser pulse (Rabi): hydrogen 1s <-> 2p (m = 0) driven by a laser, with spontaneous decay (atom/rabi.h). Not saved: the app opens with the mode off.
+    std::string rabi = "Off";            // Off / On (On sets the superposition 1s + 2p z; another first or second orbital, element or Superposition Off ends it)
+    double rabiOmega = 5;                // the laser's strength: the Rabi frequency Omega in units of Gamma, 0 to 20
+    double rabiDelta = 0;                // the detuning Delta = omega_L - omega_0 in units of Gamma, -10 to 10
+    std::string rabiDecay = "On";        // spontaneous decay: On (the 2p decay rate Gamma) / Off (pure Rabi oscillations)
     std::string phase = "Sign";          // Phase colours on the cloud views: Sign (two colours, the sign of the wave: today's look) / Wheel (the phase arg(psi), a colour ring)
     std::string cdens = "Normal";        // how many dots the cloud keeps: Normal 12,000 / High 24,000 / Ultra 48,000
     std::string jfrom = "2p", jto = "1s";    // the "Check a jump" card (0.10.8 stage 3, atom/lifetime.h): the upper and the lower shell asked about. They change nothing else and are not saved.
@@ -141,6 +147,10 @@ struct AtomState {
     double gAng = 0;                     // Orbit glide: the electron's angle
     double landT = 99;                   // seconds since the last landing (the 90 % outline fades back in)
     double beatT = 0;                    // Superposition: seconds of beat time on screen so far (runs at 1 s per second at Playback speed 5; Space pauses it)
+    Bloch bloch;                         // 0.114.0, Laser pulse (Rabi): the Bloch vector (u, v, w) of the two levels; (0, 0, -1) = all in 1s
+    bool rabiLaser = false;              // ... the laser held on (Fire laser)
+    double rabiPulseLeft = 0;            // ... a timed pulse still running: its time left, in units of 1 / Gamma (0: none)
+    double rabiPulseArea = 0;            // ... that pulse's area Omega t (pi, pi / 2, 2 pi)
     std::vector<float> ph;               // the phase arg(ψ) at each dot, radians in (−π, π]: 0 or π for a real orbital (its sign), the real phase for a complex state
     long k = 0;                          // dots recorded so far
     std::uint32_t crng = 0;              // 0.37: the cloud's own random generator (Mulberry32 state; seeded from the app's generator by init()): the dots are exact, independent samples (cloud_sample.h)
@@ -427,6 +437,22 @@ public:
     double beatSlowdown() const;                          // on-screen period / real period
     std::string beatKindText() const;                     // what the two states do together: sloshes, circles, breathes, no beats
     std::string beatSlowText() const;                     // "real beat period 400 as, slowed by 1×10^16"
+    // ---- 0.114.0: Laser pulse (Rabi), atom/rabi.h ----
+    static constexpr double kRabiScreenS = 2.0;           // one lifetime 1 / Gamma of 2p takes this long on screen at Playback speed 5 (and scales with the speed)
+    bool rabiPairOk() const { return p.super == "On" && p.Z == 1 && p.orb == "1s" && p.orb2 == "2p" && p.pAx2 == "z"; }
+    bool rabiOn() const { return p.rabi == "On" && superOn() && rabiPairOk(); }   // the mode is drawn: hydrogen, a cloud view, 1s + 2p z
+    static double rabiGammaS();                           // hydrogen's 2p decay rate, 1/s: NIST ASD's A of 2p 3/2 -> 1s (lifetime.h)
+    BlochRates rabiRates(bool laser) const;               // Omega, Delta, Gamma in units of Gamma (Gamma 0 with Decay Off; Omega 0 with the laser off)
+    bool rabiLaserOn() const { return s.rabiLaser || s.rabiPulseLeft > 0; }
+    void rabiFire(bool on);                               // Fire laser: held on / off (off also ends a timed pulse)
+    void rabiPulse(double area);                          // a timed pulse of area Omega t (pi: 1s -> 2p, pi / 2: half and half, 2 pi: back), on resonance; nothing when Omega is 0
+    void rabiReset();                                     // back to 1s, laser off
+    void rabiAdvance(double tauGamma);                    // the state after tauGamma (units of 1 / Gamma) of the lab's time: exact (blochStep), the pulse ended at its exact length
+    double rabiSlowdown() const;                          // seconds on screen per real second
+    std::string rabiSlowText() const;                     // "1 / Gamma = 1.596 ns (NIST ASD), shown as 2 s: slowed by 1.25×10^9"
+    int rabiGroup(long dot) const;                        // the dot's colour group now: rabiGroupOf(its amplitudes, rabiDraw(s.bloch))
+    void rabiGroups(long cnt, unsigned char* out) const;  // every dot's (the CPU reference)
+    bool rabiGroupsGpu(render::IGroupCompute& gc, long cnt, unsigned char* out);   // the same from the GPU (kGroupsCS uMode 2)
     double superPhase(long dot, double theta) const;      // the colour phase of a dot: arg of (a A + b B e^(-i theta)) relative to A, from its stored amplitudes
     bool superShown(long dot, double theta) const;        // is the dot on screen now? (a fixed random number per dot against the share of this density: exact thinning)
     int superGroup(long dot, double theta) const;         // 255 = not shown, else the phase colour bin

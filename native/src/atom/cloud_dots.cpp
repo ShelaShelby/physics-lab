@@ -15,12 +15,13 @@ Color withAlpha(Color c, double a) { c.a = static_cast<float>(std::max(0.0, std:
 }
 
 // ---- colours ----
-DotColours makeDotColours(bool gpu, bool wheel, bool light, Color plus, Color minus) {
+DotColours makeDotColours(bool gpu, bool wheel, bool light, Color plus, Color minus, bool neutral) {
     DotColours d;
     d.gpu = gpu; d.wheel = wheel; d.light = light;
     if (wheel) {
         d.n = kPhaseBins;
         for (int g = 0; g < kPhaseBins; g++) { const PhaseRgb c = phaseRgb(phaseOfBin(g), light); d.c[g] = Color{c.r, c.g, c.b, 1}; }
+        if (neutral) { const PhaseRgb c = neutralRgb(light); d.c[kPhaseBins] = Color{c.r, c.g, c.b, 1}; d.n = kPhaseBins + 1; }   // 0.114.0: the grey group 24 (the shaders: g >= 24 is grey)
     } else {
         d.n = 2;
         d.c[0] = plus; d.c[1] = minus;
@@ -60,6 +61,11 @@ GroupsBy fillGroups(AtomLab& L, render::IGroupCompute* gc, long cnt, unsigned ch
     if (L.jumpDrawn()) {
         if (gpu && L.jumpGroupsGpu(*gc, grp)) return GroupsBy::Gpu;
         L.jumpGroups(grp);
+        return GroupsBy::Cpu;
+    }
+    if (L.rabiOn()) {                                                       // 0.114.0: the density matrix of the Rabi mode (kGroupsCS uMode 2; AtomLab::rabiGroups the reference)
+        if (gpu && L.rabiGroupsGpu(*gc, cnt, grp)) return GroupsBy::Gpu;
+        L.rabiGroups(cnt, grp);
         return GroupsBy::Cpu;
     }
     if (L.superOn()) {

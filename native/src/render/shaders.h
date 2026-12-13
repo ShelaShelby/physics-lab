@@ -138,13 +138,26 @@ vec3 phaseRgb(float arg, bool lightPage) {
     }
     return c;
 }
+// 0.114.0: port of atom::neutralRgb() (phase_wheel.h): the wheel's lightness with chroma 0, the grey of colour group 24 (the Rabi mode's mixed part)
+vec3 neutralRgb(bool lightPage) {
+    float L = lightPage ? 52.0 : 72.0;
+    float fy = (L + 16.0) / 116.0;
+    float X = 0.95047 * finv(fy), Y = finv(fy), Z = 1.08883 * finv(fy);
+    vec3 lin = vec3(3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.2040 * Y + 1.0570 * Z);
+    vec3 c;
+    for (int i = 0; i < 3; i++) {
+        float v = clamp(lin[i], 0.0, 1.0);
+        c[i] = v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    }
+    return c;
+}
 
 void main() {
     float kind = aPosKind.w;
     vec4 c0 = aC0;
     if (kind > 4.5 && kind < 6.5) {                           // kind 5 / 6: a square / a soft dot whose colour is picked here from its group; the rest of the shaders see kind 2 / 4
         int g = int(aFocal.x + 0.5);
-        vec3 rgb = uPalWheel != 0 ? phaseRgb(2.0 * 3.14159265358979323846 * float(g) / 24.0, uPalLight != 0) : (g == 0 ? uPalPlus.rgb : uPalMinus.rgb);
+        vec3 rgb = uPalWheel != 0 ? (g >= 24 ? neutralRgb(uPalLight != 0) : phaseRgb(2.0 * 3.14159265358979323846 * float(g) / 24.0, uPalLight != 0)) : (g == 0 ? uPalPlus.rgb : uPalMinus.rgb);
         c0 = vec4(rgb, aC0.a);
         kind = kind > 5.5 ? 4.0 : 2.0;
     }
@@ -305,6 +318,19 @@ vec3 phaseRgb(float arg, bool lightPage) {
     }
     return c;
 }
+// 0.114.0: port of atom::neutralRgb() (phase_wheel.h): the wheel's lightness with chroma 0, the grey of colour group 24 (the Rabi mode's mixed part)
+vec3 neutralRgb(bool lightPage) {
+    float L = lightPage ? 52.0 : 72.0;
+    float fy = (L + 16.0) / 116.0;
+    float X = 0.95047 * finv(fy), Y = finv(fy), Z = 1.08883 * finv(fy);
+    vec3 lin = vec3(3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.2040 * Y + 1.0570 * Z);
+    vec3 c;
+    for (int i = 0; i < 3; i++) {
+        float v = clamp(lin[i], 0.0, 1.0);
+        c[i] = v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    }
+    return c;
+}
 
 void main() {
     vFocal = vec4(0.0); vC1 = vec4(0.0); vC2 = vec4(0.0);
@@ -316,7 +342,7 @@ void main() {
     if (g == 255 || X < 0.0 || X > uView.x || Y < 0.0 || Y > uView.y) { vLocal = vec2(0.0); vPosKind = vec4(0.0); vC0 = vec4(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float r = 4.6, wt = 0.75;               // 0.99.4: one size and weight at every depth (atom/cloud_dots.h kGlow3DRadius, kGlow3DWeight)
     float a = clamp(min(1.0, uLight * wt), 0.0, 1.0);
-    vec3 rgb = uPalWheel != 0 ? phaseRgb(2.0 * 3.14159265358979323846 * float(g) / 24.0, uPalLight != 0) : (g == 0 ? uPalPlus.rgb : uPalMinus.rgb);
+    vec3 rgb = uPalWheel != 0 ? (g >= 24 ? neutralRgb(uPalLight != 0) : phaseRgb(2.0 * 3.14159265358979323846 * float(g) / 24.0, uPalLight != 0)) : (g == 0 ? uPalPlus.rgb : uPalMinus.rgb);
     float ext = r + 1.0;
     vec2 p = vec2(X, Y) + aCorner * 2.0 * ext;
     vLocal = aCorner * 2.0 * ext / max(r, 1e-6);
@@ -1780,11 +1806,11 @@ layout(local_size_x = 64) in;
 layout(std430, binding = 0) readonly buffer AmpsA { vec4 ampA[]; };     // superposition: (A.re, A.im, B.re, B.im) of each dot (AtomState::sa); jump: the old dots (jA)
 layout(std430, binding = 1) readonly buffer AmpsB { vec4 ampB[]; };     // jump: the new dots (jB)
 layout(std430, binding = 2) writeonly buffer Groups { uint groups[]; };
-uniform int uMode;      // 0: a superposition, 1: a cloud jump
+uniform int uMode;      // 0: a superposition, 1: a cloud jump, 2 (0.114.0): the Rabi mode's density matrix (the superposition's amplitudes)
 uniform int uCount;     // dots to do (a jump: both populations, 2 jn)
 uniform int uJn;        // a jump: dots in each population
-uniform vec4 uP0;       // superposition: a, b, exp(-i theta) re, im.  jump: cos theta, sin theta, cos^2 theta, 0
-uniform vec4 uP1;       // jump: exp(-i phi) re, im, exp(i phi u) re, im
+uniform vec4 uP0;       // superposition: a, b, exp(-i theta) re, im.  jump: the two shares.  Rabi: the pure part's a, b, exp(-i phi) re, im
+uniform vec4 uP1;       // Rabi: the pure part's weight r, the mixed part's odds inc, 0, 0
 uniform int uFlags;     // bit 0: the two states overlap (a superposition that does not beat); bit 1: Wheel colours (else Sign)
 
 vec2 cmul(vec2 p, vec2 q) { return vec2(p.x * q.x - p.y * q.y, p.x * q.y + p.y * q.x); }
@@ -1844,13 +1870,28 @@ uint jumpGroup(uint k) {
     return own.x >= 0.0 ? 0u : 1u;                                                    // Sign: cos(arg) >= 0 is Re >= 0
 }
 
+// 0.114.0: port of atom::rabiGroupOf() in src/atom/rabi.cpp: the density matrix rho = r |psi_r><psi_r| + (1 - r) I / 2 at a dot sampled from (|A|^2 + |B|^2) / 2.
+// The dot's fixed random number below inc: the mixed part (grey, group 24); below inc + r |c|^2 / (|A|^2 + |B|^2): the pure part, coloured by the phase of c; else not shown.
+uint rabiGroup(uint i) {
+    vec2 A = ampA[i].xy, B = ampA[i].zw;
+    float q = 0.5 * (dot(A, A) + dot(B, B));
+    if (!(q > 0.0)) return 255u;
+    vec2 c = uP0.x * A + uP0.y * cmul(B, uP0.zw);                        // a A + b B e^(-i phi)
+    float w = dot(c, c) / q;
+    float u = uniform01(uvec2(i, 0u));
+    if (u < uP1.y) return 24u;
+    if (!(u < uP1.y + uP1.x * (w * 0.5))) return 255u;
+    float ph = (c.x == 0.0 && c.y == 0.0) ? 0.0 : atan(c.y, c.x);
+    return uint(phaseBin(ph));
+}
+
 void main() {
     uint t = gl_GlobalInvocationID.x;
     if (t >= (uint(uCount) + 3u) / 4u) return;
     uint word = 0u;
     for (uint j = 0u; j < 4u; j++) {
         uint g = 4u * t + j, v = 255u;
-        if (g < uint(uCount)) v = uMode == 0 ? superGroup(g) : jumpGroup(g);
+        if (g < uint(uCount)) v = uMode == 0 ? superGroup(g) : uMode == 1 ? jumpGroup(g) : rabiGroup(g);
         word |= v << (8u * j);
     }
     groups[t] = word;
@@ -4120,7 +4161,7 @@ uniform vec4 uCam1;                         // cos yaw, sin yaw, cos pitch, sin 
 uniform vec2 uView;                         // the picture (points)
 uniform float uWeight;                      // cloudDotWeight
 uniform vec4 uBand[3];                      // a band's opacity and size (cloud_dots.h kDepthBand)
-uniform vec4 uGroupA[24];                   // .x: a group colour's own opacity
+uniform vec4 uGroupA[25];                   // .x: a group colour's own opacity (0.114.0: 25, the Rabi mode's grey group 24 too)
 uniform int uSide;                          // 0.65.0: 1 = the side view (cloud_dots.cpp sideDots: x and z, no perspective, one band; uBand[0] its opacity and size)
 uniform float uKind;                        // the blob's kind: 5 a square (Classic), 6 a soft dot (Glow)
 uniform ivec2 uCells;                       // the side view's Glow: the grid's width and height in cells (0 0: no cells counted)
@@ -4150,7 +4191,7 @@ void main() {
             }
             return;
         }
-        float a = shown ? clamp(uBand[0].x * uWeight, 0.0, 1.0) * uGroupA[int(min(g, 23u))].x : 0.0;
+        float a = shown ? clamp(uBand[0].x * uWeight, 0.0, 1.0) * uGroupA[int(min(g, 24u))].x : 0.0;
         outb[5 * i] = vec4(X + uSlice.w, Y + uSlice.w, shown ? 0.5 * uBand[0].y : 0.0, uKind);
         outb[5 * i + 1] = vec4(shown ? float(g) : 0.0, 0.0, 0.0, 0.0);
         outb[5 * i + 2] = vec4(0.0, 0.0, 0.0, a);

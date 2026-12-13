@@ -22,6 +22,13 @@ struct JumpGroupParams {
     int wheel = 1;                      // 1: Wheel (the phase bin), 0: Sign
 };
 
+// 0.114.0: what the Rabi kernel needs each frame (AtomLab::rabiGroupsGpu from atom::rabiDraw): the pure part a A + b e^(-i phi) B of weight r, and the mixed part's odds inc = (1 - r) / 2.
+struct RabiGroupParams {
+    float a = 1, b = 0;                 // the pure part's amplitudes
+    float emRe = 1, emIm = 0;           // e^(-i phi)
+    float r = 1, inc = 0;               // the pure part's weight |r| and the mixed part's odds (a dot below inc is grey: group 24)
+};
+
 // What the picture asks for. Vulkan's class implements it; a test can stand in for it.
 class IGroupCompute {
 public:
@@ -32,6 +39,11 @@ public:
     virtual bool superGroups(const float* amps, long count, std::uint64_t epoch, long dirtyLo, long dirtyHi, const SuperGroupParams& p, unsigned char* out) = 0;
     // out has 2 jn entries: the old dots, then the new ones. The jump's amplitudes are fixed once it is built, so they are sent once per epoch.
     virtual bool jumpGroups(const float* ampsA, const float* ampsB, long jn, std::uint64_t epoch, const JumpGroupParams& p, unsigned char* out) = 0;
+    // 0.114.0: the Rabi mode's groups (the superposition's amplitudes, the same buffer and epoch rules): 255 not shown, 24 the mixed part's grey, else the phase bin. Not on the card: false.
+    virtual bool rabiGroups(const float* amps, long count, std::uint64_t epoch, long dirtyLo, long dirtyHi, const RabiGroupParams& p, unsigned char* out) {
+        (void)amps; (void)count; (void)epoch; (void)dirtyLo; (void)dirtyHi; (void)p; (void)out;
+        return false;
+    }
 };
 
 }  // namespace render

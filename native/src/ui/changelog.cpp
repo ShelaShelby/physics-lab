@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.114.0", "Atom Lab: drive hydrogen with a laser and watch the cloud flip between 1s and 2p",
+     "Atom Lab, hydrogen, Cloud 3D: a new choice, \"Laser pulse (Rabi)\", drives the electron between 1s and 2p (pz) with a laser tuned to the line. "
+     "Fire the laser, or give one timed pulse: π/2 (half and half), π (all to 2p) or 2π (all the way back to 1s). Sliders set the laser's strength (Ω) and "
+     "its detuning (Δ), both in units of the decay rate Γ. With spontaneous decay on, the atom falls back to 1s on its own (1/Γ = 1.596 ns for 2p, shown "
+     "slowed to 2 s at Playback speed 5) and the state becomes mixed. The cloud shows this honestly: the mixed part of the dots is grey, the coherent part keeps "
+     "its phase colours. A panel shows the ground and excited populations, the coherence, the purity and the Bloch vector. The model is the optical Bloch "
+     "equations of a two-level atom (rotating-wave approximation, one classical laser mode, no fine or hyperfine structure). The dots are picked on the "
+     "graphics card, with the processor as the exact reference."},
     {"0.113.0", "Black Hole Lab: clocks that show where they are and how fast they run, and time paced by your own clock",
      "Black Hole Lab: the clocks at the top left now say where each clock is and how fast it runs. \"Outside gravity (∞)\" is a clock infinitely far "
      "from the hole (until now \"Far away\"). The clock on the clump shows its orbit's radius in GM/c². \"Your clock\" is always shown, with the camera's "

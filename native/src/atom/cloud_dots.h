@@ -31,10 +31,10 @@ struct DotColours {
     bool gpu = true;                               // true: a dot carries its colour index; false: it carries its colour (the v0.12 way)
     bool wheel = false, light = false;             // Wheel or Sign; a light page (the Wheel has its own light-page colours)
     int n = 2;                                     // the number of groups
-    render::Color c[kPhaseBins];                   // each group's colour. The CPU path puts these in the dots; the GPU path takes only the alpha from here
+    render::Color c[kPhaseBins + 1];               // each group's colour (0.114.0: + 1, the neutral grey kNeutralGroup = 24 of the Rabi mode's mixed part, atom/rabi.h). The CPU path puts these in the dots; the GPU path takes only the alpha from here
     render::Renderer2D::PhasePalette palette() const;   // what the shader needs to pick the colour of a group
 };
-DotColours makeDotColours(bool gpu, bool wheel, bool light, render::Color plus, render::Color minus);
+DotColours makeDotColours(bool gpu, bool wheel, bool light, render::Color plus, render::Color minus, bool neutral = false);   // neutral (0.114.0, Wheel only): a 25th group, the grey
 
 // One round (kind 4) or square (kind 2) dot of colour group g, with the light `alpha` (clamped to 0..1 and multiplied by the group colour's own alpha).
 render::Renderer2D::Blob squareDot(const DotColours& dc, double x, double y, double half, int g, double alpha);

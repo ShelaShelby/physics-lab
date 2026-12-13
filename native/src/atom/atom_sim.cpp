@@ -59,7 +59,7 @@ bool AtomLab::validChoice(const std::string& key, const std::string& v) {
         {"pAx2", {"x", "y", "z", "m+1", "m-1"}}, {"dAx2", {"z2", "xz", "yz", "xy", "x2y2", "m+1", "m-1", "m+2", "m-2"}},
         {"fAx2", {"z3", "xz2", "yz2", "xyz", "zx2y2", "xx23y2", "y3x2y2", "m+1", "m-1", "m+2", "m-2", "m+3", "m-3"}},
         {"orb2", {"1s", "2s", "2p", "3s", "3p", "3d", "4s", "4p", "4d", "4f", "5s", "5p", "5d", "5f", "6s", "6p", "6d", "6f"}}, {"super", {"Off", "On"}}, {"cutAxis", {"Vertical", "Horizontal"}},
-        {"cstyle", {"Classic", "Glow"}}, {"outline", {"Off", "On"}}, {"phase", {"Sign", "Wheel"}}, {"cdens", {"Normal", "High", "Ultra"}}, {"dirac", {"Off", "On"}}, {"hrel", {"Auto", "Dirac", "Non-relativistic"}}, {"hj", {"l + 1/2", "l - 1/2"}}, {"elec", {"Hydrogen-like", "All"}}, {"mrel", {"Relativistic", "Non-relativistic"}}, {"show", {"Whole atom", "One orbital"}}, {"rscale", {"Shells enlarged", "True scale"}}, {"vdots", {"Easier to see", "True share"}}, {"sdots", {"True share", "Outer electron alone"}},
+        {"cstyle", {"Classic", "Glow"}}, {"outline", {"Off", "On"}}, {"phase", {"Sign", "Wheel"}}, {"cdens", {"Normal", "High", "Ultra"}}, {"dirac", {"Off", "On"}}, {"hrel", {"Auto", "Dirac", "Non-relativistic"}}, {"hj", {"l + 1/2", "l - 1/2"}}, {"elec", {"Hydrogen-like", "All"}}, {"mrel", {"Relativistic", "Non-relativistic"}}, {"show", {"Whole atom", "One orbital"}}, {"rscale", {"Shells enlarged", "True scale"}}, {"vdots", {"Easier to see", "True share"}}, {"sdots", {"True share", "Outer electron alone"}}, {"rabi", {"Off", "On"}}, {"rabiDecay", {"On", "Off"}},
         {"jfrom", {"1s", "2s", "2p", "3s", "3p", "3d", "4s", "4p", "4d", "4f", "5s", "5p", "5d", "5f", "6s", "6p", "6d", "6f"}}, {"jto", {"1s", "2s", "2p", "3s", "3p", "3d", "4s", "4p", "4d", "4f", "5s", "5p", "5d", "5f", "6s", "6p", "6d", "6f"}}};
     const auto it = opts.find(key);
     return it != opts.end() && std::find(it->second.begin(), it->second.end(), v) != it->second.end();
@@ -124,6 +124,8 @@ void AtomLab::setParam(const std::string& key, double v) {
     else if (key == "efield") { p.efield = std::isfinite(v) ? std::max(0.0, std::min(starkTopVm(), v)) : 0; return; }
     else if (key == "starkN") { p.starkN = std::isfinite(v) ? std::max(2, std::min(5, static_cast<int>(std::lround(v)))) : 3; p.efield = std::min(p.efield, starkTopVm());
                                 p.sline = std::min(p.sline, static_cast<int>(starkLines().size()) - 1); return; }
+    else if (key == "rabiOmega") { p.rabiOmega = std::isfinite(v) ? std::max(0.0, std::min(20.0, v)) : 5; return; }    // 0.114.0: the laser changes the state's motion, not the dots
+    else if (key == "rabiDelta") { p.rabiDelta = std::isfinite(v) ? std::max(-10.0, std::min(10.0, v)) : 0; return; }
     else if (key == "sline") { const int n = static_cast<int>(starkLines().size()); p.sline = !std::isfinite(v) || v < 0 ? 0 : std::min(n - 1, static_cast<int>(v)); return; }
     else return;
     v = std::max(lo, std::min(hi, v));
@@ -177,6 +179,12 @@ void AtomLab::setParam(const std::string& key, const std::string& v) {
     else if (key == "jto") p.jto = v;
     else if (key == "phase") p.phase = v;
     else if (key == "super") p.super = v;
+    else if (key == "rabiDecay") { if (validChoice(key, v)) p.rabiDecay = v; return; }   // 0.114.0 (no new dots)
+    else if (key == "rabi") {                                    // 0.114.0: Laser pulse (Rabi) sets hydrogen's 1s + 2p z superposition (the dots of both levels, atom/rabi.h)
+        if (!validChoice(key, v) || (v == "On" && p.Z != 1)) return;
+        p.rabi = v;
+        if (v == "On") { p.super = "On"; p.orb = "1s"; p.orb2 = "2p"; p.pAx2 = "z"; }
+    }
     else if (key == "orb2") { if (orbIndex(v) >= 0) p.orb2 = v; }
     else if (key == "pAx2") p.pAx2 = v;
     else if (key == "dAx2") p.dAx2 = v;
@@ -187,6 +195,7 @@ void AtomLab::setParam(const std::string& key, const std::string& v) {
 
 void AtomLab::onParam(const std::string& key) {
     if (s.jumping) return;                                    // a photon jump changed the level itself: keep the state
+    if (p.rabi == "On" && !rabiPairOk()) p.rabi = "Off";      // 0.114.0: another orbital, element or Superposition Off ends the Rabi mode
     if (key == "Z") setParam("N", defaultN(p.Z));            // a new element: neutrons follow to its usual isotope
     if (key == "Z" || key == "elec" || key == "mrel") p.zline = -1;   // 0.54.0: another atom or model has other lines: back to the level's own
     if (key == "zoom") { if (!s.selfSet) s.zoomTo.reset(); return; }   // a manual zoom cancels an animated dive
@@ -204,13 +213,14 @@ void AtomLab::onParam(const std::string& key) {
         if (!(superOn() && overlap_)) return;
     }
     if ((key == "orb2" || key == "pAx2" || key == "dAx2" || key == "fAx2") && p.super != "On") return;    // (nothing shown depends on them while the superposition is off)
-    static const char* const reinit[] = {"Z", "n", "view", "orb", "pAx", "dAx", "fAx", "cdens", "super", "orb2", "pAx2", "dAx2", "fAx2", "elec", "show", "rscale", "mrel", "hrel", "hj", "vdots", "sdots", "pstate"};   // a new density refills the cloud
+    static const char* const reinit[] = {"rabi", "Z", "n", "view", "orb", "pAx", "dAx", "fAx", "cdens", "super", "orb2", "pAx2", "dAx2", "fAx2", "elec", "show", "rscale", "mrel", "hrel", "hj", "vdots", "sdots", "pstate"};   // a new density refills the cloud
     if (key == "mix" || std::find(std::begin(reinit), std::end(reinit), key) != std::end(reinit)) {
         const AtomState keep = s;
         init();
         s.yaw = keep.yaw; s.pitch = keep.pitch; s.oyaw = keep.oyaw; s.opitch = keep.opitch; s.spin = keep.spin;
         s.pan = keep.pan; s.panTo = keep.panTo; s.dragMode = keep.dragMode; s.fc = keep.fc; s.focus = keep.focus;
         s.zoomTo = keep.zoomTo; s.autoPhotons = keep.autoPhotons;
+        if (key != "rabi" && p.rabi == "On") { s.bloch = keep.bloch; s.rabiLaser = keep.rabiLaser; s.rabiPulseLeft = keep.rabiPulseLeft; s.rabiPulseArea = keep.rabiPulseArea; }   // 0.114.0: a new view or density keeps the atom's state
         if (key != "Z") s.lines = keep.lines;                 // a new element has a new spectrum
     }
 }
@@ -1443,6 +1453,50 @@ std::string AtomLab::beatKindText() const {
     }
     return "Same parity: the centre stays put and the cloud breathes (it changes shape and size).";
 }
+// ---- 0.114.0: Laser pulse (Rabi), atom/rabi.h ----
+double AtomLab::rabiGammaS() {
+    static const double g = lifeOf(1, Level{2, 1, 3}).sumA;    // NIST ASD H I 1s - 2p 3/2: 6.2647e8 /s (AAA); 2p 1/2 has 6.2648e8 (the lab's 2p z has no j: the 2p 3/2 value is used, 2e-5 apart)
+    return g;
+}
+BlochRates AtomLab::rabiRates(bool laser) const { return BlochRates{laser ? p.rabiOmega : 0.0, p.rabiDelta, p.rabiDecay == "On" ? 1.0 : 0.0}; }
+void AtomLab::rabiFire(bool on) { s.rabiLaser = on; s.rabiPulseLeft = 0; s.rabiPulseArea = 0; }
+void AtomLab::rabiPulse(double area) {
+    if (!(p.rabiOmega > 0) || !(area > 0)) return;
+    s.rabiLaser = false; s.rabiPulseLeft = area / p.rabiOmega; s.rabiPulseArea = area;   // the pulse's length t = area / Omega (units of 1 / Gamma)
+}
+void AtomLab::rabiReset() { s.bloch = Bloch{}; rabiFire(false); }
+void AtomLab::rabiAdvance(double tau) {
+    if (!(tau > 0)) return;
+    if (s.rabiPulseLeft > 0) {                                  // the pulse ends exactly at its length, inside this step
+        const double h = std::min(tau, s.rabiPulseLeft);
+        s.bloch = blochStep(s.bloch, rabiRates(true), h);
+        s.rabiPulseLeft -= h; tau -= h;
+        if (!(s.rabiPulseLeft > 0)) { s.rabiPulseLeft = 0; s.rabiPulseArea = 0; }
+    }
+    if (tau > 0) s.bloch = blochStep(s.bloch, rabiRates(s.rabiLaser), tau);
+}
+double AtomLab::rabiSlowdown() const { return kRabiScreenS * 5.0 / p.speed * rabiGammaS(); }
+std::string AtomLab::rabiSlowText() const {
+    return "1 / Γ = " + lifeText(1 / rabiGammaS()) + " (the 2p lifetime, NIST ASD), shown as " + numText(kRabiScreenS * 5.0 / p.speed, 3) + " s: slowed by " + sci(rabiSlowdown());
+}
+int AtomLab::rabiGroup(long i) const {
+    if (i < 0 || std::size_t(4 * i + 3) >= s.sa.size()) return 255;
+    return rabiGroupOf(&s.sa[std::size_t(4 * i)], i, rabiDraw(s.bloch));
+}
+void AtomLab::rabiGroups(long cnt, unsigned char* out) const {
+    const RabiDraw d = rabiDraw(s.bloch);                       // (worked out once, not once per dot)
+    for (long i = 0; i < cnt; i++) out[i] = std::size_t(4 * i + 3) < s.sa.size() ? (unsigned char)rabiGroupOf(&s.sa[std::size_t(4 * i)], i, d) : 255;
+}
+bool AtomLab::rabiGroupsGpu(render::IGroupCompute& gc, long cnt, unsigned char* out) {
+    if (!gc.ok() || !rabiOn() || cnt <= 0 || std::size_t(4 * cnt) > s.sa.size()) return false;
+    const long lo = s.saDirtyLo, hi = s.saDirtyHi;
+    const RabiDraw d = rabiDraw(s.bloch);
+    render::RabiGroupParams q;
+    q.a = float(d.a); q.b = float(d.b); q.emRe = float(d.emRe); q.emIm = float(d.emIm); q.r = float(d.r); q.inc = float(d.inc);
+    if (!gc.rabiGroups(s.sa.data(), cnt, s.saEpoch, lo, hi, q, out)) return false;
+    s.saDirtyLo = s.saDirtyHi = 0;                              // taken: the GPU copy is current
+    return true;
+}
 std::string AtomLab::beatSlowText() const {
     const double T = beatRealPeriodS();
     if (std::isinf(T)) return "no beats: both states have the same energy";
@@ -2033,6 +2087,7 @@ void AtomLab::makeOwedDots() {
 void AtomLab::step(double dt) {
     advance(dt);
     if (chartOn()) return;                                      // the chart shows no electron: nothing to move
+    if (rabiOn()) rabiAdvance(dt * p.speed / 5.0 / kRabiScreenS);   // 0.114.0: the two levels' state, kRabiScreenS seconds per lifetime at Playback speed 5
     if (superOn()) s.beatT += dt * p.speed / 5.0;                // the beat clock: 4 s per beat at Playback speed 5, faster or slower with the speed (step() does not run while paused)
     if (p.view != "Orbit") {
         if (s.trans) {
@@ -2489,7 +2544,14 @@ std::vector<std::string> AtomLab::infoBody() {
         }
     }
     if (p.view == "Slice") lines.push_back("cut plane: " + std::string(p.cutAxis == "Horizontal" ? "z" : "y") + " = " + fmt::fixed(cutOffsetM() * 1e10, 2) + " Å");
-    if (superOn()) { lines.push_back(beatKindText()); lines.push_back("colour = the phase of the wave ψ relative to the first orbital (see the colour ring); it turns once per beat"); }
+    if (rabiOn()) {                                              // 0.114.0: the Laser pulse (Rabi) mode (atom/rabi.h)
+        const Bloch& b = s.bloch;
+        lines.push_back("laser on 1s ↔ 2p (m = 0): ground " + numText(100 * blochRho11(b), 3) + " %, excited " + numText(100 * blochRho22(b), 3) + " %, purity " + numText(blochPurity(b), 3) +
+                        "  ·  Bloch vector u " + numText(b.u, 2) + ", v " + numText(b.v, 2) + ", w " + numText(b.w, 2) + (rabiLaserOn() ? "  ·  laser ON" : "  ·  laser off"));
+        lines.push_back("colour = the phase of the pure part relative to 1s; grey = the mixed part (no phase), its share 1 − |r| grows as 2p decays  ·  " + rabiSlowText());
+        more.push_back("model: two levels (1s and 2p, m = 0), one classical laser mode, rotating-wave approximation, spontaneous decay at hydrogen's 2p rate (optical Bloch equations: Steck, Rb-87 D Line Data, eq. 46); "
+                       "no fine or hyperfine structure, no other levels. The cloud is strobed once per cycle of the light (the rotating frame).");
+    } else if (superOn()) { lines.push_back(beatKindText()); lines.push_back("colour = the phase of the wave ψ relative to the first orbital (see the colour ring); it turns once per beat"); }
     else if (diracCloudOn()) lines.push_back("one colour: a Dirac wave has four components, so it has no one sign or phase to draw");   // 0.49.3
     else if (p.view != "Orbit") lines.push_back(usesWheel() ? "colour = the phase of the wave ψ (see the colour ring); it is not a place"
                                                 : orbitals()[orbIndex(p.orb)].n == 1 ? "one colour: ψ has the same sign everywhere (1s has no node)"   // 0.22: a hydrogen-like orbital has n − 1 nodes (Griffiths, Introduction to Quantum Mechanics, 4.2), so only 1s never changes sign

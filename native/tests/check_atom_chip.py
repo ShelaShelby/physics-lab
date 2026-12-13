@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # 0.15 stage 5b: the Atom Lab's element chip and its dropdown (New UI On) in the real app.
 #   check_atom_chip.py <PhysicsLab binary> <work folder> [card | classic | classicside | classicsideglow | classicslice | classicsliceglow]   (tests/TESTS.md)
+#   rabi (0.114.0): the Laser pulse (Rabi) cloud at its steady state from the card's groups (kGroupsCS uMode 2) against the processor's (1 % over 8 levels).
 #   carddirac (0.91.0): the Slice of a Dirac state from the card's Dirac program against the processor: the paths and the two pictures (1 % over 8 levels).
 #   card (0.57.0): the Atom Lab's two card programs (render/atom_card.h) on this PC's renderer (Mesa llvmpipe here, NOT the owner's card): their start-up
 #   checks against the processor at the same seeds within the derived single-precision limits (atom/atom_card.h), the benchmark's paths, and their guards:
@@ -162,6 +163,52 @@ def stark_part(binary, work):
     print(f"{checks} checks, {fails} failed")
     return 1 if fails else 0
 
+def rabi_part(binary, work):
+    # 0.114.0: the Laser pulse (Rabi) mode's cloud (hydrogen 1s <-> 2p0, Cloud 3D, Glow, Ultra), the laser held on with decay at Omega = 2 Gamma,
+    # Delta = 1 Gamma, Playback speed 30 (1 / Gamma shown as 1/3 s), Motion off (the cloud turns, the clock runs): by frame 890 (14.2 s, 43 lifetimes) the state is at the optical Bloch steady state
+    # (Steck, Rubidium 87 D Line Data rev 2.3.4, eq. 47: rho_22 = (Omega^2 / 4) / (Delta^2 + Gamma^2 / 4 + Omega^2 / 2) = 1 / 3.25), a mixed state:
+    # grey dots and coloured dots. The picture of the groups from the card (kGroupsCS uMode 2) and the one from the processor (the card's groups made to
+    # fail on purpose, PL_VK_CARDFAIL=groups) differ in at most 1 % of the pixels by more than 8 levels. Both runs end at frame 900 (the same turn; the
+    # cloud is full by then).
+    os.makedirs(work, exist_ok=True)
+    fails = checks = 0
+    def check(ok, what):
+        nonlocal fails, checks
+        checks += 1
+        if not ok:
+            fails += 1
+            print("FAIL", what)
+    def astate(r):
+        v = [ln[9:] for ln in r.out.splitlines() if ln.startswith("PLASTATE ")]
+        return dict(t.split("=", 1) for t in v[-1].split("\t") if "=" in t) if v else {}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_MOTION": "off", "PL_FIXED_DT": "0.016", "PL_SCRIPT": "890:astate",
+           "PL_ATOM_SET": "view=Cloud 3D;cstyle=Glow;cdens=Ultra;rabi=On;rabiDecay=On;rabiOmega=2;rabiDelta=1;speed=30", "PL_ATOM_DO": "rabifire", "PL_VK_VALIDATION": "1"}
+    calls = [((binary, work, "rabi_card", env), dict(frames=900, size="1280x800")), ((binary, work, "rabi_cpu", dict(env, PL_VK_CARDFAIL="groups")), dict(frames=900, size="1280x800"))]
+    prefetch(calls)   # (the two runs side by side)
+    card, cpu = [run_app(*c, **kw) for c, kw in calls]
+    for tag, r in (("card", card), ("processor", cpu)):
+        st = astate(r)
+        check(st.get("rabiOn") == "1" and st.get("rabiLaser") == "1", f"rabi ({tag}): the mode is on with the laser held on ({st.get('rabiOn')}, {st.get('rabiLaser')})")
+        r22, pur = float(st.get("rabi22", "nan")), float(st.get("rabiPurity", "nan"))
+        check(abs(r22 - 1 / 3.25) < 1e-4, f"rabi ({tag}): rho_22 at the steady state 1 / 3.25 (Steck eq. 47): {r22}")
+        check(0.5 < pur < 0.999, f"rabi ({tag}): a mixed state: purity {pur}")
+        grey, shown = int(float(st.get("rabiGrey", "0"))), int(float(st.get("rabiShown", "0")))
+        check(0 < grey < shown, f"rabi ({tag}): grey dots (the mixed part) and coloured dots: {grey} grey of {shown} shown")
+        check("PLVK validation errors=0 " in r.out, f"rabi ({tag}): no Vulkan validation errors ({[ln for ln in r.out.splitlines() if ln.startswith('PLVK validation')]})")
+    a, b = Bmp(card.bmp), Bmp(cpu.bmp)
+    n = over = lit = 0
+    for y in range(0, a.h, 2):
+        for x in range(0, a.w, 2):
+            n += 1
+            pa, pb = a.px(x, y)[:3], b.px(x, y)[:3]
+            over += max(abs(p - q) for p, q in zip(pa, pb)) > 8
+            lit += max(pa) > 40
+    print(f"rabi: the steady-state cloud: {over} of {n} pixels over 8 levels ({lit} lit)")
+    check(lit > 0.01 * n, f"rabi: the cloud is drawn ({lit} of {n} pixels lit)")
+    check((a.w, a.h) == (b.w, b.h) and n > 0 and over <= 0.01 * n, f"rabi: the card's picture and the processor's of the steady-state cloud: {over} of {n} pixels over 8 levels")
+    print(f"{checks} checks, {fails} failed")
+    return 1 if fails else 0
+
 def card_part(binary, work):
     os.makedirs(work, exist_ok=True)
     fails = checks = 0
@@ -273,6 +320,8 @@ def main():
         return dirac_part(binary, work)
     if len(sys.argv) > 3 and sys.argv[3] == "cardstark":
         return stark_part(binary, work)
+    if len(sys.argv) > 3 and sys.argv[3] == "rabi":
+        return rabi_part(binary, work)
     if len(sys.argv) > 3 and sys.argv[3] in CLASSIC_SCENES:
         return classic_part(binary, work, CLASSIC_SCENES[sys.argv[3]])
     os.makedirs(work, exist_ok=True)

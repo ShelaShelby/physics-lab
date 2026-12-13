@@ -633,7 +633,8 @@ int main(int argc, char** argv) {
     const char* atomDo = SDL_getenv("PL_ATOM_DO");
     const int atomDoFrame = SDL_getenv("PL_ATOM_DO_FRAME") ? std::atoi(SDL_getenv("PL_ATOM_DO_FRAME")) : 0;   // PL_ATOM_DO_FRAME=n: press it at frame n (after the cloud has filled), not at the start
     const auto doAtom = [&] { if (!atomDo) return; const std::string a = atomDo; if (a == "emit") app.atom.emit(); else if (a == "absorb") app.atom.absorb(); else if (a == "auto") app.atom.toggleAuto();
-                                               else if (a == "nucleus") app.atom.zoomNucleus(); else if (a == "nucleon") app.atom.zoomNucleon(); };
+                                               else if (a == "nucleus") app.atom.zoomNucleus(); else if (a == "nucleon") app.atom.zoomNucleon();
+                                               else if (a == "rabipi") app.atom.rabiPulse(3.14159265358979323846); else if (a == "rabifire") app.atom.rabiFire(true); };   // (0.114.0: the Rabi mode's pi pulse, the laser held on)
     if (atomDoFrame == 0) doAtom();
     if (const char* l = SDL_getenv("PL_MOL_LEARN")) app.molLearn = std::atoi(l);     // 0.25: open the Molecule Lab guide (1)
     if (const char* l = SDL_getenv("PL_ATOM_LEARN")) { app.atomLearn = std::atoi(l); if (const char* t = SDL_getenv("PL_ATOM_TAB")) { app.scaleTab = t; app.massTab = t; } }   // open an Atom Lab guide (1–4), on a tab

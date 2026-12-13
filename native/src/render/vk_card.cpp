@@ -869,6 +869,14 @@ public:
         float p0[4] = {p.a, p.b, p.emRe, p.emIm}, p1[4] = {0, 0, 0, 0};
         return run(count, 0, 0, p0, p1, p.overlap ? 1 : 0, out);
     }
+    bool rabiGroups(const float* amps, long count, std::uint64_t epoch, long dirtyLo, long dirtyHi, const RabiGroupParams& p, unsigned char* out) override {
+        if (!ok() || count <= 0 || !c_.firstUseTurn(use)) return false;   // (0.114.0: the superposition's buffer and its epoch: the same dots and amplitudes)
+        const bool full = epoch != superEpoch_ || count != superCount_;
+        if (!upload(super_, amps, count, full, dirtyLo, dirtyHi)) return false;
+        superEpoch_ = epoch; superCount_ = count;
+        float p0[4] = {p.a, p.b, p.emRe, p.emIm}, p1[4] = {p.r, p.inc, 0, 0};
+        return run(count, 2, 0, p0, p1, 0, out);
+    }
     bool jumpGroups(const float* ampsA, const float* ampsB, long jn, std::uint64_t epoch, const JumpGroupParams& p, unsigned char* out) override {
         if (!ok() || jn <= 0 || !c_.firstUseTurn(use)) return false;
         if (epoch != jumpEpoch_ || jn != jumpCount_) {
@@ -900,7 +908,7 @@ private:
         const int cnt = static_cast<int>(count);
         k_.u.i("uMode", &mode, 1); k_.u.i("uCount", &cnt, 1); k_.u.i("uJn", &jn, 1);
         k_.u.f("uP0", p0, 4); k_.u.f("uP1", p1, 4); k_.u.i("uFlags", &flags, 1);
-        if (!c_.dispatch(k_, {mode == 0 ? &super_ : &jumpA_, &jumpB_, &out_}, static_cast<std::uint32_t>((words + 63) / 64))) return false;
+        if (!c_.dispatch(k_, {mode != 1 ? &super_ : &jumpA_, &jumpB_, &out_}, static_cast<std::uint32_t>((words + 63) / 64))) return false;
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToHost);
         c_.firstUse(use);
         app::FrameCostLabel l("the superposition or jump groups");
@@ -1811,25 +1819,25 @@ private:
         const bool ok = c_.makeBuffer(VkDeviceSize(cap) * 12u, st, false, b.pos, "the Classic dots' places") &&
                         c_.makeBuffer((VkDeviceSize(cap) + 3) / 4 * 4 + 4, st, false, b.grp, "the Classic dots' groups") &&
                         c_.makeBuffer(VkDeviceSize(cap) * 12u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, b.keys, "the Classic dots' keys") &&
-                        c_.makeBuffer(4u * (6u * 24u + 4u), st, host, b.counts, "the Classic dots' counts") &&
+                        c_.makeBuffer(4u * (6u * 25u + 4u), st, host, b.counts, "the Classic dots' counts") &&
                         c_.makeBuffer(VkDeviceSize(cap) * 80u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host, b.out, "the Classic dots' squares") &&
                         c_.makeBuffer(VkDeviceSize(cellN) * 4u, st, true, b.cells, "the side view's Glow cells");
         if (ok) { b.cap = cap; b.cellN = cellN; }
         return ok;
     }
     void uniforms(const ClassicDraw& d, float weight, int cellsW, int cellsH) {
-        const int ng = std::max(1, std::min(24, d.ng)), cnt = static_cast<int>(d.cnt), side = d.slice ? 2 : d.side ? 1 : 0;
+        const int ng = std::max(1, std::min(25, d.ng)), cnt = static_cast<int>(d.cnt), side = d.slice ? 2 : d.side ? 1 : 0;
         VkUniforms& u = k_.u;
         const float cam0[4] = {d.cx, d.cy, d.pxm, d.ext}, cam1[4] = {d.ca, d.sa, d.cb, d.sb}, view[2] = {d.w, d.h};
         float band[12] = {0.15f, 1.6f, 0, 0, 0.3f, 2.0f, 0, 0, 0.55f, 2.4f, 0, 0};   // (atom/cloud_dots.h kDepthBand, as floats)
         if (d.side || d.slice) { band[0] = 1.f; band[1] = 2.f * d.half; }        // (the side view, the Slice: one band, opacity 1, the dot's half size or radius)
         const float slice[4] = {d.sliceOff, d.sliceTh, d.slice == 2 ? 1.f : 0.f, d.soft ? 0.f : 0.25f};
-        float ga[96] = {};
-        for (int i = 0; i < 24; i++) ga[4 * i] = d.groupA[i];
+        float ga[100] = {};                                                       // (0.114.0: 25 groups, the Rabi mode's grey too)
+        for (int i = 0; i < 25; i++) ga[4 * i] = d.groupA[i];
         const float kind = d.soft ? 6.f : 5.f;
         const int cells[2] = {cellsW, cellsH};
         u.i("uCnt", &cnt, 1); u.i("uNg", &ng, 1); u.f("uCam0", cam0, 4); u.f("uCam1", cam1, 4); u.f("uView", view, 2); u.f("uWeight", &weight, 1);
-        u.f("uBand", band, 4, 3); u.f("uGroupA", ga, 4, 24); u.i("uSide", &side, 1); u.f("uKind", &kind, 1); u.i("uCells", cells, 2); u.f("uSlice", slice, 4);
+        u.f("uBand", band, 4, 3); u.f("uGroupA", ga, 4, 25); u.i("uSide", &side, 1); u.f("uKind", &kind, 1); u.i("uCells", cells, 2); u.f("uSlice", slice, 4);
     }
     // steps `from` .. 2 (0: the keys and cells, 1: the starts, 2: the squares); `to` steps run (3: all)
     bool steps(const ClassicDraw& d, Bufs& b, unsigned consumer, int from, int to, float weight) {

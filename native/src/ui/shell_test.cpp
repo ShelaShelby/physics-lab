@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -117,6 +118,17 @@ std::string atomSettingsLine(const AppState& app) {
     add("last", L.s.last); add("pending", L.s.photon ? L.s.photon->kind : std::string("none"));
     const atom::MarksDrawn& d = atom::marksDrawn();
     add("drawnOutline", d.outline); add("drawnOrb", num(d.outlineOrb)); add("drawnMass", num(d.outlineMass)); add("drawnReach", num(d.outlineReach)); add("drawnSegs", num(static_cast<double>(d.outlineSegs)));
+    {   // 0.114.0: the Rabi mode's state and how many dots its groups make grey now (the CPU reference)
+        add("rabiOn", num(L.rabiOn())); add("rabi22", num(atom::blochRho22(L.s.bloch))); add("rabiPurity", num(atom::blochPurity(L.s.bloch))); add("rabiLaser", num(L.rabiLaserOn()));
+        long grey = 0, shown = 0;
+        if (L.rabiOn()) {
+            const long cnt = std::min<long>(L.s.k, L.cloudCap());
+            std::vector<unsigned char> g(static_cast<std::size_t>(std::max<long>(cnt, 0)));
+            L.rabiGroups(cnt, g.data());
+            for (unsigned char v : g) { grey += v == atom::kNeutralGroup; shown += v != 255; }
+        }
+        add("rabiGrey", num(static_cast<double>(grey))); add("rabiShown", num(static_cast<double>(shown)));
+    }
     add("drawnLegend", num(atom::chartLegendDrawn())); add("drawnGroups", num(d.phaseGroups)); add("drawnWheel", num(d.wheel)); add("drawnChainNodes", num(d.chainNodes)); add("drawnChainEdges", num(d.chainEdges));
     return t;
 }

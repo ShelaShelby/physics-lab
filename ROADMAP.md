@@ -22,6 +22,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: Ga-73 ground-state spin (IAEA 3/2-, NUBASE2020 1/2-): Cheal et al., PRL 104, 252502 (2010).
 - **source needed**: Geiger and Marsden's "about 1 in 8,000" may be platinum, not gold (Proc. R. Soc. A 82, 495, 1909).
 - **source needed**: measured Landé g for Li, Rb, Cs, Fr, He, Be, Mg, Ca, Sr, Cd, Ra (NIST ASD lists none; Na 3P is checked against Arimondo et al. 1977 via Steck since 0.96.0).
+- Laser pulse (Rabi): more than two levels (the other 2p sublevels, 2s, dark states with a second laser) and the AC Stark shift of the levels. The 0.114.0 mode is two levels only.
+- Laser pulse (Rabi): fine and hyperfine structure of 2p (2p1/2 and 2p3/2 as separate lines, polarisation choices). The mode uses one Γ for 2p and no splitting.
 - One-electron atom: **source needed** the Lamb shift for n >= 3. Dirac clouds: 90 % outline, superpositions, m != j. Hyperfine beyond 1s.
 - Hyperfine A for l > 0 (hfs.cpp) leaves out the electron anomaly and the Dirac p and d factors, as hfs.h documents. Only 1s is shown now; add both before any l > 0 level is shown.
 - Ions between neutral and one-electron (tools/dhf). Clouds for the 7s and 7p shells of the heaviest atoms. More than 240,000 dots for heavy atoms.

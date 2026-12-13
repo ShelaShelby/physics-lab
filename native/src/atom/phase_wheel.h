@@ -15,10 +15,8 @@ namespace atom {
 struct PhaseRgb { float r, g, b; };
 constexpr int kPhaseBins = 24;                     // the wheel is cut into this many colours when dots are drawn in batches
 
-inline PhaseRgb phaseRgb(double arg, bool lightPage) {
-    // 0.102.0 (Bug #22): C* = 39 (L* = 72) and C* = 30 (L* = 52) stay strictly inside sRGB [0, 1] for all 24 hue bins (zero clipping, constant L*).
-    const double L = lightPage ? 52 : 72, C = lightPage ? 30 : 39;
-    const double a = C * std::cos(arg), b = C * std::sin(arg);
+// CIELAB (L*, a*, b*) -> sRGB, D65, clipped (the steps of phaseRgb below)
+inline PhaseRgb labRgb(double L, double a, double b) {
     const double fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
     const auto finv = [](double t) { return t > 6.0 / 29 ? t * t * t : 3 * (6.0 / 29) * (6.0 / 29) * (t - 4.0 / 29); };
     const double X = 0.95047 * finv(fx), Y = finv(fy), Z = 1.08883 * finv(fz);          // D65 white point
@@ -30,6 +28,13 @@ inline PhaseRgb phaseRgb(double arg, bool lightPage) {
     }
     return {c[0], c[1], c[2]};
 }
+inline PhaseRgb phaseRgb(double arg, bool lightPage) {
+    // 0.102.0 (Bug #22): C* = 39 (L* = 72) and C* = 30 (L* = 52) stay strictly inside sRGB [0, 1] for all 24 hue bins (zero clipping, constant L*).
+    const double L = lightPage ? 52 : 72, C = lightPage ? 30 : 39;
+    return labRgb(L, C * std::cos(arg), C * std::sin(arg));
+}
+// 0.114.0: the neutral grey of a dot with no phase (the mixed part of a density matrix, atom/rabi.h): the wheel's lightness with chroma 0 (a* = b* = 0)
+inline PhaseRgb neutralRgb(bool lightPage) { return labRgb(lightPage ? 52 : 72, 0, 0); }
 
 // which of the kPhaseBins colours a phase falls in (arg in any range; bin 0 is centred on phase 0), and the phase at a bin's middle
 inline int phaseBin(double arg) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <map>
 
 #include "atom/asd.h"
@@ -286,6 +287,61 @@ static void orientationRow(AppState& app, Panel& p, const std::string& orb, cons
     if (l == 1) choiceRow(app, p, pKey, label, ui::atomChoices(pKey), cur, 3);
     if (l == 2) choiceRow(app, p, dKey, label, ui::atomChoices(dKey), cur, 3);
     if (l == 3) choiceRow(app, p, fKey, label, ui::atomChoices(fKey), cur, 3);
+}
+
+static void notesFold(Panel& p, const char* key, const std::vector<std::string>& notes);
+// 0.114.0: the Laser pulse (Rabi) controls, the live populations and a small Bloch-vector picture (the v-w plane: w up, 2p at the top, 1s at the bottom)
+static void rabiRows(AppState& app, Panel& p) {
+    atom::AtomLab& L = app.atom;
+    const atom::AtomParams& P = L.p;
+    const Metrics& m = F().m;
+    const double pi = 3.14159265358979323846;
+    if (pButton(p, "atom.rabi.fire", L.s.rabiLaser ? "Stop laser" : "Fire laser (held on)", L.s.rabiLaser ? Face::Primary : Face::Secondary, L.s.rabiLaser)) L.rabiFire(!L.s.rabiLaser);
+    {   // the three timed pulses, side by side
+        const float gap = static_cast<float>(m.s4), bw = (p.w - 2 * gap) / 3;
+        const ImVec2 o = here(p);
+        const char* ids[3] = {"atom.rabi.pi2", "atom.rabi.pi", "atom.rabi.2pi"};
+        const char* words[3] = {"π/2 pulse", "π pulse", "2π pulse"};
+        const double area[3] = {pi / 2, pi, 2 * pi};
+        for (int i = 0; i < 3; i++)
+            if (button(ids[i], ImVec2(o.x + i * (bw + gap), o.y), ImVec2(bw, static_cast<float>(m.control)), words[i], Face::Secondary, L.s.rabiPulseArea == area[i] && L.s.rabiPulseLeft > 0)) L.rabiPulse(area[i]);
+        p.y += m.control + m.s4; p.gap = m.s4;
+    }
+    pCaption(p, P.rabiOmega > 0 ? "A pulse lasts t = area / Ω; on resonance (Δ = 0) a π pulse moves the electron from 1s to 2p, π/2 leaves half and half, 2π brings it back."
+                                : "Ω is 0: set the laser's strength to fire a pulse.");
+    numberRow(app, p, "rabiOmega", "Laser strength (Rabi frequency Ω / Γ)", atom::numText(P.rabiOmega, 3), P.rabiOmega, 0, 20, 0.1);
+    numberRow(app, p, "rabiDelta", "Detuning (Δ / Γ)", atom::numText(P.rabiDelta, 3), P.rabiDelta, -10, 10, 0.1);
+    choiceRow(app, p, "rabiDecay", "Spontaneous decay (Γ)", ui::atomChoices("rabiDecay"), P.rabiDecay);
+    numberRow(app, p, "speed", "Playback speed", std::to_string(P.speed), P.speed, 1, 30, 1);
+    const atom::Bloch& b = L.s.bloch;
+    pStat(p, "Ground (1s)", atom::numText(100 * atom::blochRho11(b), 3) + " %");
+    pStat(p, "Excited (2p)", atom::numText(100 * atom::blochRho22(b), 3) + " %");
+    pStat(p, displayable("Coherence |ρ₁₂| / √(ρ₁₁ρ₂₂)"), atom::numText(atom::blochCoherence(b), 3));
+    pStat(p, displayable("Purity Tr ρ²"), atom::numText(atom::blochPurity(b), 3));
+    if (P.rabiDecay == "On" && P.rabiOmega > 0) pStat(p, "Steady state (2p)", atom::numText(100 * atom::blochSteadyRho22(L.rabiRates(true)), 3) + " %");
+    {   // the Bloch vector in the v-w plane, with its last two seconds as a trail
+        static std::deque<ImVec2> trail;
+        const float side = std::min(p.w, 150.0f), r = side / 2 - 14;
+        const ImVec2 o = here(p), c(o.x + p.w / 2, o.y + side / 2);
+        p.dl->AddCircle(c, r, cMuted(0.7f), 64, 1.0f);
+        p.dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), cMuted(0.4f), 1.0f);
+        p.dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), cMuted(0.4f), 1.0f);
+        text(p.dl, Type::Caption, false, ImVec2(c.x + 4, c.y - r - 14), cMuted(), "2p (w = +1)");
+        text(p.dl, Type::Caption, false, ImVec2(c.x + 4, c.y + r), cMuted(), "1s (w = −1)");
+        text(p.dl, Type::Caption, false, ImVec2(c.x + r + 3, c.y - 8), cMuted(), "v");
+        const ImVec2 pt(c.x + static_cast<float>(b.v) * r, c.y - static_cast<float>(b.w) * r);
+        trail.push_back(pt);
+        while (trail.size() > 240) trail.pop_front();
+        for (std::size_t i = 1; i < trail.size(); i++) p.dl->AddLine(trail[i - 1], trail[i], cAccent(0.15f + 0.6f * static_cast<float>(i) / static_cast<float>(trail.size())), 1.5f);
+        p.dl->AddLine(c, pt, cAccent(), 2.0f);
+        p.dl->AddCircleFilled(pt, 4.0f, cAccent());
+        p.y += side + m.s4; p.gap = m.s4;
+    }
+    pCaption(p, displayable("Bloch vector u " + atom::numText(b.u, 2) + ", v " + atom::numText(b.v, 2) + ", w " + atom::numText(b.w, 2) + " (|r| = " + atom::numText(atom::blochLength(b), 3) +
+                            "; 1 = pure). Grey dots: the mixed part, share 1 − |r|."));
+    pCaption(p, displayable(L.rabiSlowText()));
+    if (pButton(p, "atom.rabi.reset", "Back to 1s (laser off)")) L.rabiReset();
+    notesFold(p, "rabi", {ui::atomNote("rabi")});
 }
 
 // 0.15 stage 5f: a long note sits behind a row "Notes about this choice (show)" like the Orbit panel's; closed by default, kept while the app runs. Same words as before.
@@ -644,7 +700,9 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
         choiceRow(app, p, "cdens", "Cloud density", ui::atomChoices("cdens"), P.cdens);
         if (L.manyOn()) pCaption(p, "Superposition is a state of one electron: set Electrons to Hydrogen-like to mix two orbitals.");   // 0.39.1: the row did nothing with many electrons
         else choiceRow(app, p, "super", "Superposition", ui::atomChoices("super"), P.super);
-        if (P.super == "On" && !L.manyOn()) {
+        if (!L.manyOn() && P.Z == 1) choiceRow(app, p, "rabi", "Laser pulse (Rabi)", ui::atomChoices("rabi"), P.rabi);   // 0.114.0: hydrogen only (its 1s <-> 2p)
+        if (L.rabiOn()) rabiRows(app, p);
+        else if (P.super == "On" && !L.manyOn()) {
             choiceRow(app, p, "orb2", "Second orbital", ui::atomChoices("orb2"), P.orb2);
             orientationRow(app, p, P.orb2, "pAx2", "dAx2", "fAx2", "Second orientation");
             numberRow(app, p, "mix", "Mix (share of the second orbital)", fmt::localeNumber(std::round(P.mix)) + " %", P.mix, 0, 100, 1);

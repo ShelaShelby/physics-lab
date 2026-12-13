@@ -50,6 +50,10 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "Hydrogen-1, Cloud 3D, 5s as the parabolic state (4, 0, 0) (its dots made on the card), Glow, Ultra, zoom 0, levels up to n = 5: the field "
             "slider moves from 0 to its top (the saddle-point field of n = 5) and back every 240 frames. The data sheet open on Spectrum draws the Stark levels "
             "and lines each frame. The camera turning 0.8 rad a second.");
+        add(true, "atom.rabi_pulse", BenchKind::Atom, atom::kBenchRabiPulse, "Atom Lab, Laser pulse (Rabi) on hydrogen, the laser's strength dragged",
+            "Hydrogen-1, Cloud 3D, Laser pulse (Rabi) on 1s \xE2\x86\x94 2p (m = 0), Glow, Ultra (48,000 dots), zoom 0, Spontaneous decay on, the laser held on: its "
+            "strength (Omega) moves from 0 to its top (20 Gamma) and back every 240 frames, as a slider drag. Every frame a new density matrix thins and colours every "
+            "dot (on the graphics card where its check passed). The camera turning 0.8 rad a second.");
         add(true, "ui.settings_over_blackhole", BenchKind::UiSettingsOverBlackHole, -1, "Panels, Settings over the Black Hole Lab's moving gas, scrolled",
             "blackhole.moving_gas's view (spin 0.9, the streaks and the clump at the fastest rate, 10 GM/c\xC2\xB2, 60\xC2\xB0, turning) with the Settings page open "
             "over it and scrolled down and up every 2.6 s. The picture keeps drawing behind Settings.");

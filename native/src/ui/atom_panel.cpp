@@ -215,6 +215,10 @@ const AtomChoices& atomChoices(const std::string& key) {
                                                    {"Wheel", "Wheel · a colour for every phase of the wave, shown by the colour ring in the corner"}}},
         {"super", {{"Off", "Off · one orbital"},
                                                   {"On", "On · two orbitals at once: the cloud changes in time, at the beat frequency (quantum beats). Slowed down on screen."}}},
+        {"rabi", {{"Off", "Off · no laser"},   // 0.114.0
+                  {"On", "On · hydrogen 1s ↔ 2p (m = 0) driven by a laser: the cloud flips between the sphere and the dumbbell (Rabi oscillations) and decays back to 1s"}}},
+        {"rabiDecay", {{"On", "On · 2p decays to 1s at hydrogen's measured rate Γ (NIST ASD): the state becomes a mixture, shown grey"},
+                       {"Off", "Off · no decay: the textbook Rabi oscillations, the state stays pure"}}},
         {"cutAxis", {{"Vertical", "Vertical (contains the z axis)"}, {"Horizontal", "Horizontal (across the z axis)"}}},
         {"dirac", {{"Off", "Off · " + diracOffNote()}, {"On", "On · the Dirac levels: a level depends on j as well as n, so lines split."}}},   // 0.16 stage 1a: one table for the old row and the Controls panel
         {"orb", SHELLS}, {"orb2", SHELLS}, {"jfrom", SHELLS}, {"jto", SHELLS},
@@ -255,6 +259,14 @@ const char* atomNote(const std::string& which) {
     if (which == "phase") return "What the colours mean: a wave rises and falls, and its phase says where in that cycle it is. The colour of a dot shows the phase of the wave there. It is not a place and not how likely the electron is there (that is how many dots there are). "
                      "The orientations m = +1, −1, … are complex waves whose phase turns round the z axis (angular momentum about z of m ħ); they are mixtures of the real orientations and always use the wheel. "
                      "One electron, non-relativistic, no fine structure: all l of one n have the same energy here, and so do all m.";
+    if (which == "rabi") return "A laser tuned near the Lyman-alpha line (121.6 nm) drives hydrogen between 1s and 2p (m = 0). Ω is the laser's strength (the Rabi frequency), "   // 0.114.0
+                                "Δ its detuning from the line, Γ = 1/τ the rate at which 2p decays by itself (6.2647×10⁸ s⁻¹, NIST ASD). The state is a 2 × 2 density matrix ρ that follows the optical Bloch "
+                                "equations (D. A. Steck, Rubidium 87 D Line Data, rev. 2.3.4, sect. 4.2, eq. 46). A π pulse (Ω t = π) moves the electron from 1s to 2p, π/2 leaves half and half "
+                                "with full coherence, 2π brings it back. With decay on, the laser held on settles to the steady state ρ₂₂ = (Ω/Γ)² / (1 + 4(Δ/Γ)² + 2(Ω/Γ)²) (eq. 47), never above 1/2. "
+                                "The cloud is n = ρ₁₁|ψ₁ₛ|² + ρ₂₂|ψ₂ₚ|² + 2 Re(ρ₁₂ ψ₁ₛ ψ₂ₚ*). ρ is split exactly into a pure part (weight |r|, coloured by its phase) and a fully mixed part "
+                                "(weight 1 − |r|, grey: it has no phase). Limits: two levels only, one classical laser mode, the rotating-wave approximation; no fine or hyperfine structure, "
+                                "no other levels, no motion of the atom. The real charge also sloshes at the light's frequency (2.5×10¹⁵ Hz): the picture is strobed once per cycle of the light. "
+                                "Time is slowed so that one lifetime 1/Γ = 1.596 ns takes 2 s at Playback speed 5.";
     if (which == "super") return "Two orbitals at once, ψ = a·ψ₁ + b·ψ₂ with their own energies. The density then changes in time at the beat frequency (E₂ − E₁)/h, like two notes beating. "
                          "Real beats are far too fast to see (hydrogen 1s + 2p: about 4×10⁻¹⁶ s), so the picture is slowed down; the line under the picture gives the real period and the slow-down. "
                          "1s + 2p: the cloud's centre sloshes back and forth (an oscillating dipole). 1s + 2s: the cloud breathes. 2s + 2p: the same n has the same energy here, so there are no beats (fine structure and the Lamb shift are not modelled). "

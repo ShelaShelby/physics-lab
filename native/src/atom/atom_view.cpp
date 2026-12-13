@@ -355,7 +355,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         G.reserve(glow ? std::size_t(cnt) : 0);
         const Color cP = css.light ? kPhasePosLight : kPhasePosDark, cN = kPhaseNeg;
         const bool wheel = lab.usesWheel();                                // Phase colours: Wheel (or a complex state) colours each dot by its phase, Sign by the sign of the wave
-        const DotColours dc = makeDotColours(lab.gpuColours, wheel, css.light, cP, cN);   // GPU colours On (the default): a dot carries its colour group; Off: the 0.12 way, every dot carries its colour
+        const DotColours dc = makeDotColours(lab.gpuColours, wheel, css.light, cP, cN, wheel && lab.rabiOn());   // (0.114.0: the Rabi mode adds the grey group 24) GPU colours On (the default): a dot carries its colour group; Off: the 0.12 way, every dot carries its colour
         const int ng = dc.n;
         g_marks.phaseGroups = ng; g_marks.wheel = wheel;
         static std::vector<unsigned char> grp;                             // each dot's colour group

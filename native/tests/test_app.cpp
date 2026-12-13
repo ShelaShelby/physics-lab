@@ -1166,17 +1166,18 @@ static void testBenchSceneNumbers() {
     const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
     // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
     // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.109.0: + blackhole.retro_radii, 22 and 77; 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75): 22 Hard scenes first, 77 in All", app::kBenchHardScenes == 22 && app::kBenchAllScenes == 77 && int(v.size()) == 77);
+    checkTrue("benchmark lists (on purpose, 0.114.0: + atom.rabi_pulse, 23 and 78; 0.109.0: + blackhole.retro_radii, 22 and 77; 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75): 23 Hard scenes first, 78 in All", app::kBenchHardScenes == 23 && app::kBenchAllScenes == 78 && int(v.size()) == 78);
     bool hardFirst = true;
     for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
     checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
     // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[77] = {
+    static const char* const ids[78] = {
         // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
         "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
         "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
         "blackhole.dolly_spin", "blackhole.everything", "orbit.saturn_real_fast", "atom.emit_all",   // 0.96.0: blackhole.over_poles to All scenes
         "atom.stark_drag",                                                       // 0.93.0 (blackhole.edge_on went to All scenes by the 1.5 x rule)
+        "atom.rabi_pulse",                                                       // 0.114.0: Laser pulse (Rabi)
         "ui.settings_over_blackhole", "ui.resize_blackhole",
         "blackhole.thick_spin",                                                  // 0.95.0 (in blackhole.close_spin's place)
         "orbit.true_light_stars",                                                // 0.86.0 (in place of blackhole.film_soft, removed with its drawing: R6)
@@ -1423,7 +1424,7 @@ static void testBenchGpuChart() {
     // 0.13 stage 4 part B: the GPU chart cache switch and its two twin scenes (which 28, 29 = benchmark scenes 33, 34, after the Orbit Lab twins 31, 32)
     using atom::kBenchChartCpuFirst; using atom::kBenchAtomScenes;
     atom::AtomLab fresh; checkTrue("GPU chart cache: a new lab has the switch On (the default)", fresh.gpuChart);
-    checkTrue("chart twins: which 28 and 29 come after the run of scenes numbered which + 3; 0.16 stage 3 adds which 30 after them (changed on purpose: kBenchAtomScenes 30 -> 31, 0.46: -> 33 with the two whole-atom Glow scenes; 0.56.1: -> 39 with the six every-electron and nucleus-density scenes; 0.63.0: -> 40 with the superposition's Slice; 0.64.0: -> 46 with the six heavy views; 0.83.0: -> 47 with atom.emit_all; 0.91.0: -> 48 with atom.slice_dense; 0.93.0: -> 49 with atom.stark_drag)", kBenchChartCpuFirst == 28 && atom::kBenchFullZoomScene == 30 && kBenchAtomScenes == 49 && atom::kBenchSceneCount == 28);
+    checkTrue("chart twins: which 28 and 29 come after the run of scenes numbered which + 3; 0.16 stage 3 adds which 30 after them (changed on purpose: kBenchAtomScenes 30 -> 31, 0.46: -> 33 with the two whole-atom Glow scenes; 0.56.1: -> 39 with the six every-electron and nucleus-density scenes; 0.63.0: -> 40 with the superposition's Slice; 0.64.0: -> 46 with the six heavy views; 0.83.0: -> 47 with atom.emit_all; 0.91.0: -> 48 with atom.slice_dense; 0.93.0: -> 49 with atom.stark_drag; 0.114.0: -> 50 with atom.rabi_pulse)", kBenchChartCpuFirst == 28 && atom::kBenchFullZoomScene == 30 && kBenchAtomScenes == 50 && atom::kBenchSceneCount == 28);
     {   // 0.16 stage 3: the nucleus at full zoom with the camera turning (the owner's slow case), the last scene of the list
         atom::AtomLab L; L.p.qstyle = "Simple"; L.gpuChart = false;
         atom::benchSetup(L, atom::kBenchFullZoomScene, 1040, 713);

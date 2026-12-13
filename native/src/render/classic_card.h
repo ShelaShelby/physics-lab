@@ -21,7 +21,7 @@ struct ClassicDraw {
     float cx = 0, cy = 0, pxm = 0, ext = 1, ca = 1, sa = 0, cb = 1, sb = 0, w = 0, h = 0;
     float weight = 1;                                           // cloudDotWeight
     int ng = 2;                                                 // the number of groups (at most 24)
-    float groupA[24] = {};                                      // each group colour's own opacity
+    float groupA[25] = {};                                      // each group colour's own opacity
     bool wheel = false, light = false;                          // the palette (Renderer2D::PhasePalette)
     float plus[4] = {}, minus[4] = {};
     // 0.65.0: the side view with every electron (atom/cloud_dots.cpp sideDots: the reference): x across, z up, one band of opacity 1 and the square's half

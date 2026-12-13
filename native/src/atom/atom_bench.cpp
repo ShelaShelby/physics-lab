@@ -93,6 +93,7 @@ double benchZoom(int which) {
         case kBenchSliceGlowUltra: case kBenchSliceClassicUltra: return -0.5;
         case kBenchSliceDense: return 0.0;         // 0.91.0: zoom 0 only (other zooms not tried)
         case kBenchStarkDrag: return 0.0;          // 0.93.0: zoom 0 only (other zooms not tried)
+        case kBenchRabiPulse: return 0.0;          // 0.114.0: zoom 0 only (other zooms not tried): the whole 2p cloud in view
         case kBenchSliceSuper: return 0.0;         // 0.63.0: tried -0.5, 0, 0.5, 1.0, 1.5 (1 % low 2.70, 2.70, 2.95, 3.35, 2.86 fps here): 0 and -0.5 the slowest
         default: return 0.0;
     }
@@ -168,6 +169,19 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
         L.setParam("view", std::string("Slice"));
         L.placeValence(3, 2);
         L.setParam("sdots", std::string("Outer electron alone"));
+        L.resetView();
+        L.setParam("zoom", benchZoom(which));
+        fill(L);
+        still(L);
+        return;
+    }
+    if (which == kBenchRabiPulse) {                     // 0.114.0: Laser pulse (Rabi): every frame a new density matrix, its groups on the card (kGroupsCS uMode 2)
+        fresh(L, 1, 0, w, h);                            // hydrogen-1 (the mode is hydrogen's 1s <-> 2p)
+        L.p.cdens = "Ultra"; L.p.cstyle = "Glow";
+        L.setParam("view", std::string("Cloud 3D"));
+        L.setParam("rabi", std::string("On"));
+        L.setParam("rabiDecay", std::string("On"));
+        L.rabiFire(true);
         L.resetView();
         L.setParam("zoom", benchZoom(which));
         fill(L);
@@ -349,6 +363,7 @@ const BenchInfo& benchSceneInfo(int which) {
         {"Emit and Absorb in turn with every electron, the heaviest level atom, Ultra", "0.83.0"},
         {"The Slice's outer electron alone dragged, sodium 3d, Glow, Ultra", "0.91.0"},
         {"The electric field's slider dragged at n = 5, hydrogen's parabolic state (4, 0, 0), Cloud 3D, Glow, Ultra", "0.93.0"},
+        {"Laser pulse (Rabi) on hydrogen 1s <-> 2p, the laser held on with decay, its strength dragged, Cloud 3D, Glow, Ultra", "0.114.0"},
     };
     return v[std::max(kBenchFirstRisk, std::min(which, kBenchAtomScenes - 1)) - kBenchFirstRisk];
 }
@@ -384,6 +399,10 @@ void benchFrame(AtomLab& L, int which, int sceneFrame, int measureFrame) {
     } else if (which == 14 || which == kBenchSliceSuper || which == kBenchSliceAll || which == kBenchSliceDirac || which == kBenchSliceGlowUltra || which == kBenchSliceClassicUltra || which == kBenchSliceDense) {   // (0.63.0: the superposition's Slice dragged the same way)
         const int k = sceneFrame % 360, tri = k <= 180 ? k : 360 - k;                                   // up from -0.90 to +0.90 and back, 0.01 a frame
         L.setParam("cut", std::round((-0.9 + 0.01 * tri) * 100) / 100);
+    } else if (which == kBenchRabiPulse) {              // 0.114.0: the laser's strength from 0 to its top (20 Gamma) and back in 240 frames, as a slider drag, the laser held on
+        const int k = sceneFrame % 240, tri = k <= 120 ? k : 240 - k;
+        L.setParam("rabiOmega", 20.0 * tri / 120.0);
+        if (!L.rabiLaserOn()) L.rabiFire(true);
     } else if (which == kBenchStarkDrag) {              // 0.93.0: the field from 0 to the top (the saddle-point field of n = 5) and back in 240 frames, as a slider drag
         const int k = sceneFrame % 240, tri = k <= 120 ? k : 240 - k;
         L.setParam("efield", L.starkTopVm() * tri / 120.0);

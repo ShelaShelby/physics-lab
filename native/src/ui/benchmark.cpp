@@ -908,7 +908,7 @@ void frameScene(AppState& app, BenchState& b, int idx, double u, double dt) {
         case K::Atom:
             app.atom.hold = true;                                               // the decay clock held: the nucleus stays the one the scene names (oganesson-294 lives about a millisecond)
             atom::benchFrame(app.atom, t.atomWhich, b.sceneFrame, b.measFrame);
-            if ((t.atomWhich >= atom::kBenchAllEnlarged && t.atomWhich <= atom::kBenchJumpAll) || t.atomWhich == atom::kBenchEmitAll || t.atomWhich == atom::kBenchStarkDrag) app.atom.s.yaw = 0.8 * u;   // turning 0.8 rad a second, as a steady drag
+            if ((t.atomWhich >= atom::kBenchAllEnlarged && t.atomWhich <= atom::kBenchJumpAll) || t.atomWhich == atom::kBenchEmitAll || t.atomWhich == atom::kBenchStarkDrag || t.atomWhich == atom::kBenchRabiPulse) app.atom.s.yaw = 0.8 * u;   // turning 0.8 rad a second, as a steady drag
             if (t.atomWhich == atom::kBenchEmitAll) {                        // 0.83.0: Emit and Absorb pressed in turn every 0.5 s; a flight still going is ended first
                 atom::AtomLab& L = app.atom;
                 if (u >= b.nextPress) {

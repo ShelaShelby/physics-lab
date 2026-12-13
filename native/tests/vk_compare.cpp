@@ -218,6 +218,11 @@ static void swatches(render::Renderer2D& R, const std::string& dir) {
             const Picture a = draw1(R, 500, 80, bg, [&] { drawSwatches(R, cpu); }), b = draw1(R, 500, 80, bg, [&] { drawSwatches(R, gpu); });
             // 8-bit rounding: the colour is the same number to about 1e-6 (float against double); where it falls on x.5 of a level the two can round apart by one level
             report(dir, std::string("swatches ") + (wheel ? "Wheel" : "Sign") + (light ? " light page" : " dark page"), a, b, 1);
+            if (!wheel) continue;                                             // 0.114.0: the Wheel with the Rabi mode's grey group 24 (atom::neutralRgb against the shaders' neutralRgb)
+            const DotColours cn = makeDotColours(false, true, light, kPlus, kMinus, true), gn = makeDotColours(true, true, light, kPlus, kMinus, true);
+            check(std::string("swatches Wheel + grey: 25 groups, the 25th grey (r = g = b within 0.01)") + (light ? " light page" : " dark page"), cn.n == 25 && gn.n == 25 && std::fabs(cn.c[24].r - cn.c[24].g) < 0.01 && std::fabs(cn.c[24].g - cn.c[24].b) < 0.01);
+            const Picture an = draw1(R, 500, 80, bg, [&] { drawSwatches(R, cn); }), bn = draw1(R, 500, 80, bg, [&] { drawSwatches(R, gn); });
+            report(dir, std::string("swatches Wheel + grey") + (light ? " light page" : " dark page"), an, bn, 1);
         }
 }
 
@@ -445,7 +450,7 @@ static Picture groupPicture(render::Renderer2D& R, AtomLab& L, const std::vector
     const double pxm = L.pxPerM(std::min(w, h), L.s.szCur) * std::pow(10, L.p.zoom), ext = kExt[L.sizeN()] / L.p.Z * kA0;
     std::vector<float> PX, PY, PD;
     projectCloud(PTS, cnt, CloudCamera{w / 2, h / 2, pxm, std::cos(L.s.yaw), std::sin(L.s.yaw), std::cos(L.s.pitch), std::sin(L.s.pitch), ext}, w, h, PX, PY, PD);
-    const DotColours dc = makeDotColours(true, L.usesWheel(), light, kPlus, kMinus);
+    const DotColours dc = makeDotColours(true, L.usesWheel(), light, kPlus, kMinus, L.usesWheel() && L.rabiOn());   // (0.114.0: the Rabi mode's grey group)
     std::vector<Blob> B;
     buildClassic3D(PX.data(), PY.data(), PD.data(), grp.data(), cnt, dc, cloudDotWeight(L.cloudCap()), B);
     return draw1(R, 1040, 713, light ? Color{1, 1, 1, 1} : render::hexColor("#1e1e21"), [&] { R.blobsPalette(B.data(), int(B.size()), false, dc.palette()); });
@@ -484,6 +489,91 @@ static void gpuSuperScenes(render::Renderer2D& R, const std::string& dir) {
             report(dir, std::string(sc.name) + " beat " + (beat == 0 ? "0" : beat == 1 ? "quarter" : "half"), a, b, 40);
             if (sc.which == 11 && beat == 0) g_cpuSuper14 = a;
         }
+    }
+}
+
+
+// ================= 0.114.0: the Laser pulse (Rabi) mode's density matrix on the GPU (kGroupsCS uMode 2) =================
+// The CPU reference is AtomLab::rabiGroups (atom::rabiGroupOf). A dot may differ only where its fixed random number is within float rounding of one of its two thresholds
+// (the mixed part's odds inc, or inc + r |c|^2 / (|A|^2 + |B|^2)), or where both show it in neighbouring phase bins within rounding of a bin edge. Any other difference fails.
+static GroupDiff compareRabi(AtomLab& L, render::IGroupCompute& gc, const std::string& what) {
+    GroupDiff d;
+    const long cnt = std::min<long>(L.s.k, L.cloudCap());
+    std::vector<unsigned char> gpu(static_cast<std::size_t>(cnt)), cpu(static_cast<std::size_t>(cnt));
+    L.rabiGroups(cnt, cpu.data());
+    const bool ok = L.rabiGroupsGpu(gc, cnt, gpu.data());
+    check(what + ": the GPU kernel ran", ok);
+    if (!ok) return d;
+    const RabiDraw rd = rabiDraw(L.s.bloch);
+    d.dots = cnt;
+    for (long i = 0; i < cnt; i++) {
+        const int c0 = cpu[std::size_t(i)], g = gpu[std::size_t(i)];
+        if (c0 == g) continue;
+        const std::complex<double> A(L.s.sa[std::size_t(4 * i)], L.s.sa[std::size_t(4 * i + 1)]), B(L.s.sa[std::size_t(4 * i + 2)], L.s.sa[std::size_t(4 * i + 3)]);
+        const std::complex<double> c = rd.a * A + rd.b * B * std::complex<double>(rd.emRe, rd.emIm);
+        const double S = rd.a * std::abs(A) + rd.b * std::abs(B), cm = std::max(std::abs(c), 1e-300);
+        const bool binPair = c0 < 24 && g < 24;
+        if (!binPair) {                                                    // shown / hidden / grey differ: the dot's number is within rounding of a threshold
+            d.shownDiff++;
+            const double q = 0.5 * (std::norm(A) + std::norm(B)), w = std::norm(c) / q, u = splitUniform(std::uint64_t(i) * 0x9E3779B97F4A7C15ULL + 0x632BE59BD9B4E019ULL);
+            const double t1 = rd.inc, t2 = rd.inc + rd.r * (w / 2);
+            const double tol = t2 * 1.5e-6 * (S / cm + 1) + 3.1e-8, ratio = std::min(std::fabs(u - t1), std::fabs(u - t2)) / tol;
+            d.worstRatio = std::max(d.worstRatio, ratio);
+            if (!(ratio <= 1)) { d.bad++; if (d.bad < 4) std::printf("  rabi dot %ld: CPU %d GPU %d, u %.9g, thresholds %.9g %.9g, tolerance %.3g\n", i, c0, g, u, t1, t2, tol); }
+        } else {
+            d.binDiff++;
+            const double ph = std::arg(c), tol = 4 * 3 * kEps * S / cm + 2e-6, ratio = binEdgeDistance(ph) / tol;
+            d.worstRatio = std::max(d.worstRatio, ratio);
+            if (!(ratio <= 1)) { d.bad++; if (d.bad < 4) std::printf("  rabi dot %ld: CPU bin %d GPU bin %d, phase %.9g\n", i, c0, g, ph); }
+        }
+    }
+    return d;
+}
+static void gpuRabiScenes(render::Renderer2D& R, const std::string& dir) {
+    render::IGroupCompute* gc = R.compute();
+    check("Vulkan (Rabi): the renderer made a compute object", gc != nullptr && gc->ok());
+    if (!gc) return;
+    AtomLab L;
+    benchSetup(L, kBenchRabiPulse, 1040, 713);
+    check("atom.rabi_pulse: the Rabi mode is on with 48,000 dots", L.rabiOn() && L.s.k >= 48000);
+    // pure (the ground level, after a pi/2 pulse, a detuned pure state), partly mixed (decay), the steady state, and fully mixed (r = 0, every shown dot grey)
+    const double pi = 3.14159265358979323846;
+    const Bloch half = blochStep(Bloch{}, BlochRates{4, 0, 0}, pi / 2 / 4);
+    struct St { Bloch b; const char* name; };
+    const St states[] = {{Bloch{}, "pure 1s"}, {half, "pure, after a pi/2 pulse"}, {blochStep(Bloch{}, BlochRates{3, 1.7, 0}, 0.9), "pure, detuned"},
+                         {blochStep(half, BlochRates{0, 0.8, 1}, 0.7), "partly mixed (decay)"}, {blochStep(Bloch{}, BlochRates{5, 0, 1}, 40), "steady state, Omega 5 Gamma"},
+                         {Bloch{0.1, -0.2, 0.15}, "mostly mixed"}, {Bloch{0, 0, 0}, "fully mixed"}};
+    GroupDiff total;
+    for (const St& st : states) {
+        L.s.bloch = st.b;
+        addDiff(total, compareRabi(L, *gc, std::string("atom.rabi_pulse, ") + st.name));
+    }
+    std::printf("%-34s %ld dot-frames: %ld shown/hidden/grey differences, %ld colour-bin differences (each within %.3g of its tolerance, worst)\n", "atom.rabi_pulse (7 states)", total.dots, total.shownDiff, total.binDiff, total.worstRatio);
+    check("atom.rabi_pulse: every dot's GPU group equals the CPU one, except dots within float rounding of a threshold (none outside the tolerance)", total.bad == 0);
+    check("atom.rabi_pulse: differing dots are rare (under 0.05 % of the dot-frames)", double(total.shownDiff + total.binDiff) < 5e-4 * double(total.dots));
+    {   // the fully mixed state: every dot shown is grey, half of them shown
+        L.s.bloch = Bloch{0, 0, 0};
+        const long cnt = std::min<long>(L.s.k, L.cloudCap());
+        std::vector<unsigned char> g(static_cast<std::size_t>(cnt));
+        long grey = 0, shown = 0;
+        if (L.rabiGroupsGpu(*gc, cnt, g.data())) for (unsigned char v : g) { grey += v == kNeutralGroup; shown += v != 255; }
+        check("atom.rabi_pulse, fully mixed: on the GPU every shown dot is grey and about half are shown (" + std::to_string(grey) + " of " + std::to_string(shown) + " of " + std::to_string(cnt) + ")",
+              grey == shown && std::fabs(double(shown) / double(cnt) - 0.5) < 0.01);
+    }
+    // pictures: CPU groups against GPU groups through the card renderer (the grey group too): at most 1 % of the pixels over 8 levels
+    for (const St& st : {states[1], states[3], states[6]}) {
+        L.s.bloch = st.b;
+        const long cnt = std::min<long>(L.s.k, L.cloudCap());
+        std::vector<unsigned char> cpu(static_cast<std::size_t>(cnt)), gpu(static_cast<std::size_t>(cnt));
+        L.rabiGroups(cnt, cpu.data());
+        L.rabiGroupsGpu(*gc, cnt, gpu.data());
+        const Picture a = groupPicture(R, L, cpu, false), b = groupPicture(R, L, gpu, false);
+        const Diff df = compare(a, b);
+        long over = 0;
+        for (std::size_t i = 0; i < a.px.size(); i += 4) { int m = 0; for (int c = 0; c < 3; c++) m = std::max(m, std::abs(int(a.px[i + c]) - int(b.px[i + c]))); over += m > 8; }
+        std::printf("%-46s %ld of %ld pixels over 8 levels (largest %d)\n", (std::string("atom.rabi_pulse picture, ") + st.name).c_str(), over, df.total, df.maxLevel);
+        check(std::string("atom.rabi_pulse picture, ") + st.name + ": CPU groups against GPU groups, at most 1 % of the pixels over 8 levels", double(over) <= 0.01 * double(df.total));
+        save(dir, std::string("rabi ") + st.name, a, b);
     }
 }
 
@@ -1490,6 +1580,7 @@ int main(int argc, char** argv) {
     if (want("cloudBuffers")) { part("cloudBuffers"); cloudBuffers(R, dir); }
     if (want("gpuSuperScenes")) { part("gpuSuperScenes"); gpuSuperScenes(R, dir); }
     if (want("gpuJumpScenes")) { part("gpuJumpScenes"); gpuJumpScenes(R, dir); }
+    if (want("gpuRabiScenes")) { part("gpuRabiScenes"); gpuRabiScenes(R, dir); }   // 0.114.0
     if (want("gpuEdgeCases")) { part("gpuEdgeCases"); gpuEdgeCases(R); }
     if (want("gpuOutlineGrids")) { part("gpuOutlineGrids"); gpuOutlineGrids(R); }
     if (want("gpuOutlinePipeline")) { part("gpuOutlinePipeline"); gpuOutlinePipeline(R); }
