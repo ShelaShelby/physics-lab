@@ -9,6 +9,8 @@
 #include <memory>
 #include <unordered_map>
 
+#include "atom/hf.h"
+
 namespace molecule::dens {
 
 // ---- reading the file (format: tools/make_density_data.py) ----
@@ -144,9 +146,76 @@ const VibDensityMode* vibDensity(const std::string& id, int mode) {
     return nullptr;
 }
 
-// The limit of this blend (0.98.1, said here and in the app's notes): the three densities live on the still molecule's fixed grid (an Eulerian picture). The
-// blend is a quadratic in the phase at each grid point; it does not move the grid with the nuclei (no Lagrangian warping, which would need the calculation
-// at every phase). Near a nucleus, where rho changes fastest over a grid step, the blend between the ends is the coarse grid's interpolation, not a calculation.
+namespace {
+constexpr double kPromolUMax = 4.0;   // r up to 16 bohr
+double atomRho(int Z, double r) {
+    constexpr double kPi = 3.14159265358979323846;
+    if (Z == 1) return std::exp(-2.0 * r) / kPi;
+    const float* t = promolTable(Z);
+    if (!t || r >= kPromolUMax * kPromolUMax) return 0.0;
+    const double q = std::sqrt(std::max(r, 0.0)) * (kPromolTabN - 1) / kPromolUMax;
+    const int i = std::min(kPromolTabN - 2, static_cast<int>(q));
+    return static_cast<double>(t[i]) + (q - i) * (static_cast<double>(t[i + 1]) - static_cast<double>(t[i]));
+}
+double promolAt(const std::vector<Nucleus>& nuc, double x, double y, double z) {
+    double s = 0.0;
+    for (const Nucleus& u : nuc) {
+        const double dx = x - u.x, dy = y - u.y, dz = z - u.z;
+        s += atomRho(u.Z, std::sqrt(dx * dx + dy * dy + dz * dz));
+    }
+    return s;
+}
+}  // namespace
+
+const float* promolTable(int Z) {
+    if (Z <= 1) return nullptr;
+    static std::map<int, std::vector<float>> cache;
+    auto it = cache.find(Z);
+    if (it == cache.end()) {
+        std::vector<float> v;
+        if (const atom::hf::Atom* a = atom::hf::find(Z, 0, false)) {
+            constexpr double kPi = 3.14159265358979323846;
+            v.resize(kPromolTabN);
+            for (int i = 0; i < kPromolTabN; i++) {
+                const double u = kPromolUMax * i / (kPromolTabN - 1);
+                const double rr = std::max(u * u, 1e-5);
+                v[static_cast<std::size_t>(i)] = static_cast<float>(atom::hf::totalRadial(*a, rr) / (4.0 * kPi * rr * rr));
+            }
+        }
+        it = cache.emplace(Z, std::move(v)).first;
+    }
+    return it->second.empty() ? nullptr : it->second.data();
+}
+
+const VibDeform& vibDeform(const Data& d, const VibDensityMode& m) {
+    using Key = std::pair<const float*, const float*>;
+    static std::map<Key, VibDeform> cache;
+    const Key key{d.rho.v.data(), m.plus.rho.data()};
+    auto it = cache.find(key);
+    if (it != cache.end() && it->second.rho0.size() == d.rho.v.size()) return it->second;
+    VibDeform df;
+    const Grid& g = d.rho;
+    const std::size_t n = g.v.size();
+    df.rho0.resize(n); df.rhoP.resize(n); df.rhoM.resize(n);
+    std::size_t idx = 0;
+    for (int k = 0; k < g.nz; k++) {
+        const double z = g.z(k);
+        for (int j = 0; j < g.ny; j++) {
+            const double y = g.y(j);
+            for (int i = 0; i < g.nx; i++, idx++) {
+                const double x = g.x(i);
+                df.rho0[idx] = static_cast<float>(static_cast<double>(d.rho.v[idx]) - promolAt(d.nuclei, x, y, z));
+                df.rhoP[idx] = static_cast<float>(static_cast<double>(m.plus.rho[idx]) - promolAt(m.plus.nuclei, x, y, z));
+                df.rhoM[idx] = static_cast<float>(static_cast<double>(m.minus.rho[idx]) - promolAt(m.minus.nuclei, x, y, z));
+            }
+        }
+    }
+    return cache.insert_or_assign(key, std::move(df)).first->second;
+}
+
+// 0.122.0: Lagrangian nuclear-cusp advection (promolecule sum rho_pro(r; s) moving with out.nuclei[k]) plus quadratic interpolation of the smooth
+// deformation density delta_rho(r; p) = rho(r; p) - rho_pro(r; p) on the fixed grid. Exact at s = -1, 0, +1, preserves a single sharp nuclear cusp
+// at intermediate s, and conserves total electron count N_e.
 void blendVib(const Data& d, const VibDensityMode& m, double s, Data& out, bool withFine) {
     s = std::clamp(s, -1.0, 1.0);
     const double a = s / 2, b = s * s / 2;                          // f(s) = f0 + s (f+ - f-) / 2 + s^2 (f+ + f- - 2 f0) / 2: through f- at -1, f0 at 0, f+ at +1
@@ -158,11 +227,52 @@ void blendVib(const Data& d, const VibDensityMode& m, double s, Data& out, bool 
     out.lnMin = d.lnMin; out.lnStep = d.lnStep; out.potScale = d.potScale;
     const auto shape = [](const Grid& from, Grid& to) { to.ox = from.ox; to.oy = from.oy; to.oz = from.oz; to.h = from.h; to.nx = from.nx; to.ny = from.ny; to.nz = from.nz; to.v.resize(from.v.size()); };
     shape(d.rho, out.rho); shape(d.pot, out.pot);
+    if (s == 0.0) out.nuclei = d.nuclei;
+    else if (s == 1.0) out.nuclei = m.plus.nuclei;
+    else if (s == -1.0) out.nuclei = m.minus.nuclei;
+    else {
+        for (std::size_t k = 0; k < out.nuclei.size(); k++) {
+            out.nuclei[k].x = d.nuclei[k].x + a * (m.plus.nuclei[k].x - m.minus.nuclei[k].x);
+            out.nuclei[k].y = d.nuclei[k].y + a * (m.plus.nuclei[k].y - m.minus.nuclei[k].y);
+            out.nuclei[k].z = d.nuclei[k].z + a * (m.plus.nuclei[k].z - m.minus.nuclei[k].z);
+        }
+    }
     out.fine.resize(withFine ? d.fine.size() : 0);
     for (std::size_t f = 0; f < out.fine.size(); f++) { out.fine[f].atom = d.fine[f].atom; out.fine[f].h = d.fine[f].h; out.fine[f].m = d.fine[f].m; out.fine[f].v.resize(d.fine[f].v.size()); }
-    for (std::size_t i = 0; i < out.rho.v.size(); i++) out.rho.v[i] = std::max(0.0f, q(d.rho.v[i], m.plus.rho[i], m.minus.rho[i]));
-    for (std::size_t f = 0; f < out.fine.size(); f++)
-        for (std::size_t i = 0; i < out.fine[f].v.size(); i++) out.fine[f].v[i] = std::max(0.0f, q(d.fine[f].v[i], m.plus.fine[f].v[i], m.minus.fine[f].v[i]));
+    if (s == 0.0) {
+        out.rho.v = d.rho.v;
+        for (std::size_t f = 0; f < out.fine.size(); f++) out.fine[f].v = d.fine[f].v;
+    } else if (s == 1.0) {
+        out.rho.v = m.plus.rho;
+        for (std::size_t f = 0; f < out.fine.size(); f++) out.fine[f].v = m.plus.fine[f].v;
+    } else if (s == -1.0) {
+        out.rho.v = m.minus.rho;
+        for (std::size_t f = 0; f < out.fine.size(); f++) out.fine[f].v = m.minus.fine[f].v;
+    } else {
+        const Grid& g = d.rho;
+        std::size_t idx = 0;
+        for (int k = 0; k < g.nz; k++) {
+            const double z = g.z(k);
+            for (int j = 0; j < g.ny; j++) {
+                const double y = g.y(j);
+                for (int i = 0; i < g.nx; i++, idx++) {
+                    const double x = g.x(i);
+                    const double p0 = promolAt(d.nuclei, x, y, z);
+                    const double pp = promolAt(m.plus.nuclei, x, y, z);
+                    const double pm = promolAt(m.minus.nuclei, x, y, z);
+                    const double ps = promolAt(out.nuclei, x, y, z);
+                    const double df0 = static_cast<double>(d.rho.v[idx]) - p0;
+                    const double dfp = static_cast<double>(m.plus.rho[idx]) - pp;
+                    const double dfm = static_cast<double>(m.minus.rho[idx]) - pm;
+                    const double val = ps + df0 + a * (dfp - dfm) + b * (dfp + dfm - 2.0 * df0);
+                    out.rho.v[idx] = static_cast<float>(std::max(0.0, val));
+                }
+            }
+        }
+        // Each fine cube is already centred on its moving nucleus (make_vib_density.py), so its values are already in the nuclear frame.
+        for (std::size_t f = 0; f < out.fine.size(); f++)
+            for (std::size_t i = 0; i < out.fine[f].v.size(); i++) out.fine[f].v[i] = std::max(0.0f, q(d.fine[f].v[i], m.plus.fine[f].v[i], m.minus.fine[f].v[i]));
+    }
     // 0.98.1: the potential has NaN where it was not computed. An end that is NaN is left out instead of multiplied in (0 x NaN is NaN: before, one
     // NaN end made the voxel NaN at every phase, even s = 0, where the still value is known). One end missing: the straight line through the still
     // value and the other end. Both missing: the still value. The still value missing: NaN.
@@ -175,11 +285,6 @@ void blendVib(const Data& d, const VibDensityMode& m, double s, Data& out, bool 
         return f0;
     };
     for (std::size_t i = 0; i < out.pot.v.size(); i++) out.pot.v[i] = qPot(d.pot.v[i], m.plus.pot[i], m.minus.pot[i]);
-    for (std::size_t k = 0; k < out.nuclei.size(); k++) {
-        out.nuclei[k].x = d.nuclei[k].x + a * (m.plus.nuclei[k].x - m.minus.nuclei[k].x);
-        out.nuclei[k].y = d.nuclei[k].y + a * (m.plus.nuclei[k].y - m.minus.nuclei[k].y);
-        out.nuclei[k].z = d.nuclei[k].z + a * (m.plus.nuclei[k].z - m.minus.nuclei[k].z);
-    }
     // 0.98.1: the dipole and the energy by the same quadratic in double (the dipole went through float before, and the energy stayed the still one)
     const auto qd = [&](double f0, double fp, double fm) { return f0 + a * (fp - fm) + b * (fp + fm - 2.0 * f0); };
     for (int c = 0; c < 3; c++) out.dip[c] = qd(d.dip[c], m.plus.dip[c], m.minus.dip[c]);
@@ -314,16 +419,40 @@ void sampleDots(const Data& d, int n, std::uint64_t seed, std::vector<float>& ou
                     cdf[at] = s;
                 }
     }
+    // 0.122.0: trilinear rejection sampling inside each voxel [c - h/2, c + h/2]^3 using the 8 corner densities (bounded by their max)
+    const auto sampleCornerGrid = [&](double cx, double cy, double cz) {
+        const double xCl = std::clamp(cx, g.ox, g.ox + g.h * (g.nx - 1));
+        const double yCl = std::clamp(cy, g.oy, g.oy + g.h * (g.ny - 1));
+        const double zCl = std::clamp(cz, g.oz, g.oz + g.h * (g.nz - 1));
+        return std::max(0.0, g.sample(xCl, yCl, zCl));
+    };
+    const auto sampleCornerFine = [](const Fine& f, double fx, double fy, double fz) {
+        const int w = 2 * f.m + 1;
+        const double ax = std::clamp(fx + f.m, 0.0, static_cast<double>(w - 1));
+        const double ay = std::clamp(fy + f.m, 0.0, static_cast<double>(w - 1));
+        const double az = std::clamp(fz + f.m, 0.0, static_cast<double>(w - 1));
+        const int i0 = std::min(w - 2, static_cast<int>(ax)), j0 = std::min(w - 2, static_cast<int>(ay)), k0 = std::min(w - 2, static_cast<int>(az));
+        const double tx = ax - i0, ty = ay - j0, tz = az - k0;
+        double val = 0.0;
+        for (int c = 0; c < 8; c++) {
+            const int a = c & 1, b = (c >> 1) & 1, e = c >> 2;
+            val += f.v[(static_cast<std::size_t>(k0 + e) * w + (j0 + b)) * w + (i0 + a)] * (a ? tx : 1.0 - tx) * (b ? ty : 1.0 - ty) * (e ? tz : 1.0 - tz);
+        }
+        return std::max(0.0, val);
+    };
     out.resize(static_cast<std::size_t>(std::max(0, n)) * 3);
     Rng rng(seed);
     for (int t = 0; t < n; t++) {
         const double u = rng.uniform() * s;
         std::size_t idx = std::min<std::size_t>(total - 1, static_cast<std::size_t>(std::upper_bound(cdf.begin(), cdf.end(), u) - cdf.begin()));
         double x, y, z, h;
+        double corner[8];
         if (idx < g.v.size()) {
             const int i = static_cast<int>(idx % static_cast<std::size_t>(g.nx)), j = static_cast<int>((idx / static_cast<std::size_t>(g.nx)) % static_cast<std::size_t>(g.ny)),
                       k = static_cast<int>(idx / (static_cast<std::size_t>(g.nx) * g.ny));
             x = g.x(i); y = g.y(j); z = g.z(k); h = g.h;
+            for (int c = 0; c < 8; c++)
+                corner[c] = sampleCornerGrid(x + ((c & 1) ? 0.5 : -0.5) * h, y + (((c >> 1) & 1) ? 0.5 : -0.5) * h, z + ((c >> 2) ? 0.5 : -0.5) * h);
         } else {
             idx -= g.v.size();
             std::size_t ci = 0;
@@ -331,9 +460,28 @@ void sampleDots(const Data& d, int n, std::uint64_t seed, std::vector<float>& ou
             const Fine& c = d.fine[ci];
             const std::size_t w = static_cast<std::size_t>(2 * c.m + 1);
             const Nucleus& nu = d.nuclei[static_cast<std::size_t>(c.atom)];
-            x = nu.x + c.h * (static_cast<int>(idx % w) - c.m); y = nu.y + c.h * (static_cast<int>((idx / w) % w) - c.m); z = nu.z + c.h * (static_cast<int>(idx / (w * w)) - c.m); h = c.h;
+            const int fi = static_cast<int>(idx % w) - c.m, fj = static_cast<int>((idx / w) % w) - c.m, fk = static_cast<int>(idx / (w * w)) - c.m;
+            x = nu.x + c.h * fi; y = nu.y + c.h * fj; z = nu.z + c.h * fk; h = c.h;
+            for (int q = 0; q < 8; q++)
+                corner[q] = sampleCornerFine(c, fi + ((q & 1) ? 0.5 : -0.5), fj + (((q >> 1) & 1) ? 0.5 : -0.5), fk + ((q >> 2) ? 0.5 : -0.5));
         }
-        x += (rng.uniform() - 0.5) * h; y += (rng.uniform() - 0.5) * h; z += (rng.uniform() - 0.5) * h;
+        double vmax = 0.0;
+        for (double cv : corner) vmax = std::max(vmax, cv);
+        double ux = 0.5, uy = 0.5, uz = 0.5;
+        if (vmax > 0.0) {
+            for (int tries = 0; tries < 64; tries++) {
+                ux = rng.uniform(); uy = rng.uniform(); uz = rng.uniform();
+                const double c00 = corner[0] + ux * (corner[1] - corner[0]);
+                const double c10 = corner[2] + ux * (corner[3] - corner[2]);
+                const double c01 = corner[4] + ux * (corner[5] - corner[4]);
+                const double c11 = corner[6] + ux * (corner[7] - corner[6]);
+                const double c0 = c00 + uy * (c10 - c00), c1 = c01 + uy * (c11 - c01);
+                if (rng.uniform() * vmax <= c0 + uz * (c1 - c0)) break;
+            }
+        } else {
+            ux = rng.uniform(); uy = rng.uniform(); uz = rng.uniform();
+        }
+        x += (ux - 0.5) * h; y += (uy - 0.5) * h; z += (uz - 0.5) * h;
         out[3 * static_cast<std::size_t>(t)] = static_cast<float>(x * kA0Angstrom);
         out[3 * static_cast<std::size_t>(t) + 1] = static_cast<float>(y * kA0Angstrom);
         out[3 * static_cast<std::size_t>(t) + 2] = static_cast<float>(z * kA0Angstrom);

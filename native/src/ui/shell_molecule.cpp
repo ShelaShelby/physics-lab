@@ -642,13 +642,28 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
     std::string about;
     if (r.D[0] > 0 && mo.id == "HCl")
         about = std::string("Levels from the measured Be, αe, γe, De and D's change with v (Huber & Herzberg 1979, NIST WebBook, footnotes 29 and 30): F = B_v ") + q + "(" + q + "+1) − D_v[" + q + "(" + q + "+1)]², "
-                "B_v and D_v as series in v + ½." + (r.scaled ? " This isotope's constants are all scaled from H³⁵Cl by the Born–Oppenheimer mass rules (none measured here)." : "");
+                "B_v and D_v as series in v + ½. Fundamental line strengths include the Herman–Wallis factor F(m) = 1 + C₁m + D₁m² (Ogilvie, Rodwell & Tipping 1980, Table IV)." +
+                (r.scaled ? " This isotope's constants are all scaled from H³⁵Cl by the Born–Oppenheimer mass rules (none measured here)." : "");
     else if (r.F[0] != 0) about = std::string("Levels from Woolley, Scott & Brickwedde (1948), eq. 2.17 and 2.18: with y = ") + q + "(" + q + "+1), F = B_v y − D_v y² + F_v y³ + H_v y⁴ "
                 "+ (H_v y⁴)² / (F_v y³ − H_v y⁴), each constant a series in v + ½ fitted to the measured spectra. The paper gives it up to 25,000 cm⁻¹; the levels above are not used.";   // 0.106.3: H2
     else if (r.D[0] > 0 && mo.id == "O2")   // 0.107.3: O2's table gives B0 and D0 themselves (rotation.cpp), not Be
         about = std::string("Levels from the measured B₀, αe and D₀ (Huber & Herzberg 1979, NIST WebBook; O₂'s table gives B₀ and D₀ themselves): F = B_v ") + q + "(" + q + "+1) − D₀[" + q + "(" + q + "+1)]², B_v = B₀ − αe v.";
     else if (r.D[0] > 0) about = std::string("Levels from the measured Be, αe and D (Huber & Herzberg 1979, NIST WebBook): F = B") + q + "(" + q + "+1) − D[" + q + "(" + q + "+1)]².";
-    else about = "Levels of a rigid rotor from the measured ground-state B (NIST CCCBDB): no centrifugal term.";
+    else if (r.top == rot::Top::Asymmetric) {
+        char abc[220];
+        std::snprintf(abc, sizeof abc, "Rigid asymmetric top (A = %.4g, B = %.4g, C = %.4g cm⁻¹, NIST CCCBDB): pure-rotation spectrum by diagonalising H = A J_a² + B J_b² + C J_c² (no centrifugal distortion%s).",
+                      r.A, r.B[0], r.C, mo.id == "CH3OH" ? " or internal torsion" : "");
+        about = abc;
+    } else if (r.top == rot::Top::Symmetric) {
+        char abc[200];
+        std::snprintf(abc, sizeof abc, "Rigid symmetric top (B = %.4g, C = %.4g cm⁻¹, %s): pure-rotation ΔJ = +1, ΔK = 0 (no centrifugal distortion or inversion).",
+                      r.B[0], r.C, mo.id == "NH3" ? "JPL catalogue 17002" : "NIST CCCBDB");
+        about = abc;
+    } else if (r.top == rot::Top::Spherical) {
+        char abc[160];
+        std::snprintf(abc, sizeof abc, "Rigid spherical top (A = B = C = %.4g cm⁻¹, NIST CCCBDB): no centrifugal distortion.", r.B[0]);
+        about = abc;
+    } else about = "Levels of a rigid rotor from the measured ground-state B (NIST CCCBDB): no centrifugal term.";
     if (r.gEven != r.gOdd) {
         char w[320];
         // 0.97.0 (outside review, part 5): was "(the Pauli principle)". Spin-0 nuclei are bosons: the exchange rule (Herzberg 1950, ch. III)
@@ -656,7 +671,14 @@ static void rotationControls(molecule::MoleculeLab& L, Panel& p, const SectionFn
         else std::snprintf(w, sizeof w, " Nuclear spin weights: even %s ×%d, odd ×%d (ortho and para).", q, r.gEven, r.gOdd);
         about += w;
     }
-    if (r.nLevels) about += " O₂'s ground state is a triplet: each N level is split into three by about 2 cm⁻¹ (not shown).";
+    if (r.nLevels) {
+        double eM = 0, e0 = 0, eP = 0;
+        rot::o2Triplet(J, eM, e0, eP);
+        char tr[220];
+        std::snprintf(tr, sizeof tr, " O₂ X ³Σ_g⁻ triplet splitting at N = %d (λ₀ = 1.9848, γ₀ = −0.00843 cm⁻¹, Johns & Lepard 1975): F₂ − F₁ = %.3f cm⁻¹, F₂ − F₃ = %.3f cm⁻¹.",
+                      J, e0 - eP, e0 - eM);
+        about += tr;
+    }
     if (!r.dipole) about += mo.id == "CO2" || mo.id == "C2H2" ? " No permanent dipole, so no pure-rotation lines (its infrared bands, from bending and stretching, are not shown here yet)." : " No permanent dipole, so no pure-rotation lines.";
     pCaption(p, about, true);
 }

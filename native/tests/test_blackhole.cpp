@@ -6366,8 +6366,55 @@ static void testClockPacing0113() {
     }
 }
 
+// 0.122.0: spin-0 thick-disc surface hits use spherical radius hypot(R, z) in discShift; Clump::density includes g_thth dtheta^2 on the thick disc's surface
+static void testAudit0122() {
+    // 1. discRayTable thick-disc h.g at nonzero z uses spherical radius hypot(R, z)
+    {
+        const double rO = 30.0;
+        DiscTable T(rO);
+        DiscPhys phys;
+        phys.massSun = 1e8; phys.lEdd = 0.3; phys.aSigned = 0.0;
+        const HeightTable ht = heightTable(phys);
+        DiscGeom g{discInner(0.0), 30.0, &ht};
+        const double inc = 70.0 * kPi / 180.0;
+        const Vec3 er = {0, std::sin(inc), std::cos(inc)};
+        const Vec3 ex = {1, 0, 0}, ey = {0, -std::cos(inc), std::sin(inc)};
+        int tested = 0;
+        for (int j = -8; j <= 8; j++)
+            for (int i = -8; i <= 8; i++) {
+                const double th = std::hypot(i, j) * 0.04;
+                if (th < 1e-4) continue;
+                const double ph = std::atan2(j, i);
+                const Vec3 t = ex * std::cos(ph) + ey * std::sin(ph);
+                const double x = (kPi - T.alphaSh()) - (kPi - th);
+                const DiscHit h = discRayTable(T, x, er.z, t.z, cross(t, er).z, g);
+                if (!h.surf || std::fabs(h.z) < 0.1) continue;
+                const double rSph = std::hypot(h.r, h.z);
+                const double gSph = discShift(rSph, h.Lz);
+                const double gCyl = discShift(h.r, h.Lz);
+                check(std::fabs(h.g - gSph) < 1e-12 && std::fabs(h.g - gCyl) > 1e-5,
+                      "0.122.0 discRayTable thick-disc h.g uses spherical radius hypot(R, z) (h.g=" + f(h.g) + ", gSph=" + f(gSph) + ", gCyl=" + f(gCyl) + ")");
+                tested++;
+                if (tested >= 8) break;
+            }
+        check(tested >= 4, "0.122.0 discRayTable: found thick-disc surface hits with |z| >= 0.1 M (" + std::to_string(tested) + ")");
+    }
+    // 2. Clump::density includes g_thth dtheta^2 at nonzero thick-disc height
+    {
+        Clump c;
+        c.a = 0.9; c.rc = 8.0; c.RS = 1.5; c.init();
+        const double dth = std::asin(0.2);
+        const double nEq = c.density(8.0, 0.0, 0.0);
+        const double nSurf = c.density(8.0, 0.0, 0.0, dth);
+        const double want = nEq * std::exp(-c.rc * c.rc * dth * dth / (2.0 * c.RS * c.RS));
+        check(nSurf < nEq * 0.9 && std::fabs(nSurf - want) < 1e-12,
+              "0.122.0 Clump::density: polar metric g_thth dtheta^2 lowers surface density cleanly (nSurf=" + f(nSurf) + ", want=" + f(want) + ")");
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
+        if (!std::strcmp(only, "audit0122")) { testAudit0122(); std::printf("blackhole_tests (audit0122): %d checks, %d failed\n", g_checks, g_failed); return g_failed ? 1 : 0; }
         if (!std::strcmp(only, "height")) { testDiscHeight(); testDiscHeightSpin(); testDiscWords(); }
         if (!std::strcmp(only, "streaks")) testStreaks();
         if (!std::strcmp(only, "real")) { testColourCorrection087(); testLimb087(); testReturning087(); }   // 0.87.0: the disc's real light
@@ -6483,6 +6530,7 @@ int main() {
     testTone01072();
     testRetroDisc0109();
     testClockPacing0113();
+    testAudit0122();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

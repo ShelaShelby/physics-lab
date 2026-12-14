@@ -777,8 +777,10 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
         double r = 1 / u, psi = pk, z = 0;
         const bool on = thick && u > 0 && k < kSurfaceOrders && surf(k, pk, 0, u, -du, r, psi, z);
         if (u > 0 && r >= d.rIn && r <= d.rOut) {
-            h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
-            if (on) { h.surf = true; h.m = std::fabs(z) / std::hypot(r, z); h.sgR = sgR; h.sgM = sgM; }
+            // 0.122.0: thick-disc surface hits sit at spherical radius sqrt(R^2 + z^2) (keep cylindrical R for slab bounds, height and flux)
+            const double rSh = on ? std::hypot(r, z) : r;
+            h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(rSh, h.Lz); h.psi = psi; h.z = z;
+            if (on) { h.surf = true; h.m = std::fabs(z) / rSh; h.sgR = sgR; h.sgM = sgM; }
             return h;
         }
     }
@@ -789,8 +791,9 @@ DiscHit discRayTable(const DiscTable& t, double x, double A, double B, double Lz
     if (thick && k < kSurfaceOrders && pk > P && t.lookupD(x, P, uN, dN)) {
         double r, psi, z;
         if (surf(k, pk, pk - P, std::max(uN, 0.0), -dN, r, psi, z) && r >= d.rIn && r <= d.rOut) {
-            h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(r, h.Lz); h.psi = psi; h.z = z;
-            h.surf = true; h.m = std::fabs(z) / std::hypot(r, z); h.sgR = sgR; h.sgM = sgM;
+            const double rSh = std::hypot(r, z);
+            h.order = k; h.r = r; h.Lz = h.b * LzOverB; h.g = discShift(rSh, h.Lz); h.psi = psi; h.z = z;
+            h.surf = true; h.m = std::fabs(z) / rSh; h.sgR = sgR; h.sgM = sgM;
         }
     }
     return h;

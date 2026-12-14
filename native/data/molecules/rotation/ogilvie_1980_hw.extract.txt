@@ -1,0 +1,17 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/molecules/rotation/ogilvie_rodwell_tipping_1980_jcp73_5221.txt.gz
+# Reference: J. F. Ogilvie, W. R. Rodwell, R. H. Tipping, "Dipole moment functions of the hydrogen halides", J. Chem. Phys. 73, 5221-5229 (1980), Table IV (p. 5223; values verified on page image: H35Cl experimental C1(0) = -2.60e-2, D1(0) = 4.5e-4, Ref. 18)
+# URL: http://www.cecm.sfu.ca/personal/ogilvie/jfopub/80HXdimo.pdf
+# Date read: 2026-12-13
+# sha256 of the original: 511e167d711b24a377c46ee6087add21d510f15b8453ee62c76d59438638a91b
+# Place in the original: Table IV (p. 5223, PDF page 4): experimental and theoretical Herman-Wallis coefficients for H35Cl (1-0)
+# Used by: src/molecule/rotation.cpp; native/tests/test_rotation.cpp (HCl Herman-Wallis F(m) intensity correction)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin Table IV, H35Cl C1(0) and D1(0) (read on page image: C1(0) = -2.60 x 10^-2, D1(0) = 4.5 x 10^-4)
+TABLE IV. Experimental and theoretical Herman-Wallis coefficients.
+                                  HF                                             H"CI                                         H79 Br                                     HI
+Coefficient    Experimental            Theoretical             Experimental             Theoretical         Experimental               Theoretical     Experimental           Theoretical
+C1(0)          -4. 96x 10.20           - 5. 38x 10.2           -2.60x lO·2.             -2.66x 10.2         - 3.12x lO·,.              -3.25x 10.2     1. 22 X 10.1 I           1. 38 X 10·'
+D,(O)            1. 3x 10.3 a            8.6xlO'"                4.5X10"'·                2. 7x 10'"          1.3x 10.3 •               4. 3x 10'"     6. 7x 10'" I             3.8x10·3
+#--- end

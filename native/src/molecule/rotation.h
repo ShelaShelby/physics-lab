@@ -82,19 +82,27 @@ void spinWeights(int twoI, bool sigmaMinus, int& gEven, int& gOdd);
 // 0.97.0: how the two spin forms are shared out (see the comment at the top)
 enum class SpinMix { Kept = 0, Balance = 1 };
 
+// 0.122.0: rotor symmetry class
+enum class Top { Linear = 0, Spherical = 1, Symmetric = 2, Asymmetric = 3 };
+
 struct Rotor {
     std::string id;            // the molecule
     int iso = 0;               // the isotope (HCl only; else 0)
     std::string label;         // "H³⁵Cl", "H₂"
+    Top top = Top::Linear;     // 0.122.0: Linear, Spherical (CH4), Symmetric (NH3, C6H6), Asymmetric (H2O, O3, H2CO, C2H4, CH3OH)
+    double A = 0, C = 0;       // 0.122.0: A and C rotational constants (cm^-1) for non-linear tops (B is in B[0])
     double B[2] = {0, 0};      // B_v for v = 0 and v = 1 (cm^-1); B[1] = 0: no v = 1 constants
     double D[2] = {0, 0};      // the centrifugal constant D_v for v = 0 and v = 1 (cm^-1); 0: rigid (HCl's and H2's change with v)
     double F[2] = {0, 0};      // 0.106.3: H2's y^3 term F_v (Woolley et al. 1948); 0 for the others
     double H[2] = {0, 0};      // 0.106.3: H2's y^4 term H_v; with F_v != 0 the geometric tail (H_v y^4)^2 / (F_v y^3 - H_v y^4) is added (eq. 2.17)
     int topJ[2] = {0, 0};      // 0.106.3: the highest J inside the formula's stated range for v = 0 and 1 (H2: 25,000 cm^-1); 0: no range stated
     double nu0 = 0;            // the band origin G(1) - G(0), cm^-1 (0: not shown)
+    double hwC1 = 0, hwD1 = 0; // 0.122.0: HCl fundamental Herman-Wallis F(m) = 1 + C1 m + D1 m^2 (Ogilvie, Rodwell & Tipping 1980, Table IV)
+    double o2Lambda = 0, o2Gamma = 0;   // 0.122.0: O2 3Sigma_g- spin-spin lambda_0 and spin-rotation gamma_0 (cm^-1, Johns & Lepard 1975 via WebBook footnote 70)
     int gEven = 1, gOdd = 1;   // nuclear-spin weights
-    bool nLevels = false;      // O2: the levels are N, each split in three (not shown)
+    bool nLevels = false;      // O2: the levels are N, each split into a triplet (J = N - 1, N, N + 1)
     bool dipole = false;       // a permanent dipole: pure-rotation lines
+    char dipoleAxis = 0;       // 0.122.0: principal axis of permanent dipole for non-linear polar molecules ('a', 'b', 'c')
     int sigma = 1;             // symmetry number (2 for a molecule with a centre of symmetry)
     double muU = 0;            // diatomic reduced mass (u); 0 for the polyatomics
     double abundance = 1;      // in the natural mix
@@ -102,11 +110,14 @@ struct Rotor {
     const char* source = "";   // where B comes from
     SpinMix mix = SpinMix::Balance;   // 0.97.0: the two spin forms kept as when warm, or in balance (only where hasSpinForms)
 };
-bool hasRotation(const Molecule& m);               // the linear ones (H2, N2, O2, HCl, CO2, HCN, C2H2)
+bool hasRotation(const Molecule& m);               // 0.122.0: all molecules with measured rotational constants (linear, spherical, symmetric, asymmetric tops)
 Molecule turned(const Molecule& m, int iso, double angle);   // 0.106.2: m turned by angle about the z axis through the centre of mass of HCl's isotope iso (others: their own)
 Rotor rotor(const std::string& id, int iso = kH35Cl);   // iso kNatural gives H35Cl (the natural mix's main part)
 double term(const Rotor& r, int v, int J);         // F_v(J), cm^-1
 double termG(const Rotor& r, int v);               // G(v) - G(0), cm^-1: 0 for v = 0, the band origin nu0 for v = 1 (HCl's, this isotope, from vib::anharmonic); NaN for other v
+double hermanWallis(const Rotor& r, int m);        // 0.122.0: Herman-Wallis intensity factor F(m) = 1 + C1 m + D1 m^2 (1 for molecules without it)
+// 0.122.0: O2 X 3Sigma_g- (v = 0) spin-spin / spin-rotation triplet energies (cm^-1) for odd N: J = N - 1 (F3), J = N (F2), J = N + 1 (F1)
+void o2Triplet(int N, double& eMinus, double& eZero, double& ePlus);
 int weight(const Rotor& r, int J);                 // g(J)
 int risingTop(const Rotor& r, int v = 0);          // the highest J at which F_v(J) still rises and is inside topJ (rigid: a large number)
 struct Partition { double Q = 0; int top = 0; bool cut = false; double lastRel = 0; };   // top: the last J summed; lastRel: its term over the sum when the sum stopped at risingTop (else 0); cut: lastRel >= 1e-6 (the levels beyond would still show)
@@ -130,7 +141,8 @@ struct Line {
     double nu = 0;             // cm^-1
     double strength = 0;       // relative (the strongest line of the list is 1); with Measure::Absorbance the relative absorbance
     int iso = 0;               // which isotope (natural mix: both chlorines)
-    std::string name() const;  // "R(3)", "P(2)", "J 2 → 3"
+    std::string label;         // 0.122.0: custom label for asymmetric-top transitions (e.g. "1_10 ← 1_01")
+    std::string name() const;  // "R(3)", "P(2)", "J 2 → 3", or label if set
 };
 enum class Spectrum { PureRotation = 0, Fundamental = 1 };
 bool hasSpectrum(const Rotor& r, Spectrum s);      // pure rotation: a dipole; fundamental: HCl only

@@ -50,7 +50,7 @@ def main(binary, work):
         v = st[-1]
         print("dark:", v)
         check(v["mol"] == "H2O" and v["atoms"] == "3" and v["sticks"] == "4", f"dark: water, 3 atoms, 2 bonds x 2 halves ({v})")
-        check(int(v["blobs"]) == 3 * 2 + 4 * 3, f"dark: every ball (outline + ball) and stick half (outline, core, light) is one blob ({v['blobs']})")
+        check(int(v["blobs"]) == 3 * 1 + 4 * 3, f"dark: every ball (kind-9 linear-light sphere with outline) and stick half (outline, core, light) is one blob ({v['blobs']})")
         check(int(v["calls"]) <= 3, f"dark: the molecule is one instanced draw call ({v['calls']} calls in the frame)")
     a = atoms(r)
     check(len(a) == 3, "dark: 3 atoms on screen")
@@ -177,8 +177,8 @@ def rotation(binary, work):
     check(has(h2, "molecule.rot.jup") and not has(h2, "molecule.rot.iso") and not has(h2, "molecule.rot.spec"), "H2: the section has the level, and no isotope or spectrum choice")
     check(rotnote(h2) is not None and rotnote(h2)["J"] == "1", f"H2 at 298 K: J = 1 (ortho) holds most ({rotnote(h2)})")
     w = run_app(binary, work, "rot_h2o", {"PL_MOLECULE_STYLE": "ball", "PL_MOLECULE": "H2O"}, frames=12)
-    check(rotnote(w) is not None and rotnote(w)["linear"] == "0" and any("non-linear molecules is not shown yet" in t[2] for t in w.texts) and not has(w, "molecule.rot.jup"),
-          "water: one line, no controls")
+    check(rotnote(w) is not None and rotnote(w)["linear"] == "1" and has(w, "molecule.rot.jup") and any("asymmetric top" in t[2] for t in w.texts),
+          "water: non-linear asymmetric-top rotation controls shown")
 
 def vibnote(r, i=-1):
     n = r.note("vib ")

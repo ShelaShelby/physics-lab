@@ -11,3 +11,10 @@
 <tr>
 <td class="nowrap" rowspan="10"> X <sup>3</sup>&#931;<sub>g</sub><sup>-</sup></td><td> 0</td><td> 1580.19<sub>3</sub> Z</td><td> 11.98<sub>1</sub> <a href="#Dia69">69</a></td><td> .0474<sub>7</sub></td><td> [1.4376766] <a href="#Dia70">70</a></td><td> 0.0159<sub>3</sub> <a href="#Dia71">71</a> <a href="#Dia72">72</a></td><td>&nbsp;</td><td> [4.839E-6] <a href="#Dia70">70</a> <a href="#Dia72">72</a></td><td>&nbsp;</td><td> 1.20752 <a href="#Dia73">73</a></td><td class="nowrap">&nbsp;</td><td>&nbsp;</td></tr>
 #--- end
+#--- begin footnote 70 (spin splitting lambda_0, gamma_0, Johns & Lepard 1975)
+<tr><td style="vertical-align: top;"><a id="Dia70">70</a></td><td>From a re-evaluation by  <a href="#ref-170">Johns and Lepard, 1975</a> of all available microwave and photographic (electronic and
+Raman) data; these constants supersede earlier results of  <a href="#ref-171">Welch and Mizushima, 1972</a> and are in very good agreement
+with  <a href="#ref-172">Steinbach and Gordy, 1975</a>, <a href="#ref-173">Tomuta, Mizushima, et al., 1975</a>. Spin splitting constants &#955;<sub>0</sub> = +1.9847511, &#947;<sub>0</sub> = -0.00842536; higher
+order (centrifugal distortion) constants in  <a href="#ref-170">Johns and Lepard, 1975</a>,  <a href="#ref-172">Steinbach and Gordy, 1975</a>,  <a href="#ref-173">Tomuta, Mizushima, et al., 1975</a>, see also  <a href="#ref-174">Veseth and Lofthus, 1974</a>. For v=1, &#955;<sub>1</sub> =
++1.989586  <a href="#ref-59">Amano and Hirota, 1974</a>, &#947;<sub>1</sub> = -0.0084468  <a href="#ref-59">Amano and Hirota, 1974</a>, see also  <a href="#ref-63">Cook, Zegarski, et al., 1973</a>.</td></tr>
+#--- end

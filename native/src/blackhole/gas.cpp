@@ -58,13 +58,11 @@ void Clump::init() {
     gpp = m.varpi * m.varpi + uph * uph;           // g_phph + u_phi^2
     omega = sgn * gasOmega(rc, aD);
 }
-// 0.99.1: the distance is the one on the thin disc's face (dtheta = 0), also where the picture shows the thick disc's surface |z| = h(R). There BL06 (5)
-// would add g_thth dtheta^2 (dtheta from the equator to the surface: a dimmer clump where the disc is thick). Kept out: kKerrSkyFS (kGasPart) would need
-// the height table and an atan per crossing, 1,108 bytes inlined with 253 left in its size limit (tests/check_shaders.py), and the card's check
-// (sky_card.cpp) holds the card to this function. The shader also takes phi and t at the plane's crossing, not at the surface (ROADMAP).
-double Clump::density(double r, double phi, double tEmit) const {
+// 0.122.0: BL06 (5) rest-frame distance now includes the polar metric term g_thth dtheta^2 (g_thth = rho^2 = rc^2 at the equator theta = pi/2)
+// when evaluated on the thick disc's surface at dtheta = asin(|cos theta|) = asin(|z| / r_sph).
+double Clump::density(double r, double phi, double tEmit, double dtheta) const {
     const double dr = r - rc, dp = std::remainder(phi - phi0 - omega * tEmit, 2 * kPi);
-    return std::exp(-(grr * dr * dr + gpp * dp * dp) / (2 * RS * RS));
+    return std::exp(-(grr * dr * dr + rc * rc * dtheta * dtheta + gpp * dp * dp) / (2 * RS * RS));
 }
 double Clump::period() const { return 2 * kPi / std::fabs(omega); }
 

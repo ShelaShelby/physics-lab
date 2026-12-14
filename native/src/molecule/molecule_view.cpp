@@ -89,14 +89,12 @@ void MoleculeView::draw(render::Renderer2D& r, ImDrawList* text, double uiScale,
             const Proj& p = proj_[it.index];
             const int el = m.atoms[it.index].el;
             const bool chosen = L.sel.atom == it.index;
-            Blob o{};                                  // the outline: a flat disc 1 point bigger (a white H on a light page stays visible)
-            o.x = static_cast<float>(p.x); o.y = static_cast<float>(p.y); o.r = static_cast<float>(p.r + 1.2); o.kind = 3;
-            o.c0 = chosen ? accent : outline;
-            blobs_.push_back(o);
-            Blob b{};                                  // the ball: a radial gradient lit from the upper left (a drawing choice)
-            b.x = static_cast<float>(p.x); b.y = static_cast<float>(p.y); b.r = static_cast<float>(p.r); b.kind = 0;
-            b.fx = -0.35f; b.fy = -0.4f; b.f0 = 0.04f; b.s1 = 0.45f;
-            b.c0 = mixWhite(cpk(el), 0.6f); b.c1 = cpk(el); b.c2 = cpk(el, 0.42f);
+            // 0.122.0: physically shaded linear-light Lambert sphere (kind 9 with uSphN = 0, matching Space-filling's linear-light shading
+            // and C++ twin render/shading.h shadeEncoded while keeping exact painter's order interleaved with the bond sticks)
+            Blob b{};
+            b.x = static_cast<float>(p.x); b.y = static_cast<float>(p.y); b.r = static_cast<float>(p.r); b.kind = 9;
+            b.fx = 0.0f; b.fy = static_cast<float>(p.depth * s); b.f0 = chosen ? 2.0f : 1.2f;
+            b.c0 = chosen ? accent : outline; b.c1 = cpk(el); b.c2 = cpk(el, 0.42f);
             blobs_.push_back(b);
             if (chosen) {                                      // the clicked atom: an accent ring
                 Blob g{};

@@ -77,7 +77,7 @@ struct Clump {
     double sgn = 1;                                    // 0.109.0: -1, the clump orbits against the spin (omega < 0: BPT (2.16), lower sign)
     double grr = 1, gpp = 1, omega = 0;                // set by init()
     void init();
-    double density(double r, double phi, double tEmit) const;   // n of (5) at a point of the disc's face at the time the light left it (0..1)
+    double density(double r, double phi, double tEmit, double dtheta = 0) const;   // n of BL06 (5) at a point of the disc (dtheta = asin(|cos theta|) on the thick disc's surface)
     double period() const;                                       // 2 pi / Omega(rc)
 };
 

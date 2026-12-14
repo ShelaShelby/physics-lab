@@ -41,16 +41,14 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.
 - The Density surface is drawn in two passes since 0.98.3 (far side, then cloud and nuclei, then near side). A fold whose far side lies in front of a nucleus is still drawn behind it: sorting dots, nuclei and triangles together would fix it.
-- **fix**: the vibrating density is blended on the still molecule's fixed grid (Eulerian). A grid that moves with the nuclei needs the calculation at more phases (tools/make_vib_density.py).
 - **fix**: the Density cloud alone (Show: cloud) clips the nuclei's cores white. **source needed**: Bader et al. 1987 (JACS 109, 7968) for the surface's cut-off.
 - **source needed**: HCl's reference dipole 1.093 D looks like mu_e (mu_0 is 1.1086 D). Check what CCCBDB means.
 - **source needed**: measured band origins of H2, N2, O2 for Birge-Sponer and levels above the fitted range (O2: Creek & Nicholls 1975).
-- Rotation of non-linear molecules, the IR bands of CO2, C2H2, HCN, Raman lines, O2's triplet splitting. **source needed**: water's pure-rotation band (HITRAN or JPL).
+- The IR bands of CO2, C2H2, HCN, and Raman lines (pure rotation of non-linear tops, HCl Herman-Wallis, and O2 triplet splitting are in).
 - Moving density for the other molecules, point groups with their axes, HOMO and LUMO. More molecules with S, F, P (CCCBDB route).
 - The look of the bonds (Ball-and-stick fills a third of the picture). Vibrations as a coherent state.
 - Thermochemistry from partition functions (**source needed**: NIST-JANAF), equilibrium constants, isotope substitution, Franck-Condon factors.
 - Ortho and para over time (the lab shows only kept or in balance). **source needed**: a measured uncatalysed conversion rate in the gas (Woolley et al. 1948 give only the liquid's, 0.0114 per hour).
-- density.cpp sampleDots places each dot evenly inside its voxel (a jitter of +-h/2), so the density is flat within a voxel: sample within the voxel by the interpolated density.
 
 ## Orbit Lab
 - In 3D the Sun's ball, the hit areas, the far markers and the moons' backing disc still take the round orthographic outline (the planets and moons are drawn through the pinhole since 0.99.3).
@@ -100,10 +98,9 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - The resting picture of a spinning hole on the slowest cards (owner decision 12 Dec 2026: a GeForce GT 1030 DDR4 and Intel UHD Graphics 600 must run the app; neither was tested). The sky pass (kKerrSkyFS) draws it in one piece: 0.22-0.32 s at 2560 x 1369 on the two-core Radeon chip in the owner's processor (pc_0.110.3.md). Windows resets a card after 2 s in one piece; a UHD 600 may come near it in a large window. Next: draw the resting picture in strips where the moving picture's time says a whole one would take long.
 - **fix**: faint grey bars, a ragged shadow edge and small loops in the table pass's first picture very close to a fast-spinning hole (spin 0.99, 2.2 GM/c^2, under the disc), shown for about 5 s after an update while the driver makes the sky pass: table rows go from a disc crossing at r about 11 to none within one row. A finer table there, or the sky pass sooner. The picture at rest is clean.
 - Speedups left (2560 x 1369, the widest view, pc_0.111.0.md): the sky pass (5.4 ms, the largest), the glare sums (coarse 1.7 ms, finest 1.6 ms; the aim was 1 ms together), the glare levels (0.6 ms) and the exposure pass (0.44 ms). Tried without a gain: a compute version of the sums (0.100.3), exposure blocks of 16 x 16 in fewer passes (0.72 ms, slower), a spread term without its root (0 %). Next idea: the coarse sums' three light and spread textures in fewer fetches.
-- The clump's distance (gas.cpp Clump::density, kGasPart) is the thin disc's, also at the thick disc's surface: BL06 (5) there adds g_thth dtheta^2 (about 1,108 bytes in kKerrSkyFS).
 - The disc's thickness h(r) is Zhu's balance of the generated flux. The returning light's push on the surface and the surface layer it heats need a vertical structure with irradiation (disc.cpp, 0.99.1).
 - **fix**: the degenerate ray lambda = a, eta = 0 (R = r^4, a ray in the plane along the principal null direction) has no closed-form case: traceClosed returns Lost and spin_sky falls back to mino.h.
-- The disc's real light (0.87.0), what is left: the falling gas inside r_in shining by the light it gets back, and the rim's walls (lit with the emission angle of the face next to them since 0.110.0).
+- The disc's real light (0.87.0), what is left: the falling gas inside r_in shining by the light it gets back (skipped in 0.122.0: plunging-region redshift needs radial velocity u^r in kKerrSkyFS, which sits at 191/192 VGPRs, and no saved T_eff inside ISCO at 0.1 L_Edd), and the rim's walls (lit with the emission angle of the face next to them since 0.110.0).
 - **fix**: ui.resize_blackhole: still 87 to 116 fps, 1 % low 15 to 23, on the owner's PC (68 to 80 and 15 to 20 in 0.110.3; pc_0.111.0.md). What is left is the swapchain made again at every new size (about 15 ms, at most 50 to 100 ms, in the driver). Next idea: keep presenting the old swapchain scaled (VK_EXT_swapchain_maintenance1) while the window is dragged.
 - **source needed**: a colour temperature (or spectrum) for each pixel of the Gaia sky map, so the held camera's own shift can change the map's colour and light as it does the stars' (0.84.0: the map is not shifted; shown only with Sky beside the disc: Shown).
 - **owner decides**: rest.blackhole_glare with the moving gas counts as busy only because the gas is drawn anew each frame (0.85.5: 1.6 % CPU, 754 redraws; gas off: quiet). Keep it in the rest list, or rest it with the gas off.
@@ -126,7 +123,6 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: L79 Fig. 10's 2.62 F_S max at 10 degrees (the lab gives 2.81). The disc's total light needs Thorne 1974 (ApJ 191, 507).
 - Spin, what is left: spins above 0.99, a tilted or warped disc, the sky's turning for the dragged camera.
 - Idea, not planned: a "radio picture" look at 1.3 mm.
-- **fix**: the thick disc on the spin-0 table path (disc.cpp discRayTable): a surface hit takes the cylindrical R as its radius for the shift and the light, while at height z the point is at the spherical radius sqrt(R^2 + z^2).
 
 ## Collider Lab
 - Single-event stepping in detector.cpp runs on the CPU (0.118.0 with the material: about 0.6 ms median, 1 ms worst for Z -> q qbar on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).

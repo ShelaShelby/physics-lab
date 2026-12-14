@@ -124,7 +124,9 @@ struct MoleculeLab {
     void moveVib() {
         if (anharmOn()) { moveAnharm(); return; }
         const vib::Mode& md = vib::modes(get(set.mol).id)[vibMode];
-        vib::displaced(get(set.mol), md, vibPhase, vib::shownScale(get(set.mol), md, vib::nuShown(get(set.mol).id, vibMode), vibSize == 1), vibShown);   // (0.106.2: the shown wavenumber's size)
+        const double sc = vib::shownScale(get(set.mol), md, vib::nuShown(get(set.mol).id, vibMode), vibSize == 1);   // (0.106.2: the shown wavenumber's size)
+        if (set.style != Style::Realistic) vib::displacedCurvilinear(get(set.mol), md, vibPhase, sc, vibShown);
+        else vib::displaced(get(set.mol), md, vibPhase, sc, vibShown);
     }
     // 0.53.1: the anharmonic bond (molecule/morse.h). For H2, N2, O2 and HCl, with "Anharmonic" ticked, the swing is the classical motion in the Morse curve at the energy of
     // level vibLevel (0 .. one above the last bound level, which dissociates), at real time vibT / vib::slowDown() (the same slow-down as the harmonic swings), drawn at real

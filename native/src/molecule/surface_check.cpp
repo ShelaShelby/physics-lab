@@ -123,9 +123,41 @@ render::SurfaceMake surfaceMakeOf(const dens::Data& d, const dens::VibDensityMod
     render::SurfaceMake m;
     m.key = key;
     s = std::clamp(s, -1.0, 1.0);
-    m.rho[0] = d.rho.v.data(); m.pot[0] = d.pot.v.data();
-    m.rho[1] = vm ? vm->plus.rho.data() : m.rho[0]; m.rho[2] = vm ? vm->minus.rho.data() : m.rho[0];
+    m.pot[0] = d.pot.v.data();
     m.pot[1] = vm ? vm->plus.pot.data() : m.pot[0]; m.pot[2] = vm ? vm->minus.pot.data() : m.pot[0];
+    if (vm) {
+        const dens::VibDeform& df = dens::vibDeform(d, *vm);
+        m.rho[0] = df.rho0.data(); m.rho[1] = df.rhoP.data(); m.rho[2] = df.rhoM.data();
+        const double a = s / 2;
+        int zTab[8] = {};
+        const int na = std::min(render::SurfaceMake::kMaxAtoms, static_cast<int>(d.nuclei.size()));
+        m.nAtoms = na;
+        for (int k = 0; k < na; k++) {
+            double x = d.nuclei[k].x, y = d.nuclei[k].y, z = d.nuclei[k].z;
+            if (s == 1.0) { x = vm->plus.nuclei[k].x; y = vm->plus.nuclei[k].y; z = vm->plus.nuclei[k].z; }
+            else if (s == -1.0) { x = vm->minus.nuclei[k].x; y = vm->minus.nuclei[k].y; z = vm->minus.nuclei[k].z; }
+            else if (s != 0.0) {
+                x += a * (vm->plus.nuclei[k].x - vm->minus.nuclei[k].x);
+                y += a * (vm->plus.nuclei[k].y - vm->minus.nuclei[k].y);
+                z += a * (vm->plus.nuclei[k].z - vm->minus.nuclei[k].z);
+            }
+            int ti = -1;
+            if (d.nuclei[k].Z > 1) {
+                for (int t = 0; t < m.nTabs; t++) if (zTab[t] == d.nuclei[k].Z) { ti = t; break; }
+                if (ti < 0 && m.nTabs < 8) {
+                    if (const float* tab = dens::promolTable(d.nuclei[k].Z)) {
+                        ti = m.nTabs; zTab[ti] = d.nuclei[k].Z; m.tabs[ti] = tab; m.nTabs++;
+                    }
+                }
+            }
+            m.atom[4 * k + 0] = static_cast<float>(x);
+            m.atom[4 * k + 1] = static_cast<float>(y);
+            m.atom[4 * k + 2] = static_cast<float>(z);
+            m.atom[4 * k + 3] = static_cast<float>(ti);
+        }
+    } else {
+        m.rho[0] = m.rho[1] = m.rho[2] = d.rho.v.data();
+    }
     m.n[0] = d.rho.nx; m.n[1] = d.rho.ny; m.n[2] = d.rho.nz;
     m.pn[0] = d.pot.nx; m.pn[1] = d.pot.ny; m.pn[2] = d.pot.nz;
     m.o[0] = static_cast<float>(d.rho.ox); m.o[1] = static_cast<float>(d.rho.oy); m.o[2] = static_cast<float>(d.rho.oz); m.h = static_cast<float>(d.rho.h);
@@ -187,8 +219,9 @@ MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g) {
             for (int i = 0; i < nx; i++) {
                 const std::size_t full = (std::size_t(kk) * s * R.ny + std::size_t(j) * s) * R.nx + std::size_t(i) * s, q = (std::size_t(kk) * ny + j) * nx + i;
                 const double f0 = c.make.rho[0][full], fp = c.make.rho[1][full], fm = c.make.rho[2][full];
-                const double M = std::fabs(f0) + std::fabs(a) * (std::fabs(fp) + std::fabs(fm)) + std::fabs(b) * (std::fabs(fp) + std::fabs(fm) + 2 * std::fabs(f0));
                 const double rho = R.v[full];
+                const double ps = c.make.nAtoms > 0 ? std::fabs(rho - (f0 + a * (fp - fm) + b * (fp + fm - 2 * f0))) : 0.0;
+                const double M = std::fabs(f0) + std::fabs(a) * (std::fabs(fp) + std::fabs(fm)) + std::fabs(b) * (std::fabs(fp) + std::fabs(fm) + 2 * std::fabs(f0)) + 4 * ps;
                 f[q] = std::log(std::max(R.v[full], 1e-30f));
                 // the card's density lies within eRho of the processor's; both are then raised to 1e-30 (dens::densitySurface), so ln rho lies between these two
                 const double eRho = 8 * u * M + u * rho, arg = std::max(rho, 1e-30);
@@ -263,7 +296,9 @@ MadeCompare compareMade(const MadeCase& c, const render::SurfaceMade& g) {
                 A = std::max(A, std::fabs(cv[k])); lo = std::min(lo, cv[k]); hiV = std::max(hiV, cv[k]);
                 const double f0 = src[0][idx], fp = src[1][idx], fm = src[2][idx];
                 const double m0 = std::isfinite(f0) ? std::fabs(f0) : 0, mp = std::isfinite(fp) ? std::fabs(fp) : 0, mm = std::isfinite(fm) ? std::fabs(fm) : 0;
-                Mb = std::max(Mb, m0 + std::fabs(a) * (mp + mm) + std::fabs(b) * (mp + mm + 2 * m0) + (pot ? 2 * std::fabs(a) * (mp + mm + m0) : 0));   // (pot: an end left out doubles a)
+                const double ps = (!pot && c.make.nAtoms > 0 && std::isfinite(f0) && std::isfinite(fp) && std::isfinite(fm))
+                                ? std::fabs(cv[k] - (f0 + a * (fp - fm) + b * (fp + fm - 2 * f0))) : 0.0;
+                Mb = std::max(Mb, m0 + std::fabs(a) * (mp + mm) + std::fabs(b) * (mp + mm + 2 * m0) + (pot ? 2 * std::fabs(a) * (mp + mm + m0) : 4 * ps));   // (pot: an end left out doubles a)
             }
             bool gap = false; for (bool q : cn) gap = gap || q;
             for (int ax = 0; ax < 3; ax++) {

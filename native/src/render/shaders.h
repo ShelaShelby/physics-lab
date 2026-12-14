@@ -1190,7 +1190,8 @@ void pixel() {
     if (uExp == 1) {
         for (int k = 0; k < 4; k++)
             if (rk[k] >= uDR.z && rk[k] <= uDR.w) {
-                float ge = sqrt(1.0 - 3.0 / rk[k]) / (1.0 - pow(rk[k], -1.5) * b * LzB);
+                float rSh = (k < 2 && sHit[k]) ? rk[k] / sqrt(max(1.0 - sm[k].x * sm[k].x, 1e-30)) : rk[k];
+                float ge = sqrt(1.0 - 3.0 / rSh) / (1.0 - pow(rSh, -1.5) * b * LzB);
                 vec3 c = discColourRaw(rk[k], ge, 1.0, lensMu(k < 2 && sHit[k], k < 2 ? sm[k] : vec3(0.0), ge, b, LzB, rk[k]));
                 float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
                 fragColor = vec4(max(c.r, max(c.g, c.b)), y, y, 1.0);   // (0.70.0: Y again for the log-average, kExpSumFS)
@@ -1201,7 +1202,12 @@ void pixel() {
     }
     if (uDebug == 2) {
         for (int k = 0; k < 4; k++)
-            if (rk[k] >= uDR.z && rk[k] <= uDR.w) { float g = sqrt(1.0 - 3.0 / rk[k]) / (1.0 - pow(rk[k], -1.5) * b * LzB); fragColor = vec4(float(k), rk[k], g, xpx); return; }
+            if (rk[k] >= uDR.z && rk[k] <= uDR.w) {
+                float rSh = (k < 2 && sHit[k]) ? rk[k] / sqrt(max(1.0 - sm[k].x * sm[k].x, 1e-30)) : rk[k];
+                float g = sqrt(1.0 - 3.0 / rSh) / (1.0 - pow(rSh, -1.5) * b * LzB);
+                fragColor = vec4(float(k), rk[k], g, xpx);
+                return;
+            }
         fragColor = vec4(-1.0, 0.0, 0.0, xpx);
         return;
     }
@@ -1215,10 +1221,12 @@ void pixel() {
         float cov = (k < 2 && sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.w) - max(rk[k] - 0.5 * w, uDR.z)) / w, 0.0, 1.0) : ((rk[k] >= uDR.z && rk[k] <= uDR.w) ? 1.0 : 0.0));   // 0.82.1, 0.99.8: opaque thick-disc surface (including outer rim wall) has cov = 1
         if (uDebug == 3 ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.z, uDR.w);           // (a pixel that only partly covers the disc: its colour at the nearest radius on it)
-        float g = sqrt(1.0 - 3.0 / rc) / (1.0 - pow(rc, -1.5) * b * LzB), gf = 1.0;
+        float rSh = (k < 2 && sHit[k]) ? rc / sqrt(max(1.0 - sm[k].x * sm[k].x, 1e-30)) : rc;
+        float g = sqrt(1.0 - 3.0 / rSh) / (1.0 - pow(rSh, -1.5) * b * LzB), gf = 1.0;
         if (uGas == 1 && (uSky != 2 || uDebug == 3) && tk[k] >= 0.0) {   // 0.101.2: Equations paper keeps gf = 1 so letters are never washed out by streak noise
             bool fz = uDebug == 3 || uGasFoot == 0;       // (the tests' probe and picture: no footprint, as gas.cpp's factor)
-            vec2 gl = gasLight(rc, pk[k], uGasTau - tk[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k]);
+            float dth = (k < 2 && sHit[k]) ? asin(min(abs(sm[k].x), 1.0)) : 0.0;
+            vec2 gl = gasLight(rc, pk[k], uGasTau - tk[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k], dth);
             if (uDebug == 3) { fragColor = vec4(pk[k], tk[k], gl.x, gl.y); return; }
             gf = gl.x * (1.0 + uGasT.w * gl.y);
             if (isnan(gf) || isinf(gf)) gf = 1.0;
@@ -3509,12 +3517,12 @@ float strkField(float R, float phi, float te, float fe, float fp, out float s2) 
     s2 = sv;
     return f;
 }
-vec2 gasLight(float r, float phi, float te, float fe, float fp) {
+vec2 gasLight(float r, float phi, float te, float fe, float fp, float dth) {
     float n = 0.0;
     if (uGasT.w > 0.0) {
         float dr = r - uGasC.x, dq = phi - uGasC.y - uGasC.z * te;
         dq -= 2.0 * PI * floor(dq / (2.0 * PI) + 0.5);
-        n = exp(-(uGasG.x * dr * dr + uGasG.y * dq * dq) * uGasC.w);
+        n = exp(-(uGasG.x * dr * dr + uGasC.x * uGasC.x * dth * dth + uGasG.y * dq * dq) * uGasC.w);
     }
     float S = 1.0;
     if (uGasT.z > 0.5) {
@@ -3693,15 +3701,16 @@ void pixel() {
         float cov = (k < 2 && R.sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0));
         if (probe ? k != first : cov <= 0.0) continue;
         float rc = clamp(rk[k], uDR.x, uDR.y), g = shiftKerr(rc, R.b), gf = 1.0, fc = uFido.x - R.b * uFido.y;   // 0.84.0: fc, the held camera's own shift for this ray
+        vec3 smk = k == 0 ? R.sm0 : R.sm1;
         if (uGas == 1 && (uSky != 2 || uMode == 5) && R.tt[k] >= 0.0 && (uMode == 0 || uMode == 5)) {   // 0.101.2: Equations paper keeps gf = 1 (uMode 5 probe unchanged)
             bool fz = uMode == 5 || uGasFoot == 0;        // (the probe: no footprint, as gas.cpp's factor)
-            vec2 gl = gasLight(rc, R.ph[k] + uGasCam, uGasTau - R.tt[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k]);
+            float dth = (k < 2 && R.sHit[k]) ? asin(min(abs(smk.x), 1.0)) : 0.0;
+            vec2 gl = gasLight(rc, R.ph[k] + uGasCam, uGasTau - R.tt[k], fz ? 0.0 : 0.3 * fw[k] / rk[k], fz ? 0.0 : fph[k], dth);
             if (uMode == 5) { fragColor = vec4(R.ph[k] + uGasCam, R.tt[k], gl.x, gl.y); return; }
             gf = gl.x * (1.0 + uGasT.w * gl.y);
             if (isnan(gf) || isinf(gf)) gf = 1.0;
         }
         if (uMode == 5) { fragColor = vec4(0.0, -1.0, 0.0, 0.0); return; }
-        vec3 smk = k == 0 ? R.sm0 : R.sm1;
         float muE = (k < 2 && R.sHit[k]) ? surfCos(g, uCam.x, R.b, R.q, rc / sqrt(max(1.0 - smk.x * smk.x, 1e-30)), smk.x, smk.y, smk.z, hgtSlope(rc)) : g * sqrt(max(R.q, 0.0)) / rc;
         vec3 raw = discLightRaw(rc, g * fc, gf, muE);   // 0.87.0 R10: mu = g q^(1/2) / r (disc.h emissionCos; limbOf holds it to [0, 1]); 0.110.0: the tilted surface's on it
         if (uMode == 2) { fragColor = vec4(float(k), rk[k], g, xpx); return; }
@@ -5977,14 +5986,41 @@ uniform ivec4 uP;
 uniform vec4 uPO;
 uniform vec4 uB;
 uniform ivec4 uCap;
+uniform ivec4 uAtomN;
+uniform vec4 uAtom[16];
 shared uint part[256];
 const int kTet[24] = int[24](0, 1, 3, 7, 0, 1, 5, 7, 0, 2, 3, 7, 0, 2, 6, 7, 0, 4, 5, 7, 0, 4, 6, 7);
-// src: the density's three (still, + end, - end; uF.w values each), then the potential's three (uP.w each)
+// 0.122.0: spherical promolecule rho_pro(p; s) matching dens::blendVib (H analytic exp(-2 r)/pi; heavier Z radial tables after 3*(nf + np))
+float promolAt(vec3 p) {
+    float s = 0.0;
+    for (int k = 0; k < uAtomN.x; k++) {
+        vec4 a = uAtom[k];
+        float r = length(p - a.xyz);
+        if (a.w < -0.5) {
+            s += exp(-2.0 * r) * 0.3183098861837907;
+        } else if (r < 16.0) {
+            int off = uAtomN.y + int(a.w + 0.5) * uAtomN.z;
+            float q = sqrt(r) * (float(uAtomN.z - 1) / 4.0);
+            int i = min(uAtomN.z - 2, int(q));
+            s += mix(src[off + i], src[off + i + 1], q - float(i));
+        }
+    }
+    return s;
+}
+// src: the density's three (still, + end, - end; uF.w values each; deformation densities when uAtomN.x > 0), then the potential's three (uP.w each), then atomic tables
 float rhoAt(int i) {
     float f0 = src[i];
     float fp = src[uF.w + i];
     float fm = src[2 * uF.w + i];
-    return max(0.0, f0 + uB.x * (fp - fm) + uB.y * (fp + fm - 2.0 * f0));
+    float v = f0 + uB.x * (fp - fm) + uB.y * (fp + fm - 2.0 * f0);
+    if (uAtomN.x > 0) {
+        int ix = i % uF.x;
+        int t = i / uF.x;
+        int iy = t % uF.y;
+        int iz = t / uF.y;
+        v += promolAt(uO.xyz + uO.w * vec3(float(ix), float(iy), float(iz)));
+    }
+    return max(0.0, v);
 }
 // 0.98.1: as dens::blendVib's potential: an end that is NaN (not computed) is not multiplied in (0 x NaN is NaN, which lost valid values even at s = 0)
 float potAt(int i) {

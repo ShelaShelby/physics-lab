@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.122.0", "Molecule Lab: vibrating clouds that follow the nuclei, smooth cloud sampling, non-linear rotation, HCl Herman-Wallis, O2 triplet splitting, linear-light balls; Black Hole Lab: spherical thick-disc shift and clump height; About link fixes",
+     "Molecule Lab: vibrating electron clouds now carry each atom's sharp nuclear core with the moving nuclei and blend only the smooth bonding deformation, so no ghost double-peaks appear mid-swing and the electron count stays conserved; "
+     "cloud dots are now drawn by trilinear rejection sampling inside each voxel instead of flat box jitter. Rotation now covers all 15 molecules (symmetric and asymmetric tops from NIST CCCBDB and JPL A, B, C constants, including water's pure-rotation lines), "
+     "HCl's fundamental band includes the Herman-Wallis intensity factor (Ogilvie, Rodwell & Tipping 1980), and O2 shows its 3Sigma_g- triplet splitting (Johns & Lepard 1975, checked against JPL 32001). "
+     "Ball-and-stick atoms now use physically shaded linear-light Lambert spheres, bending swings preserve bond lengths on screen, and a D0-constrained Morse curve is available alongside the two-constant Morse model. "
+     "Black Hole Lab: thick-disc surface hits on the non-spinning table path now use the true spherical radius sqrt(R^2 + z^2) for redshift, and the orbiting clump's rest-frame distance now includes the polar metric term g_thth dtheta^2 on the thick disc's surface. "
+     "About: fixed three broken reference links found in a one-time audit (Duran et al. Nature DOI, CDS VizieR ELP/MPP02 link, NIST CCCBDB geometry entry page)."},
     {"0.121.0", "Orbit Lab: relativity between all bodies, the Sun's flattening, four big asteroids that pull, Trojans that stay at their points, belts in measured colours, comet dust that spreads",
      "Orbit Lab, Real planets: with relativity on, every body now bends every other's path by Einstein-Infeld-Hoffmann's equations (not only the Sun's), the Sun's "
      "slight flattening (J2) pulls along its real spin axis, and Ceres, Pallas, Vesta and Hygiea now pull on the planets. Against JPL Horizons over 1800-2100 Mercury "

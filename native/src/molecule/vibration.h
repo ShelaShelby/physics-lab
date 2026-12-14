@@ -68,6 +68,8 @@ std::vector<double> turningPoint(const Molecule& m, const Mode& md);
 double largestMoveA(const Molecule& m, const Mode& md);   // the biggest |d_i| of turningPoint (angstrom)
 // The molecule at phase s (-1..1) of the swing, times `scale` (1 = the real zero-point size): atoms = equilibrium + s * scale * d
 void displaced(const Molecule& eq, const Mode& md, double s, double scale, Molecule& out);
+// 0.122.0: curvilinear bend displacement for pure bending modes (preserves terminal bond lengths to equilibrium at large visual swing, centre of mass kept)
+void displacedCurvilinear(const Molecule& eq, const Mode& md, double s, double scale, Molecule& out);
 
 constexpr double kExaggerate = 3;                         // the picture's "3 times" choice ...
 constexpr double kMaxDrawnA = 0.3;                        // ... but no atom drawn more than 0.3 A from its place (a slow twist's real swing is already 0.4 A)

@@ -203,10 +203,10 @@ static void testWeights() {
         check(r.gEven == w.e && r.gOdd == w.o, std::string(w.id) + ": weights " + std::to_string(w.e) + ", " + std::to_string(w.o));
     }
     check(rot::rotor("O2").nLevels && rot::lowestJ(rot::rotor("O2")) == 1 && rot::lowestJ(rot::rotor("CO2")) == 0, "O2: N levels, the lowest N = 1");
-    // which molecules turn (linear) and which have lines
+    // 0.122.0 (reference changed on purpose): all 15 molecules (linear, spherical, symmetric, asymmetric tops) now have rotational spectra
     int n = 0;
     for (int i = 0; i < count(); i++) n += rot::hasRotation(get(i)) ? 1 : 0;
-    check(n == 7 && !rot::hasRotation(get(findId("H2O"))), "seven linear molecules turn here (" + std::to_string(n) + "); water is not shown yet");
+    check(n == 15 && rot::hasRotation(get(findId("H2O"))), "all 15 molecules have rotational constants here (" + std::to_string(n) + "); water included");
     for (const char* id : {"H2", "N2", "O2", "CO2", "C2H2"}) check(!rot::rotor(id).dipole && rot::lines(id, 0, rot::Spectrum::PureRotation, 298.15).empty(), std::string(id) + ": no permanent dipole, no pure-rotation lines");
     check(rot::rotor("HCl").dipole && rot::rotor("HCN").dipole, "HCl and HCN have a dipole");
     check(rot::hasSpectrum(rot::rotor("HCl"), rot::Spectrum::Fundamental) && !rot::hasSpectrum(rot::rotor("HCN"), rot::Spectrum::Fundamental), "the fundamental band: HCl only");
@@ -892,7 +892,81 @@ static void testCold01013() {
           "H2 kept at 0.001 K: each form sits in its lowest level with its warm share");
 }
 
+// 0.122.0: non-linear rotational spectra (symmetric & asymmetric tops), HCl Herman-Wallis F(m), O2 3Sigma_g- triplet splitting, and D0-constrained Morse curve
+static void testAudit0122() {
+    // 1. Non-linear molecules now have rotation
+    for (const char* id : {"H2O", "NH3", "CH4", "O3", "H2CO", "C2H4", "CH3OH", "C6H6"}) {
+        const int idx = findId(id);
+        check(idx >= 0 && rot::hasRotation(get(idx)), std::string("0.122.0: ") + id + " has rotation");
+    }
+    // H2O asymmetric-top Wang-block low-J levels and pure-rotation transitions against JPL c018003.extract.txt
+    {
+        const std::string jpl = readFile("molecules/rotation/jpl_c018003.extract.txt");
+        check(jpl.find("556935.9877") != std::string::npos && jpl.find("1113343.0070") != std::string::npos, "0.122.0: JPL H2O extract read");
+        const auto L = rot::lines("H2O", 0, rot::Spectrum::PureRotation, 298.15, 1e-4);
+        check(!L.empty(), "0.122.0: H2O has pure-rotation lines (" + std::to_string(L.size()) + ")");
+        const double cMHz = 29979.2458;
+        const double want557 = 556935.9877 / cMHz;   // 1_10 <- 1_01 = 18.5774 cm^-1
+        const double want1113 = 1113343.0070 / cMHz; // 1_11 <- 0_00 = 37.1371 cm^-1
+        double best557 = 1e9, best1113 = 1e9;
+        for (const rot::Line& l : L) {
+            best557 = std::min(best557, std::fabs(l.nu - want557));
+            best1113 = std::min(best1113, std::fabs(l.nu - want1113));
+        }
+        check(best557 < 0.05 && best1113 < 0.05,
+              "0.122.0: H2O rigid asymmetric-top matches JPL 557 GHz and 1113 GHz lines within 0.05 cm^-1 (diff " + f(best557) + ", " + f(best1113) + ")");
+        // NH3 symmetric top has pure-rotation lines (Delta J = +1, Delta K = 0)
+        const auto Lnh3 = rot::lines("NH3", 0, rot::Spectrum::PureRotation, 298.15, 1e-4);
+        check(!Lnh3.empty() && std::fabs(Lnh3[0].nu - 2 * get(findId("NH3")).rotB) < 1e-6,
+              "0.122.0: NH3 symmetric top J=0->1 at 2B (" + (Lnh3.empty() ? std::string("none") : f(Lnh3[0].nu)) + ")");
+    }
+    // 2. HCl Herman-Wallis F(m) intensity correction (Ogilvie, Rodwell & Tipping 1980, Table IV)
+    {
+        const std::string hw = readFile("molecules/rotation/ogilvie_1980_hw.extract.txt");
+        check(hw.find("-2.60") != std::string::npos && hw.find("4.5") != std::string::npos, "0.122.0: Ogilvie 1980 extract read");
+        const rot::Rotor h = rot::rotor("HCl", rot::kH35Cl);
+        const double fp5 = rot::hermanWallis(h, 5), fm5 = rot::hermanWallis(h, -5);
+        const double wantP5 = 1.0 - 0.0260 * 5 + 4.5e-4 * 25, wantM5 = 1.0 + 0.0260 * 5 + 4.5e-4 * 25;
+        check(std::fabs(fp5 - wantP5) < 1e-12 && std::fabs(fm5 - wantM5) < 1e-12 && fm5 > fp5,
+              "0.122.0: H35Cl Herman-Wallis F(+5)=" + f(fp5) + ", F(-5)=" + f(fm5));
+        const auto L = rot::lines("HCl", rot::kH35Cl, rot::Spectrum::Fundamental, 298.15, 1e-4);
+        double sR4 = 0, sP5 = 0;
+        for (const rot::Line& l : L) {
+            if (l.branch == 'R' && l.J == 4) sR4 = l.strength;
+            if (l.branch == 'P' && l.J == 5) sP5 = l.strength;
+        }
+        // R(4) has m = +5, lower J = 4; P(5) has m = -5, lower J = 5. Ratio sP5 / sR4 = (share(5)*(5/11)*F(-5)) / (share(4)*(5/9)*F(+5))
+        const double wantRatio = (rot::share(h, 5, 298.15) * (5.0 / 11.0) * fm5) / (rot::share(h, 4, 298.15) * (5.0 / 9.0) * fp5);
+        check(sR4 > 0 && sP5 > 0 && std::fabs((sP5 / sR4) - wantRatio) < 1e-9,
+              "0.122.0: HCl fundamental P(5)/R(4) ratio includes Herman-Wallis F(-5)/F(+5)");
+    }
+    // 3. O2 3Sigma_g- triplet splitting against JPL c032001.extract.txt and WebBook footnote 70
+    {
+        const std::string o2jpl = readFile("molecules/rotation/jpl_c032001.extract.txt");
+        const std::string o2wb = readFile("molecules/vib/webbook_diatomic/nist_webbook_o2_constants.extract.txt");
+        check(o2jpl.find("118750.3480") != std::string::npos && o2wb.find("1.9847511") != std::string::npos,
+              "0.122.0: O2 JPL and WebBook footnote 70 extracts read");
+        const double cMHz = 29979.2458;
+        struct RefO2 { int N; double f21MHz, f23MHz; };
+        for (const RefO2& ref : {RefO2{1, 56264.7815, 118750.3480}, RefO2{3, 58446.5955, 62486.2594}, RefO2{5, 59590.9898, 60306.0622}}) {
+            double eM = 0, e0 = 0, eP = 0;
+            rot::o2Triplet(ref.N, eM, e0, eP);
+            const double d21 = (e0 - eP) * cMHz, d23 = (e0 - eM) * cMHz;
+            check(std::fabs(d21 - ref.f21MHz) < 3.0 && std::fabs(d23 - ref.f23MHz) < 3.0,
+                  "0.122.0: O2 N=" + std::to_string(ref.N) + " triplet matches JPL within 3 MHz (d21=" + f(d21) + ", d23=" + f(d23) + ")");
+        }
+    }
+    // 4. Morse D0-constrained potential matches saved ATcT / Altmann-Holsch D0
+    for (const char* id : {"H2", "N2", "O2", "HCl"}) {
+        const morse::Curve c = morse::curveD0(id);
+        const double d0 = morse::d0Measured(id);
+        check(std::fabs(morse::d0Morse(c) - d0) < 1e-6 * d0 && std::fabs(morse::V(c, c.re)) < 1e-12,
+              std::string("0.122.0: ") + id + " curveD0 matches saved measured D0 (" + f(morse::d0Morse(c)) + " vs " + f(d0) + ")");
+    }
+}
+
 int main() {
+    testAudit0122();
     testAbsorbance();
     testHotLines0995();
     testCold01013();

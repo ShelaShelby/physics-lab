@@ -148,13 +148,15 @@ private:
         const std::size_t nc = std::size_t(s.g[0]) * s.g[1] * s.g[2];
         s.ne = static_cast<int>(8 * nc);
         s.nCube = (s.g[0] - 1) * (s.g[1] - 1) * (s.g[2] - 1);
+        const std::size_t nTabFloats = std::size_t(m.nTabs) * SurfaceMake::kPromolTabN;
         const VkBufferUsageFlags st = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-        if (!c_.makeBuffer(VkDeviceSize(3 * (nf + np)) * 4u, st | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, s.src, "the surface's densities") ||
+        if (!c_.makeBuffer(VkDeviceSize(3 * (nf + np) + nTabFloats) * 4u, st | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, s.src, "the surface's densities") ||
             !c_.makeBuffer(VkDeviceSize(nc) * 4u, st, false, s.fld, "the surface's ln rho") ||
             !c_.makeBuffer(VkDeviceSize(std::size_t(s.ne) + std::size_t(s.nCube) + 2) * 4u, st, host, s.cnt, "the surface's edges and cubes")) { dropSrc(s); return false; }
         VkDeviceSize at = 0;
         for (int k = 0; k < 3; k++) { c_.copyIn(m.rho[k], nf * 4, s.src, at); at += VkDeviceSize(nf) * 4u; }
         for (int k = 0; k < 3; k++) { c_.copyIn(m.pot[k], np * 4, s.src, at); at += VkDeviceSize(np) * 4u; }
+        for (int k = 0; k < m.nTabs; k++) { c_.copyIn(m.tabs[k], std::size_t(SurfaceMake::kPromolTabN) * 4u, s.src, at); at += VkDeviceSize(SurfaceMake::kPromolTabN) * 4u; }
         c_.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VkCards::kToCompute);
         s.key = m.key; s.have = true;
         return true;
@@ -181,7 +183,9 @@ private:
         const float O[4] = {m.o[0], m.o[1], m.o[2], m.h}, PO[4] = {m.po[0], m.po[1], m.po[2], m.ph};
         const float B[4] = {m.a, m.b, m.iso, static_cast<float>(kA0AngstromVk)};
         const int cap[4] = {b.capV, 12 * s.nCube, b.capT, 0};
+        const int atomN[4] = {m.nAtoms, static_cast<int>(3 * (nf + np)), SurfaceMake::kPromolTabN, 0};
         u.i("uG", G, 4); u.i("uF", F, 4); u.f("uO", O, 4); u.i("uP", P, 4); u.f("uPO", PO, 4); u.f("uB", B, 4); u.i("uCap", cap, 4);
+        u.i("uAtomN", atomN, 4); u.f("uAtom", m.atom, 4, SurfaceMake::kMaxAtoms);
         const std::uint32_t nc = static_cast<std::uint32_t>(s.ne / 8);
         const std::uint32_t groups[7] = {(nc + 255u) / 256u, (std::uint32_t(s.ne) + 255u) / 256u, 1u, (std::uint32_t(s.ne) + 255u) / 256u,
                                          (std::uint32_t(s.nCube) + 255u) / 256u, 1u, (std::uint32_t(s.nCube) + 255u) / 256u};

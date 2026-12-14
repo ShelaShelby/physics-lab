@@ -61,6 +61,12 @@ const VibDensityMode* vibDensity(const std::string& id, int mode);   // nullptr:
 // the density at phase s of the swing (-1 = the - end, 0 = still, +1 = the + end, in units of the mode's A): quadratic through the three, never below 0; nuclei moved linearly
 void blendVib(const Data& still, const VibDensityMode& m, double s, Data& out, bool withFine = true);   // 0.57.1 withFine false: no fine cubes (out.fine
                                                                                                     // empty; for the surface, which does not read them)
+// 0.122.0: radial promolecule table (kPromolTabN floats in u = sqrt(r) in [0, 4]; nullptr for H analytic exp(-2r)/pi) and cached deformation densities
+// (rho - rho_pro) shared between CPU blendVib and GPU kSurfaceMakeCS
+constexpr int kPromolTabN = 2048;
+const float* promolTable(int Z);
+struct VibDeform { std::vector<float> rho0, rhoP, rhoM; };
+const VibDeform& vibDeform(const Data& still, const VibDensityMode& m);
 
 bool parse(const unsigned char* p, std::size_t n, Data& out, std::string& err);
 const unsigned char* embedded(const std::string& id, std::size_t& size);   // the embedded file (nullptr if none)

@@ -45,6 +45,12 @@ struct SurfaceMake {
     int stride = 2;
     float iso = 0;                                       // ln of the isovalue
     float a = 0, b = 0;                                  // the phase s: a = s / 2, b = s^2 / 2 (dens::blendVib)
+    static constexpr int kMaxAtoms = 16;                 // 0.122.0: Lagrangian nuclear-cusp advection (rho[0..2] are deformation densities when nAtoms > 0)
+    static constexpr int kPromolTabN = 2048;
+    int nAtoms = 0;
+    float atom[kMaxAtoms * 4] = {};                      // per atom: x, y, z (bohr) at phase s, tab index (-1 for H, 0..nTabs-1 for heavier Z)
+    int nTabs = 0;
+    const float* tabs[8] = {};                           // unique non-H radial tables appended to src after 3*(nf + np)
 };
 // what the card made, read back (the start-up check and the tests): per vertex x, y, z (angstrom), the potential, the normal, 0; the triangles; each
 // vertex's grid edge

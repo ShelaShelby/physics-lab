@@ -62,6 +62,16 @@ Curve curve(const std::string& id) {
     if (!a || !r) return Curve{};
     return make(a->we, a->wexe, r->re, rot::rotor(id).muU);
 }
+Curve curveD0(const std::string& id) {
+    const vib::Anharmonic* a = vib::anharmonic(id);
+    const Row* r = row(id);
+    if (!a || !r || !std::isfinite(r->d0)) return Curve{};
+    // Solve De - (we / 2 - we^2 / (16 De)) = D0 for De so d0Morse(c) = D0 exactly while keeping harmonic curvature we at re
+    const double s = r->d0 + 0.5 * a->we;
+    const double De = 0.5 * (s + std::sqrt(std::max(0.0, s * s - 0.25 * a->we * a->we)));
+    const double wexeEff = a->we * a->we / (4.0 * De);
+    return make(a->we, wexeEff, r->re, rot::rotor(id).muU);
+}
 double reMeasured(const std::string& id) { const Row* r = row(id); return r ? r->re : kNaN; }
 
 double V(const Curve& c, double rA) {

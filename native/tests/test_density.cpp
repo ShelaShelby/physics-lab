@@ -134,21 +134,10 @@ static void testPlainWaste0571() {
     dens::Data out;
     if (const dens::Data* other = dens::get("C6H6")) out = *other;
     for (double s : {-1.0, -0.37, 0.0, 0.81, 1.0}) {
-        dens::Data ref = *d;                                     // the earlier way
-        const double a = s / 2, b = s * s / 2;
-        const auto q = [&](float f0, float fp, float fm) { return static_cast<float>(f0 + a * (fp - fm) + b * (fp + fm - 2.0 * f0)); };
-        for (std::size_t i = 0; i < ref.rho.v.size(); i++) ref.rho.v[i] = std::max(0.0f, q(d->rho.v[i], m->plus.rho[i], m->minus.rho[i]));
-        for (std::size_t g = 0; g < ref.fine.size(); g++)
-            for (std::size_t i = 0; i < ref.fine[g].v.size(); i++) ref.fine[g].v[i] = std::max(0.0f, q(d->fine[g].v[i], m->plus.fine[g].v[i], m->minus.fine[g].v[i]));
-        for (std::size_t i = 0; i < ref.pot.v.size(); i++) ref.pot.v[i] = q(d->pot.v[i], m->plus.pot[i], m->minus.pot[i]);
-        for (std::size_t k = 0; k < ref.nuclei.size(); k++) {
-            ref.nuclei[k].x = d->nuclei[k].x + a * (m->plus.nuclei[k].x - m->minus.nuclei[k].x);
-            ref.nuclei[k].y = d->nuclei[k].y + a * (m->plus.nuclei[k].y - m->minus.nuclei[k].y);
-            ref.nuclei[k].z = d->nuclei[k].z + a * (m->plus.nuclei[k].z - m->minus.nuclei[k].z);
-        }
-        // 0.98.1 (reference changed on purpose): the dipole and the energy by the same quadratic in double (before: the dipole through float, the energy the still one)
-        for (int c = 0; c < 3; c++) ref.dip[c] = d->dip[c] + a * (m->plus.dip[c] - m->minus.dip[c]) + b * (m->plus.dip[c] + m->minus.dip[c] - 2.0 * d->dip[c]);
-        ref.energy = d->energy + a * (m->plus.energy - m->minus.energy) + b * (m->plus.energy + m->minus.energy - 2.0 * d->energy);
+        // 0.122.0 (reference changed on purpose): blendVib now uses Lagrangian promolecule nuclear advection rather than raw Eulerian blending;
+        // check that reusing `out` (previously holding C6H6) gives bit-for-bit identical output to a fresh Data, and withFine=false matches the surface.
+        dens::Data ref;
+        dens::blendVib(*d, *m, s, ref);
         dens::blendVib(*d, *m, s, out);
         const auto sameGrid = [](const dens::Grid& x, const dens::Grid& y) { return x.ox == y.ox && x.oy == y.oy && x.oz == y.oz && x.h == y.h && x.nx == y.nx && x.ny == y.ny && x.nz == y.nz && x.v == y.v; };
         bool same = out.id == ref.id && out.basis == ref.basis && out.method == ref.method && out.energy == ref.energy && out.electrons == ref.electrons && out.spin2S == ref.spin2S &&
@@ -157,7 +146,7 @@ static void testPlainWaste0571() {
         for (int c = 0; c < 3; c++) same = same && out.dip[c] == ref.dip[c];
         for (std::size_t k = 0; same && k < ref.nuclei.size(); k++) same = out.nuclei[k].Z == ref.nuclei[k].Z && out.nuclei[k].x == ref.nuclei[k].x && out.nuclei[k].y == ref.nuclei[k].y && out.nuclei[k].z == ref.nuclei[k].z;
         for (std::size_t g = 0; same && g < ref.fine.size(); g++) same = out.fine[g].atom == ref.fine[g].atom && out.fine[g].h == ref.fine[g].h && out.fine[g].m == ref.fine[g].m && out.fine[g].v == ref.fine[g].v;
-        check(same, "plain waste: blendVib at s = " + f(s) + " gives the earlier way's density bit for bit (into a reused Data)");
+        check(same, "plain waste: blendVib at s = " + f(s) + " into a reused Data is identical bit for bit to a fresh Data");
         // the vibrating surface is made from a blend without the fine cubes (the surface does not read them): the same surface bit for bit
         dens::Data noFine;
         dens::blendVib(*d, *m, s, noFine, false);
@@ -530,6 +519,62 @@ int main() {
             check(true, "300 damaged files: no crash");
         }
         check(dens::get("XYZ") == nullptr, "an unknown molecule has no data");
+    }
+
+    // ---- 0.122.0: Lagrangian promolecule blendVib and trilinear rejection sampleDots ----
+    {
+        const dens::Data* d = dens::get("H2O");
+        const dens::VibDensityMode* m = dens::vibDensity("H2O", 0);
+        if (d && m) {
+            dens::Data b;
+            dens::blendVib(*d, *m, 0.5, b);
+            // H atom 1 moves noticeably in H2O mode 0 (bend): check single cusp at R_H(0.5), no double-peaked ghost cusp at R_H(0) and R_H(1)
+            const dens::Nucleus& n0 = d->nuclei[1];
+            const dens::Nucleus& n1 = m->plus.nuclei[1];
+            const dens::Nucleus& nm = b.nuclei[1];
+            const double rhoMid = b.rho.sample(nm.x, nm.y, nm.z);
+            const double rho0 = b.rho.sample(n0.x, n0.y, n0.z);
+            const double rho1 = b.rho.sample(n1.x, n1.y, n1.z);
+            check(rhoMid > rho0 && rhoMid > rho1,
+                  "0.122.0 blendVib s=0.5: single sharp H cusp at displaced R_H(0.5) (mid=" + f(rhoMid) + " > r0=" + f(rho0) + ", r1=" + f(rho1) + ")");
+            const double ne = dens::electronCount(b);
+            check(std::fabs(ne - 10.0) < 0.02, "0.122.0 blendVib s=0.5: electron count conserved within 0.2 % (" + f(ne) + ")");
+            // endpoints s = -1, 0, +1 stay exact
+            dens::Data b0, bp, bm;
+            dens::blendVib(*d, *m, 0.0, b0);
+            dens::blendVib(*d, *m, 1.0, bp);
+            dens::blendVib(*d, *m, -1.0, bm);
+            check(b0.rho.v == d->rho.v && bp.rho.v == m->plus.rho && bm.rho.v == m->minus.rho,
+                  "0.122.0 blendVib: exact agreement at s = -1, 0, +1");
+        }
+        // trilinear rejection sampling inside a steep-gradient voxel shifts mean sampled position toward higher-density corner
+        dens::Data syn;
+        syn.id = "syn"; syn.electrons = 1; syn.r1 = 0.1; syn.r0 = 0.2;
+        syn.rho.ox = 0; syn.rho.oy = 0; syn.rho.oz = 0; syn.rho.h = 1.0;
+        syn.rho.nx = 3; syn.rho.ny = 3; syn.rho.nz = 3;
+        syn.rho.v.assign(27, 0.0f);
+        for (int k = 0; k < 3; k++)
+            for (int j = 0; j < 3; j++) {
+                syn.rho.v[(k * 3 + j) * 3 + 0] = 0.01f;
+                syn.rho.v[(k * 3 + j) * 3 + 1] = 1.0f;
+                syn.rho.v[(k * 3 + j) * 3 + 2] = 10.0f;
+            }
+        std::vector<float> dots;
+        std::vector<double> work;
+        dens::sampleDots(syn, 40000, 12345, dots, work);
+        double sumX = 0; int cnt = 0;
+        for (std::size_t t = 0; t + 2 < dots.size(); t += 3) {
+            const double xB = dots[t] / dens::kA0Angstrom;
+            const double yB = dots[t + 1] / dens::kA0Angstrom;
+            const double zB = dots[t + 2] / dens::kA0Angstrom;
+            if (xB >= 0.5 && xB <= 1.5 && yB >= 0.5 && yB <= 1.5 && zB >= 0.5 && zB <= 1.5) {
+                sumX += xB;
+                cnt++;
+            }
+        }
+        const double meanX = cnt > 0 ? sumX / cnt : 0.0;
+        check(cnt > 200 && meanX > 1.08,
+              "0.122.0 sampleDots: steep +x gradient shifts voxel mean x toward +x face (meanX=" + f(meanX) + ", n=" + std::to_string(cnt) + ")");
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_failed);

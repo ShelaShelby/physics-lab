@@ -81,7 +81,7 @@ void spinWeights(int twoI, bool sigmaMinus, int& gEven, int& gOdd) {
     gEven = evenSpin; gOdd = oddSpin;
 }
 
-bool hasRotation(const Molecule& m) { return m.linear; }
+bool hasRotation(const Molecule& m) { return m.rotB > 0; }
 Molecule turned(const Molecule& m, int iso, double angle) {
     // 0.106.2: the centre of mass of the isotopologue shown (HCl's iso: kNatural is H35Cl as rotor()); the atoms are placed with the main
     // isotopologue's at the origin, so DCl's lies off it. Until 0.106.1 every isotope turned about the origin.
@@ -118,6 +118,10 @@ Rotor rotor(const std::string& id, int iso) {
             r.abundance = iso == kH37Cl ? abundance(17, 37) : iso == kH35Cl ? abundance(17, 35) : 1;
             r.label = isoName(iso);
             r.dipole = true;
+            // 0.122.0: H35Cl fundamental Herman-Wallis F(m) = 1 + C1 m + D1 m^2 (Ogilvie, Rodwell & Tipping, JCP 73, 5221 (1980), Table IV, Ref. 18);
+            // mass-scaled by C1 ~ mu^(-1/2), D1 ~ mu^(-1) for isotopologues
+            r.hwC1 = -0.0260 * std::sqrt(s);
+            r.hwD1 = 4.5e-4 * s;
             if (const vib::Anharmonic* a = vib::anharmonic("HCl")) {   // the band origin from the measured ladder (scaled: Y_k0 ~ mu^-k/2)
                 vib::Anharmonic b = *a;
                 b.we *= std::sqrt(s); b.wexe *= s; b.weye *= std::pow(s, 1.5); b.weze *= s * s;
@@ -149,18 +153,38 @@ Rotor rotor(const std::string& id, int iso) {
             }
         }
         r.source = m->note;
-    } else {
+    } else if (mol.linear) {
         r.B[0] = mol.rotB; r.B[1] = 0; r.D[0] = r.D[1] = 0;
         r.source = "B0 (NIST CCCBDB), rigid";
+    } else {
+        // 0.122.0: non-linear rigid top from CCCBDB / JPL A, B, C rotational constants
+        r.A = mol.rotA; r.B[0] = mol.rotB; r.C = mol.rotC; r.B[1] = 0; r.D[0] = r.D[1] = 0;
+        if (std::fabs(r.A - r.B[0]) < 1e-6 && std::fabs(r.B[0] - r.C) < 1e-6) r.top = Top::Spherical;
+        else if (std::fabs(r.A - r.B[0]) < 1e-6 || std::fabs(r.B[0] - r.C) < 1e-6) r.top = Top::Symmetric;
+        else r.top = Top::Asymmetric;
+        r.source = id == "NH3" ? "B0, C0 (JPL catalogue 17002), rigid" : "A, B, C (NIST CCCBDB), rigid";
     }
-    // the weights and the symmetry number
+    // the weights, O2 triplet constants, permanent dipole, and symmetry number
     if (id == "H2") spinWeights(kTwoI_H, false, r.gEven, r.gOdd);
     else if (id == "N2") spinWeights(kTwoI_N14, false, r.gEven, r.gOdd);
-    else if (id == "O2") { spinWeights(kTwoI_O16, true, r.gEven, r.gOdd); r.nLevels = true; }
+    else if (id == "O2") {
+        spinWeights(kTwoI_O16, true, r.gEven, r.gOdd);
+        r.nLevels = true;
+        // 0.122.0: Huber & Herzberg (1979) / Johns & Lepard (1975), NIST WebBook O2 footnote 70
+        r.o2Lambda = 1.9847511;
+        r.o2Gamma = -0.00842536;
+    }
     else if (id == "CO2") spinWeights(kTwoI_O16, false, r.gEven, r.gOdd);
     else if (id == "C2H2") spinWeights(kTwoI_H, false, r.gEven, r.gOdd);
     if (id == "HCN") r.dipole = true;
-    r.sigma = (id == "HCl" || id == "HCN") ? 1 : 2;
+    else if (id == "H2O" || id == "O3") { r.dipole = true; r.dipoleAxis = 'b'; }
+    else if (id == "NH3") { r.dipole = true; r.dipoleAxis = 'c'; }
+    else if (id == "H2CO" || id == "CH3OH") { r.dipole = true; r.dipoleAxis = 'a'; }
+    if (id == "HCl" || id == "HCN" || id == "CH3OH") r.sigma = 1;
+    else if (id == "NH3") r.sigma = 3;
+    else if (id == "C2H4") r.sigma = 4;
+    else if (id == "CH4" || id == "C6H6") r.sigma = 12;
+    else r.sigma = 2;
     return r;
 }
 
@@ -180,6 +204,24 @@ double termG(const Rotor& r, int v) {
     // 0.99.5: G(v) - G(0), held for v = 0 and v = 1 only (the band origin nu0). Until 0.99.4 every v != 0 gave nu0 and rotation.h said G(v).
     if (v == 0) return 0;
     return v == 1 ? r.nu0 : std::numeric_limits<double>::quiet_NaN();
+}
+double hermanWallis(const Rotor& r, int m) { return 1.0 + r.hwC1 * m + r.hwD1 * m * m; }
+void o2Triplet(int N, double& eMinus, double& eZero, double& ePlus) {
+    // 0.122.0: exact X 3Sigma_g- (v = 0) Hamiltonian H = F0(N) + (2/3) lambda_0 (3 S_z^2 - S^2) + gamma_0 (N . S)
+    // Constants: Huber & Herzberg (1979) / Johns & Lepard (1975), NIST WebBook O2 X-row and footnote 70.
+    const Rotor r = rotor("O2");
+    const double lam = r.o2Lambda, gam = r.o2Gamma;
+    const auto F0 = [&](int n) { return term(r, 0, n); };
+    eZero = F0(N) + (2.0 / 3.0) * lam - gam;   // F2 (J = N)
+    const auto block2x2 = [&](int J, bool upper) {
+        const double h11 = F0(J - 1) - (2.0 / 3.0) * lam * (J - 1) / (2 * J + 1) + gam * (J - 1);
+        const double h22 = F0(J + 1) - (2.0 / 3.0) * lam * (J + 2) / (2 * J + 1) - gam * (J + 2);
+        const double h12 = 2.0 * lam * std::sqrt(static_cast<double>(J) * (J + 1)) / (2 * J + 1);
+        const double avg = 0.5 * (h11 + h22), dif = 0.5 * (h22 - h11), rad = std::sqrt(dif * dif + h12 * h12);
+        return upper ? avg + rad : avg - rad;
+    };
+    eMinus = (N <= 1) ? (F0(1) - (4.0 / 3.0) * lam - 2.0 * gam) : block2x2(N - 1, true);   // F3 (J = N - 1)
+    ePlus = block2x2(N + 1, false);                                                        // F1 (J = N + 1)
 }
 int weight(const Rotor& r, int J) { return J % 2 ? r.gOdd : r.gEven; }
 int lowestJ(const Rotor& r) { return r.gEven == 0 ? 1 : 0; }
@@ -276,6 +318,7 @@ int mostPopulated(const Rotor& r, double T) {
 }
 
 std::string Line::name() const {
+    if (!label.empty()) return label;
     if (branch == 'R') return "R(" + std::to_string(J) + ")";
     if (branch == 'P') return "P(" + std::to_string(J) + ")";
     return "J " + std::to_string(jLo) + " → " + std::to_string(jHi);
@@ -289,6 +332,143 @@ bool hasSpectrum(const Rotor& r, Spectrum s) {
 extern const double kC2 = kHcOverK;
 double absorbanceFactor(double nuCm, double T) { return T > 0 ? nuCm * (1 - std::exp(-kC2 * nuCm / T)) : nuCm; }
 
+namespace {
+// 0.122.0: Jacobi eigensolver for small symmetric (2J+1)x(2J+1) asymmetric-top Hamiltonian matrices in the prolate |J, K> basis (I^r representation)
+void jacobiSym(std::vector<double>& A, std::vector<double>& V, int n) {
+    V.assign(static_cast<std::size_t>(n) * n, 0.0);
+    for (int i = 0; i < n; i++) V[static_cast<std::size_t>(i) * n + i] = 1.0;
+    for (int sweep = 0; sweep < 60; sweep++) {
+        double off = 0.0;
+        for (int p = 0; p < n; p++)
+            for (int q = p + 1; q < n; q++) off = std::max(off, std::fabs(A[static_cast<std::size_t>(p) * n + q]));
+        if (off < 1e-14) break;
+        for (int p = 0; p < n; p++) {
+            for (int q = p + 1; q < n; q++) {
+                const double apq = A[static_cast<std::size_t>(p) * n + q];
+                if (std::fabs(apq) < 1e-15) continue;
+                const double app = A[static_cast<std::size_t>(p) * n + p], aqq = A[static_cast<std::size_t>(q) * n + q];
+                const double tau = (aqq - app) / (2.0 * apq);
+                const double t = (tau >= 0 ? 1.0 : -1.0) / (std::fabs(tau) + std::sqrt(1.0 + tau * tau));
+                const double c = 1.0 / std::sqrt(1.0 + t * t), s = t * c;
+                A[static_cast<std::size_t>(p) * n + p] = app - t * apq;
+                A[static_cast<std::size_t>(q) * n + q] = aqq + t * apq;
+                A[static_cast<std::size_t>(p) * n + q] = A[static_cast<std::size_t>(q) * n + p] = 0.0;
+                for (int r = 0; r < n; r++) {
+                    if (r == p || r == q) continue;
+                    const double arp = A[static_cast<std::size_t>(r) * n + p], arq = A[static_cast<std::size_t>(r) * n + q];
+                    A[static_cast<std::size_t>(r) * n + p] = A[static_cast<std::size_t>(p) * n + r] = c * arp - s * arq;
+                    A[static_cast<std::size_t>(r) * n + q] = A[static_cast<std::size_t>(q) * n + r] = s * arp + c * arq;
+                }
+                for (int r = 0; r < n; r++) {
+                    const double vrp = V[static_cast<std::size_t>(r) * n + p], vrq = V[static_cast<std::size_t>(r) * n + q];
+                    V[static_cast<std::size_t>(r) * n + p] = c * vrp - s * vrq;
+                    V[static_cast<std::size_t>(r) * n + q] = s * vrp + c * vrq;
+                }
+            }
+        }
+    }
+}
+
+struct AsymState {
+    int J = 0, Ka = 0, Kc = 0, gSpin = 1;
+    double E = 0;
+    std::vector<double> c;   // coefficients in |J, K>, K = -J .. +J (length 2J+1)
+};
+
+// 0.122.0: pure-rotation lines for rigid asymmetric tops (H2O, O3, H2CO, CH3OH) via diagonalization of H = A J_a^2 + B J_b^2 + C J_c^2
+void asymmetricPureLines(const Rotor& r, double T, std::vector<Line>& out) {
+    const int jMax = (r.A > 10.0) ? 7 : 9;
+    std::vector<AsymState> states;
+    for (int J = 0; J <= jMax; J++) {
+        const int n = 2 * J + 1;
+        std::vector<double> H(static_cast<std::size_t>(n) * n, 0.0), V;
+        const double bc = 0.5 * (r.B[0] + r.C), bm = 0.25 * (r.B[0] - r.C);
+        const double jj = static_cast<double>(J) * (J + 1);
+        for (int idx = 0; idx < n; idx++) {
+            const int K = idx - J;
+            H[static_cast<std::size_t>(idx) * n + idx] = bc * jj + (r.A - bc) * K * K;
+            if (idx + 2 < n) {
+                const double f1 = jj - K * (K + 1.0), f2 = jj - (K + 1.0) * (K + 2.0);
+                const double v = bm * std::sqrt(std::max(0.0, f1 * f2));
+                H[static_cast<std::size_t>(idx) * n + (idx + 2)] = H[static_cast<std::size_t>(idx + 2) * n + idx] = v;
+            }
+        }
+        jacobiSym(H, V, n);
+        std::vector<int> ord(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; i++) ord[static_cast<std::size_t>(i)] = i;
+        std::sort(ord.begin(), ord.end(), [&](int a, int b) { return H[static_cast<std::size_t>(a) * n + a] < H[static_cast<std::size_t>(b) * n + b]; });
+        for (int m = 0; m < n; m++) {
+            AsymState st;
+            st.J = J;
+            st.Ka = (m + 1) / 2;
+            st.Kc = J - m / 2;
+            const int col = ord[static_cast<std::size_t>(m)];
+            st.E = H[static_cast<std::size_t>(col) * n + col];
+            if (r.id == "H2O") st.gSpin = ((st.Ka + st.Kc) % 2 == 1) ? 3 : 1;      // C2v ortho/para H2O
+            else if (r.id == "O3") st.gSpin = ((st.Ka + st.Kc) % 2 == 0) ? 1 : 0;  // 16O3 spin-0 bosons
+            else if (r.id == "H2CO") st.gSpin = (st.Ka % 2 == 1) ? 3 : 1;          // C2v H2CO (C2 along a)
+            else st.gSpin = 1;
+            st.c.resize(static_cast<std::size_t>(n));
+            for (int row = 0; row < n; row++) st.c[static_cast<std::size_t>(row)] = V[static_cast<std::size_t>(row) * n + col];
+            states.push_back(std::move(st));
+        }
+    }
+    const double effT = T > 0 ? T : 1.0;
+    double Q = 0.0;
+    for (const AsymState& st : states)
+        if (st.gSpin > 0) Q += st.gSpin * (2 * st.J + 1) * std::exp(-kHcOverK * st.E / effT);
+    if (!(Q > 0)) return;
+    const bool bType = (r.dipoleAxis == 'b');
+    for (std::size_t i = 0; i < states.size(); i++) {
+        const AsymState& lo = states[i];
+        if (lo.gSpin == 0) continue;
+        for (std::size_t j = 0; j < states.size(); j++) {
+            const AsymState& hi = states[j];
+            if (hi.gSpin == 0 || hi.E <= lo.E + 1e-6) continue;
+            const int dJ = hi.J - lo.J;
+            if (dJ != 0 && dJ != 1) continue;
+            const int dKa = std::abs(hi.Ka - lo.Ka), dKc = std::abs(hi.Kc - lo.Kc);
+            if (bType) { if (dKa % 2 != 1 || dKc % 2 != 1) continue; }
+            else { if (dKa % 2 != 0 || dKc % 2 != 1) continue; }
+            // Direction-cosine matrix element in the prolate |J, K> basis
+            double amp = 0.0;
+            const int J = lo.J;
+            if (!bType) {   // a-type (Delta K = 0)
+                for (int K = -J; K <= J; K++) {
+                    const double cLo = lo.c[static_cast<std::size_t>(K + J)];
+                    const double cHi = hi.c[static_cast<std::size_t>(K + hi.J)];
+                    if (dJ == 0 && J > 0) amp += cLo * cHi * K * std::sqrt((2.0 * J + 1.0) / (static_cast<double>(J) * (J + 1.0)));
+                    else if (dJ == 1) amp += cLo * cHi * std::sqrt((static_cast<double>(J + 1) * (J + 1) - K * K) / (J + 1.0));
+                }
+            } else {        // b-type (Delta K = +-1)
+                for (int K = -J; K <= J; K++) {
+                    const double cLo = lo.c[static_cast<std::size_t>(K + J)];
+                    for (int sgn : {-1, 1}) {
+                        const int Kp = K + sgn;
+                        if (Kp < -hi.J || Kp > hi.J) continue;
+                        const double cHi = hi.c[static_cast<std::size_t>(Kp + hi.J)];
+                        if (dJ == 0 && J > 0)
+                            amp += cLo * cHi * 0.5 * std::sqrt((2.0 * J + 1.0) * (J - sgn * K) * (J + sgn * K + 1.0) / (static_cast<double>(J) * (J + 1.0)));
+                        else if (dJ == 1)
+                            amp += cLo * cHi * (-0.5 * sgn) * std::sqrt(static_cast<double>(J + sgn * K + 1) * (J + sgn * K + 2) / (J + 1.0));
+                    }
+                }
+            }
+            const double S = amp * amp;
+            if (S < 1e-12) continue;
+            const double pop = lo.gSpin * std::exp(-kHcOverK * lo.E / effT) / Q;
+            Line l;
+            l.branch = 'J'; l.J = lo.J; l.m = hi.J; l.jLo = lo.J; l.jHi = hi.J; l.iso = r.iso;
+            l.nu = hi.E - lo.E;
+            l.strength = pop * S;
+            l.label = std::to_string(hi.J) + "_" + std::to_string(hi.Ka) + std::to_string(hi.Kc) + " ← " +
+                      std::to_string(lo.J) + "_" + std::to_string(lo.Ka) + std::to_string(lo.Kc);
+            out.push_back(std::move(l));
+        }
+    }
+}
+}  // namespace
+
 std::vector<Line> lines(const std::string& id, int iso, Spectrum s, double T, double minRel, Measure meas, SpinMix mix) {
     std::vector<Line> out;
     std::vector<int> isos{iso};
@@ -297,6 +477,31 @@ std::vector<Line> lines(const std::string& id, int iso, Spectrum s, double T, do
         Rotor r = rotor(id, is);
         r.mix = mix;
         if (!hasSpectrum(r, s)) return {};
+        if (s == Spectrum::PureRotation && r.top == Top::Asymmetric) {
+            asymmetricPureLines(r, T, out);
+            continue;
+        }
+        if (s == Spectrum::PureRotation && r.top == Top::Symmetric) {
+            const double effT = T > 0 ? T : 1.0;
+            const int top = std::min(40, std::max(1, partition(r, effT).top));
+            double Q = 0.0;
+            for (int J = 0; J <= top; J++)
+                for (int K = -J; K <= J; K++)
+                    Q += (2 * J + 1) * std::exp(-kHcOverK * (r.B[0] * J * (J + 1) + (r.C - r.B[0]) * K * K) / effT);
+            for (int J = 0; J <= top; J++) {
+                double str = 0.0;
+                for (int K = -J; K <= J; K++) {
+                    const double E = r.B[0] * J * (J + 1) + (r.C - r.B[0]) * K * K;
+                    const double hl = (static_cast<double>(J + 1) * (J + 1) - K * K) / (J + 1.0);
+                    str += hl * std::exp(-kHcOverK * E / effT) / Q;
+                }
+                Line l; l.branch = 'J'; l.J = J; l.m = J + 1; l.jLo = J; l.jHi = J + 1; l.iso = r.iso;
+                l.nu = 2.0 * r.B[0] * (J + 1);
+                l.strength = str;
+                if (l.nu > 0 && l.strength > 0) out.push_back(l);
+            }
+            continue;
+        }
         const double ab = (id == "HCl" && iso == kNatural) ? r.abundance : 1;
         const int top = std::max(1, partition(r, T > 0 ? T : 1).top);
         const ShareSums sums = shareSums(r, T > 0 ? T : 0);   // 0.101.3: once, not at every J
@@ -315,12 +520,12 @@ std::vector<Line> lines(const std::string& id, int iso, Spectrum s, double T, do
             } else {
                 Line R; R.branch = 'R'; R.J = J; R.m = J + 1; R.vLo = 0; R.vHi = 1; R.jLo = J; R.jHi = J + 1; R.iso = r.iso;
                 R.nu = r.nu0 + term(r, 1, J + 1) - term(r, 0, J);
-                R.strength = n * (J + 1.0) / (2 * J + 1);
+                R.strength = n * (J + 1.0) / (2 * J + 1) * std::max(0.0, hermanWallis(r, R.m));
                 if (J + 1 <= top1) keep(R);
                 if (J >= 1 && J - 1 <= top1) {
                     Line P; P.branch = 'P'; P.J = J; P.m = -J; P.vLo = 0; P.vHi = 1; P.jLo = J; P.jHi = J - 1; P.iso = r.iso;
                     P.nu = r.nu0 + term(r, 1, J - 1) - term(r, 0, J);
-                    P.strength = n * static_cast<double>(J) / (2 * J + 1);
+                    P.strength = n * static_cast<double>(J) / (2 * J + 1) * std::max(0.0, hermanWallis(r, P.m));
                     keep(P);
                 }
             }

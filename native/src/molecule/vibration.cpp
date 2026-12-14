@@ -116,6 +116,37 @@ void displaced(const Molecule& eq, const Mode& md, double s, double scale, Molec
         out.atoms[i].x += s * scale * d[3 * i]; out.atoms[i].y += s * scale * d[3 * i + 1]; out.atoms[i].z += s * scale * d[3 * i + 2];
     }
 }
+void displacedCurvilinear(const Molecule& eq, const Mode& md, double s, double scale, Molecule& out) {
+    displaced(eq, md, s, scale, out);
+    if (std::fabs(s * scale) < 1e-12 || eq.atoms.size() < 3 || character(eq, md).stretchShare > 0.3) return;
+    // For pure bending modes, project each degree-1 terminal atom back onto its equilibrium bond sphere around its bonded neighbour, then restore the centre of mass.
+    std::vector<int> deg(eq.atoms.size(), 0), nbr(eq.atoms.size(), -1);
+    for (const Bond& b : eq.bonds) { deg[b.a]++; deg[b.b]++; nbr[b.a] = b.b; nbr[b.b] = b.a; }
+    for (std::size_t i = 0; i < eq.atoms.size(); i++) {
+        if (deg[i] != 1 || nbr[i] < 0) continue;
+        const int c = nbr[i];
+        const double r0 = dist(eq.atoms[i], eq.atoms[c]);
+        const double dx = out.atoms[i].x - out.atoms[c].x, dy = out.atoms[i].y - out.atoms[c].y, dz = out.atoms[i].z - out.atoms[c].z;
+        const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (r > 1e-9 && r0 > 0) {
+            const double k = r0 / r;
+            out.atoms[i].x = out.atoms[c].x + dx * k;
+            out.atoms[i].y = out.atoms[c].y + dy * k;
+            out.atoms[i].z = out.atoms[c].z + dz * k;
+        }
+    }
+    double M = 0, mx0 = 0, my0 = 0, mz0 = 0, mx1 = 0, my1 = 0, mz1 = 0;
+    for (std::size_t i = 0; i < eq.atoms.size(); i++) {
+        const double w = element(eq.atoms[i].el).massU;
+        M += w;
+        mx0 += w * eq.atoms[i].x; my0 += w * eq.atoms[i].y; mz0 += w * eq.atoms[i].z;
+        mx1 += w * out.atoms[i].x; my1 += w * out.atoms[i].y; mz1 += w * out.atoms[i].z;
+    }
+    if (M > 0) {
+        const double sx = (mx0 - mx1) / M, sy = (my0 - my1) / M, sz = (mz0 - mz1) / M;
+        for (Atom& a : out.atoms) { a.x += sx; a.y += sy; a.z += sz; }
+    }
+}
 
 double drawnScale(const Molecule& m, const Mode& md, bool bigger) {
     if (!bigger) return 1;

@@ -37,6 +37,7 @@ struct Curve {
 bool has(const std::string& id);                                   // H2, N2, O2, HCl
 Curve make(double we, double wexe, double re, double muU);
 Curve curve(const std::string& id);                                // from the lab's measured constants (vib::anharmonic), re of the saved page, mu of rot::rotor(id)
+Curve curveD0(const std::string& id);                              // 0.122.0: Morse potential constrained to saved ATcT / Altmann-Holsch D0 and measured we, re
 double reMeasured(const std::string& id);                          // angstrom, the page's re (NaN: none)
 
 double V(const Curve& c, double rA);                               // cm^-1 above the bottom

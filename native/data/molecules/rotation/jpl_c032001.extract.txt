@@ -1,0 +1,28 @@
+# EXTRACT of a saved original that is NOT in this repository (it is kept in the private repo ShelaShelby/physics-lab-sources, see native/data/SOURCES.md).
+# Original: data/molecules/rotation/jpl_c032001.cat
+# Reference: NASA/JPL Molecular Spectroscopy Catalog, entry 32001 (16O2, X 3Sigma_g-, v = 0, version 5, B. J. Drouin, Mar. 2014)
+# URL: https://spec.jpl.nasa.gov/ftp/pub/catalog/c032001.cat
+# Date read: 2026-12-13
+# sha256 of the original: abc89af3dd2907ebd978b772e4bc1770376163568f6fa5bab77cf12f2ae60217
+# Place in the original: 60 GHz and 118.75 GHz fine-structure triplet transitions for N = 1, 3, 5
+# Used by: native/tests/test_rotation.cpp (O2 3Sigma_g- spin-spin / spin-rotation triplet splitting check)
+# Every block between a "#--- begin" line and its "#--- end" line is copied exactly from the original (line ends as LF, trailing blanks dropped);
+# native/tools/check_sources.py looks each block up in the original. Lines that begin with "#---" or "# " are not part of the original.
+#--- begin N=1 J=1<-2 (56.265 GHz)
+   56264.7815  0.0007 -7.0940 2    2.0843  3  320011304 1 0 0 1     1 0 0 2
+#--- end
+#--- begin N=3 J=3<-4 (58.447 GHz)
+   58446.5955  0.0007 -6.6536 2   16.3876  7  320011304 3 0 0 3     3 0 0 4
+#--- end
+#--- begin N=5 J=5<-6 (59.591 GHz)
+   59590.9898  0.0008 -6.4838 2   42.2240 11  320011304 5 0 0 5     5 0 0 6
+#--- end
+#--- begin N=5 J=5<-4 (60.306 GHz)
+   60306.0622  0.0007 -6.4761 2   42.2001 11  320011304 5 0 0 5     5 0 0 4
+#--- end
+#--- begin N=3 J=3<-2 (62.486 GHz)
+   62486.2594  0.0006 -6.6067 2   16.2529  7  320011304 3 0 0 3     3 0 0 2
+#--- end
+#--- begin N=1 J=1<-0 (118.750 GHz)
+  118750.3480  0.0012 -6.5315 2    0.0000  3  320011304 1 0 0 1     1 0 0 0
+#--- end
