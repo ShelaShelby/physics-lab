@@ -43,10 +43,11 @@
 #include "ui/settings.h"
 #include "ui/shot.h"
 #include "ui/benchmark.h"
+#include "ui/test_preset.h"
 #include "orbit/sky.h"
 #include "ui/app_pages.h"
 #include "ui/app_tabs.h"
-#include "atom/atom_bench.h"
+#include "atom/atom_presets.h"
 #include "atom/outline.h"
 #include "atom/atom_view.h"
 #include "ui/atom_learn.h"
@@ -659,15 +660,11 @@ int main(int argc, char** argv) {
     LiveWatch live;
     int normalFrames = 0;
     double maxPhysicsDt = 0;                            // the biggest time step any frame gave the simulation (PL_LIVE_REPORT prints it)
-    double prevWorkMs = 0;                              // 0.63.1: the last frame's own work (ms), for the benchmark's worst frames
     const double fakeModalS = SDL_getenv("PL_FAKE_MODAL") ? std::atof(SDL_getenv("PL_FAKE_MODAL")) : 0;   // for automatic checks: pretend the window system holds the loop for n seconds
     const bool fakeResize = SDL_getenv("PL_FAKE_MODAL_RESIZE") != nullptr;
     // One frame. live: drawn from the event watch while the window system holds the loop (no events are read then).
     int atomDoCount = 0;
     const double atomSpin = SDL_getenv("PL_ATOM_SPIN") ? std::atof(SDL_getenv("PL_ATOM_SPIN")) : 0;
-    const int atomBench = SDL_getenv("PL_ATOM_BENCHSCENE") ? std::atoi(SDL_getenv("PL_ATOM_BENCHSCENE")) : -1;
-    int atomBenchFrame = 0;
-    const int atomBenchStop = SDL_getenv("PL_ATOM_BENCHSTOP") ? std::atoi(SDL_getenv("PL_ATOM_BENCHSTOP")) : 0;
     int helperLab = -1;                                 // 0.110.2: the lab whose helpers were last put first
     const auto runFrame = [&](bool isLive) {
         // 0.110.2: the lab shown asks for its helpers first: the Black Hole Lab's lens, then its sky, ahead of the other labs' (they ran after the
@@ -682,13 +679,6 @@ int main(int argc, char** argv) {
         app.liveFrame = isLive;
         if (atomDoFrame > 0 && ++atomDoCount == atomDoFrame) doAtom();
         if (atomSpin != 0) app.atom.s.oyaw += atomSpin;   // PL_ATOM_SPIN=0.15: the camera turns every frame as a fast drag does (0.16 stage 5, automatic checks)
-        if (atomBench >= 0 && app.canvasW > 1 && (atomBenchStop <= 0 || atomBenchFrame < atomBenchStop)) {   // (PL_ATOM_BENCHSTOP=n: still from frame n on)          // 0.61.0: PL_ATOM_BENCHSCENE=n (checks, measuring): the benchmark's Atom scene n set up and moved as the benchmark does
-            if (atomBenchFrame == 0) atom::benchSetup(app.atom, atomBench, app.canvasW, app.canvasH);
-            app.atom.hold = true;                       // (as the benchmark: the decay clock held)
-            atom::benchFrame(app.atom, atomBench, atomBenchFrame, atomBenchFrame);
-            if (atomBench >= atom::kBenchAllEnlarged && atomBench <= atom::kBenchJumpAll) app.atom.s.yaw = 0.8 * 0.016 * atomBenchFrame;   // turning as the benchmark's (its 60 frames a second)
-            atomBenchFrame++;
-        }
         int winW = 0, winH = 0, fbW = 0, fbH = 0;
         float canvasWinW = 1, headerH = 0, pictureWinH = 1;
         const auto measure = [&] {                      // the window as it is now (it can change while the window system has the loop)
@@ -870,6 +860,7 @@ int main(int argc, char** argv) {
         orbit::linesFrameEnd(renderer); molecule::surfaceFrameEnd(renderer);   // 0.68.0
         orbit::ringsFrame(renderer, app.lab == 0);      // 0.111.0: Saturn's rings' start-up, before you get there
         ui::benchmarkTestHook(app);
+        ui::testPresetBeginFrame(app);                  // 0.124.0: PL_TEST_PRESET (the UI checks' set-ups, ui/test_preset.h)
         if (frame == 0) if (const char* bc = SDL_getenv("PL_BH_COMPARE")) blackhole::compareHook(renderer, bc);   // 0.55.0: the Black Hole Lab's card against its reference (tests; 0.69.0: on Vulkan)
         if (const char* at = SDL_getenv("PL_SAVE_IMAGE")) { static int n = 0; if (++n == std::atoi(at)) app.shot.requested = true; }   // for automatic checks: press 📷 Save image at frame n
         { app::FrameCostSpan step(app::FrameCostKind::BenchStep, false);   // (0.63.1: before the frame's clock)
@@ -881,17 +872,6 @@ int main(int argc, char** argv) {
         static const double fixedDt = SDL_getenv("PL_FIXED_DT") ? std::atof(SDL_getenv("PL_FIXED_DT")) : 0.0;   // for automatic checks: every frame lasts exactly this many seconds, so two runs draw the same pictures
         const double frameDt = fixedDt > 0 ? fixedDt : static_cast<double>(now - last) / SDL_GetPerformanceFrequency();
         last = now;
-        // 0.63.1: where the last whole frame's time went (from its start to this one's: its work, its waits for the card, its present), for the benchmark
-        app::BenchFrameCost lastCost;
-        {   const app::FrameCost fc = app::frameCostTake();
-            using K = app::FrameCostKind;
-            lastCost.frameMs = frameDt * 1000.0; lastCost.workMs = prevWorkMs;
-            lastCost.cardWaitMs = fc.get(K::CardWait); lastCost.acquireMs = fc.get(K::Acquire); lastCost.presentMs = fc.get(K::Present);
-            lastCost.pipelineMs = fc.get(K::Pipeline); lastCost.pipelines = fc.count(K::Pipeline); lastCost.readbackMs = fc.get(K::Readback); lastCost.readbacks = fc.count(K::Readback);
-            lastCost.swapchainMs = fc.get(K::Swapchain); lastCost.swapchains = fc.count(K::Swapchain); lastCost.workerWaitMs = fc.get(K::WorkerWait); lastCost.workerWaits = fc.count(K::WorkerWait);
-            lastCost.deferred = fc.count(K::GuardDeferred); lastCost.beforeMs = fc.get(K::BenchStep);
-            lastCost.eventsMs = fc.get(K::Events); lastCost.bookMs = fc.get(K::Bookkeeping); lastCost.settingsMs = fc.get(K::Settings);
-            if (const char* w = fc.what[static_cast<int>(K::Readback)]) lastCost.readbackWhat = w; }
         static double fixedClockMs = 0;                  // with PL_FIXED_DT the Atom Lab's own clock (glides, messages, decay) follows the frames too
         if (fixedDt > 0) { fixedClockMs += fixedDt * 1000; app.atom.nowMs = [] { return fixedClockMs; }; }
         const double dt = app::stepSeconds(frameDt, units::kMaxFrameDt);   // a slow frame counts as at most 0.05 s, a stall (window held by the system) as nothing: no jump, no catching up
@@ -993,6 +973,7 @@ int main(int argc, char** argv) {
             coKept = !coNoKeep && g_coKeep.key == ck && g_coKeep.frame == frame - 1 && frame > 0 && !ui::colliderRunner().busy();
             g_coKeep.key = ck; g_coKeep.frame = frame;
             (coKept ? g_coKeep.kept : g_coKeep.drawn)++;
+            if (!coKept) app.colliderPictures++;
             if (ui::shellLogOn()) ui::auditNote("cokeep kept=" + std::to_string(g_coKeep.kept) + " drawn=" + std::to_string(g_coKeep.drawn) + " frame=" + std::to_string(frame) + " thiskept=" + (coKept ? "1" : "0"));
         }
         if (!pictureOff) { if (orbitKept || coKept) renderer.keepLast(); else renderer.begin(app.canvasW, app.canvasH); }
@@ -1104,6 +1085,7 @@ int main(int argc, char** argv) {
             ui::benchmarkGpuBegin(app);                 // 0.63.0: the GPU time of this frame on Vulkan (timestamps; only while the benchmark runs)
             vk.render(ImGui::GetDrawData(), bgc, bgc, 0, headerFbH, canvasFbW, pictureFbH, drawPicture ? &renderer : nullptr);
             ui::benchmarkGpuEnd(app);
+            ui::testPresetEndFrame(app, &vk);
             if (drawPicture) { app.drawCalls = renderer.lastDrawCalls(); app.drawInstances = renderer.lastInstances(); }
         }
         sectMark(4);
@@ -1205,7 +1187,7 @@ int main(int argc, char** argv) {
         // 0.119.0, for automatic checks: PL_HELPERS_SETTLE=1 keeps the app open past PL_EXIT_AFTER_FRAMES until the GPU helpers' queue is empty (check_shell.py
         // gpuhelper_two: on the software driver the Collider's helper alone takes about 19 s, so 300 frames could end before the last helper had its turn)
         static const bool helpersSettle = SDL_getenv("PL_HELPERS_SETTLE") != nullptr;
-        if ((maxFrames && frame >= maxFrames && !(helpersSettle && app::gpuHelperBusy())) || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (gdSettleN > 0 && gdSettled >= gdSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
+        if ((maxFrames && frame >= maxFrames && !(helpersSettle && app::gpuHelperBusy())) || ui::testPresetDone() || (maxSeconds > 0 && SDL_GetTicks() / 1000.0 >= maxSeconds) || (bhSettleN > 0 && bhSettled >= bhSettleN) || (atomSettleN > 0 && atomSettled >= atomSettleN) || (glareRunAt >= 0 && frame >= glareRunAt + glareRunN) || (pcSettleN > 0 && pcSettled >= pcSettleN) || (gdSettleN > 0 && gdSettled >= gdSettleN) || (vkSettleN > 0 && vkSettled >= vkSettleN)) {
             running = false;
             if (screenshot) {                           // 0.59.0: read back from the swapchain's image (RGBA, top row first)
                 std::vector<uint8_t> px;
@@ -1262,14 +1244,10 @@ int main(int argc, char** argv) {
         }
         // 0.63.1: the frame thread's own work: its waits for the card (the swapchain image's fence, the acquire, batches waited for) counted apart
         const double workMs = std::max(0.0, static_cast<double>(SDL_GetPerformanceCounter() - now) * 1000.0 / SDL_GetPerformanceFrequency() - app::frameCostPeek().waitMs());
-        prevWorkMs = workMs;
         app.stats.add(frameDt * 1000.0, workMs);
         static const bool bhMs = SDL_getenv("PL_BH_FRAMETIME") != nullptr;   // 0.62.0 (measuring, both APIs): the frame's time and the sky pass's time on the card
         if (bhMs && app.lab == blackhole::kLabIndex && !app.pane) std::printf("PLBHMS f=%d frame=%.2f sky=%.3f scale=%.3f\n", frame, frameDt * 1000.0, renderer.skyStats().fullMs, renderer.skyStats().scale);
         app.live.frame(isLive, frameDt * 1000.0);
-        const double bk0 = app::frameCostNowMs();
-        ui::benchmarkEndFrame(app, frameDt * 1000.0, workMs, &lastCost);
-        app::frameCostAdd(app::FrameCostKind::Bookkeeping, app::frameCostNowMs() - bk0);
         {
             vk.present();
             if (vkFirst == 1 && vk.ok()) { app::gpuVulkanGuard().end("first frame", "shown"); app::gpuVulkanGuard().finished(true); vkFirst = 2; }
@@ -1278,6 +1256,26 @@ int main(int argc, char** argv) {
                 vkFirst = 3;
                 ui::saveSettingsWhenChanged(app, SDL_GetTicks() / 1000.0, true);
             }
+        }
+        {   // 0.124.0: the frame's one record for the benchmark, after its present, every part from this same frame (0.63.1-0.123.0 paired a frame's time with the
+            // frame before's costs). The frame runs from the last record to this one; the costs are those added since then (app/frame_cost.h).
+            static Uint64 recLast = 0;
+            const Uint64 recNow = SDL_GetPerformanceCounter();
+            const app::FrameCost fc = app::frameCostTake();
+            using K = app::FrameCostKind;
+            app::FrameRecord rec;
+            rec.frameId = ui::benchmarkFrameId();
+            rec.totalMs = recLast ? static_cast<double>(recNow - recLast) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()) : frameDt * 1000.0;
+            recLast = recNow;
+            rec.cpuWorkMs = workMs;
+            rec.cardWaitMs = fc.get(K::CardWait); rec.acquireMs = fc.get(K::Acquire); rec.presentMs = fc.get(K::Present);
+            rec.pipelineMs = fc.get(K::Pipeline); rec.pipelines = fc.count(K::Pipeline); rec.readbackMs = fc.get(K::Readback); rec.readbacks = fc.count(K::Readback);
+            rec.swapchainMs = fc.get(K::Swapchain); rec.swapchains = fc.count(K::Swapchain); rec.workerWaitMs = fc.get(K::WorkerWait); rec.workerWaits = fc.count(K::WorkerWait);
+            rec.deferred = fc.count(K::GuardDeferred); rec.beforeMs = fc.get(K::BenchStep);
+            rec.eventsMs = fc.get(K::Events); rec.bookMs = fc.get(K::Bookkeeping); rec.settingsMs = fc.get(K::Settings);
+            const double bk0 = app::frameCostNowMs();
+            ui::benchmarkFrameRecorded(app, rec);      // (its own time counted as the next record's bookkeeping: it lies in that record's span)
+            app::frameCostAdd(app::FrameCostKind::Bookkeeping, app::frameCostNowMs() - bk0);
         }
         if (app.startupMs < 0)      // 0.56.1: the start-up time for the benchmark report (to the first finished picture)
             app.startupMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_appStart).count();

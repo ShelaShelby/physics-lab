@@ -160,8 +160,8 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
             qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
             qi.queryCount = 8;
             if (!x.check(vkCreateQueryPool(dev_, &qi, nullptr, &queries_), "vkCreateQueryPool (the sky's times)")) { queries_ = VK_NULL_HANDLE; timestamps_ = false; }
-            if (const char* e = std::getenv("PL_BH_PASSTIME"); e && timestamps_) {   // 0.100.2: the per-pass breakdown (vk_blackhole.h passQ_)
-                passEvery_ = std::max(1, std::atoi(e));
+            if (const char* e = std::getenv("PL_BH_PASSTIME")) passEvery_ = std::max(1, std::atoi(e));   // 0.100.2: the per-pass breakdown (vk_blackhole.h passQ_)
+            {   // 0.124.0: made always (the benchmark's bh_sky and bh_glare, setPassTiming); used only with PL_BH_PASSTIME or the benchmark on
                 qi.queryCount = 4 * kPassN;
                 if (!x.check(vkCreateQueryPool(dev_, &qi, nullptr, &passQ_), "vkCreateQueryPool (the passes' times)")) { passQ_ = VK_NULL_HANDLE; passEvery_ = 0; }
             }
@@ -1526,7 +1526,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     bool gasOnly = false;
     if (!same && lensValid_ && L.gas && last_.gas) { LensSky Lg = L; Lg.gasVer = last_.gasVer; gasOnly = Renderer2D::lensSameView(last_, Lg, ksky, skyDrawn_, ptW, lastPtW_); }
     passRead();
-    if (!same && passQ_ && passSlot_ < 0 && passHead_ - passTail_ < 4) {   // 0.100.2: this picture's passes timed
+    if (!same && passQ_ && (passEvery_ > 0 || benchPass_) && passSlot_ < 0 && passHead_ - passTail_ < 4) {   // 0.100.2: this picture's passes timed
         passSlot_ = passHead_ % 4; passMark_ = 0;
         vkCmdResetQueryPool(cb, passQ_, static_cast<std::uint32_t>(kPassN * passSlot_), kPassN);
         passStamp(cb, 0);
@@ -1577,8 +1577,8 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
 // glareDown, 4 after the glare's levels, 5 after the coarse levels' sums, 6 after level 0's sum, 7 after the glare's add (and the rest of lens)
 void VkBlackHole::passStamp(VkCommandBuffer cb, int mark) {
     if (passSlot_ < 0 || !cb) return;
-    for (; passMark_ <= mark && passMark_ < kPassN; passMark_++)
-        vkCmdWriteTimestamp2(cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, passQ_, static_cast<std::uint32_t>(kPassN * passSlot_ + passMark_));
+    for (; passMark_ <= mark && passMark_ < kPassN; passMark_++)   // (0.124.0: the start at the top of the pipe: it waits for no work before it)
+        vkCmdWriteTimestamp2(cb, passMark_ == 0 ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, passQ_, static_cast<std::uint32_t>(kPassN * passSlot_ + passMark_));
 }
 
 void VkBlackHole::passRead() {
@@ -1596,10 +1596,17 @@ void VkBlackHole::passRead() {
         if (!all) continue;
         for (int k = 1; k < kPassN; k++) {
             const std::uint64_t a = r[2 * k - 2] & tsMask_, b = r[2 * k] & tsMask_;
-            passMs_[k - 1].push_back(b > a ? static_cast<double>(b - a) * tsPeriodNs_ / 1e6 : 0.0);
+            passMs_[k - 1].push_back(static_cast<double>((b - a) & tsMask_) * tsPeriodNs_ / 1e6);   // (0.124.0: a wrapped counter counts right)
         }
         {   const std::uint64_t a = r[0] & tsMask_, b = r[2 * kPassN - 2] & tsMask_;
-            passMs_[kPassN - 1].push_back(b > a ? static_cast<double>(b - a) * tsPeriodNs_ / 1e6 : 0.0); }
+            passMs_[kPassN - 1].push_back(static_cast<double>((b - a) & tsMask_) * tsPeriodNs_ / 1e6); }
+        if (benchPass_) {                                              // 0.124.0: the benchmark's bh_sky (mark 1 to 2) and bh_glare (marks 2 to 7)
+            benchSky_.push_back(passMs_[1].back());
+            double g = 0;
+            for (int k = 2; k < kPassN - 1; k++) g += passMs_[k].back();
+            benchGlare_.push_back(g);
+        }
+        if (passEvery_ <= 0) { for (std::vector<double>& v : passMs_) v.clear(); continue; }
         if (static_cast<int>(passMs_[0].size()) >= passEvery_) {
             std::string line = "PLBHPASS n=" + std::to_string(passMs_[0].size());
             for (int k = 0; k < kPassN; k++) {
@@ -2057,6 +2064,19 @@ int vkKerrState(IKerrCompute* k, std::string& why) {
     if (!v) return 2;
     if (v->state() == -1) { v->join(); why = "Vulkan did not make the light paths' pipeline: " + v->why(); }
     return v->state();
+}
+
+// 0.124.0: the benchmark's two sub-passes of each new picture (the sky pass, the glare's passes), read without waiting
+void VkBlackHole::setPassTiming(bool on) {
+    benchPass_ = on && passQ_ != VK_NULL_HANDLE;
+    benchSky_.clear(); benchGlare_.clear();
+}
+
+void VkBlackHole::takePassTimes(std::vector<double>& skyMs, std::vector<double>& glareMs) {
+    skyMs.clear(); glareMs.clear();
+    if (!benchPass_) return;
+    passRead();
+    skyMs.swap(benchSky_); glareMs.swap(benchGlare_);
 }
 
 }  // namespace render

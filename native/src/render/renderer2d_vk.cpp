@@ -257,6 +257,11 @@ void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int
 }
 int Renderer2D::skyLensState() const { return vkbh_ ? vkbh_->lensState() : 2; }
 long Renderer2D::lensImageAllocs() const { return vkbh_ ? vkbh_->texAllocs() : 0; }
+void Renderer2D::bhPassTiming(bool on) { if (vkbh_) vkbh_->setPassTiming(on); }
+void Renderer2D::bhPassTimes(std::vector<double>& skyMs, std::vector<double>& glareMs) {
+    skyMs.clear(); glareMs.clear();
+    if (vkbh_) vkbh_->takePassTimes(skyMs, glareMs);
+}
 int Renderer2D::lensPath() const { return vkbh_ ? vkbh_->lensPath() : 0; }
 bool Renderer2D::mergeHelperCache(long finished) {
     const std::string folder = app::gpuVulkanGuard().folder();

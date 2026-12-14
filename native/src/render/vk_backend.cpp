@@ -19,6 +19,7 @@
 #include <volk.h>                 // (its functions are compiled once, in volk's own library)
 
 #include "app/gpu_guard.h"
+#include "app/gpu_timer.h"
 #include "imgui.h"
 #include "render/renderer2d.h"
 #include "render/vk_card.h"
@@ -124,27 +125,39 @@ struct VkBackend::Impl {
     int lightFamily = -1;                      // 0.103.1: the light paths' own compute queue family (-1: none)
     VkQueue lightQueue = VK_NULL_HANDLE;
     VkDevCtx ctx;
-    // 0.63.0: the benchmark's timer (benchTimer): kBenchSlots frames in flight, two timestamps each, then two for benchLoad
-    static constexpr int kBenchSlots = 8;
+    // 0.124.0: the benchmark's timer (benchTimer): a ring of kBenchSlots frames, kBenchQueries timestamps each (start, after the picture, end), then two for
+    // benchLoad. A frame's timestamps are copied into the host-visible benchBuf by the command buffer of a later frame, once the timed frame's fence has
+    // signalled, with no WAIT_BIT (0.75.1-0.123.0 copied them in the timed frame itself with WAIT_BIT: the copy held the frame's end, and its present, for
+    // the timestamps). The copy is read once the copying frame's fence has signalled: reading memory never waits (lavapipe's vkGetQueryPoolResults waited
+    // for every frame queued after it: 0.9 s a read under LP_NUM_THREADS=1).
+    static constexpr int kBenchSlots = 16, kBenchQueries = 8;
     VkQueryPool benchPool = VK_NULL_HANDLE;
-    bool benchOn = false, benchNext = false, benchImage = false;
+    bool benchOn = false, benchNext = false;
     int benchSlot = -1;
-    double tsNs = 0, imageGpuMs = -1, imageWallMs = -1;
+    double tsNs = 0;
     std::uint64_t tsMask = ~std::uint64_t(0), benchTicket = 0;
+    unsigned tsBits = 64;
     bool benchUsed[kBenchSlots] = {};
-    struct BenchFrame { int slot; std::uint64_t first, last, serial; int image; long tag; };
-    long benchTagNext = 0;                                 // 0.75.1: the benchmark's name for the frame benchMark() marked
-    // 0.75.1: a frame's two timestamps are copied into this host-visible buffer by the frame's own command buffer (16 bytes a slot) and read from its memory once the frame's
-    // fence has signalled: vkGetQueryPoolResults waited for every frame queued after it on Mesa's software renderer (lavapipe: 0.9 s a read in the benchmark under
-    // LP_NUM_THREADS=1, all of it counted as the benchmark's own numbers), reading memory never waits
+    // copySerial: the serial of the frame whose command buffer copies this one's timestamps (0: not copied yet)
+    struct BenchFrame { int slot; std::uint64_t first, last, serial; int image; long long frameId; std::uint64_t copySerial; };
+    long long benchTagNext = 0;                            // the frame id benchMark() named
     VkBuffer benchBuf = VK_NULL_HANDLE;
     VkDeviceMemory benchMem = VK_NULL_HANDLE;
     std::uint64_t* benchMap = nullptr;
+    bool benchMapCoherent = true;
     // 0.63.1: a frame's timestamps are read only once its fence has signalled (serial <= doneSerial): availability alone gave nonsense on the owner's card
     std::uint64_t frameSerial = 0, doneSerial = 0;
     std::vector<std::uint64_t> fenceSerial;                // per swapchain image: the serial of the frame last submitted with its fence
     int benchRejected = 0;
     std::vector<BenchFrame> benchPending;
+    bool memBudget = false;                                // 0.124.0: VK_EXT_memory_budget enabled
+    bool benchImage = false;                               // benchLoad: runOnce times its submit and wait (imageWallMs)
+    double imageWallMs = -1;
+    // the fences of the frames submitted so far, checked without waiting: doneSerial raised to the newest finished one
+    void benchFences() {
+        for (std::size_t i = 0; i < fenceSerial.size() && i < static_cast<std::size_t>(wd.ImageCount); i++)
+            if (fenceSerial[i] > doneSerial && vkGetFenceStatus(device, wd.Frames[i].Fence) == VK_SUCCESS) doneSerial = fenceSerial[i];
+    }
     // 0.100.3: the panels' pictures (render/panel_image.h): a ring of RGBA images, each with a host-visible buffer for its pixels. A slot is written again only when
     // every frame that drew it has finished (usedUpTo <= doneSerial).
     struct PanelSlot {
@@ -505,8 +518,18 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
     qi.queueFamilyIndex = d.family;
     qi.queueCount = 1;
     qi.pQueuePriorities = &prio;
-    const char* devExts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME};
-    const uint32_t nDevExts = bestKhr ? 3u : 1u;                         // 0.69.0: the two extensions only on a 1.2 card (where they are present)
+    std::vector<const char*> devExts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (bestKhr) { devExts.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME); devExts.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME); }   // 0.69.0: only on a 1.2 card
+    {   // 0.124.0: VK_EXT_memory_budget where the card lists it (the benchmark's device memory); without it the benchmark says "not available"
+        uint32_t ne = 0;
+        if (vkEnumerateDeviceExtensionProperties(d.phys, nullptr, &ne, nullptr) == VK_SUCCESS) {
+            std::vector<VkExtensionProperties> de(ne);
+            if (vkEnumerateDeviceExtensionProperties(d.phys, nullptr, &ne, de.data()) >= 0)
+                for (uint32_t k = 0; k < ne; k++) if (std::strcmp(de[k].extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == 0) d.memBudget = true;
+        }
+        if (std::getenv("PL_VK_NO_MEMORY_BUDGET")) d.memBudget = false;   // (tests: as on a driver without it)
+        if (d.memBudget) devExts.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    }
     // 0.61.0 (step 3): double precision in shaders where the card has it (the belts' rocks: kRocksCS); PL_VK_NO_FLOAT64 (tests) pretends it has not
     VkPhysicalDeviceFeatures feat{}, want{};
     vkGetPhysicalDeviceFeatures(d.phys, &feat);
@@ -554,8 +577,8 @@ bool VkBackend::init(SDL_Window* window, app::GpuGuard& guard, const Options& o,
     if (d.lightFamily >= 0) qis[1].queueFamilyIndex = static_cast<uint32_t>(d.lightFamily);
     di.queueCreateInfoCount = d.lightFamily >= 0 ? 2u : 1u;
     di.pQueueCreateInfos = qis;
-    di.enabledExtensionCount = nDevExts;
-    di.ppEnabledExtensionNames = devExts;
+    di.enabledExtensionCount = static_cast<uint32_t>(devExts.size());
+    di.ppEnabledExtensionNames = devExts.data();
     if (!d.check(vkCreateDevice(d.phys, &di, nullptr, &d.device), "vkCreateDevice")) { d.device = VK_NULL_HANDLE; return fail("device", d.lastFailure); }
     volkLoadDevice(d.device);
     if (bestKhr) {                                     // 0.69.0: on 1.2 the extensions' functions (their KHR names) in the core names' places, which every pass calls
@@ -798,9 +821,23 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
     if (!d.check(vkBeginCommandBuffer(fd.CommandBuffer, &bi), "vkBeginCommandBuffer")) { ok_ = false; return false; }
     const int timed = d.benchOn && d.benchNext ? d.benchSlot : -1;       // 0.63.0: the benchmark's timer: the frame's start
     d.benchNext = false;
-    if (timed >= 0) {
-        vkCmdResetQueryPool(fd.CommandBuffer, d.benchPool, static_cast<uint32_t>(2 * timed), 2);
-        vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, static_cast<uint32_t>(2 * timed));
+    const uint32_t tq0 = static_cast<uint32_t>(Impl::kBenchQueries * std::max(timed, 0));
+    if (d.benchOn && d.benchBuf) {                                        // 0.124.0: the timestamps of earlier frames whose fences have signalled, copied
+        d.benchFences();                                                  // without WAIT_BIT (they are there: their frames are done)
+        bool copied = false;
+        for (Impl::BenchFrame& f : d.benchPending)
+            if (f.copySerial == 0 && f.serial <= d.doneSerial) {
+                vkCmdCopyQueryPoolResults(fd.CommandBuffer, d.benchPool, static_cast<uint32_t>(Impl::kBenchQueries * f.slot), 3, d.benchBuf,
+                                          VkDeviceSize(8) * VkDeviceSize(Impl::kBenchQueries) * VkDeviceSize(f.slot), 8, VK_QUERY_RESULT_64_BIT);
+                f.copySerial = d.frameSerial + 1;                         // (this frame's serial, given at its submit)
+                copied = true;
+            }
+        if (copied)                                                       // the copies made visible to the processor once the fence has signalled
+            vkMemoryBarrier2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+    }
+    if (timed >= 0) {                                                     // 0.124.0: the start at the top of the pipe (ALL_COMMANDS waited for the work before)
+        vkCmdResetQueryPool(fd.CommandBuffer, d.benchPool, tq0, 3);
+        vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, d.benchPool, tq0);
     }
     d.recordPanelImages(fd.CommandBuffer);                                // 0.100.3: the panels' new pictures copied in
     bool pictured = false;
@@ -810,6 +847,7 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
         if (d.d2->failed()) { d.check(VK_ERROR_UNKNOWN, "renderer2d (the lab's picture)"); ok_ = false; }
         pictured = d.d2->pictureDrawn();
     }
+    if (timed >= 0) vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, tq0 + 1);   // 0.124.0: after the picture
     VkClearValue cv{};
     for (int i = 0; i < 4; i++) cv.color.float32[i] = clear[i];
     const int x0 = std::clamp(px, 0, wd.Width), y0 = std::clamp(py, 0, wd.Height), x1 = std::clamp(px + pw, 0, wd.Width), y1 = std::clamp(py + ph, 0, wd.Height);
@@ -847,12 +885,7 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
     vkCmdEndRendering(fd.CommandBuffer);
     vkImageBarrier2(fd.CommandBuffer, fd.Backbuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);   // (to the present: the semaphore signalled after it)
-    if (timed >= 0) {
-        vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, static_cast<uint32_t>(2 * timed + 1));   // (its end)
-        if (d.benchBuf)                                                   // 0.75.1: both copied to the host-visible buffer (the copy waits for the two timestamps)
-            vkCmdCopyQueryPoolResults(fd.CommandBuffer, d.benchPool, static_cast<uint32_t>(2 * timed), 2, d.benchBuf, VkDeviceSize(16) * VkDeviceSize(timed), 8,
-                                      VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-    }
+    if (timed >= 0) vkCmdWriteTimestamp2(fd.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, tq0 + 2);   // (its end; copied by a later frame)
     if (!d.check(vkEndCommandBuffer(fd.CommandBuffer), "vkEndCommandBuffer")) { ok_ = false; return false; }
     const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si{};
@@ -869,7 +902,7 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
     d.fenceSerial[static_cast<std::size_t>(wd.FrameIndex)] = ++d.frameSerial;   // (0.63.1)
     if (d.benchOn) {                                                      // (the card batches submitted since the frame before belong to this frame)
         const std::uint64_t last = d.cards ? d.cards->lastTicket() : 0;
-        if (timed >= 0) d.benchPending.push_back({timed, d.benchTicket + 1, last, d.frameSerial, static_cast<int>(wd.FrameIndex), d.benchTagNext});
+        if (timed >= 0) d.benchPending.push_back({timed, d.benchTicket + 1, last, d.frameSerial, static_cast<int>(wd.FrameIndex), d.benchTagNext, 0});
         d.benchTicket = last;
     }
     return true;
@@ -895,22 +928,25 @@ bool VkBackend::benchTimer(bool on) {
         if (bits == 0 || !(p.limits.timestampPeriod > 0)) return false;
         d.tsNs = p.limits.timestampPeriod;
         d.tsMask = bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1;
+        d.tsBits = bits;
         VkQueryPoolCreateInfo qi{};
         qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        qi.queryCount = 2 * Impl::kBenchSlots + 2;
+        qi.queryCount = static_cast<uint32_t>(Impl::kBenchQueries * Impl::kBenchSlots + 2);   // 0.124.0: 16 x 8 = 128, then two for benchLoad
         if (!d.check(vkCreateQueryPool(d.device, &qi, nullptr, &d.benchPool), "vkCreateQueryPool (the benchmark's timer)")) { d.benchPool = VK_NULL_HANDLE; return false; }
     }
     if (!d.benchBuf) {                                                    // 0.75.1: the host-visible copy of each slot's timestamps (a failure: the queries are read the old way)
         VkBufferCreateInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bi.size = VkDeviceSize(16) * VkDeviceSize(Impl::kBenchSlots);
+        bi.size = VkDeviceSize(8) * VkDeviceSize(Impl::kBenchQueries) * VkDeviceSize(Impl::kBenchSlots);
         bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VkMemoryRequirements req{};
         bool ok = vkCreateBuffer(d.device, &bi, nullptr, &d.benchBuf) == VK_SUCCESS;
         if (ok) { vkGetBufferMemoryRequirements(d.device, d.benchBuf, &req); }
-        const uint32_t type = ok ? d.memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) : UINT32_MAX;
+        uint32_t type = ok ? d.memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) : UINT32_MAX;
+        d.benchMapCoherent = true;
+        if (ok && type == UINT32_MAX) { type = d.memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT); d.benchMapCoherent = false; }   // (invalidated before each read)
         if (ok && type != UINT32_MAX) {
             VkMemoryAllocateInfo mi{};
             mi.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -934,65 +970,138 @@ bool VkBackend::benchTimer(bool on) {
     return true;
 }
 
-bool VkBackend::benchMark(long tag) {
+bool VkBackend::benchMark(long long frameId) {
     Impl& d = *d_;
     if (!d.benchOn) return false;
-    d.benchTagNext = tag;
+    d.benchTagNext = frameId;
     if (d.benchNext) return true;
-    for (int s = 0; s < Impl::kBenchSlots; s++)
+    for (int k = 0; k < Impl::kBenchSlots; k++) {
+        const int s = (d.benchSlot + 1 + k + Impl::kBenchSlots) % Impl::kBenchSlots;   // (the ring in turn)
         if (!d.benchUsed[s]) { d.benchUsed[s] = true; d.benchSlot = s; d.benchNext = true; return true; }
+    }
     return false;
 }
 
-void VkBackend::benchCollect(std::vector<std::pair<double, double>>& out, std::vector<long>* tags) {
+void VkBackend::benchCollect(std::vector<BenchGpuFrame>& out) {
     Impl& d = *d_;
     out.clear();
-    if (tags) tags->clear();
     if (!d.benchOn) return;
+    d.benchFences();
     while (!d.benchPending.empty()) {
         const Impl::BenchFrame f = d.benchPending.front();
-        if (f.serial > d.doneSerial) {                                    // 0.63.1: its fence first (never waits)
-            const std::size_t im = static_cast<std::size_t>(f.image);
-            if (im >= d.fenceSerial.size() || d.fenceSerial[im] != f.serial || im >= static_cast<std::size_t>(d.wd.ImageCount) ||
-                vkGetFenceStatus(d.device, d.wd.Frames[f.image].Fence) != VK_SUCCESS) break;
-            d.doneSerial = f.serial;
+        std::uint64_t r[3] = {0, 0, 0};
+        if (d.benchMap) {                                                 // 0.124.0: copied by a later frame, and that frame is done
+            if (f.copySerial == 0 || f.copySerial > d.doneSerial) break;
+            const std::size_t at = static_cast<std::size_t>(Impl::kBenchQueries) * static_cast<std::size_t>(f.slot);
+            if (!d.benchMapCoherent) {
+                VkMappedMemoryRange mr{};
+                mr.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+                mr.memory = d.benchMem;
+                mr.size = VK_WHOLE_SIZE;
+                vkInvalidateMappedMemoryRanges(d.device, 1, &mr);
+            }
+            for (int k = 0; k < 3; k++) r[k] = d.benchMap[at + static_cast<std::size_t>(k)];
+        } else {                                                          // (no host buffer: the queries read once the frame is done, never waiting)
+            if (f.serial > d.doneSerial) break;
+            std::uint64_t q[6] = {0, 0, 0, 0, 0, 0};                      // (value, available) three times
+            const VkResult res = vkGetQueryPoolResults(d.device, d.benchPool, static_cast<uint32_t>(Impl::kBenchQueries * f.slot), 3, sizeof q, q, 2 * sizeof(std::uint64_t),
+                                                       VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+            if (res == VK_NOT_READY || !q[1] || !q[3] || !q[5]) break;
+            r[0] = q[0]; r[1] = q[2]; r[2] = q[4];
         }
-        std::uint64_t r[4] = {0, 0, 0, 0};                                // (value, available) twice; never waits
-        VkResult res = VK_SUCCESS;
-        if (d.benchMap) {                                                 // 0.75.1: the frame's own copy, in memory (its fence has signalled: it is there)
-            r[0] = d.benchMap[2 * f.slot]; r[2] = d.benchMap[2 * f.slot + 1]; r[1] = r[3] = 1;
-        } else {
-            res = vkGetQueryPoolResults(d.device, d.benchPool, static_cast<uint32_t>(2 * f.slot), 2, sizeof r, r, 2 * sizeof(std::uint64_t),
-                                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
-        }
-        if (res == VK_NOT_READY || !r[1] || !r[3]) break;
         double cardsMs = 0, c0 = -1, c1 = -1;
         if (d.cards && !d.cards->batchTimes(f.first, f.last, cardsMs, c0, c1)) break;
-        const std::uint64_t ra = r[0] & d.tsMask, rb = r[2] & d.tsMask;
-        const double a = static_cast<double>(ra) * d.tsNs, b = static_cast<double>(rb) * d.tsNs;
-        const double busy = (b - a) / 1e6 + cardsMs;
+        // 0.124.0: differences with the counter's valid bits, so a counter that wrapped between two stamps still counts right (app/bench.h)
+        const double picMs = static_cast<double>(app::benchTimestampDelta(r[0], r[1], d.tsBits)) * d.tsNs / 1e6;
+        const double uiMs = static_cast<double>(app::benchTimestampDelta(r[1], r[2], d.tsBits)) * d.tsNs / 1e6;
+        const double a = static_cast<double>(r[0] & d.tsMask) * d.tsNs, b = a + (picMs + uiMs) * 1e6;
         const double first = c0 >= 0 && c0 < a ? c0 : a, last = c1 > b ? c1 : b;
-        // 0.63.1: a zero, an end before its start or a frame over 10 s on the card is not a time (cardsMs < 0: a batch of the frame was thrown away)
-        const bool sane = ra != 0 && rb >= ra && cardsMs >= 0 && busy < 1e4 && last >= first && (last - first) / 1e6 < 1e4;
-        if (res == VK_SUCCESS && sane) { out.push_back({busy, (last - first) / 1e6}); if (tags) tags->push_back(f.tag); }
-        else if (res == VK_SUCCESS) d.benchRejected++;
+        BenchGpuFrame g;
+        g.frameId = f.frameId;
+        g.computeMs = cardsMs; g.pictureMs = picMs; g.copyUiMs = uiMs; g.totalMs = picMs + uiMs + std::max(0.0, cardsMs);
+        g.spanMs = (last - first) / 1e6;
+        // 0.63.1: a zero or a frame over 10 s on the card is not a time (cardsMs < 0: a batch of the frame was thrown away)
+        const bool sane = (r[0] & d.tsMask) != 0 && cardsMs >= 0 && g.totalMs < 1e4 && g.spanMs >= 0 && g.spanMs < 1e4;
+        if (sane) out.push_back(g);
+        else d.benchRejected++;
         d.benchUsed[f.slot] = false;
         d.benchPending.erase(d.benchPending.begin());
     }
 }
 
-bool VkBackend::benchLoad(Renderer2D& pic, int w, int h, double& gpuMs, double& wallMs) {
+template <class F> static bool runOnce(VkBackend::Impl& d, F record);
+
+bool VkBackend::benchLoad(double& gpuMs, double& wallMs) {
     Impl& d = *d_;
     gpuMs = wallMs = -1;
-    if (!d.benchPool) return false;
-    const float clear[4] = {0, 0, 0, 1};
-    ImDrawData none;                                                       // (no panels: Dear ImGui draws nothing for a draw list of size 0)
-    std::vector<uint8_t> rgb;
-    d.benchImage = true; d.imageGpuMs = d.imageWallMs = -1;
-    const bool ok = renderToImage(&none, w, h, clear, rgb, &pic);
-    d.benchImage = false;
-    gpuMs = d.imageGpuMs; wallMs = d.imageWallMs;
+    if (!d.benchPool || !d.device) return false;
+    // 0.124.0: an 8 MB device buffer filled again and again until the card's work is at least 4 ms (0.63.0-0.123.0 drew a whole picture and took about a second)
+    const VkDeviceSize size = VkDeviceSize(8) << 20;
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkBufferCreateInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bi.size = size;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(d.device, &bi, nullptr, &buf) != VK_SUCCESS) return false;
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(d.device, buf, &req);
+    uint32_t type = d.memoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type == UINT32_MAX) type = d.memoryType(req.memoryTypeBits, 0);
+    VkMemoryAllocateInfo mi{};
+    mi.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mi.allocationSize = req.size;
+    mi.memoryTypeIndex = type;
+    bool ok = type != UINT32_MAX && vkAllocateMemory(d.device, &mi, nullptr, &mem) == VK_SUCCESS && vkBindBufferMemory(d.device, buf, mem, 0) == VK_SUCCESS;
+    const uint32_t tq = static_cast<uint32_t>(Impl::kBenchQueries * Impl::kBenchSlots);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int reps = 1; ok && reps <= 4096; reps *= 4) {                   // more fills until the load is at least 4 ms; the three loads of the check stay under 100 ms
+        if (!d.check(vkQueueWaitIdle(d.queue), "vkQueueWaitIdle (the timer's check)")) { ok = false; break; }
+        d.benchImage = true; d.imageWallMs = -1;
+        ok = runOnce(d, [&](VkCommandBuffer cmd) {
+            vkCmdResetQueryPool(cmd, d.benchPool, tq, 2);
+            vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, d.benchPool, tq);
+            for (int k = 0; k < reps; k++) {
+                if (k) vkMemoryBarrier2(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                vkCmdFillBuffer(cmd, buf, 0, VK_WHOLE_SIZE, 0x3f800000u + static_cast<uint32_t>(k));
+            }
+            vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, d.benchPool, tq + 1);
+        });
+        d.benchImage = false;
+        if (!ok) break;
+        std::uint64_t r[4] = {0, 0, 0, 0};
+        if (vkGetQueryPoolResults(d.device, d.benchPool, tq, 2, sizeof r, r, 2 * sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) != VK_SUCCESS || !r[1] || !r[3]) {
+            ok = false; break;
+        }
+        gpuMs = static_cast<double>(app::benchTimestampDelta(r[0], r[2], d.tsBits)) * d.tsNs / 1e6;
+        wallMs = d.imageWallMs;
+        if (gpuMs >= 4.0 || std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > 30.0) break;
+    }
+    if (buf) vkDestroyBuffer(d.device, buf, nullptr);
+    if (mem) vkFreeMemory(d.device, mem, nullptr);
     return ok && gpuMs >= 0 && wallMs >= 0;
+}
+
+bool VkBackend::memoryBudget(double& usedMB, double& budgetMB) const {
+    const Impl& d = *d_;
+    usedMB = budgetMB = -1;
+    if (!d.memBudget || !d.phys || !vkGetPhysicalDeviceMemoryProperties2) return false;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT bp{};
+    bp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+    VkPhysicalDeviceMemoryProperties2 mp{};
+    mp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+    mp.pNext = &bp;
+    vkGetPhysicalDeviceMemoryProperties2(d.phys, &mp);
+    double used = 0, budget = 0;
+    for (uint32_t i = 0; i < mp.memoryProperties.memoryHeapCount && i < VK_MAX_MEMORY_HEAPS; i++)
+        if (mp.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            used += static_cast<double>(bp.heapUsage[i]);
+            budget += static_cast<double>(bp.heapBudget[i]);
+        }
+    usedMB = used / (1024.0 * 1024.0);
+    budgetMB = budget / (1024.0 * 1024.0);
+    return true;
 }
 
 int VkBackend::benchRejected() const { return d_->benchRejected; }
@@ -1293,12 +1402,9 @@ bool VkBackend::renderToImage(ImDrawData* dd, int w, int h, const float clear[4]
     }
     // (0.63.0: dynamic rendering into the image: no render pass, no framebuffer; Dear ImGui's pipeline is made for the window's format, the image's too)
     const VkDeviceSize size = VkDeviceSize(w) * VkDeviceSize(h) * 4;
-    if (ok && !d.benchImage) ok = makeHostBuffer(d, size, hb);           // (0.63.1: the timer's check needs no copy to the processor: the start's waste)
+    if (ok) ok = makeHostBuffer(d, size, hb);
     bool pictured = false;
-    const uint32_t tq = 2 * Impl::kBenchSlots;                            // 0.63.0 (benchLoad): the picture's time on the card
-    const bool timeIt = d.benchImage && d.benchPool;
     if (ok) ok = runOnce(d, [&](VkCommandBuffer cmd) {
-        if (timeIt) { vkCmdResetQueryPool(cmd, d.benchPool, tq, 2); vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, tq); }
         d.recordPanelImages(cmd);                                         // 0.100.3
         if (pic && d.d2) {                                                // 0.60.0: the lab's picture (one sample)
             d.d2->beginFrame(static_cast<int>(d.wd.FrameIndex), std::max(1, static_cast<int>(d.wd.ImageCount)), cmd);
@@ -1326,8 +1432,6 @@ bool VkBackend::renderToImage(ImDrawData* dd, int w, int h, const float clear[4]
         vkCmdBeginRendering(cmd, &ri);
         if (dd) ImGui_ImplVulkan_RenderDrawData(dd, cmd);
         vkCmdEndRendering(cmd);
-        if (timeIt) vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, d.benchPool, tq + 1);
-        if (d.benchImage) return;                                         // (0.63.1)
         barrier(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy c{};
@@ -1336,14 +1440,7 @@ bool VkBackend::renderToImage(ImDrawData* dd, int w, int h, const float clear[4]
         c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
         vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hb.buf, 1, &c);
     });
-    if (ok && timeIt) {
-        std::uint64_t r[4] = {0, 0, 0, 0};
-        if (vkGetQueryPoolResults(d.device, d.benchPool, tq, 2, sizeof r, r, 2 * sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS && r[1] && r[3]) {
-            const double a = static_cast<double>(r[0] & d.tsMask) * d.tsNs, b = static_cast<double>(r[2] & d.tsMask) * d.tsNs;
-            d.imageGpuMs = b > a ? (b - a) / 1e6 : 0;
-        }
-    }
-    if (ok && !d.benchImage) {
+    if (ok) {
         void* p = nullptr;
         ok = d.check(vkMapMemory(d.device, hb.memory, 0, size, 0, &p), "vkMapMemory (picture)");
         if (ok) { unpack(static_cast<const uint8_t*>(p), w, h, fmt == VK_FORMAT_B8G8R8A8_UNORM, 3, rgb); vkUnmapMemory(d.device, hb.memory); }

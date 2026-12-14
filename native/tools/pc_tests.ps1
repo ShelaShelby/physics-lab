@@ -1,4 +1,4 @@
-# pc_tests.ps1 (0.85.1): the checks that need real hardware, run on the owner's PC from one folder.
+# pc_tests.ps1 (0.85.1; 0.124.0: the benchmark parts read the result's .json): the checks that need real hardware, run on the owner's PC from one folder.
 # Needs only Windows PowerShell 5.1 and the .NET Framework that comes with Windows. Installs nothing.
 #
 # Put PhysicsLab.exe (from PhysicsLab-windows-x64.zip) and the files of PhysicsLab-tests-windows-x64.zip in one folder, then:
@@ -8,13 +8,16 @@
 # Writes results\pc-results.txt (one line per check: PASS, FAIL or INFO) and each run's output beside it.
 # The app runs with its own settings file in results\ (PL_SETTINGS), so the owner's settings are never read or changed.
 # No single app start runs longer than 14 minutes. The benchmark has its own limit (20 minutes here).
+# -Baseline <prior.json>: the bench part compares its result with an earlier one (the app's Compare rules: tools/bench_diff.py, src/app/bench_json.cpp).
 param(
     [string]$Folder = $PSScriptRoot,
     [string[]]$Parts = @('device', 'smoke', 'vkcards', 'bh', 'planets', 'bench', 'items', 'logs', 'validation'),
     [int]$Width = 1280,
     [int]$Height = 800,
     [string]$WindowAt = '',     # "x,y": where the app's windows open (another monitor, so the owner can keep using his main one); default: centred
-    [switch]$NoKeys              # skip the full-screen check (it presses F11 through Windows and takes the focus)
+    [switch]$NoKeys,             # skip the full-screen check (it presses F11 through Windows and takes the focus)
+    [string]$Baseline = '',      # an earlier benchmark .json (schema 2) to compare the bench part's result with
+    [string]$BenchProfile = 'full'   # the bench part's profile: quick, standard or full
 )
 $ErrorActionPreference = 'Stop'
 $Parts = @($Parts | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })   # (-File passes "a,b" as one string)
@@ -333,18 +336,77 @@ if ($Parts -contains 'planets') {
 }
 
 # ---- 3d: the full benchmark, one run, at the owner's window (no PL_WINDOW: the app's own size) ----
+# 0.124.0: the app writes the .txt, then the .json (to a temporary name, renamed when whole). The run is stopped once the .json is there, and the
+# checks read the .json (ConvertFrom-Json), not the English text.
+function Read-BenchJson($hd) {
+    $jf = Get-ChildItem $hd -Filter 'physics-lab-benchmark-*.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $jf) { return $null }
+    $j = Get-Content $jf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+    $j | Add-Member -NotePropertyName FilePath -NotePropertyValue $jf.FullName
+    return $j
+}
+function Get-Fps([double]$ms) { if ($ms -gt 0) { return 1000.0 / $ms } else { return 0.0 } }
+function Compare-Bench($before, $after) {   # the app's Compare rules: + is better; 3 % worse WARN, 10 % worse REGRESS
+    $rows = @()
+    $prev = @{}; foreach ($s in $before.scenes) { $prev["$($s.id)#$($s.repeat)"] = $s }
+    foreach ($s in $after.scenes) {
+        $p = $prev["$($s.id)#$($s.repeat)"]; if (-not $p) { continue }
+        $label = $(if ([int]$s.repeat -gt 0) { "$($s.id) (repeat $([int]$s.repeat + 1))" } else { $s.id })
+        $rows += ,@('scene', $label, 'p50_fps', (Get-Fps $p.frames.p50_ms), (Get-Fps $s.frames.p50_ms), $true)
+        $rows += ,@('scene', $label, 'low1_fps', [double]$p.frames.low1_fps, [double]$s.frames.low1_fps, $true)
+        foreach ($k in @('compute', 'picture', 'copy_ui', 'total', 'bh_sky', 'bh_glare')) {
+            $gp = $p.gpu_passes.$k; $gs = $s.gpu_passes.$k
+            if ($gp -and $gs -and [int]$gp.samples -gt 0 -and [int]$gs.samples -gt 0) { $rows += ,@('pass', $label, $k, [double]$gp.p50_ms, [double]$gs.p50_ms, $false) }
+        }
+    }
+    $pw = @{}; foreach ($w in $before.waits) { $pw[$w.id] = $w }
+    foreach ($w in $after.waits) { $p = $pw[$w.id]; if ($p) { $rows += ,@('wait', $w.id, 'middle_ms', [double]$p.middle_ms, [double]$w.middle_ms, $false) } }
+    $out = @()
+    foreach ($r in $rows) {
+        $b = $r[3]; $a = $r[4]
+        if ($b -le 0 -or $a -lt 0) { continue }
+        $pct = $(if ($r[5]) { 100.0 * ($a - $b) / $b } else { 100.0 * ($b - $a) / $b })
+        $v = $(if ($pct -le -10.0) { 'REGRESS' } elseif ($pct -le -3.0) { 'WARN' } else { 'PASS' })
+        $out += [pscustomobject]@{ Kind = $r[0]; Id = $r[1]; Metric = $r[2]; Before = $b; After = $a; Pct = $pct; Verdict = $v }
+    }
+    return $out
+}
 if ($Parts -contains 'bench') {
     $hd = Join-Path $res 'home_bench'
     if (Test-Path $hd) { Remove-Item -Recurse -Force $hd }
     New-Item -ItemType Directory -Force $hd | Out-Null
     # the owner's window: maximised (2560 x 1369 inside the taskbar), as his own settings keep it
     Set-Content -Path (Join-Path $hd 'settings.txt') -Value $(if ($WindowAt) { "window=2560,1369,$WindowAt,1" } else { 'window=2560,1369,-,-,1' }) -Encoding ASCII
-    $r = Invoke-Tool $app @() 'bench' @{ PL_BENCH = 'start'; PL_SETTINGS = (Join-Path $hd 'settings.txt'); PL_SHOT_DIR = $hd; PL_EXIT_AFTER_SECONDS = '1140' } 1200 $hd 'physics-lab-benchmark-*.txt'
+    $r = Invoke-Tool $app @() 'bench' @{ PL_BENCH = 'start'; PL_BENCH_PROFILE = $BenchProfile; PL_SETTINGS = (Join-Path $hd 'settings.txt'); PL_SHOT_DIR = $hd; PL_EXIT_AFTER_SECONDS = '1140' } 1200 $hd 'physics-lab-benchmark-*.json'
     $file = Get-ChildItem $hd -Filter 'physics-lab-benchmark-*.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
-    Add-Check '3d.bench' ($null -ne $file) "the benchmark ran and saved its result ($(if ($file) { $file.Name } else { 'no file' }); $([math]::Round($r.Seconds)) s)"
-    if ($file) {
-        Copy-Item $file.FullName (Join-Path $res $file.Name) -Force
-        foreach ($ln in (Get-Content $file.FullName | Where-Object { $_ -match 'Hz|refresh|ui\.resize_blackhole|rest\.orbit|rest\.blackhole_glare|blackhole\.close_spin|blackhole\.thick_spin|orbit\.true_light|orbit\.sun_edge|orbit\.oort_region|orbit\.porkchop|response\.porkchop_grid|orbit\.sun_surface|response\.sun_photo' } | Select-Object -First 40)) { Add-Info '3d.bench' $ln.Trim() }
+    $j = Read-BenchJson $hd
+    Add-Check '3d.bench' ($null -ne $file -and $null -ne $j -and [int]$j.schema -eq 2) "the benchmark ran and saved its .txt and .json, schema 2 ($(if ($file) { $file.Name } else { 'no file' }); $([math]::Round($r.Seconds)) s)"
+    if ($file -and $j) {
+        $ver = $j.env.version
+        Copy-Item $file.FullName (Join-Path $res "bench_$ver.txt") -Force
+        Copy-Item $j.FilePath (Join-Path $res "bench_$ver.json") -Force
+        Add-Info '3d.bench' "profile $($j.env.profile), $($j.scenes.Count) scenes, $($j.waits.Count) waits, $($j.idle.Count) rests; display $($j.env.refresh_hz) Hz; GPU timer reliable: $($j.env.gpu_reliable) ($($j.env.gpu_check)); device memory budget: $($j.env.vram_budget_mb)"
+        foreach ($s in $j.scenes) {
+            $reach = $(if ([int]$s.reaches -gt 0) { 'reaches' } elseif ([int]$s.reaches -eq 0) { 'BELOW the rate' } else { 'rate not known' })
+            Add-Info '3d.bench' ("{0}: p50 {1:N1} fps, 1 % low {2:N1} fps, 0.1 % low {3:N1} fps, GPU total p50 {4:N2} ms, {5}, {6}, OS spikes {7}" -f $s.id, (Get-Fps $s.frames.p50_ms), [double]$s.frames.low1_fps, [double]$s.frames.low01_fps, [double]$s.gpu_passes.total.p50_ms, $s.bottleneck, $reach, $s.os_external_spikes)
+        }
+        foreach ($w in $j.waits) { Add-Info '3d.bench' ("{0}: middle {1:N0} ms, worst {2:N0} ms{3}" -f $w.id, [double]$w.middle_ms, [double]$w.worst_ms, $(if ([int]$w.capped -gt 0) { ', CAPPED' } else { '' })) }
+        foreach ($i in $j.idle) { Add-Check "3d.bench.$($i.id)" ($i.verdict -eq 'quiet') ("at rest: {0} (processor {1:P1} of the whole, redraws {2}, worker busy {3})" -f $i.verdict, [double]$i.cpu_share, $i.redraws, $i.worker_busy) }
+        if ($Baseline) {
+            if (-not (Test-Path $Baseline)) { Add-Check '3d.bench.compare' $false "the baseline $Baseline is not there" }
+            else {
+                $base = Get-Content $Baseline -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ([int]$base.schema -ne 2) { Add-Check '3d.bench.compare' $false "the baseline $Baseline is not a schema 2 result" }
+                else {
+                    $d = @(Compare-Bench $base $j)
+                    $lines = $d | ForEach-Object { "{0,-5} {1,-40} {2,-9} {3,10:N2} {4,10:N2} {5,7:+0.0;-0.0}%  {6}" -f $_.Kind, $_.Id, $_.Metric, $_.Before, $_.After, $_.Pct, $_.Verdict }
+                    Set-Content -Path (Join-Path $res 'bench-compare.txt') -Value (@("before: $Baseline ($($base.env.version))", "after:  $($j.FilePath) ($ver)") + $lines) -Encoding UTF8
+                    $reg = @($d | Where-Object { $_.Verdict -eq 'REGRESS' }); $warn = @($d | Where-Object { $_.Verdict -eq 'WARN' })
+                    foreach ($x in $reg) { Add-Info '3d.bench.compare' ("REGRESS {0} {1}: {2:N2} -> {3:N2} ({4:+0.0;-0.0} %)" -f $x.Id, $x.Metric, $x.Before, $x.After, $x.Pct) }
+                    Add-Info '3d.bench.compare' "against $($base.env.version): $($d.Count) values, $($warn.Count) WARN, $($reg.Count) REGRESS (results\bench-compare.txt)"
+                }
+            }
+        }
     }
 }
 
@@ -356,42 +418,31 @@ function Invoke-BenchOnly([string]$name, [string]$only, [hashtable]$more) {
     Set-Content -Path (Join-Path $hd 'settings.txt') -Value $(if ($WindowAt) { "window=2560,1369,$WindowAt,1" } else { 'window=2560,1369,-,-,1' }) -Encoding ASCII
     $e = @{ PL_BENCH = 'start'; PL_BENCH_ONLY = $only; PL_SETTINGS = (Join-Path $hd 'settings.txt'); PL_SHOT_DIR = $hd; PL_EXIT_AFTER_SECONDS = '600' }
     if ($more) { foreach ($k in $more.Keys) { $e[$k] = $more[$k] } }
-    $r = Invoke-Tool $app @() $name $e 660 $hd 'physics-lab-benchmark-*.txt'
-    $file = Get-ChildItem $hd -Filter 'physics-lab-benchmark-*.txt' -ErrorAction SilentlyContinue | Select-Object -First 1
-    $r | Add-Member File $file
+    $r = Invoke-Tool $app @() $name $e 660 $hd 'physics-lab-benchmark-*.json'
+    $r | Add-Member Json (Read-BenchJson $hd)
     $r | Add-Member Log (Join-Path $hd 'gpu-paths-log.txt')
     return $r
 }
-function Get-SceneLines($file, [string]$id) {   # the result file's lines about one scene: its line and the indented lines under it
-    if (-not $file) { return @() }
-    $out = @(); $on = $false
-    foreach ($ln in (Get-Content $file.FullName)) {
-        if ($ln -match [regex]::Escape($id)) { $on = $true; $out += $ln.Trim(); continue }
-        if ($on -and $ln -match '^\s{2,}\S') { $out += $ln.Trim() } else { $on = $false }
-    }
-    return $out
-}
 if ($Parts -contains 'items') {
-    # rest.orbit: the Orbit Lab at rest drawn anew every frame (0.75.0: 766 drawings in 3 s). The log names the key's parts that changed.
-    $r = Invoke-BenchOnly 'item_rest_orbit' 'rest.orbit' @{}
-    foreach ($ln in (Get-SceneLines $r.File 'rest.orbit')) { Add-Info '3e.rest.orbit' $ln }
-    # 0.85.3: the check is the rest line itself (quiet, no redraws in the counted 3 s). The log's "drawn anew" line can come from the lab's start, while
-    # its card lines are still being decided (before the rest is counted), so it is shown as information only.
-    $quiet = @(Get-SceneLines $r.File 'rest.orbit' | Where-Object { $_ -match '^rest\.orbit\s+quiet\s' -and $_ -match '\sms\s+no\s' })
+    # idle.orbit_paused: the Orbit Lab at rest keeps its picture (0.75.0: 766 drawings in 3 s). The log names the key's parts that changed.
+    $r = Invoke-BenchOnly 'item_rest_orbit' 'idle.orbit_paused' @{}
+    $i = $(if ($r.Json) { $r.Json.idle | Where-Object { $_.id -eq 'idle.orbit_paused' } | Select-Object -First 1 } else { $null })
+    if ($i -and $i.why) { Add-Info '3e.idle.orbit_paused' "why drawn anew: $($i.why)" }
     $anew = @(); if (Test-Path $r.Log) { $anew = @(Get-Content $r.Log | Where-Object { $_ -match 'drawn anew for' }) }
-    if ($anew.Count) { Add-Info '3e.rest.orbit' ("the log: " + ($anew[0] -replace '^\[vulkan\] \[\w+\] \[\s*[\d.]+ ms\]\s*', '')) }
-    Add-Check '3e.rest.orbit' ($r.File -and $quiet.Count -gt 0) "the Orbit Lab at rest keeps its picture (the rest line: $(if ($quiet.Count) { 'quiet, no redraws' } else { 'busy or redrawn' }))"
-    # rest.blackhole_glare: busy at rest (45 % CPU in an older run); the same with the moving gas off (PL_BH_REST_NOGAS)
-    foreach ($g in @(@('item_glare_gas', @{}), @('item_glare_nogas', @{ PL_BH_REST_NOGAS = '1' }))) {
-        $r = Invoke-BenchOnly $g[0] 'rest.blackhole_glare' $g[1]
-        foreach ($ln in (Get-SceneLines $r.File 'rest.blackhole_glare')) { Add-Info "3e.$($g[0])" $ln }
-        if (-not $r.File) { Add-Check "3e.$($g[0])" $false 'the rest line ran and was saved' }
+    if ($anew.Count) { Add-Info '3e.idle.orbit_paused' ("the log: " + ($anew[0] -replace '^\[vulkan\] \[\w+\] \[\s*[\d.]+ ms\]\s*', '')) }
+    Add-Check '3e.idle.orbit_paused' ($i -and $i.verdict -eq 'quiet' -and [int]$i.redraws -eq 0) "the Orbit Lab at rest keeps its picture ($(if ($i) { "$($i.verdict), $($i.redraws) redraws" } else { 'no result' }))"
+    # the Black Hole Lab at rest: still (no redraw allowed) and with the moving gas (redraws by design; the processor and the worker count)
+    foreach ($id in @('idle.bh_static_spin', 'idle.bh_live_gas_budget')) {
+        $r = Invoke-BenchOnly "item_$id" $id @{}
+        $i = $(if ($r.Json) { $r.Json.idle | Where-Object { $_.id -eq $id } | Select-Object -First 1 } else { $null })
+        Add-Check "3e.$id" ($i -and $i.verdict -eq 'quiet') $(if ($i) { "{0} (processor {1:P1} of the whole, redraws {2}, worker busy {3}, animated {4})" -f $i.verdict, [double]$i.cpu_share, $i.redraws, $i.worker_busy, $i.animated } else { 'no result' })
     }
-    # ui.resize_blackhole from a maximised window (the scene restores it first and maximises it after)
-    $r = Invoke-BenchOnly 'item_resize_max' 'ui.resize_blackhole' @{}
-    foreach ($ln in (Get-SceneLines $r.File 'ui.resize_blackhole')) { Add-Info '3e.resize.maximised' $ln }
+    # ui.window_resize_kerr from a maximised window (the scene restores it first and maximises it after)
+    $r = Invoke-BenchOnly 'item_resize_max' 'ui.window_resize_kerr' @{}
+    $s = $(if ($r.Json) { $r.Json.scenes | Where-Object { $_.id -eq 'ui.window_resize_kerr' } | Select-Object -First 1 } else { $null })
+    if ($s) { Add-Info '3e.resize.maximised' $s.line; foreach ($n in $s.notes) { Add-Info '3e.resize.maximised' $n } }
     $saved = Get-Content (Join-Path $res 'home_item_resize_max\settings.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -like 'window=*' }
-    Add-Check '3e.resize.maximised' ($r.File -and $saved -match ',1$') "the scene ran from a maximised window and left it maximised (settings: $saved)"
+    Add-Check '3e.resize.maximised' ($s -and $saved -match ',1$') "the scene ran from a maximised window and left it maximised (settings: $saved)"
     if ($NoKeys) { Add-Info '3e.fullscreen' 'skipped (-NoKeys)' } else {
     # full screen: F11 pressed twice through Windows (the app's own key) over the Black Hole Lab, at the screen's own size
     $hd = Join-Path $res 'home_item_fullscreen'
@@ -455,12 +506,18 @@ if ($Parts -contains 'validation') {
         }
         # 0.111.0: the same while the Black Hole Lab's window changes size all the time. The images keep their memory, so it is asked for only as the window
         # grows past its largest size yet: less than one image a size (before: six or more images at every size)
-        $r = Invoke-BenchOnly 'validation_resize' 'ui.resize_blackhole' @{ PL_VK_VALIDATION = '1' }
+        $r = Invoke-BenchOnly 'validation_resize' 'ui.window_resize_kerr' @{ PL_VK_VALIDATION = '1' }
         $msgs = @($r.Err -split "`r?`n" | Where-Object { $_.StartsWith('PLVKVALIDATION') -and $_ -notmatch $otherLayers })
-        Add-Check '3g.validation.resize' ($r.File -and $msgs.Count -eq 0) "no validation message while the window is resized ($($msgs.Count); first: $($msgs | Select-Object -First 1))"
-        $mem = [regex]::Match($(if ($r.File) { Get-Content $r.File.FullName -Raw } else { '' }), 'New picture memory \(1 MB or more\) asked for while counted: (\d+) times')
-        $sz = [regex]::Match($(if ($r.File) { Get-Content $r.File.FullName -Raw } else { '' }), 'Swapchain made again: (\d+) times')
-        Add-Check '3g.resize.memory' ($mem.Success -and $sz.Success -and [int]$mem.Groups[1].Value -lt [int]$sz.Groups[1].Value) "image memory is kept while the window is resized ($($mem.Groups[1].Value) allocations of 1 MB or more in $($sz.Groups[1].Value) new sizes)"
+        Add-Check '3g.validation.resize' ($r.Json -and $msgs.Count -eq 0) "no validation message while the window is resized ($($msgs.Count); first: $($msgs | Select-Object -First 1))"
+        # 0.124.0: also the benchmark's own Vulkan work (timestamp copies at the top of later frames, the timer's check) under the layers
+        $r2 = Invoke-BenchOnly 'validation_bench' 'bh.kerr_spin_orbit,collider.tau_field_rich,wait.switch_bh_to_collider,idle.collider_still' @{ PL_VK_VALIDATION = '1'; PL_BENCH_WARMUP = '0.5'; PL_BENCH_MEASURE = '1' }
+        $m2 = @($r2.Err -split "`r?`n" | Where-Object { $_.StartsWith('PLVKVALIDATION') -and $_ -notmatch $otherLayers })
+        Add-Check '3g.validation.bench' ($r2.Json -and $m2.Count -eq 0) "no validation message in a short benchmark run ($($m2.Count); first: $($m2 | Select-Object -First 1))"
+        $s = $(if ($r.Json) { $r.Json.scenes | Where-Object { $_.id -eq 'ui.window_resize_kerr' } | Select-Object -First 1 } else { $null })
+        $note = $(if ($s) { @($s.notes) -join "`n" } else { '' })
+        $mem = [regex]::Match($note, 'New picture memory \(1 MB or more\) asked for while counted: (\d+) times')
+        $sz = $(if ($s) { [int]$s.swapchains } else { 0 })
+        Add-Check '3g.resize.memory' ($mem.Success -and $sz -gt 0 -and [int]$mem.Groups[1].Value -lt $sz) "image memory is kept while the window is resized ($($mem.Groups[1].Value) allocations of 1 MB or more in $sz new sizes)"
     }
 }
 

@@ -14,7 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "atom/atom_bench.h"
+#include "atom/atom_presets.h"
+#include "atom_preset_ids.h"
 #include "atom/cloud_dots.h"
 #include "atom/cloud_light.h"
 
@@ -29,14 +30,14 @@ int main(int argc, char** argv) {
     std::printf("%-30s %7s %7s %7s %7s %7s %7s %8s %8s\n", "scene (ms per frame, mean)", "step", "groups", "copy", "project", "build", "upload*", "total", "worst");
     for (const Sc& sc : list) {
         AtomLab L;
-        benchSetup(L, sc.which, 1040, 713);
+        testPresetSetup(L, atomPresetOld(sc.which), 1040, 713);
         std::vector<float> allPts, PX, PY, PD;
         std::vector<unsigned char> grp;
         std::vector<render::Renderer2D::Blob> B, up1, up2;
         double t[6] = {0}, worst = 0, stepMax = 0;
         int counted = 0;
         for (int f = 0; f < 60 + frames; f++) {
-            benchFrame(L, sc.which, f, f < 60 ? -1 : f - 60);
+            testPresetFrame(L, atomPresetOld(sc.which), f, f < 60 ? -1 : f - 60);
             const auto t0 = Clock::now();
             L.tick(1.0 / 240); L.step(1.0 / 240);
             const auto t1 = Clock::now();

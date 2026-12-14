@@ -26,7 +26,7 @@ static void vkGroups(render::IGroupCompute& vk) {
     const Sc list[] = {{10, "scene 13 2p z + 2p x"}, {11, "scene 14 2p x + 2p m+1 (overlap)"}, {12, "scene 15 2p z + 3d z2 (beats)"}};
     for (const Sc& sc : list) {
         AtomLab L;
-        benchSetup(L, sc.which, 1040, 713);
+        testPresetSetup(L, atomPresetOld(sc.which), 1040, 713);
         GroupDiff total;
         for (const double beat : {0.0, 1.0, 2.0, 0.37, 3.1}) {
             L.s.beatT = beat;
@@ -42,10 +42,10 @@ static void vkGroups(render::IGroupCompute& vk) {
     for (const int which : {8, 9}) {
         for (const char* phase : {"Sign", "Wheel"}) {
             AtomLab L;
-            benchSetup(L, which, 1040, 713);
+            testPresetSetup(L, atomPresetOld(which), 1040, 713);
             L.p.phase = phase;
             const std::string name = std::string("Vulkan scene ") + (which == 8 ? "11 jump held" : "12 jumps") + ", phase " + phase;
-            for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { benchFrame(L, which, f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
+            for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { testPresetFrame(L, atomPresetOld(which), f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
             if (!(L.s.trans && L.jumpDrawn())) { check(name + ": a jump is in flight and built", false); continue; }
             GroupDiff total;
             for (const double t : {0.0, 0.3, 0.6, 0.9, 1.15}) {
@@ -682,17 +682,17 @@ static void vkGlowNearCheck(render::VkCards& cards) {
         long cnt = 0, cap = 0, jn = 0;
         std::vector<unsigned char> grp;
         if (sc < 3) {
-            benchGlowAtom(L, Z, w, h);
+            glowAtomPreset(L, Z, w, h);
             cap = std::min<long>(L.cloudCap(), long(L.s.sg.size()));
             cnt = std::min<long>(L.s.k, cap);
             pts = L.s.pts.data();
             grp.resize(std::size_t(cnt));
             plainGroups(L.usesWheel(), L.s.ph.data(), L.s.sg.data(), cnt, grp.data());
         } else {
-            benchSetup(L, kBenchJumpAll, w, h);
+            testPresetSetup(L, "ra_jump_all", w, h);
             AtomLab::manyJumpInFrames = true;                                    // 0.100.3: the jump shows on the frame the old build finished (its job is waited for there), as before
-            for (int f = 0; f < 4000 && !(L.jumpDrawn() && L.s.trans); f++) { benchFrame(L, kBenchJumpAll, f, f); L.step(1.0 / 60); }
-            benchFrame(L, kBenchJumpAll, 0, 0);
+            for (int f = 0; f < 4000 && !(L.jumpDrawn() && L.s.trans); f++) { testPresetFrame(L, "ra_jump_all", f, f); L.step(1.0 / 60); }
+            testPresetFrame(L, "ra_jump_all", 0, 0);
             check("Vulkan Glow core: radium's jump is drawn", L.jumpDrawn());
             if (!L.jumpDrawn()) continue;
             jn = L.jumpDots();

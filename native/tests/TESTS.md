@@ -9,6 +9,13 @@ Rules for new checks are in CLAUDE.md (Build and test). Git keeps every deleted 
 - 154 parts before: 52 kept, 0 merged, 102 deleted. Split for the 5-minute part limit: classic into 5 parts, molecule card into 3, black hole precision into 3.
 - The group of a kept part is its ctest test (native/CMakeLists.txt). run_group.py stops a part after 5 minutes.
 
+## The GPU-against-CPU checks and the benchmark (0.124.0)
+
+The UI checks that compare a GPU picture with the CPU reference set their lab with PL_TEST_PRESET=<name> (ui/test_preset.cpp, ui/lab_presets.cpp,
+atom/atom_presets.cpp, blackhole/scene_presets.cpp). They no longer use the benchmark's scene ids (PL_BENCH_ONLY, PL_BENCH_SETUP, PL_ATOM_BENCHSCENE),
+so the benchmark's list can change without touching them: check_orbit_ui.py, check_atom_chip.py, check_molecule.py, check_6c.py, check_shell.py:gpuhelper.
+Only check_6b.py runs the benchmark itself.
+
 ## New and split parts
 
 | Part | Seconds | Group | Test | Reason |
@@ -19,7 +26,7 @@ Rules for new checks are in CLAUDE.md (Build and test). Git keeps every deleted 
 | check_atom_chip.py:classicside, classicsideglow, classicslice, classicsliceglow | 150 each | KEEP | ui_atom* | GPU vs CPU: the other four Classic scenes (split from classic); 0.80.1: the picture taken at the scene's 30th frame (by the clock, the slower CPU run was caught at another zoom) and the two runs side by side: 43-77 s each on the build machine; 0.96.0: measured 0.5 s, not 2.0 s (the check reads only frame 30's picture and the Paths; classicsideglow reached 300 s on GitHub in 0.95.0): 14-15 s a run here, was 41-46 s |
 | check_molecule.py:cardpic, cardpicbenzene, cardpiclight | 172 (before 0.97.3's split), 86 | KEEP | ui_molecule* | GPU vs CPU: the Density cloud's pictures (split from card); 0.97.3: benzene Dark split from cardpic (water Dark), which reached the 300 s part limit on GitHub: 48 s and 45 s on the build machine, run alone |
 | check_molecule.py:gridlate | 88 (new in 0.90.0, alone) | KEEP | ui_molecule_card | the exposure grid of the frame before (molecule.density, Atom Na Glow): a still view's picture against PL_GRID_WAIT's, and the frames that waited |
-| check_6b.py:benchporkchop | 17 (new in 0.94.1) | KEEP | ui_screens | a bug the owner saw (0.93.0 run): after orbit.porkchop the Orbit Lab's waits response.lab_switch.blackhole_orbit and response.sunspot_table hit the 15 s cap; both must finish well under it |
+| check_6b.py:benchporkchop | 17 (new in 0.94.1) | KEEP | ui_screens | a bug the owner saw (0.93.0 run): after the porkchop scene the Orbit Lab's waits hit the 15 s cap; both must finish well under it (0.124.0: orbit.porkchop_live_drag, then wait.switch_collider_to_orbit and wait.orbit_porkchop_solve) |
 | check_5k.py:celestial | 40 (new in 0.92.0) | KEEP | ui_shell | the Orbit Lab's celestial mechanics tools in the Data panel (a new screen): each tool's numbers against their own mathematics, the Lagrange points on the picture, the porkchop grid's card path |
 | check_blackhole.py:sky | 27 (0.99.7, 21 for 0.99.6 on the build machine; 0.96.0: 19, was 94 with skyfull) | KEEP | ui_blackhole_sky | GPU vs CPU: the bent sky per pixel against the double-precision reference (split from precision); 0.79.0: the streaks' factor at spin 0.99, and toneCompare's case "streaks" (the disc's surface, streaks and clump, at most 1 % of pixels over 8 levels) (0.81.0 to 0.85: Film's see-through disc, removed in 0.86.0 with that drawing, R6); 0.84.0: toneCompare's cases close, closespin, pole and closetable (the held camera's own shift at 2.2 GM/c², no spin, spin 0.99, over the pole, the table's pass); 0.87.0: cases hot, edgesky, edgetable (the disc's real light: the colour correction, the limb darkening at 85°), every case with its returning light, and the pixels whose radius range reaches past the disc's edge left out (the shader's coverage); 0.95.0: cases thick05, thick99, thick99table (the disc at its thickness at spins 0.5 and 0.99; the sky pass's reference is now the closed forms with the disc's surface, the table pass's the table); 0.96.0: the 2560 x 1369 run is part skyfull (0.95.0 reached the 300 s part limit on GitHub); 0.99.1: PLBHSKYGRAZE, the grazing thick disc's moving gas at spin 0.99 (one 320 x 200 probe; a bug fixed in kKerrSkyFS); 0.99.7: its last pixel (a crossing far beyond the surface hit, a last stretch in single precision) now timed |
 | check_blackhole.py:skyfull | 104 (0.99.7: three more toneCompare cases and the new surface search on the CPU reference; 67 for 0.99.6 on the build machine; 0.96.0: 56, split from sky) | KEEP | ui_blackhole_sky | GPU vs CPU: part sky's second run (0.100.2: PL_BH_SKYREST, the Film checks at 2560 x 1369 gone with the look): the card's exposure, toneCompare's 23 cases (0.100.2: spin99under, the owner's dotted arc) (camera curve, thick disc; 0.99.7: thick30close, thick30edge, thick30streaks; 0.99.8: spin99rim, spin99close, upside0, upside9, with bleed == 0 and PLBHSKYAUTO 255 Hz / moving-glare checks; 0.99.9: spin99gasclose, the owner's dotted loop with the moving gas: no untimed pixel, and no spot in the strict cases; the elliptic functions at n just above 1), the moving picture against the picture at rest; 0.109.0: toneCompare cases retrosky and retrotable (spin 0.9, the gas against the spin, uDiscSgn -1), at most 1 % of pixels over 8 levels |
@@ -159,7 +166,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_022.py:axes | 23 | DELETE | - | no ring label on the axes: one old fixed bug |
 | check_6c.py:nucdenscard | 13 | KEEP | ui_atom_card | GPU vs CPU: the same on the card; 0.96.0: PL_FIXED_DT 0.1, so each half holds at least 30 frames (GitHub drew 4 and 3 in 0.95.0) |
 | check_5k.py:matrix | 20 | DELETE | - | matrix layout at two sizes: pixel layout |
-| check_6b.py:benchrestore | 67 | KEEP | ui_screens | after the run every lab, page and panel is as it was, and the window ui.resize_blackhole resized is put back exactly (0.83.0; 67 s on the build machine) |
+| check_6b.py:benchrestore | 67 | KEEP | ui_screens | after the run every lab, page and panel is as it was, and the window ui.window_resize_kerr resized is put back exactly (0.83.0; 67 s on the build machine; 0.124.0: the v2 ids, and the Collider Lab's settings and event in the state line, collider.z_jets_material in the run) |
 | check_022.py:stage6 | 18 | DELETE | - | the owner's second look-through of 0.22: old fixed bugs |
 | check_shell.py:guardturn | 18 | KEEP | ui_shell | a GPU program that crashes the driver is switched off at the next start, the others stay on |
 | check_orbit_ui.py:links | 18 | DELETE | - | a link's underline: pixel detail |
@@ -175,7 +182,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_blackhole.py:alllight | 14 | KEEP | ui_blackhole | All light's sentence and its effect |
 | check_shell.py:vulkan | 13 | KEEP | ui_shell | the app starts on Vulkan with the validation layers, zero errors, every start-up step logged, the swapchain made again |
 | check_5g.py:panel | 13 | DELETE | - | a section scrolls into view: one old fixed bug |
-| check_6b.py:bench | 13 | KEEP | ui_screens | the Benchmark window opens with Start in view |
+| check_6b.py:bench | 13 | KEEP | ui_screens | the Benchmark window opens with Start in view (0.124.0: and its three profiles, PL_BENCH_PROFILE=full) |
 | check_022.py:molbar | 12 | DELETE | - | the bar's buttons: one old fixed bug |
 | check_orbit_ui.py:farnote | 12 | DELETE | - | the notes zoomed far out: one old fixed bug |
 | check_audit19.py:molbar | 12 | DELETE | - | no accent colour in the bar: one old fixed bug |
@@ -196,7 +203,7 @@ The GPU-vs-CPU parts take about 40 of the suite's 64 core-minutes and the unit t
 | check_blackhole.py:layout | 6 | DELETE | - | the bar and card at two sizes: pixel layout |
 | check_audit19.py:molsearch | 6 | KEEP | ui_screens | search in the Molecule Lab lists nothing that does nothing |
 | check_blackhole.py:open | 6 | KEEP | ui_blackhole | the lab opens and draws; a drag circles the camera as the Orbit Lab's, 1.0 rad for 100 points plus the glide (0.82.0) |
-| check_6b.py:benchrest | 6 | KEEP | ui_screens | a busy lab is said to be busy at rest |
+| check_6b.py:benchrest | 6 | KEEP | ui_screens | a busy lab is said to be busy at rest (0.124.0: idle.molecule_still, in the text and in the .json, which is written next to the .txt with no temporary file left) |
 | check_022.py:factsrc | 6 | KEEP | ui_orbit | a fact names its source and opens it in About |
 | check_5k.py:about | 6 | KEEP | ui_shell | About opens with its last line |
 | check_5h.py:infosize | 5 | DELETE | - | the info text size: pixel layout |
@@ -231,8 +238,8 @@ The checks that need real hardware. They run on the owner's PC (AMD Radeon RX 90
 | bh | the sky's start-up checks, the camera curve (near, far, spin, streaks, close, closespin, pole, closetable, hot, edgesky, edgetable, thick05, thick99, thick99table, thick30close, thick30edge, thick30streaks, retrosky, retrotable), the full picture at 2560 x 1369, the shadow's edge, the edge-on views near pitch 90 degrees | check_blackhole.py:sky, precision, edgeon |
 | planets | True sunlight (Earth, Jupiter, Neptune), the 2024 eclipse, the Sun with its 7 sunspot groups, against planet_picture | check_orbit_ui.py:review085 |
 | planets | the Sun's surface: granulation, NASA's photo (a made-up one in the cache), against planet_picture | check_orbit_ui.py:sun094 |
-| bench | the full benchmark (PL_BENCH=start), its result file kept | new |
+| bench | the full benchmark (PL_BENCH=start; 0.124.0: -BenchProfile, full by default), its .txt and .json kept as bench_<version>; the checks read the .json (ConvertFrom-Json); -Baseline <prior.json> compares with an earlier run (results\bench-compare.txt) | new |
 | logs | every [vulkan] line of each run's gpu-paths-log.txt and of the owner's own (read only); a path off, died or drawn anew is a FAIL | new |
-| validation | the four labs with the Khronos validation layers, if installed (0.111.0: and the Black Hole Lab's window resized all the time, its images' memory kept) | check_shell.py:smoke |
+| validation | the four labs with the Khronos validation layers, if installed (0.111.0: and the Black Hole Lab's window resized all the time, its images' memory kept; 0.124.0: and a short benchmark run, the timestamp copies and the timer's check) | check_shell.py:smoke |
 
 Not in the runner: the light paths' card comparison (check_blackhole.py:precisioncard). The light paths' pipeline crashes the owner's driver (ROADMAP, Black Hole Lab).

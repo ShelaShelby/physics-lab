@@ -195,6 +195,10 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - The run's limit (24 Nov 2026): fixed at 4.5 minutes. A new scene replaces one, or the rule above makes room. The limit is not raised again.
 - The picture keeps up (24 Nov 2026): in a moving Black Hole scene the results have a column "lag", the worst time the shown picture was behind the settings.
   "Reaches" also needs the lag at most 2 frames at the display's rate (his PC: 2 / 255 s = 7.8 ms). The rule is written under the table.
+- The v2 benchmark (14 Dec 2026): every old benchmark scene is replaced by a clean-slate list with new ids (0.124.0). Core: 20 scenes, 15 waits, 6 rests
+  (the Standard profile). Extended: 5 scenes and 2 waits more (Full). Quick: the 8 heaviest Core scenes. The run can be limited to one lab and repeated up to
+  3 times. The result is saved as .txt and .json (schema 2). The GPU-against-CPU UI checks no longer use benchmark ids (PL_TEST_PRESET). The Hard list's
+  rule and the 4.5-minute limit above belonged to the old list: Standard is planned at about 3.8 minutes and Full at about 4.4.
 
 ## Look and interface
 - The 0.38 look (6 Nov 2026): sharp corners, flat surfaces with a 1 px edge, a chosen option as a soft accent tint, the labs as tabs in the top bar; in every theme.

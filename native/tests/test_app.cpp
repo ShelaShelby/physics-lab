@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -29,6 +30,9 @@
 #include "app/fps.h"
 #include "app/bench.h"
 #include "app/bench_scenes.h"
+#include "app/bench_json.h"
+#include "collider/lab.h"
+#include "atom_preset_ids.h"
 #include "app/grid.h"
 #include "app/frame_time.h"
 #include "app/gpu_timer.h"
@@ -39,7 +43,7 @@
 #include "orbit/far_masses.h"
 #include "orbit/today.h"
 #include "orbit/nbody.h"
-#include "atom/atom_bench.h"
+#include "atom/atom_presets.h"
 #include "atom/cloud_dots.h"
 #include "atom/dirac_cloud.h"
 #include "atom/cloud_light.h"
@@ -51,7 +55,7 @@
 #include "orbit/camera.h"
 #include "orbit/camera_motion.h"
 #include "blackhole/lab.h"
-#include "blackhole/bench_settings.h"
+#include "blackhole/scene_presets.h"
 
 
 // Orbit Lab texts (the guide, the timeline, the far-away things)
@@ -573,113 +577,135 @@ static void testWindow() {
 static bool near(double a, double b, double eps = 1e-9) { return std::fabs(a - b) <= eps * std::max(1.0, std::fabs(b)); }
 
 static void testBench() {
-    // the statistics, with known inputs
+    // ---- 0.124.0: the statistics, with known inputs. Percentiles by nearest rank: the value at rank ceil(p / 100 * n) of the sorted frames. ----
     BenchStats e = benchStats({});
-    checkTrue("no frames: zeros", e.frames == 0 && e.avgFps == 0 && e.worstMs == 0 && e.low1Fps == 0);
+    checkTrue("no frames: zeros", e.frames == 0 && e.avgFps == 0 && e.worstMs == 0 && e.low1Fps == 0 && e.p50Ms == 0 && e.missedRefreshCount == 0);
     BenchStats a = benchStats({10, 10, 10, 10});
-    checkTrue("four frames of 10 ms: 100 fps", a.frames == 4 && near(a.avgMs, 10) && near(a.avgFps, 100) && near(a.worstMs, 10) && near(a.low1Fps, 100) && near(a.totalS, 0.04));
-    std::vector<double> v(200, 10.0);
-    v.push_back(100); v.insert(v.begin() + 7, 100);                         // 202 frames, two slow ones (not at the end)
-    BenchStats b = benchStats(v);
-    checkTrue("average of 202 frames", near(b.avgMs, (200 * 10.0 + 200) / 202) && near(b.avgFps, 1000 / ((2000.0 + 200) / 202)));
-    checkTrue("worst frame", near(b.worstMs, 100));
-    checkTrue("1 % low: the slowest ceil(1 %) = 3 frames (100, 100, 10)", near(b.low1Fps, 1000 / 70.0));
-    BenchStats one = benchStats({25});
-    checkTrue("one frame: it is its own 1 % low", near(one.low1Fps, 40) && near(one.avgFps, 40) && near(one.worstMs, 25));
-    std::vector<double> hundred(100, 5.0); hundred[42] = 50;
-    checkTrue("100 frames: the 1 % low is the single slowest frame", near(benchStats(hundred).low1Fps, 20));
-    std::vector<double> sorted = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, rev(sorted.rbegin(), sorted.rend());
-    checkTrue("order does not matter", near(benchStats(sorted).low1Fps, benchStats(rev).low1Fps) && near(benchStats(rev).low1Fps, 100));
-    // 0.16 stage 3: frames slower than 16.7 ms (below 60 fps), so a one-time hitch (1) can be told from a repeating one (many)
-    checkTrue("slow frames: only those over 16.7 ms count (16.7 itself does not)", benchStats({10, 16.7, 16.8, 55.3, 5}).slowFrames == 2 && benchStats({}).slowFrames == 0 && b.slowFrames == 2 && a.slowFrames == 0);
+    checkTrue("four frames of 10 ms: 100 fps, every percentile 10 ms", a.frames == 4 && near(a.avgMs, 10) && near(a.avgFps, 100) && near(a.worstMs, 10) && near(a.low1Fps, 100) &&
+              near(a.totalS, 0.04) && near(a.p50Ms, 10) && near(a.p99_9Ms, 10) && near(a.jitterMadMs, 0) && near(a.driftPct, 0));
+    std::vector<double> h100, h1000;
+    for (int i = 1; i <= 100; i++) h100.push_back(i);
+    for (int i = 1000; i >= 1; i--) h1000.push_back(i);                 // (backwards: the order does not matter)
+    const BenchStats s100 = benchStats(h100), s1000 = benchStats(h1000);
+    checkTrue("1 to 100 ms: p50 50, p95 95, p99 99, p99.9 100 (rank ceil(99.9) = 100)", near(s100.p50Ms, 50) && near(s100.p95Ms, 95) && near(s100.p99Ms, 99) && near(s100.p99_9Ms, 100) && near(s100.worstMs, 100));
+    checkTrue("1 to 100 ms: 1 % low 1000 / 99, 0.1 % low 1000 / 100", near(s100.low1Fps, 1000.0 / 99) && near(s100.low01Fps, 10));
+    checkTrue("1 to 1000 ms: p99 990, p99.9 999 (the 0.1 % low reads the second worst of 1000)", near(s1000.p99Ms, 990) && near(s1000.p99_9Ms, 999) && near(s1000.low01Fps, 1000.0 / 999));
+    checkTrue("nearest rank: one value is every percentile", near(benchPercentile({7}, 0), 7) && near(benchPercentile({7}, 99.9), 7) && near(benchPercentile({}, 50), 0));
+    checkTrue("jitter: the median absolute deviation of 8, 9, 10, 11, 12 ms is 1 ms", near(benchStats({8, 9, 10, 11, 12}).jitterMadMs, 1));
+    checkTrue("drift: 10, 10 then 12, 12 ms is +20 %", near(benchStats({10, 10, 12, 12}).driftPct, 20));
+    checkTrue("drift: an odd count puts the middle frame in the second half (10 | 10, 20: +50 %)", near(benchStats({10, 10, 20}).driftPct, 50));
+    checkTrue("drift: getting faster is negative (20, 20 then 10, 10: -50 %)", near(benchStats({20, 20, 10, 10}).driftPct, -50));
+    // a frame misses a refresh when it is longer than 1.5 refresh periods: 60 Hz 25 ms, 144 Hz 10.42 ms, 255 Hz 5.88 ms
+    const std::vector<double> mixed = {5, 10, 16, 25, 40};
+    checkTrue("missed refreshes at 60 Hz: only 40 ms (25 ms itself is not over 1.5 periods)", benchStats(mixed, 60).missedRefreshCount == 1 && near(benchStats(mixed, 60).missedRefreshPct, 20));
+    checkTrue("missed refreshes at 144 Hz: 16, 25 and 40 ms", benchStats(mixed, 144).missedRefreshCount == 3 && near(benchStats(mixed, 144).missedRefreshPct, 60));
+    checkTrue("missed refreshes at 255 Hz: 10, 16, 25 and 40 ms", benchStats(mixed, 255).missedRefreshCount == 4 && near(benchStats(mixed, 255).missedRefreshPct, 80));
+    checkTrue("missed refreshes: the rate not known gives none, not a guess at 60 Hz", benchStats(mixed, 0).missedRefreshCount == 0);
+    std::vector<double> hitch(9, 10.0); hitch.push_back(60);
+    checkTrue("severe hitch: over 50 ms and over 3 times the median", benchStats(hitch).severeHitchCount == 1 && benchStats({100, 100, 100}).severeHitchCount == 0 && benchStats({10, 10, 10, 45}).severeHitchCount == 0);
 
-    // a run: 3 scenes, 2 s warm-up and 8 s counted, frames of 100 ms
-    BenchRun run(3);
-    checkTrue("the first scene is set up first", run.sceneToSetUp() == 0 && !run.finished());
-    run.gpuSample(1, 1); run.frame(100, 5);                                  // before the set-up is done: ignored
-    checkTrue("a frame before the set-up does not count", run.sceneElapsedS() == 0);
-    run.setUpDone();
-    int setups = 1, frames = 0;
-    std::vector<int> order = {0};
-    while (!run.finished() && frames < 100000) {
-        if (run.sceneToSetUp() >= 0) { order.push_back(run.sceneToSetUp()); run.setUpDone(); setups++; }
-        if (run.scene() != 1) run.gpuSample(2, 3);                              // scene 1 has no GPU numbers
-        run.frame(100, 4 + run.scene());
-        frames++;
-    }
-    checkTrue("3 scenes set up in order", setups == 3 && order == std::vector<int>({0, 1, 2}));
-    checkTrue("every scene takes 6.5 s (0.56.1: 1.3 s + 5.2 s): 65 frames of 100 ms", frames >= 195 && frames <= 198);
-    checkTrue("finished, total 19.5 s", run.finished() && near(run.totalS(), 19.5) && near(run.doneS(), 19.5));
-    for (int i = 0; i < 3; i++) {
-        const BenchScene r = run.result(i);
-        checkTrue("scene " + std::to_string(i) + ": about 52 counted frames, the warm-up not counted", r.frames.frames >= 51 && r.frames.frames <= 53);
-        checkTrue("scene " + std::to_string(i) + ": CPU average", near(r.cpuAvgMs, 4 + i));
-        checkTrue("scene " + std::to_string(i) + ": GPU average or not available", i == 1 ? (r.gpuAvgMs < 0 && r.gpuSamples == 0) : (near(r.gpuAvgMs, 2) && near(r.gpuSpanAvgMs, 3) && r.gpuSamples > 0 && r.gpuProblem.empty()));
-        checkTrue("scene " + std::to_string(i) + ": 10 fps", near(r.frames.avgFps, 10));
-    }
-    {   // 0.56.1: a frame that read the picture back is neither counted nor on the scene's clock while counting
-        BenchRun g(1, 0.1, 0.95);
+    // ---- the OS-spike discriminator: long (3 x the median and over a refresh period) and mostly not the app's own time ----
+    FrameRecord sp; sp.totalMs = 100; sp.cpuWorkMs = 20;
+    checkTrue("OS spike: a 100 ms frame with 20 ms accounted for, the median 10 ms, 60 Hz", benchOsSpike(sp, 10, 60));
+    sp.cpuWorkMs = 60;
+    checkTrue("OS spike: not when the app's own parts take half the frame or more", !benchOsSpike(sp, 10, 60));
+    FrameRecord sp2; sp2.totalMs = 25; sp2.presentMs = 1;
+    checkTrue("OS spike: not when shorter than 3 x the median", !benchOsSpike(sp2, 10, 60));
+    checkTrue("OS spike: not when shorter than one refresh period (30 Hz: 33.3 ms)", !benchOsSpike(sp2, 5, 30) && benchOsSpike(sp2, 5, 60));
+
+    // ---- the bottleneck (frame, CPU work, GPU, acquire + present, off-frame) ----
+    checkStr("bottleneck: GPU", benchBottleneck(10, 2, 8, 0, false), "GPU");
+    checkStr("bottleneck: GPU at exactly 1.5 x the CPU work", benchBottleneck(10, 4, 6, 0, false), "GPU");
+    checkStr("bottleneck: CPU", benchBottleneck(10, 8, 2, 0, false), "CPU");
+    checkStr("bottleneck: CPU with no GPU time", benchBottleneck(10, 8, -1, 0, false), "CPU");
+    checkStr("bottleneck: swapchain and present", benchBottleneck(10, 2, 2, 7, false), "Swapchain/Present");
+    checkStr("bottleneck: balanced", benchBottleneck(10, 4, 4, 1, false), "Balanced");
+    checkStr("bottleneck: off-frame comes first", benchBottleneck(10, 9, 1, 0, true), "Off-frame");
+
+    // ---- GPU timestamps: the difference modulo the timer's valid bits (a counter that wrapped between the two stamps) ----
+    checkTrue("timestamps: 32 valid bits, 0xFFFFFFF0 to 0x10 is 32 ticks", benchTimestampDelta(0xFFFFFFF0ull, 0x10ull, 32) == 32ull);
+    checkTrue("timestamps: 36 valid bits, 2^36 - 4 to 6 is 10 ticks", benchTimestampDelta((1ull << 36) - 4, 6ull, 36) == 10ull);
+    checkTrue("timestamps: 64 valid bits, a plain difference", benchTimestampDelta(1000ull, 1250ull, 64) == 250ull && benchTimestampDelta(5ull, 5ull, 64) == 0ull);
+    checkTrue("timestamps: bits above the valid ones are ignored", benchTimestampDelta(0xAB00000005ull, 0xCD00000009ull, 32) == 4ull);
+
+    // ---- one record per frame: its GPU result, a few frames late, lands on the same frame (no 1-frame skew); no frame left out ----
+    {   BenchRun g(1, 0.1, 0.5, 1, 10.0);
         g.setUpDone();
-        g.frame(200, 1);                                                    // the warm-up ends
-        for (int i = 0; i < 5; i++) g.frame(100, 1);
-        g.frame(5000, 1, false);
-        const double at = g.sceneElapsedS();
-        for (int i = 0; i < 5; i++) g.frame(100, 1);
-        checkTrue("bench run: a read-back frame of 5 s is not counted and does not end the scene", near(at, 0.5) && g.finished() && g.result(0).frames.frames == 10 && near(g.result(0).frames.worstMs, 100));
-    }
-    {   // 0.63.1: the three worst counted frames with where their time went, worst first; the waits for the card a frame; their text
-        BenchRun g(1, 0.1, 5.0);
-        g.setUpDone();
-        g.frame(200, 1);                                                    // the warm-up ends (not counted)
-        const double ms[6] = {100, 300, 50, 969, 120, 210};
-        for (double m : ms) {
-            app::BenchFrameCost c;
-            c.workMs = 2; c.cardWaitMs = 1; c.acquireMs = 0.5; c.presentMs = 0.5; c.readbacks = m > 900 ? 1 : 0; c.readbackMs = m > 900 ? 900 : 0;
-            if (m > 900) c.readbackWhat = "the glare's blocks";
-            g.frame(m, 2, true, &c);
+        FrameRecord w; w.frameId = 0; w.totalMs = 200;
+        g.frame(w);                                                     // the warm-up ends (not counted)
+        checkTrue("bench run: measuring after the warm-up", g.measuring());
+        for (long long id = 1; id <= 5; id++) {
+            FrameRecord r; r.frameId = id; r.totalMs = 100 + double(id); r.cpuWorkMs = double(id); r.bookMs = id == 3 ? 2.0 : 0.0;
+            g.frame(r);
+            if (id >= 3) { double p[kBenchPasses] = {-1, -1, -1, 2.0 * double(id - 2), -1, -1}; g.gpuSample(id - 2, p); }   // two frames late
         }
-        const app::BenchScene r = g.result(0);
-        checkTrue("bench run (0.63.1): the three worst frames, worst first, with their own frame time",
-                  r.worst.size() == 3 && near(r.worst[0].frameMs, 969) && near(r.worst[1].frameMs, 300) && near(r.worst[2].frameMs, 210));
-        checkTrue("bench run (0.63.1): the waits for the card a frame (fence, acquire, batches waited for)", near(r.waitAvgMs, (6 * 1.5 + 900) / 6.0));
-        const std::string w = app::benchFrameCostText(r.worst[0]);
-        checkTrue("bench run (0.63.1): a worst frame's text names the batch waited for and what is left", w.find("969.0 ms: frame thread 2.0 ms, waited for the card 1.0 ms") == 0 &&
-                  w.find("1 batch(es) waited for 900.0 ms (the longest: the glare's blocks)") != std::string::npos && w.find("the rest 65.0 ms") != std::string::npos);
-        app::BenchScene sw = r; sw.name = "w"; sw.what = "x";
-        const std::string tw = benchResultText(BenchEnv(), {sw});
-        checkTrue("bench run (0.63.1): the report has the waits and the worst frames", tw.find("  Waited for the card per frame: ") != std::string::npos &&
-                  tw.find("  Worst frame 1: 969.0 ms") != std::string::npos && tw.find("(the waits for the card taken out)") != std::string::npos);
-    }
-    BenchRun early(2);
-    early.setUpDone();
-    for (int i = 0; i < 100; i++) early.frame(100, 1);                  // 10 s: scene 0 done (6.5 s), scene 1 waiting for its set-up
-    checkTrue("a cancelled run knows how many scenes are done", !early.finished() && early.doneScenes() == 1 && early.sceneToSetUp() == 1);
+        for (long long id = 4; id <= 5; id++) { double p[kBenchPasses] = {-1, -1, -1, 2.0 * double(id), -1, -1}; g.gpuSample(id, p); }   // after the scene's end
+        checkTrue("bench run: 5 frames of 101 to 105 ms fill 0.5 s; finished", g.finished() && g.records(0).size() == 5);
+        bool aligned = true;
+        for (const FrameRecord& r : g.records(0)) aligned = aligned && near(r.gpuMs[kPassTotal], 2.0 * double(r.frameId)) && near(r.cpuWorkMs, double(r.frameId));
+        checkTrue("bench run: every frame's GPU time is its own (frame id), with its own CPU work", aligned);
+        const BenchScene r = g.result(0);
+        checkTrue("bench run: the frame with 2 ms of the benchmark's numbers is counted (0.123.0 left out frames over 1 ms)", r.frames.frames == 5);
+        checkTrue("bench run: the worst frame is frame 5, with its own CPU work and GPU time", !r.worst.empty() && r.worst[0].frameId == 5 && near(r.worst[0].cpuWorkMs, 5) && near(r.worst[0].gpuMs[kPassTotal], 10));
+        checkTrue("bench run: the GPU pass statistics (2, 4, 6, 8, 10 ms: p50 6, p95 10)", r.gpu[kPassTotal].samples == 5 && near(r.gpu[kPassTotal].p50Ms, 6) && near(r.gpu[kPassTotal].p95Ms, 10) && near(r.gpu[kPassTotal].avgMs, 6) && r.gpu[kPassCompute].samples == 0);
+        checkTrue("bench run: the CPU average", near(r.cpuAvgMs, 3)); }
+    {   // at least kBenchMinFrames frames, at most the cap: slow frames stop at the cap, fast ones at the measuring time
+        BenchRun slow(1, 0.05, 0.5, 60, 1.0);
+        slow.setUpDone();
+        FrameRecord f; f.totalMs = 125;                                     // (125 ms: exact in binary, so 8 of them are exactly 1 s)
+        for (int i = 0; i < 100 && !slow.finished(); i++) slow.frame(f);
+        checkTrue("bench run: 125 ms frames end at the 1 s cap with 8 frames (fewer than 60)", slow.finished() && slow.records(0).size() == 8);
+        BenchRun mid(1, 0.05, 0.5, 60, 10.0);
+        mid.setUpDone();
+        for (int i = 0; i < 1000 && !mid.finished(); i++) mid.frame(f);
+        checkTrue("bench run: 125 ms frames go on past 0.5 s until 60 frames", mid.finished() && mid.records(0).size() == 60); }
+    {   BenchRun hold(1, 0.1, 0.2, 1, 10.0);
+        hold.setUpDone();
+        FrameRecord f; f.totalMs = 100;
+        for (int i = 0; i < 5; i++) hold.frame(f, true);
+        checkTrue("bench run: the warm-up waits while held", !hold.measuring());
+        hold.frame(f);
+        checkTrue("bench run: ... and ends at the first frame not held", hold.measuring()); }
+    {   BenchRun three(3, 0.1, 0.2, 1, 10.0);
+        std::vector<int> order;
+        FrameRecord f; f.totalMs = 50;
+        for (int i = 0; i < 1000 && !three.finished(); i++) { if (three.sceneToSetUp() >= 0) { order.push_back(three.sceneToSetUp()); three.setUpDone(); } three.frame(f); }
+        checkTrue("bench run: 3 scenes set up in order", order == std::vector<int>({0, 1, 2}) && three.finished() && near(three.totalS(), 0.9));
+        BenchRun early(2, 0.1, 0.2, 1, 10.0);
+        early.setUpDone();
+        for (int i = 0; i < 20; i++) early.frame(f);
+        checkTrue("bench run: a cancelled run knows how many scenes are done", !early.finished() && early.doneScenes() == 1 && early.sceneToSetUp() == 1); }
 
-    // the text
+    // ---- the text ----
     BenchEnv env;
-    env.version = "0.9"; env.when = "2026-10-01 15:30:45"; env.gpu = "Test GPU 9000"; env.glVersion = "3.3.0 Test"; env.vendor = "Test Vendor";
-    env.windowW = 1400; env.windowH = 860; env.pictureW = 1040; env.pictureH = 713; env.refreshHz = 144; env.textSize = "xl"; env.theme = "paper"; env.fullscreen = true; env.gpuTimer = true; env.gpuReliable = true; env.gpuCheck = "self-check with a known load: timer 3.10 ms, clock 3.20 ms";
-    BenchScene s1; s1.name = "1. First"; s1.what = "some settings"; s1.frames = benchStats({10, 10, 10, 10}); s1.cpuAvgMs = 3.5; s1.gpuAvgMs = 6.25; s1.gpuSpanAvgMs = 7.5; s1.gpuSamples = 4;
-    BenchScene s2; s2.name = "2. Second"; s2.what = "other settings"; s2.frames = benchStats({20, 20}); s2.cpuAvgMs = 1; s2.gpuAvgMs = -1;
+    env.version = "0.9"; env.when = "2026-10-01 15:30:45"; env.gpu = "Test GPU 9000"; env.glVersion = "1.3 Test"; env.vendor = "Test Vendor"; env.profile = BenchProfile::Full; env.repeats = 2;
+    env.windowW = 1400; env.windowH = 860; env.pictureW = 1040; env.pictureH = 713; env.refreshHz = 144; env.textSize = "xl"; env.theme = "paper"; env.fullscreen = true; env.gpuTimer = true; env.gpuReliable = true;
+    env.gpuCheck = "self-check with a known load: timer 4.10 ms, clock 4.20 ms";
+    BenchScene s1; s1.id = "orbit.solar_real_max"; s1.name = "First"; s1.what = "some settings"; s1.frames = benchStats({10, 10, 10, 10}, 144); s1.cpuAvgMs = 3.5;
+    s1.gpu[kPassTotal] = benchPassStats({6, 6, 7, 6}); s1.bottleneck = "GPU"; s1.vramMB = -1; s1.ramMB = 900;
+    BenchScene s2; s2.id = "atom.og_cloud_glow_3d"; s2.name = "Second"; s2.what = "other settings"; s2.frames = benchStats({20, 20}, 144); s2.cpuAvgMs = 1;
     const std::string t = benchResultText(env, {s1, s2});
-    checkTrue("result text: the frames slower than 16.7 ms, for every scene (0.16 stage 3)", t.find("  Worst frame: 20.00 ms\n  Frames slower than 16.7 ms: 2 of 2\n") != std::string::npos);
-    const char* want[] = {"Physics Lab benchmark", "Version: 0.9", "Date: 2026-10-01 15:30:45", "GPU: Test GPU 9000", "Graphics: Vulkan 3.3.0 Test", "Driver / vendor: Test Vendor",
-                          "Window: 1400 x 860 pixels, full screen", "Picture area: 1040 x 713 pixels", "Display refresh rate: 144 Hz", "Text size: xl, theme: paper",
-                          "VSync: off during the scenes, on during the waits and while the labs are left alone. Each scene: 1.3 s warm-up (not counted), then 5.2 s counted.", "GPU timer (Vulkan timestamp queries): available", "GPU timer check: reliable, self-check with a known load: timer 3.10 ms, clock 3.20 ms"};
+    const char* want[] = {"Physics Lab benchmark (v2)", "Version: 0.9", "Date: 2026-10-01 15:30:45", "Profile: full, every lab, 2x", "GPU: Test GPU 9000", "Graphics: Vulkan 1.3 Test",
+                          "Driver / vendor: Test Vendor", "Window: 1400 x 860 pixels, full screen", "Picture area: 1040 x 713 pixels", "Display refresh rate: 144 Hz", "Text size: xl, theme: paper",
+                          "GPU timer (Vulkan timestamp queries): available", "GPU timer check: reliable, self-check with a known load: timer 4.10 ms, clock 4.20 ms", "SCENES, slowest first"};
     std::size_t at = 0;
     bool inOrder = true;
-    for (const char* w : want) { const std::size_t p = t.find(w, at); if (p == std::string::npos) { inOrder = false; checkTrue(std::string("result text has: ") + w, false); break; } at = p; }
-    checkTrue("result text: no Theme effects line any more (the setting was archived with the themes, 0.15 stage 5m; deleted on purpose)", t.find("Theme effects") == std::string::npos && t.find("Text size: xl, theme: paper\n") != std::string::npos && t.find("New UI") == std::string::npos);
-    checkTrue("the result text starts with the version, date and graphics, in order", inOrder && t.rfind("Physics Lab benchmark\n", 0) == 0);
-    checkTrue("result text: scene 1 numbers", t.find("  Average: 10.00 ms per frame = 100.0 fps\n  1 % low: 100.0 fps") != std::string::npos && t.find("  Worst frame: 10.00 ms\n  Frames slower than 16.7 ms: 0 of 4\n  CPU work per frame: 3.50 ms\n  GPU time per frame: 6.25 ms") != std::string::npos);
-    checkTrue("result text: the GPU span line", t.find("  GPU span per frame: 7.50 ms") != std::string::npos);
-    checkTrue("result text: no GPU time says not available, it does not guess", t.find("2. Second\n") != std::string::npos && t.find("GPU time per frame: not available") != std::string::npos);
-    checkTrue("result text (0.56.1): no average over the scenes any more (it mixed easy and hard scenes; removed on purpose)", t.find("Average fps over the scenes") == std::string::npos);
-    BenchEnv none = env; none.gpuTimer = false; none.refreshHz = 0; none.vendor = ""; none.fullscreen = false; none.cancelled = true;
+    for (const char* w : want) { const std::size_t p = t.find(w, at); if (p == std::string::npos) { inOrder = false; checkTrue(std::string("result text has, in order: ") + w, false); break; } at = p; }
+    checkTrue("the result text starts with the version, date, profile and graphics, in order", inOrder && t.rfind("Physics Lab benchmark (v2)\n", 0) == 0);
+    checkTrue("result text: slowest first (the 20 ms scene above the 10 ms one)", t.find("atom.og_cloud_glow_3d") < t.find("orbit.solar_real_max"));
+    checkTrue("result text: the percentiles of a scene", t.find("p50 10.00, p95 10.00, p99 10.00, p99.9 10.00, worst 10.00 ms") != std::string::npos);
+    checkTrue("result text: missed refreshes at the display's rate (144 Hz: 20 ms frames miss)", t.find("Missed refreshes: 2 frames (100.0 %)") != std::string::npos && t.find("Missed refreshes: 0 frames (0.0 %)") != std::string::npos);
+    checkTrue("result text: the GPU pass table", t.find("GPU PASSES") != std::string::npos && t.find("6.00 / 7.00 / 7.00") != std::string::npos);
+    checkTrue("result text: device memory not available says so", t.find("device memory in use not available") != std::string::npos);
+    checkTrue("result text: no GPU time says not available, it does not guess", t.find("GPU time per frame: not available") != std::string::npos);
+    BenchEnv none = env; none.gpuTimer = false; none.refreshHz = 0; none.vendor = ""; none.fullscreen = false; none.cancelled = true; none.vramBudgetMB = -1;
     const std::string t2 = benchResultText(none, {s1});
     checkTrue("unknown things are said to be unknown", t2.find("Display refresh rate: not available") != std::string::npos && t2.find("Driver / vendor: not available") != std::string::npos &&
-                                                      t2.find("GPU timer (Vulkan timestamp queries): not available") != std::string::npos && t2.find("not full screen") != std::string::npos && t2.find("THE TEST WAS CANCELLED") != std::string::npos);
+                                                      t2.find("GPU timer (Vulkan timestamp queries): not available") != std::string::npos && t2.find("not full screen") != std::string::npos &&
+                                                      t2.find("THE TEST WAS CANCELLED") != std::string::npos && t2.find("Device memory budget (VK_EXT_memory_budget): not available") != std::string::npos);
     checkStr("benchmark file name", benchFileName({2026, 10, 1, 9, 5, 7}), "physics-lab-benchmark-2026-10-01-090507.txt");
+    const std::string sum = benchSummaryText(env, {s1, s2});
+    checkTrue("summary: short, with the profile and each scene's id", sum.size() < t.size() && sum.find(", full, ") != std::string::npos && sum.find("orbit.solar_real_max") != std::string::npos);
 
     // giving everything back: the Atom Lab and the Solar System are copied before, put back after, and come back exactly
     atom::AtomLab L;
@@ -695,23 +721,23 @@ static void testBench() {
     const atom::AtomLab saved = L;
     std::vector<std::string> sceneText;
     for (int sc = 0; sc < 3; sc++) {
-        atom::benchSetup(L, sc, 1040, 713);
+        atom::testPresetSetup(L, atomPresetOld(sc), 1040, 713);
         checkTrue("scene " + std::to_string(sc + 1) + " changes the lab", describe(L) != before && L.p.Z == 92 && L.p.N == 146);
         sceneText.push_back(describe(L));
     }
     checkTrue("scenes 1 to 3 differ from each other", sceneText[0] != sceneText[1] && sceneText[1] != sceneText[2] && sceneText[0] != sceneText[2]);
-    checkTrue("scene 2 is Cloud 3D with all the dots", [&] { atom::benchSetup(L, 1, 1040, 713); return L.p.view == "Cloud 3D" && L.s.k >= atom::kCap && L.p.orb == "4f"; }());
-    checkTrue("scene 3 is zoomed into the first nucleon", [&] { atom::benchSetup(L, 2, 1040, 713); return L.s.focus == 0 && L.p.detail == "+ Sea"; }());
+    checkTrue("scene 2 is Cloud 3D with all the dots", [&] { atom::testPresetSetup(L, "u238_cloud_classic", 1040, 713); return L.p.view == "Cloud 3D" && L.s.k >= atom::kCap && L.p.orb == "4f"; }());
+    checkTrue("scene 3 is zoomed into the first nucleon", [&] { atom::testPresetSetup(L, "u238_nucleon", 1040, 713); return L.s.focus == 0 && L.p.detail == "+ Sea"; }());
     L = saved;
     checkStr("the Atom Lab is exactly as it was after the benchmark", describe(L), before);
     // repeatable: the same scene twice gives the same cloud and the same readout
-    atom::benchSetup(L, 1, 1040, 713);
+    atom::testPresetSetup(L, "u238_cloud_classic", 1040, 713);
     const std::vector<float> cloud1(L.s.pts.begin(), L.s.pts.begin() + 3000);
     const std::string d1 = describe(L);
-    atom::benchSetup(L, 1, 1040, 713);
+    atom::testPresetSetup(L, "u238_cloud_classic", 1040, 713);
     checkTrue("the cloud scene is repeatable (same dots)", std::equal(cloud1.begin(), cloud1.end(), L.s.pts.begin()) && describe(L) == d1);
-    atom::benchSetup(L, 0, 1040, 713); const std::string n1 = describe(L);
-    atom::benchSetup(L, 2, 1040, 713); atom::benchSetup(L, 0, 1040, 713);
+    atom::testPresetSetup(L, "u238_nucleus", 1040, 713); const std::string n1 = describe(L);
+    atom::testPresetSetup(L, "u238_nucleon", 1040, 713); atom::testPresetSetup(L, "u238_nucleus", 1040, 713);
     checkStr("the nucleus scene is repeatable", describe(L), n1);
 
     orbit::SolarSystem sys;
@@ -725,6 +751,157 @@ static void testBench() {
     bool same = sys.bodies.size() == x0.size() && sys.t == keep.t;
     for (std::size_t i = 0; same && i < sys.bodies.size(); i++) same = sys.bodies[i].pos.x + sys.bodies[i].pos.y + sys.bodies[i].pos.z == x0[i];
     checkTrue("the Solar System is back exactly as it was", same);
+}
+
+// ---- 0.124.0: the result as JSON (schema 2): written and read back the same; the comparison of two runs ----
+static void testBenchJson() {
+    Json j;
+    checkTrue("json: a document with every type parses", jsonParse("{\"a\": [1, -2.5e3, true, false, null], \"s\": \"x\\\"y\\\\z\\n\\u00b0\", \"o\": {}}", j) && j.type == Json::Object &&
+              j.get("a") && j.get("a")->a.size() == 5 && near(j.get("a")->a[1].n, -2500) && j.get("a")->a[2].b && j.get("a")->a[4].type == Json::Null &&
+              j.str("s") == "x\"y\\z\n\xc2\xb0");
+    std::string err;
+    checkTrue("json: broken text is refused with a reason", !jsonParse("{\"a\": }", j, &err) && !err.empty() && !jsonParse("[1, 2", j) && !jsonParse("{} x", j) && !jsonParse("", j));
+    Json w = Json::object(); w.set("q", Json::string("a \"b\"\n\xc2\xb0")); w.set("n", Json::number(0.1)); w.set("inf", Json::number(1.0 / 0.0));
+    Json back;
+    checkTrue("json: written and read back (escapes, UTF-8, a number that is not finite written as null)", jsonParse(jsonWrite(w), back) && back.str("q") == "a \"b\"\n\xc2\xb0" &&
+              back.num("n", 0) == 0.1 && back.get("inf") && back.get("inf")->type == Json::Null && jsonParse(jsonWrite(w, 0), back) && jsonWrite(w, 0).find('\n') == std::string::npos);
+
+    BenchReport r;
+    r.env.version = "0.124.0"; r.env.when = "2026-12-14 10:00:00"; r.env.gpu = "AMD Radeon \"Test\""; r.env.refreshHz = 255; r.env.profile = BenchProfile::Full; r.env.repeats = 2;
+    r.env.labFilter = "atom"; r.env.gpuTimer = true; r.env.gpuReliable = true; r.env.vramBudgetMB = -1; r.env.threads = 16; r.env.peakMB = 1733;
+    BenchScene s; s.id = "atom.og_cloud_glow_3d"; s.name = "Atom Lab, Og-294"; s.lab = "atom"; s.repeat = 1; s.frames = benchStats({4, 4, 5, 9, 4}, 255);
+    s.cpuAvgMs = 1.25; s.gpu[kPassTotal] = benchPassStats({3, 3.5, 4}); s.gpu[kPassBhSky] = benchPassStats({}); s.bottleneck = "GPU"; s.osExternalSpikes = 2; s.ramMB = 1200; s.vramMB = -1;
+    s.pictures = 40; s.lagMs = -1; s.path = "the graphics card";
+    BenchResponse rp; rp.id = "wait.switch_orbit_to_atom"; rp.name = "Orbit Lab to Atom Lab"; rp.ms = {40, 55.5, 47}; rp.worstFrameMs = {20, 30, 25}; rp.capped = 0;
+    BenchIdle id; id.id = "idle.bh_live_gas_budget"; id.animated = true; id.cpuShare = 0.031; id.threads = 16; id.redraws = 180; id.keepsPicture = true;
+    r.scenes = {s}; r.waits = {rp}; r.idle = {id};
+    const std::string text = jsonWrite(benchToJson(r));
+    Json parsed; BenchReport b;
+    const bool ok = jsonParse(text, parsed) && benchFromJson(parsed, b);
+    checkTrue("json v2: written and read back", ok && b.schema == 2 && text.find("\"schema\": 2") != std::string::npos);
+    if (ok && b.scenes.size() == 1 && b.waits.size() == 1 && b.idle.size() == 1) {
+        const BenchScene& c = b.scenes[0];
+        checkTrue("json v2: the run's environment", b.env.version == "0.124.0" && b.env.gpu == "AMD Radeon \"Test\"" && near(b.env.refreshHz, 255) && b.env.profile == BenchProfile::Full &&
+                  b.env.repeats == 2 && b.env.labFilter == "atom" && b.env.vramBudgetMB < 0 && b.env.threads == 16);
+        checkTrue("json v2: a scene's id, repeat and frame statistics", c.id == s.id && c.repeat == 1 && c.lab == "atom" && c.frames.frames == 5 && near(c.frames.p50Ms, 4) && near(c.frames.p99_9Ms, 9) &&
+                  near(c.frames.low1Fps, s.frames.low1Fps) && near(c.frames.jitterMadMs, s.frames.jitterMadMs) && near(c.frames.driftPct, s.frames.driftPct) &&
+                  c.frames.missedRefreshCount == s.frames.missedRefreshCount && c.frames.severeHitchCount == s.frames.severeHitchCount);
+        checkTrue("json v2: a scene's passes (a pass with no samples stays empty)", c.gpu[kPassTotal].samples == 3 && near(c.gpu[kPassTotal].p50Ms, 3.5) && near(c.gpu[kPassTotal].p99Ms, 4) &&
+                  c.gpu[kPassBhSky].samples == 0);
+        checkTrue("json v2: a scene's bottleneck, OS spikes, memory (not available stays -1)", c.bottleneck == "GPU" && c.osExternalSpikes == 2 && near(c.ramMB, 1200) && c.vramMB < 0 &&
+                  near(c.cpuAvgMs, 1.25) && c.pictures == 40);
+        checkTrue("json v2: a wait's tries", b.waits[0].id == rp.id && b.waits[0].ms.size() == 3 && near(b.waits[0].ms[1], 55.5) && b.waits[0].worstFrameMs.size() == 3);
+        checkTrue("json v2: a rest", b.idle[0].id == id.id && b.idle[0].animated && near(b.idle[0].cpuShare, 0.031) && b.idle[0].redraws == 180 && b.idle[0].keepsPicture);
+    } else checkTrue("json v2: one scene, one wait and one rest read back", false);
+    Json old;
+    checkTrue("json v2: another schema is refused", jsonParse("{\"schema\": 1, \"scenes\": []}", old) && !benchFromJson(old, b, &err) && !err.empty());
+
+    // the comparison: "+" is better (more fps, fewer ms); 3 % worse warns, 10 % worse is a regression
+    checkTrue("compare: the verdicts at the edges", benchVerdict(1) == BenchVerdict::Pass && benchVerdict(-2.9) == BenchVerdict::Pass && benchVerdict(-3) == BenchVerdict::Warn &&
+              benchVerdict(-9.9) == BenchVerdict::Warn && benchVerdict(-10) == BenchVerdict::Regress && std::string(benchVerdictName(BenchVerdict::Regress)) == "REGRESS");
+    BenchReport before = r, after = r;
+    after.scenes[0].frames = benchStats({5, 5, 5, 10, 5}, 255);           // p50 4 to 5 ms: 250 to 200 fps, -20 %
+    after.scenes[0].gpu[kPassTotal] = benchPassStats({3, 3.5, 4});         // the same
+    after.waits[0].ms = {40, 50, 47};                                       // middle 47 to 47
+    const std::vector<BenchDelta> d = benchCompare(before, after);
+    const auto find = [&](const std::string& kind, const std::string& metric) -> const BenchDelta* { for (const BenchDelta& x : d) if (x.kind == kind && x.metric == metric) return &x; return nullptr; };
+    const BenchDelta* p50 = find("scene", "p50_fps");
+    const BenchDelta* pass = find("pass", "total");
+    const BenchDelta* wait = find("wait", "middle_ms");
+    checkTrue("compare: p50 fps 250 to 200 is -20 %, a regression; the scene is named with its repeat", p50 && near(p50->before, 250) && near(p50->after, 200) && near(p50->betterPct, -20) &&
+              p50->verdict == BenchVerdict::Regress && p50->id == "atom.og_cloud_glow_3d (repeat 2)");
+    checkTrue("compare: an unchanged GPU pass passes", pass && near(pass->betterPct, 0) && pass->verdict == BenchVerdict::Pass);
+    checkTrue("compare: a wait by its middle", wait && near(wait->before, 47) && near(wait->after, 47) && wait->verdict == BenchVerdict::Pass);
+    BenchReport other = after; other.scenes[0].id = "orbit.solar_real_max";
+    checkTrue("compare: a scene only in one run is not compared", find("scene", "p50_fps") && benchCompare(before, other).size() == d.size() - 2 - 1);
+}
+
+// ---- 0.124.0: the v2 scene list (the owner, 14 Dec 2026: every old scene replaced). The ids are the job's own list. ----
+static void testBenchRosterV2() {
+    const char* core[20] = {"orbit.solar_real_max", "orbit.earth_twilight_eclipse", "orbit.sun_granulation", "orbit.neptune_star_exposure", "orbit.porkchop_live_drag",
+                            "atom.og_cloud_glow_3d", "atom.og_slice_cut_drag", "atom.ra_jump_emit_cycle", "atom.h_stark_field_drag", "atom.h_rabi_pulse_sweep", "atom.lr_nucleus_quarks_zoom",
+                            "mol.benzene_density_rot", "mol.h2o_vib_lagrangian", "bh.kerr_spin_orbit", "bh.kerr_horizon_360", "bh.kerr_dolly_radii", "bh.kerr_equations_ink",
+                            "collider.z_jets_material", "collider.tau_field_rich", "ui.settings_over_kerr"};
+    const char* ext[5] = {"bh.kerr_all_light", "orbit.comet_pr_drag", "orbit.alphacen_claret_zoom", "ui.window_resize_kerr", "ui.data_plot_nuclides"};
+    const char* waits[17] = {"wait.switch_orbit_to_atom", "wait.switch_atom_to_mol", "wait.switch_mol_to_bh", "wait.switch_bh_to_collider", "wait.switch_collider_to_orbit",
+                             "wait.atom_c_to_og_ultra", "wait.mol_switch_density", "wait.bh_spin_distance_jump", "wait.bh_tilt_sharp", "wait.bh_radii_recompute", "wait.orbit_porkchop_solve",
+                             "wait.orbit_far_date_nbody", "wait.collider_discovery_burst", "wait.collider_isr_scan", "wait.collider_spread_scan", "wait.orbit_sunspot_load", "wait.orbit_sun_photo_cache"};
+    const char* idle[6] = {"idle.orbit_paused", "idle.atom_still", "idle.molecule_still", "idle.collider_still", "idle.bh_static_spin", "idle.bh_live_gas_budget"};
+    const std::vector<BenchSceneText>& sc = benchSceneTexts();
+    const std::vector<BenchWaitText>& wt = benchWaitTexts();
+    const std::vector<BenchIdleText>& it = benchIdleTexts();
+    checkTrue("roster: 20 Core and 5 Extended scenes, 15 + 2 waits, 6 rests", kBenchCoreScenes == 20 && kBenchExtendedScenes == 5 && sc.size() == 25 && kBenchCoreWaits == 15 &&
+              kBenchExtendedWaits == 2 && wt.size() == 17 && kBenchIdleChecks == 6 && it.size() == 6);
+    bool order = sc.size() == 25 && wt.size() == 17 && it.size() == 6;
+    for (int i = 0; order && i < 20; i++) order = sc[std::size_t(i)].id == core[i] && sc[std::size_t(i)].group == BenchGroup::Core;
+    for (int i = 0; order && i < 5; i++) order = sc[std::size_t(20 + i)].id == ext[i] && sc[std::size_t(20 + i)].group == BenchGroup::Extended;
+    for (int i = 0; order && i < 17; i++) order = wt[std::size_t(i)].id == waits[i] && wt[std::size_t(i)].group == (i < 15 ? BenchGroup::Core : BenchGroup::Extended);
+    for (int i = 0; order && i < 6; i++) order = it[std::size_t(i)].id == idle[i];
+    checkTrue("roster: the ids, in order, in their groups", order);
+    // (the set-ups themselves live in the app, ui/lab_presets.cpp: check_6b.py runs every one; here their names have the set-up's form)
+    const auto presetForm = [](const std::string& n) { for (const char* k : {"orbit_", "atom:", "molecule_", "bh:", "collider_"}) if (n.rfind(k, 0) == 0 && n.size() > std::strlen(k)) return true; return false; };
+    std::set<std::string> ids;
+    bool named = true;
+    for (const BenchSceneText& t : sc) { ids.insert(t.id); named = named && !t.name.empty() && !t.what.empty() && presetForm(t.preset); }
+    for (const BenchWaitText& t : wt) { ids.insert(t.id); named = named && !t.name.empty() && !t.what.empty() && t.repeats >= 1; }
+    for (const BenchIdleText& t : it) { ids.insert(t.id); named = named && !t.name.empty(); }
+    checkTrue("roster: 48 ids, every one different", ids.size() == 48);
+    checkTrue("roster: every scene names a known lab set-up, a name and what it tests", named);
+    const char* oldIds[] = {"orbit.porkchop", "atom.rabi_pulse", "rest.molecule", "rest.blackhole_glare", "blackhole.extreme", "ui.resize_blackhole", "collider.material", "response.sunspot_table"};
+    bool noOld = true;
+    for (const char* o : oldIds) noOld = noOld && !ids.count(o);
+    checkTrue("roster: no 0.123.0 id is kept", noOld);
+    checkTrue("roster: the index of an id, and -1 for an unknown one", benchSceneIndex("ui.settings_over_kerr") == 19 && benchSceneIndex("orbit.porkchop") == -1 && benchWaitIndex("wait.orbit_sun_photo_cache") == 16 &&
+              benchIdleIndex("idle.bh_live_gas_budget") == 5 && benchIdleIndex("rest.molecule") == -1);
+    checkTrue("roster: the waits' tries (3 each; the Collider's scans and the cold-cache waits 1)", wt[0].repeats == 3 && wt[11].repeats == 3 && wt[12].repeats == 1 && wt[13].repeats == 1 && wt[14].repeats == 1 && wt[15].repeats == 1 && wt[16].repeats == 1);
+    checkTrue("roster: only the live-gas rest is animated", [&] { int n = 0; for (const BenchIdleText& t : it) n += t.animated ? 1 : 0; return n == 1 && it[5].animated; }());
+    checkStr("roster: the Rabi scene names its path", sc[std::size_t(benchSceneIndex("atom.h_rabi_pulse_sweep"))].what.find("kGroupsCS uMode 2") != std::string::npos ? "yes" : "no", "yes");
+
+    // the profiles: the same lists every time
+    const std::vector<int> q = benchProfileScenes(BenchProfile::Quick), st = benchProfileScenes(BenchProfile::Standard), fu = benchProfileScenes(BenchProfile::Full);
+    checkTrue("profiles: Quick 8 scenes, no waits, no rests", q.size() == 8 && kBenchQuickScenes == 8 && benchProfileWaits(BenchProfile::Quick).empty() && benchProfileIdle(BenchProfile::Quick).empty());
+    checkTrue("profiles: Standard the 20 Core scenes, 15 waits, 6 rests", st.size() == 20 && benchProfileWaits(BenchProfile::Standard).size() == 15 && benchProfileIdle(BenchProfile::Standard).size() == 6);
+    checkTrue("profiles: Full 25 scenes, 17 waits, 6 rests", fu.size() == 25 && benchProfileWaits(BenchProfile::Full).size() == 17 && benchProfileIdle(BenchProfile::Full).size() == 6);
+    bool quickMarked = true;
+    for (int i : q) quickMarked = quickMarked && sc[std::size_t(i)].quick && sc[std::size_t(i)].group == BenchGroup::Core;
+    checkTrue("profiles: Quick's scenes are Core scenes marked quick", quickMarked);
+    checkTrue("profiles: deterministic", q == benchProfileScenes(BenchProfile::Quick) && fu == benchProfileScenes(BenchProfile::Full) && benchProfileWaits(BenchProfile::Full) == benchProfileWaits(BenchProfile::Full));
+    const std::vector<int> atomOnly = benchProfileScenes(BenchProfile::Standard, "atom");
+    bool allAtom = atomOnly.size() == 6;
+    for (int i : atomOnly) allAtom = allAtom && sc[std::size_t(i)].lab == "atom";
+    checkTrue("profiles: the lab filter keeps the Atom Lab's 6 Core scenes", allAtom);
+    BenchProfile p = BenchProfile::Standard;
+    checkTrue("profiles: names", benchProfileFromName("quick", p) && p == BenchProfile::Quick && benchProfileFromName("full", p) && p == BenchProfile::Full && !benchProfileFromName("hard", p) &&
+              std::string(benchProfileName(BenchProfile::Standard)) == "standard");
+    const double pq = benchPlannedS(BenchProfile::Quick), ps = benchPlannedS(BenchProfile::Standard), pf = benchPlannedS(BenchProfile::Full);
+    std::printf("benchmark planned: quick %.0f s, standard %.0f s, full %.0f s\n", pq, ps, pf);
+    // the job: Quick about 1.2 min, Standard about 3.5 min, Full about 4.5 min (the scenes' own times, the waits' tries and the rests)
+    checkTrue("profiles: planned Quick 8 x 7 s = 56 s", near(pq, 8 * (kBenchWarmupS + kBenchMeasureS)));
+    checkTrue("profiles: planned Standard 20 x 7 s, 15 waits, 6 rests", near(ps, 20 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
+    checkTrue("profiles: planned Full 25 x 7 s, 17 waits, 6 rests", near(pf, 25 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3 + 2) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
+    checkTrue("profiles: repeats multiply the scenes", near(benchPlannedS(BenchProfile::Quick, "", 3), 3 * pq));
+}
+
+// ---- 0.124.0: the Collider Lab's settings and event, copied before a run and put back after (0.123.0 left them changed) ----
+static void testBenchColliderRestore() {
+    collider::Settings s = collider::settingsDefaults();
+    collider::State st;
+    collider::refresh(s, st);
+    const collider::Settings savedS = s;
+    const collider::State savedSt = st;
+    std::map<std::string, std::string> m0, m1;
+    collider::saveSettings(s, m0);
+    const std::size_t parts0 = st.event.parts.size();
+    // what the tau scene does
+    s.sqrtS = 10.0; s.process = collider::Process::TauTau; s.B = collider::kBMax; s.yaw = 2.0;
+    collider::collide(s, st); collider::endFlight(st); collider::refresh(s, st);
+    collider::saveSettings(s, m1);
+    checkTrue("collider restore: the scene changed the settings", m1 != m0);
+    s = savedS; st = savedSt;
+    std::map<std::string, std::string> m2;
+    collider::saveSettings(s, m2);
+    checkTrue("collider restore: the settings are back exactly", m2 == m0);
+    checkTrue("collider restore: the event is back (its particles and channel)", st.event.parts.size() == parts0 && st.event.channel == savedSt.event.channel);
 }
 
 // ---- the time step, the live-frame counters, the GPU timer ring and its verdict, the stress belts (version 0.9) ----
@@ -776,7 +953,9 @@ static void testLiveAndGpu() {
     checkTrue("verdict: a timer that says far too much is not reliable either", !judgeGpuTimer(9, 3).reliable);
     checkTrue("verdict: 0 is not reliable", !judgeGpuTimer(0, 3).reliable);
     checkTrue("verdict: a load that is too small tells nothing", !judgeGpuTimer(0.1, 0.1).reliable && judgeGpuTimer(0.1, 0.1).why.find("too small") != std::string::npos);
-    checkTrue("verdict: the edges 60 % and 130 % are accepted", judgeGpuTimer(1.8, 3.0).reliable && judgeGpuTimer(3.9, 3.0).reliable && !judgeGpuTimer(1.7, 3.0).reliable);
+    // 0.124.0: the edges 75 % and 115 % (the fill load, app/gpu_timer.h); 0.63.0-0.123.0 had 60 % and 130 %
+    checkTrue("verdict: the edges 75 % and 115 % are accepted", judgeGpuTimer(3.0, 4.0).reliable && judgeGpuTimer(4.6, 4.0).reliable);
+    checkTrue("verdict: 74 % and 116 % are not", !judgeGpuTimer(2.96, 4.0).reliable && !judgeGpuTimer(4.64, 4.0).reliable);
 
     // one scene's numbers
     checkTrue("scene check: fine", gpuSceneProblem(1000, 900, 1.0, 1.5, 2.0).empty());
@@ -788,19 +967,19 @@ static void testLiveAndGpu() {
     // the text when the timer is not reliable: no number that looks real
     BenchEnv env;
     env.version = "0.9"; env.gpuTimer = true; env.gpuReliable = false; env.gpuCheck = low.why;
-    BenchScene s; s.name = "1. First"; s.frames = benchStats({2, 2, 2, 2}); s.gpuAvgMs = 0.09; s.gpuSpanAvgMs = 0.5; s.gpuSamples = 4;
+    BenchScene s; s.id = "x.first"; s.name = "First"; s.frames = benchStats({2, 2, 2, 2}); s.gpu[kPassTotal] = benchPassStats({0.09, 0.09, 0.09, 0.09});
     const std::string t = benchResultText(env, {s});
-    checkTrue("text: says not reliable instead of a number", t.find("GPU time per frame: not reliable (") != std::string::npos && t.find("GPU time per frame: 0.09") == std::string::npos &&
+    checkTrue("text: says not reliable instead of a number", t.find("GPU time per frame: not reliable (") != std::string::npos && t.find("GPU time per frame: avg 0.09") == std::string::npos &&
                                                              t.find("GPU timer check: NOT RELIABLE") != std::string::npos);
-    checkTrue("text: the raw values are kept, marked as not to be trusted", t.find("raw values, do not trust them: busy 0.09 ms, span 0.50 ms, 4 of 4 frames") != std::string::npos);
+    checkTrue("text: the raw value is kept, marked as not to be trusted (0.124.0: one raw average, the span is gone)", t.find("not reliable (the timer failed its self-check; raw avg 0.09 ms)") != std::string::npos);
     BenchEnv okEnv = env; okEnv.gpuReliable = true;
     BenchScene bad = s; bad.gpuProblem = "only 1 of 4 frames gave a result";
-    checkTrue("text: a reliable timer but a bad scene still says not reliable", benchResultText(okEnv, {bad}).find("not reliable (only 1 of 4 frames gave a result)") != std::string::npos);
-    checkTrue("text: it says what the GPU time covers", t.find("up to just before the present") != std::string::npos);
+    checkTrue("text: a reliable timer but a bad scene still says not reliable", benchResultText(okEnv, {bad}).find("not reliable (only 1 of 4 frames gave a result; raw avg 0.09 ms)") != std::string::npos);
+    checkTrue("text: it says what the GPU time covers", t.find("up to just before the present") != std::string::npos && t.find("modulo the timer's valid bits") != std::string::npos);
     {   BenchEnv v = env; v.api = "Vulkan"; v.glVersion = "1.4.318, FIFO";   // 0.63.0 (Vulkan step 5): the report says which API ran and what its timer is
         const std::string tv = benchResultText(v, {s});
         checkTrue("text (Vulkan): the Graphics line names Vulkan and its version; the timer is Vulkan's timestamps; what it covers", tv.find("Graphics: Vulkan 1.4.318, FIFO\n") != std::string::npos &&
-                  tv.find("GPU timer (Vulkan timestamp queries): ") != std::string::npos && tv.find("the card programs' batches submitted for it, summed; a worker thread's batches") != std::string::npos &&
+                  tv.find("GPU timer (Vulkan timestamp queries): ") != std::string::npos && tv.find("the card programs' batches submitted for the frame, summed (a worker thread's batches") != std::string::npos &&
                   tv.find("GL_TIME_ELAPSED") == std::string::npos && t.find("Graphics: OpenGL") == std::string::npos); }   // (no OpenGL)
 
     // the stress belts: scale 1 is the app's normal belts; scale 8 has 8 times the rocks of the same kinds, always the same
@@ -816,7 +995,7 @@ static void testLiveAndGpu() {
     checkTrue("belts: the first rocks of the big main belt are the normal ones (same kind of orbit, same seed)", std::equal(base[0].a.begin(), base[0].a.end(), big[0].a.begin()));
     // the stress Atom Lab scene is repeatable and is the biggest nucleus
     atom::AtomLab A1, A2;
-    atom::benchSetup(A1, 3, 800, 600); atom::benchSetup(A2, 3, 800, 600);
+    atom::testPresetSetup(A1, "og294_nucleus_large", 800, 600); atom::testPresetSetup(A2, "og294_nucleus_large", 800, 600);
     checkTrue("stress atom scene: oganesson-294, identical twice", A1.p.Z == 118 && A1.p.N == 176 && A1.p.zoom == A2.p.zoom);
 }
 
@@ -839,8 +1018,8 @@ static void testBenchAtomScenes() {
         const std::string w = "atom scene " + std::to_string(which + 1) + ": ";
         atom::AtomLab odd, clean;
         oddAtomLab(odd);
-        atom::benchSetup(odd, which, 800, 600);
-        atom::benchSetup(clean, which, 800, 600);            // a lab with the defaults (the reference)
+        atom::testPresetSetup(odd, atomPresetOld(which), 800, 600);
+        atom::testPresetSetup(clean, atomPresetOld(which), 800, 600);            // a lab with the defaults (the reference)
         checkTrue(w + "same settings as from a default lab", sameParams(odd.p, clean.p));
         // what the scene itself asks for, written out
         const bool cloud = which == 1, big = which == 3;
@@ -854,14 +1033,13 @@ static void testBenchAtomScenes() {
         }
         checkTrue(w + "state the drawing reads is fresh", !odd.moreStored && !odd.paused && !odd.hold && odd.chain.empty() && odd.s.layer == "Atom" && !odd.s.spin);
         checkTrue(w + "focus: only the one-nucleon scene follows a nucleon", odd.s.focus == (which == 2 ? 0 : -1));
-        const std::string txt = atom::benchSettingsText(odd);
+        const std::string txt = atom::presetSettingsText(odd);
         checkTrue(w + "settings text names view, Orbit style and quark style", txt.find("Orbit style Modern") != std::string::npos && txt.find(cloud ? "view Cloud 3D" : "view Orbit") != std::string::npos && txt.find("quark style Accurate") != std::string::npos);   // (0.116.0: the one quark style, written out so the benchmark files stay comparable)
     }
 }
 // ---- 0.10.6 stage 7: the Atom Lab speed-risk scenes (audit findings 10, 11, 12): each sets up, steps headlessly, and ends in the state it declared ----
 static void testBenchRiskScenes() {
-    using atom::kBenchFirstRisk; using atom::kBenchSceneCount;
-    checkTrue("risk scenes: they come after the 5 old Atom Lab scenes, 11 of them, then the flat chart scene (0.11 stage 2: 16 to 17) the landscape scene (stage 3: 17 to 18) the binding landscape scene (stage 4: 18 to 19) and the decay-chain scene (0.12 stage 1: 19 to 20, on purpose), then the two CPU-colour scenes (0.13 stage 1: 20 to 22, on purpose: scenes 23 and 24) and the four CPU-superposition scenes (0.13 stage 2: 22 to 26, on purpose: scenes 25 to 28) and the two CPU-outline scenes (0.13 stage 3: 26 to 28, on purpose: scenes 29 and 30)", kBenchFirstRisk == 5 && atom::kBenchChartScene == 16 && atom::kBenchLandscapeScene == 17 && atom::kBenchBindingScene == 18 && atom::kBenchChainScene == 19 && atom::kBenchWheelCpuScene == 20 && atom::kBenchWheel2DCpuScene == 21 && atom::kBenchJumpCpuScene == 22 && atom::kBenchSuperCpuFirst == 23 && atom::kBenchOutlineCpuFirst == 26 && kBenchSceneCount == 28);
+    const int kBenchFirstRisk = 5, kChartScene = 16;   // (0.124.0: the old scene numbers, now named presets: tests/atom_preset_ids.h)
     struct Want { const char* view; const char* orb; const char* cstyle; const char* cdens; const char* phase; bool super; const char* outline; };
     const Want want[] = {
         {"Cloud 3D", "4f", "Classic", "Ultra", "Wheel", false, "Off"},   // 5  finding 10, 3D, phase colours
@@ -876,14 +1054,13 @@ static void testBenchRiskScenes() {
         {"Slice", "4f", "Classic", "Normal", "Sign", false, "On"},       // 14 finding 12, the cut dragged
         {"Orbit", "1s", "Glow", "High", "Sign", false, "Off"},           // 15 (the lab's own defaults for the cloud: it is not drawn) finding 12, the nucleus view
     };
-    std::vector<std::string> names;
-    for (int which = kBenchFirstRisk; which < atom::kBenchChartScene; which++) {   // (the chart scenes have their own tests below)
+    for (int which = kBenchFirstRisk; which < kChartScene; which++) {   // (the chart scenes have their own tests below)
         const std::string w = "risk scene " + std::to_string(which - kBenchFirstRisk + 8) + ": ";
         const Want& e = want[which - kBenchFirstRisk];
         atom::AtomLab L, again;
         oddAtomLab(L);                                          // a lab the user has changed everywhere: the scene must not care
-        atom::benchSetup(L, which, 800, 600);
-        atom::benchSetup(again, which, 800, 600);
+        atom::testPresetSetup(L, atomPresetOld(which), 800, 600);
+        atom::testPresetSetup(again, atomPresetOld(which), 800, 600);
         checkTrue(w + "same settings from an odd lab and from a default one", sameParams(L.p, again.p));
         const bool nucleus = which == 15;
         checkTrue(w + "the nucleus asked for", L.p.Z == (nucleus ? 118 : 92) && L.p.N == (nucleus ? 176 : 146));
@@ -893,7 +1070,7 @@ static void testBenchRiskScenes() {
         int jumpStarts = 0; bool wasJumping = false; double lastT = 0;         // a start: a jump appears, or its clock goes back to the start (one began the frame the last one ended)
         const int frames = which == 9 ? 1500 : 600;       // the jumps one after another: 1500 frames = 6.25 s of the lab's time
         for (int f = 0; f < frames; f++) {
-            atom::benchFrame(L, which, f, f < 200 ? -1 : f - 200);
+            atom::testPresetFrame(L, atomPresetOld(which), f, f < 200 ? -1 : f - 200);
             if (L.s.trans && (!wasJumping || L.s.trans->t < lastT)) jumpStarts++;
             wasJumping = bool(L.s.trans); lastT = L.s.trans ? L.s.trans->t : 0;
             L.step(1.0 / 240);
@@ -901,12 +1078,7 @@ static void testBenchRiskScenes() {
         checkTrue(w + "view, orbital, cloud style, phase, outline as declared", L.p.view == e.view && (L.p.orb == e.orb || (which == 9 && L.p.orb == "3d")) && L.p.cstyle == e.cstyle && L.p.phase == e.phase && L.p.outline == e.outline);
         checkTrue(w + "dot count as declared", L.p.cdens == e.cdens && L.cloudCap() == (std::string(e.cdens) == "Ultra" ? 48000 : std::string(e.cdens) == "High" ? 24000 : 12000) && (nucleus || L.s.k >= L.cloudCap()));
         checkTrue(w + "superposition as declared", L.superOn() == e.super && L.p.super == (e.super ? "On" : "Off"));
-        names.push_back(atom::benchSceneInfo(which).name);
-        const std::string& nm = names.back();
-        checkTrue(w + "the name says the setting the cost depends on",
-                  (nm.find("Wheel") != std::string::npos) == (L.p.phase == "Wheel") && (which == 13 || which == 14 || nucleus || nm.find("48,000") != std::string::npos)
-                  && (L.p.view != "Cloud" || nm.find("2D") != std::string::npos) && (L.p.view != "Cloud 3D" || nm.find("3D") != std::string::npos));
-        const std::string txt = atom::benchSettingsText(L);
+        const std::string txt = atom::presetSettingsText(L);
         checkTrue(w + "the settings text names orbital, dots, cloud style and phase", nucleus || (txt.find("orbital " + L.p.orb) != std::string::npos && txt.find(std::to_string(L.cloudCap()) ) != std::string::npos && txt.find("cloud style Classic") != std::string::npos && txt.find("phase " + L.p.phase) != std::string::npos));
         if (which == 8) {
             checkTrue(w + "a jump is in flight, held half way (not over, not at the start)", L.s.trans && L.s.trans->t > 0.3 && L.s.trans->t < 0.7 && jumpStarts == 1 && L.s.jn == L.cloudCap());
@@ -926,14 +1098,13 @@ static void testBenchRiskScenes() {
         // repeatable: the same scene stepped the same way ends in the same state
         atom::AtomLab B1, B2;
         for (atom::AtomLab* Q : {&B1, &B2}) {
-            atom::benchSetup(*Q, which, 800, 600);
-            for (int f = 0; f < 120; f++) { atom::benchFrame(*Q, which, f, f < 40 ? -1 : f - 40); Q->step(1.0 / 240); }
+            atom::testPresetSetup(*Q, atomPresetOld(which), 800, 600);
+            for (int f = 0; f < 120; f++) { atom::testPresetFrame(*Q, atomPresetOld(which), f, f < 40 ? -1 : f - 40); Q->step(1.0 / 240); }
         }
         checkTrue(w + "repeatable: the same dots and the same cut", B1.s.pts.size() == B2.s.pts.size() && std::equal(B1.s.pts.begin(), B1.s.pts.begin() + std::min<std::size_t>(3000, B1.s.pts.size()), B2.s.pts.begin()) && B1.p.cut == B2.p.cut && B1.s.k == B2.s.k);
     }
-    checkTrue("risk scenes: every name is different and not empty", [&] { for (std::size_t i = 0; i < names.size(); i++) { if (names[i].empty()) return false; for (std::size_t j = i + 1; j < names.size(); j++) if (names[i] == names[j]) return false; } return true; }());
     checkTrue("risk scenes: the old scene numbers 0 to 4 still ask for what they did (the benchmark stays comparable)", [] {
-        atom::AtomLab L; atom::benchSetup(L, 1, 800, 600);
+        atom::AtomLab L; atom::testPresetSetup(L, "u238_cloud_classic", 800, 600);
         return L.p.cstyle == "Classic" && L.p.cdens == "Normal" && L.p.view == "Cloud 3D" && L.p.orb == "4f" && L.p.phase == "Sign" && L.p.super == "Off" && L.p.outline == "Off";
     }());
     // the outline cache can be emptied (the first-use scene needs a cold start) and fills again
@@ -949,119 +1120,82 @@ static void testBenchRiskScenes() {
 static void testBenchChartScene() {
     atom::AtomLab L, again;
     oddAtomLab(L);
-    atom::benchSetup(L, atom::kBenchChartScene, 800, 600);
-    atom::benchSetup(again, atom::kBenchChartScene, 800, 600);
+    atom::testPresetSetup(L, "chart_flat", 800, 600);
+    atom::testPresetSetup(again, "chart_flat", 800, 600);
     checkTrue("chart scene: same settings from an odd lab and from a default one", sameParams(L.p, again.p));
     checkTrue("chart scene: the chart view, uranium-238 chosen (the marker is drawn), nothing paused or held", L.chartOn() && L.p.Z == 92 && L.p.N == 146 && !L.paused && !L.hold && L.s.layer == "Atom");
-    for (int f = 0; f < 600; f++) { atom::benchFrame(L, atom::kBenchChartScene, f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
+    for (int f = 0; f < 600; f++) { atom::testPresetFrame(L, "chart_flat", f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
     checkTrue("chart scene: after 600 frames it is still the same chart with the same nuclide (nothing moves by itself)", L.chartOn() && L.p.Z == 92 && L.p.N == 146 && !L.s.trans && !L.s.photon);
-    const std::string nm = atom::benchSceneInfo(atom::kBenchChartScene).name, what = atom::benchSceneInfo(atom::kBenchChartScene).what, txt = atom::benchSettingsText(L);
-    checkTrue("chart scene: the name says it is the whole chart and how many squares; the text names the view and the nuclide", nm.find("Chart of nuclides") != std::string::npos && nm.find("3,557") != std::string::npos &&
-              txt.find("Chart of nuclides") != std::string::npos && txt.find("3557") != std::string::npos && txt.find("Z 92 N 146") != std::string::npos);
-    checkTrue("chart scene: the description tells the owner to keep the pointer off the picture and what to look at", what.find("pointer") != std::string::npos && what.find("GPU time") != std::string::npos);
+    const std::string txt = atom::presetSettingsText(L);   // (0.124.0: the benchmark's name and description of this set-up went with the old scene list)
+    checkTrue("chart scene: the text names the view and the nuclide", txt.find("Chart of nuclides") != std::string::npos && txt.find("3557") != std::string::npos && txt.find("Z 92 N 146") != std::string::npos);
 }
 // ---- 0.11 stage 3: the landscape scene (full tilt), beside the flat chart scene ----
 static void testBenchLandscapeScene() {
     atom::AtomLab L, again, flat;
     oddAtomLab(L);
     L.setChartTilt(0.4); L.chartZoomAt(3, 100, 100);                       // an odd lab: tilt and zoom left over from the user
-    atom::benchSetup(L, atom::kBenchLandscapeScene, 800, 600);
-    atom::benchSetup(again, atom::kBenchLandscapeScene, 800, 600);
-    atom::benchSetup(flat, atom::kBenchChartScene, 800, 600);
+    atom::testPresetSetup(L, "chart_landscape", 800, 600);
+    atom::testPresetSetup(again, "chart_landscape", 800, 600);
+    atom::testPresetSetup(flat, "chart_flat", 800, 600);
     checkTrue("landscape scene: same settings from an odd lab (tilt and zoom left over) and from a default one", sameParams(L.p, again.p) && L.s.chartView == again.s.chartView);
     checkTrue("landscape scene: the chart view at full tilt, zoom 1, no pan, uranium-238 chosen; the flat chart scene is still flat (tilt 0, zoom 1)", L.chartOn() && L.s.chartView.tilt == 1 && L.s.chartView.zoom == 1 && L.s.chartView.panX == 0 &&
               L.p.Z == 92 && L.p.N == 146 && flat.s.chartView.flat());
-    for (int f = 0; f < 600; f++) { atom::benchFrame(L, atom::kBenchLandscapeScene, f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
+    for (int f = 0; f < 600; f++) { atom::testPresetFrame(L, "chart_landscape", f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
     checkTrue("landscape scene: after 600 frames nothing has moved (same nuclide, tilt 1, zoom 1)", L.chartOn() && L.p.Z == 92 && L.p.N == 146 && L.s.chartView.tilt == 1 && L.s.chartView.zoom == 1);
-    const std::string nm = atom::benchSceneInfo(atom::kBenchLandscapeScene).name, nf = atom::benchSceneInfo(atom::kBenchChartScene).name, what = atom::benchSceneInfo(atom::kBenchLandscapeScene).what, txt = atom::benchSettingsText(L);
-    checkTrue("landscape scene: its name says landscape and tilted, differs from the flat scene's, and says 3,557 blocks; the settings text says tilt 100 %", nm.find("landscape") != std::string::npos && nm.find("tilted") != std::string::npos && nm != nf &&
-              nm.find("3,557") != std::string::npos && txt.find("tilt 100 %") != std::string::npos && atom::benchSettingsText(flat).find("tilt 0 %") != std::string::npos);
-    checkTrue("landscape scene: the description says it is the same data as the flat scene, to compare the two, what to look at first and to keep the pointer off", what.find("flat chart scene") != std::string::npos && what.find("DIFFERENCE") != std::string::npos &&
-              what.find("CPU frame time") != std::string::npos && what.find("pointer") != std::string::npos);
+    const std::string txt = atom::presetSettingsText(L);
+    checkTrue("landscape scene: the settings text says tilt 100 %, the flat one's tilt 0 %", txt.find("tilt 100 %") != std::string::npos && atom::presetSettingsText(flat).find("tilt 0 %") != std::string::npos);
 }
 // ---- 0.11 stage 4: the binding-height landscape scene ----
 static void testBenchBindingScene() {
     atom::AtomLab L, again, half;
     oddAtomLab(L);
     L.setParam("cheight", std::string("Binding energy per nucleon")); L.setChartTilt(0.3); L.chartZoomAt(2, 100, 100);   // an odd lab: the other height, a tilt and a zoom left over
-    atom::benchSetup(L, atom::kBenchBindingScene, 800, 600);
-    atom::benchSetup(again, atom::kBenchBindingScene, 800, 600);
-    atom::benchSetup(half, atom::kBenchLandscapeScene, 800, 600);
+    atom::testPresetSetup(L, "chart_binding", 800, 600);
+    atom::testPresetSetup(again, "chart_binding", 800, 600);
+    atom::testPresetSetup(half, "chart_landscape", 800, 600);
     checkTrue("binding scene: same settings from an odd lab and from a default one", sameParams(L.p, again.p) && L.s.chartView == again.s.chartView);
     checkTrue("binding scene: full tilt, zoom 1, no pan, the BINDING height, uranium-238 chosen; the half-life landscape scene (before it) still has the half-life height", L.chartOn() && L.s.chartView.tilt == 1 && L.s.chartView.zoom == 1 && L.s.chartView.panX == 0 &&
               L.s.chartView.height == atom::ChartHeightMode::Binding && half.s.chartView.height == atom::ChartHeightMode::HalfLife && L.p.Z == 92 && L.p.N == 146);
-    for (int f = 0; f < 600; f++) { atom::benchFrame(L, atom::kBenchBindingScene, f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
+    for (int f = 0; f < 600; f++) { atom::testPresetFrame(L, "chart_binding", f, f < 200 ? -1 : f - 200); L.step(1.0 / 240); }
     checkTrue("binding scene: after 600 frames nothing has moved", L.chartOn() && L.p.Z == 92 && L.p.N == 146 && L.s.chartView.tilt == 1 && L.s.chartView.zoom == 1 && L.s.chartView.height == atom::ChartHeightMode::Binding);
-    const std::string nm = atom::benchSceneInfo(atom::kBenchBindingScene).name, nl = atom::benchSceneInfo(atom::kBenchLandscapeScene).name, what = atom::benchSceneInfo(atom::kBenchBindingScene).what, txt = atom::benchSettingsText(L);
-    checkTrue("binding scene: the name says BINDING-ENERGY height and tilted and differs from the half-life landscape scene's; the settings text says binding energy per nucleon and tilt 100 %; the half-life scene's text says half-life", nm.find("BINDING-ENERGY") != std::string::npos &&
-              nm.find("tilted") != std::string::npos && nm != nl && txt.find("height binding energy per nucleon") != std::string::npos && txt.find("tilt 100 %") != std::string::npos && atom::benchSettingsText(half).find("height half-life") != std::string::npos);
-    checkTrue("binding scene: the description names the three chart scenes, what the difference between the last two is, the CPU frame time and the pointer", what.find("flat, tilted with half-life height and tilted with binding height") != std::string::npos && what.find("DIFFERENCE") != std::string::npos &&
-              what.find("CPU frame time") != std::string::npos && what.find("pointer") != std::string::npos);
+    const std::string txt = atom::presetSettingsText(L);
+    checkTrue("binding scene: the settings text says binding energy per nucleon and tilt 100 %; the half-life scene's text says half-life", txt.find("height binding energy per nucleon") != std::string::npos &&
+              txt.find("tilt 100 %") != std::string::npos && atom::presetSettingsText(half).find("height half-life") != std::string::npos);
 }
 static void testBenchChainScene() {                       // 0.12 stage 1: the landscape with the decay chain of U-238 drawn and walked five steps
     atom::AtomLab L, again, plain;
     oddAtomLab(L);
     L.setParam("cheight", std::string("Binding energy per nucleon")); L.setChartTilt(0.3); L.chartZoomAt(2, 100, 100); L.s.showChain = false; L.s.walkAuto = true;   // an odd lab: another height, a tilt, a zoom, the chain off and auto-walk on
-    atom::benchSetup(L, atom::kBenchChainScene, 800, 600);
-    atom::benchSetup(again, atom::kBenchChainScene, 800, 600);
-    atom::benchSetup(plain, atom::kBenchLandscapeScene, 800, 600);
+    atom::testPresetSetup(L, "chart_chain", 800, 600);
+    atom::testPresetSetup(again, "chart_chain", 800, 600);
+    atom::testPresetSetup(plain, "chart_landscape", 800, 600);
     checkTrue("chain scene: same settings from an odd lab and from a default one, the same walk (a fixed seed: the same five steps)", sameParams(L.p, again.p) && L.s.chartView == again.s.chartView && L.s.walk.steps.size() == 5 && again.s.walk.steps.size() == 5 &&
               L.s.walk.Z == again.s.walk.Z && L.s.walk.N == again.s.walk.N && L.s.walk.drawnS == again.s.walk.drawnS);
     checkTrue("chain scene: full tilt, the half-life height, uranium-238 chosen, the chain shown, auto-walk off; the three older chart scenes draw no chain (they stay comparable with 0.11)", L.chartOn() && L.s.chartView.tilt == 1 && L.s.chartView.height == atom::ChartHeightMode::HalfLife && L.p.Z == 92 && L.p.N == 146 &&
               L.s.showChain && !L.s.walkAuto && !plain.s.showChain && L.s.walk.startZ == 92);
-    atom::AtomLab flat, bind; atom::benchSetup(flat, atom::kBenchChartScene, 800, 600); atom::benchSetup(bind, atom::kBenchBindingScene, 800, 600);
+    atom::AtomLab flat, bind; atom::testPresetSetup(flat, "chart_flat", 800, 600); atom::testPresetSetup(bind, "chart_binding", 800, 600);
     checkTrue("chain scene: the flat chart scene and the binding scene draw no chain either", !flat.s.showChain && !bind.s.showChain);
-    for (int f = 0; f < 600; f++) { atom::benchFrame(L, atom::kBenchChainScene, f, f < 200 ? -1 : f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
+    for (int f = 0; f < 600; f++) { atom::testPresetFrame(L, "chart_chain", f, f < 200 ? -1 : f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
     checkTrue("chain scene: after 600 frames the walk has not advanced and the chosen nuclide has not moved", L.s.walk.steps.size() == 5 && L.p.Z == 92 && L.p.N == 146 && L.s.chartView.tilt == 1);
-    const std::string nm = atom::benchSceneInfo(atom::kBenchChainScene).name, nl = atom::benchSceneInfo(atom::kBenchLandscapeScene).name, what = atom::benchSceneInfo(atom::kBenchChainScene).what, txt = atom::benchSettingsText(L);
-    checkTrue("chain scene: the name says DECAY CHAIN and tilted and differs from the landscape scene's; the settings text says the chain is drawn and walked 5 steps; the description says the DIFFERENCE with the scene before and that scenes 19 to 21 (the benchmark's numbers of the three chart scenes) draw no chain",
-              nm.find("DECAY CHAIN") != std::string::npos && nm.find("tilted") != std::string::npos && nm != nl && txt.find("decay chain drawn, walked 5 steps") != std::string::npos && what.find("DIFFERENCE") != std::string::npos &&
-              what.find("Scenes 19 to 21 draw no chain") != std::string::npos && what.find("Scenes 16 to 18") == std::string::npos && atom::benchSettingsText(plain).find("decay chain not drawn") != std::string::npos);
+    const std::string txt = atom::presetSettingsText(L);
+    checkTrue("chain scene: the settings text says the chain is drawn and walked 5 steps; without it, not drawn", txt.find("decay chain drawn, walked 5 steps") != std::string::npos &&
+              atom::presetSettingsText(plain).find("decay chain not drawn") != std::string::npos);
 }
 // ---- 0.13 stage 1: the GPU-colours switch and its two comparison scenes; the benchmark texts' scene numbers ----
-static void testBenchGpuColours() {
-    using atom::kBenchFirstRisk;
-    const auto shown = [](int which) { return which - kBenchFirstRisk + 8; };         // the number the benchmark shows for a risk scene (ui/benchmark.cpp: the first risk scene is 8)
+static void testBenchGpuColours() {   // (0.124.0: the CPU-colour twins went with the old benchmark scenes; the set-ups and the switch's text stay)
     checkTrue("GPU colours: a new lab has them On (the default)", atom::AtomLab().gpuColours);
     atom::AtomLab odd; odd.gpuColours = false;
-    atom::AtomLab s8, s9, s10, s23, s24;
-    atom::benchSetup(odd, 5, 800, 600);
-    checkTrue("GPU colours: scene 8 switches them On even if the lab had them Off (no setting of the user's leaks into a scene)", odd.gpuColours);
-    atom::benchSetup(s8, 5, 800, 600); atom::benchSetup(s9, 6, 800, 600); atom::benchSetup(s10, 7, 800, 600);
-    atom::benchSetup(s23, atom::kBenchWheelCpuScene, 800, 600); atom::benchSetup(s24, atom::kBenchWheel2DCpuScene, 800, 600);
-    checkTrue("GPU colours: scenes 8, 9 and 10 On, scenes 23 and 24 Off", s8.gpuColours && s9.gpuColours && s10.gpuColours && !s23.gpuColours && !s24.gpuColours);
-    checkTrue("scene numbers: the stage 1 scenes are 23 and 24, the stage 2 scenes follow as 25 to 28 and the stage 3 scenes as 29 and 30 (always at the end, so the old numbers did not move; 0.13 stage 3 moved the last one from 28 to 30 on purpose)", shown(atom::kBenchWheelCpuScene) == 23 && shown(atom::kBenchWheel2DCpuScene) == 24 && shown(atom::kBenchJumpCpuScene) == 25 && shown(atom::kBenchOutlineCpuFirst) == 29 && shown(atom::kBenchSceneCount - 1) == 30);
-    checkTrue("GPU colours: scene 23 is scene 8 in everything but the switch (same settings, same 48,000 dots), scene 24 is scene 10",
-              sameParams(s8.p, s23.p) && sameParams(s10.p, s24.p) && s23.s.k == s8.s.k && s24.s.k == s10.s.k && s8.s.k == 48000 &&
-              std::equal(s8.s.pts.begin(), s8.s.pts.begin() + 3 * 48000, s23.s.pts.begin()) && std::equal(s10.s.pts.begin(), s10.s.pts.begin() + 3 * 48000, s24.s.pts.begin()) &&
-              std::equal(s8.s.ph.begin(), s8.s.ph.begin() + 48000, s23.s.ph.begin()));
-    const std::string t8 = atom::benchSettingsText(s8), t23 = atom::benchSettingsText(s23), t9 = atom::benchSettingsText(s9);
-    checkTrue("GPU colours: the settings text of a run says which way it ran, so both are labelled", t8.find("phase Wheel, GPU colours On") != std::string::npos && t23.find("phase Wheel, GPU colours Off") != std::string::npos && t9.find("GPU colours On") != std::string::npos &&
-              atom::benchSettingsText(s24).find("GPU colours Off") != std::string::npos && atom::benchSettingsText(s10).find("GPU colours On") != std::string::npos);
-    const auto info = [](int which) { return atom::benchSceneInfo(which); };
-    const std::string n23 = info(atom::kBenchWheelCpuScene).name, w23 = info(atom::kBenchWheelCpuScene).what, n24 = info(atom::kBenchWheel2DCpuScene).name, w24 = info(atom::kBenchWheel2DCpuScene).what;
-    checkTrue("GPU colours: the names of scenes 23 and 24 say OFF, Wheel, 3D / 2D and the scene they compare with; the descriptions say the DIFFERENCE",
-              n23.find("GPU colours OFF") != std::string::npos && n23.find("Wheel") != std::string::npos && n23.find("3D") != std::string::npos && n23.find("scene 8") != std::string::npos && w23.find("DIFFERENCE") != std::string::npos && w23.find("scene 8") != std::string::npos &&
-              n24.find("GPU colours OFF") != std::string::npos && n24.find("Wheel") != std::string::npos && n24.find("2D") != std::string::npos && n24.find("scene 10") != std::string::npos && w24.find("DIFFERENCE") != std::string::npos && w24.find("scene 10") != std::string::npos);
-    const std::string w8 = info(5).what, w10 = info(7).what, n8 = info(5).name, n10 = info(7).name;
-    checkTrue("GPU colours: scenes 8 and 10 keep their names (so old reports stay comparable), and their descriptions point at scenes 23 and 24",
-              n8 == "Risk 10: phase colours (Wheel), Classic dots, Cloud 3D, 48,000 dots" && n10 == "Risk 10: phase colours (Wheel), Classic dots, Cloud 2D (side view), 48,000 dots" && w8.find("Scene 23") != std::string::npos && w10.find("Scene 24") != std::string::npos);
-    // the scene numbers the texts mention: each one is the scene it says
-    const std::string w19 = info(atom::kBenchChartScene).what, w22 = info(atom::kBenchChainScene).what;
-    checkTrue("scene 19 (the flat chart): it says to compare with scene 2 (the uranium-238 nucleus, the Orbit view), not with scene 8 (the Wheel cloud)", shown(atom::kBenchChartScene) == 19 && w19.find("Compare it with scene 2 (the Atom Lab's own Orbit view of uranium-238") != std::string::npos && w19.find("scene 8") == std::string::npos);
-    atom::AtomLab s2; atom::benchSetup(s2, 0, 800, 600);
-    checkTrue("scene 2 is what scene 19's text says: the Orbit view of uranium-238 (92 protons, 146 neutrons)", s2.p.view == "Orbit" && s2.p.Z == 92 && s2.p.N == 146);
-    checkTrue("scene 22 (the chain): it says scenes 19 to 21 draw no chain, and those are the three other chart scenes", shown(atom::kBenchChainScene) == 22 && shown(atom::kBenchChartScene) == 19 && shown(atom::kBenchLandscapeScene) == 20 && shown(atom::kBenchBindingScene) == 21 && w22.find("Scenes 19 to 21 draw no chain") != std::string::npos);
-    // every "scene N" in the texts of the risk scenes is a scene that exists (1 to 24)
-    bool inRange = true; int mentions = 0;
-    for (int which = kBenchFirstRisk; which < atom::kBenchSceneCount; which++) {
-        const std::string t = info(which).name + " " + info(which).what;
-        for (std::size_t i = 0; (i = t.find("cene", i)) != std::string::npos; i += 4) {
-            std::size_t j = i + 4; while (j < t.size() && (t[j] == 's' || t[j] == ' ')) j++;
-            if (j < t.size() && std::isdigit((unsigned char)t[j])) { const int n = std::atoi(t.c_str() + j); mentions++; inRange = inRange && n >= 1 && n <= shown(atom::kBenchSceneCount - 1); }
-        }
-    }
-    checkTrue("scene numbers: every scene number in the risk scenes' texts (" + std::to_string(mentions) + " of them) is between 1 and 30", inRange && mentions >= 8);
+    atom::AtomLab s8, s9, s10;
+    atom::testPresetSetup(odd, "u238_wheel_3d", 800, 600);
+    checkTrue("GPU colours: the Wheel set-up switches them On even if the lab had them Off (no setting of the user's leaks into a set-up)", odd.gpuColours);
+    atom::testPresetSetup(s8, "u238_wheel_3d", 800, 600); atom::testPresetSetup(s9, "u238_sign_3d", 800, 600); atom::testPresetSetup(s10, "u238_wheel_2d", 800, 600);
+    checkTrue("GPU colours: the three set-ups have them On, with 48,000 dots", s8.gpuColours && s9.gpuColours && s10.gpuColours && s8.s.k == 48000);
+    atom::AtomLab off = s8; off.gpuColours = false;
+    const std::string t8 = atom::presetSettingsText(s8), tOff = atom::presetSettingsText(off), t9 = atom::presetSettingsText(s9);
+    checkTrue("GPU colours: the settings text says which way it ran, so both are labelled", t8.find("phase Wheel, GPU colours On") != std::string::npos && tOff.find("phase Wheel, GPU colours Off") != std::string::npos &&
+              t9.find("GPU colours On") != std::string::npos && atom::presetSettingsText(s10).find("GPU colours On") != std::string::npos);
+    atom::AtomLab s2; atom::testPresetSetup(s2, "u238_nucleus", 800, 600);
+    checkTrue("the uranium-238 nucleus set-up: the Orbit view of uranium-238 (92 protons, 146 neutrons)", s2.p.view == "Orbit" && s2.p.Z == 92 && s2.p.N == 146);
 }
 // ---- 0.16 stage 4: the trimmed benchmark list (11 scenes, 7 old-CPU twins behind a box): every "scene N" in the texts exists, each twin names its original ----
 // ---- 0.55.5: the Black Hole Lab's own lines in the benchmark report (frame thread, worker stages, behind; glare and fine table at rest) ----
@@ -1108,252 +1242,125 @@ static void testBenchBlackHole() {
     const std::string t = benchResultText(BenchEnv(), {s});
     checkTrue("black hole lines: printed in the report under their scene", t.find("  Black Hole Lab, spin 0.9, tilting: frame thread 1.50 ms average") != std::string::npos);
 }
-// ---- 0.83.0: the new hard scenes set what the job says (the lab's settings read back) ----
+// ---- 0.124.0: the v2 scenes' Black Hole Lab set-ups read back against what the job says (blackhole/scene_presets.h) ----
 static void testBenchNewScenes() {
     namespace bh = blackhole;
     bool ok = false;
-    const bh::Settings d = bh::benchSettings("blackhole.dolly_spin", false, ok);
-    checkTrue("blackhole.dolly_spin: a feeding hole at spin 0.9, the disc on, Real, starting at kDistMax", ok && d.preset == bh::kFeedingKey && d.disc && d.look == bh::Look::Real && near(d.spin, 0.9) && near(d.dist, bh::kDistMax));
-    const bh::Settings p = bh::benchSettings("blackhole.over_poles", false, ok);
-    checkTrue("blackhole.over_poles: spin at kSpinTop, the disc on, Real", ok && p.disc && p.look == bh::Look::Real && near(p.spin, bh::kSpinTop));
-    const bh::Settings e = bh::benchSettings("blackhole.everything", false, ok), ea = bh::benchSettings("blackhole.everything", true, ok);
-    checkTrue("blackhole.everything: kSpinTop, the streaks and clump at kGasRateMax, kOuterMax, kDistMin, kFovMax, Real, the glare (All light the other choice)",
-              ok && near(e.spin, bh::kSpinTop) && e.gasMoving && e.gasRun && e.gasClump && e.gasPattern && near(bh::gasRateOf(e), bh::kGasRateMax) && near(e.outer, bh::kOuterMax) &&
-              near(e.dist, bh::kDistMin) && near(e.fovDeg, bh::kFovMax) && e.look == bh::Look::Real && bh::glareOn(e) && !bh::allLightOn(e) && bh::allLightOn(ea) && !bh::glareOn(ea));
-    const bh::Settings g = bh::benchSettings("blackhole.edge_on", false, ok);
-    checkTrue("blackhole.edge_on: Sagittarius A*, the disc on, feeding 0.11, 57.5 GM/c^2, in the disc's plane (pitch 1.575), the streaks and the clump on",
-              ok && g.preset == "sgra" && g.disc && near(g.feed, 0.11) && near(g.dist, 57.5) && near(g.pitch, 1.575) && std::fabs(g.pitch - 1.5707963) < 0.01 && bh::gasOn(g) && g.gasClump && g.gasPattern);
-    const bh::Settings r = bh::benchSettings("ui.resize_blackhole", false, ok);
-    checkTrue("ui.resize_blackhole: spin 0.9, the disc on, the moving gas", ok && near(r.spin, 0.9) && r.disc && bh::gasOn(r));
-    const bh::Settings cs = bh::benchSettings("blackhole.close_spin", false, ok);   // 0.84.0
-    checkTrue("blackhole.close_spin: a feeding hole at kSpinTop, the disc on, Real, at kDistMin with kFovMax", ok && cs.preset == bh::kFeedingKey && cs.disc && cs.look == bh::Look::Real &&
-              near(cs.spin, bh::kSpinTop) && near(cs.dist, bh::kDistMin) && near(cs.fovDeg, bh::kFovMax));
-    const bh::Settings ts = bh::benchSettings("blackhole.thick_spin", false, ok);   // 0.95.0
-    checkTrue("blackhole.thick_spin: a feeding hole at kSpinTop, Real, the disc drawn thick, at kDistMin with kFovMax, the camera at the disc's surface from above",
-              ok && ts.preset == bh::kFeedingKey && ts.disc && ts.look == bh::Look::Real && bh::discThickDrawn(bh::shown(ts)) && near(ts.spin, bh::kSpinTop) &&
-              near(ts.dist, bh::kDistMin) && near(ts.fovDeg, bh::kFovMax) && ts.pitch < 1.5707963267948966 && near(ts.pitch, bh::camDiscPitch(ts, bh::kDistMin, 1)));
-    const bh::Settings rr = bh::benchSettings("blackhole.retro_radii", false, ok);   // 0.109.0
-    checkTrue("blackhole.retro_radii: a feeding hole at kSpinTop, the disc against the spin, the special radii, the moving gas, at kDistMin with kFovMax",
-              ok && rr.preset == bh::kFeedingKey && rr.disc && bh::discRetroOn(rr) && rr.showRadii && bh::gasOn(rr) && near(rr.spin, bh::kSpinTop) &&
-              near(rr.dist, bh::kDistMin) && near(rr.fovDeg, bh::kFovMax) && bh::discSpin(rr) == -rr.spin);
-    const bh::Settings eq = bh::benchSettings("blackhole.equations", false, ok);   // 0.101.0
-    checkTrue("blackhole.equations: a feeding hole at spin 0.9 with Equations paper on, disc on, moving gas on",
-              ok && eq.preset == bh::kFeedingKey && eq.disc && eq.eqPaper && near(eq.spin, 0.9) && eq.gasMoving && !bh::glareOn(eq));
+    checkTrue("presets: the top spin is 0.99", near(bh::kSpinTop, 0.99));
+    const bh::Settings so = bh::scenePreset("kerr_spin_orbit", ok);
+    checkTrue("kerr_spin_orbit: a feeding hole at spin 0.99, Real, the disc drawn thick, the glare on, at kDistMin with kFovMax, the camera at the disc's surface from above",
+              ok && so.preset == bh::kFeedingKey && so.disc && so.look == bh::Look::Real && bh::discThickDrawn(bh::shown(so)) && near(so.spin, 0.99) && bh::glareOn(so) &&
+              near(so.dist, bh::kDistMin) && near(so.fovDeg, bh::kFovMax) && so.pitch < 1.5707963267948966 && near(so.pitch, bh::camDiscPitch(so, bh::kDistMin, 1)));
+    const bh::Settings h = bh::scenePreset("kerr_horizon_360", ok);
+    checkTrue("kerr_horizon_360: spin 0.99, 2.2 GM/c^2, a 360 degree view, the moving gas and the clump at the fastest rate, the disc to kOuterMax, the glare on",
+              ok && near(h.spin, 0.99) && near(h.dist, 2.2) && near(bh::kDistMin, 2.2) && near(h.fovDeg, 360) && near(bh::kFovMax, 360) && h.gasMoving && h.gasRun && h.gasClump && h.gasPattern &&
+              near(bh::gasRateOf(h), bh::kGasRateMax) && near(h.outer, bh::kOuterMax) && bh::glareOn(h) && !bh::allLightOn(h));
+    const bh::Settings d = bh::scenePreset("kerr_dolly_radii", ok);
+    checkTrue("kerr_dolly_radii: spin 0.99, the disc against the spin, the special radii, the moving gas, starting at 1000 GM/c^2",
+              ok && near(d.spin, 0.99) && bh::discRetroOn(d) && bh::discSpin(d) == -d.spin && d.showRadii && bh::gasOn(d) && near(d.dist, bh::kDistMax) && near(bh::kDistMax, 1000));
+    const bh::Settings eq = bh::scenePreset("kerr_equations_ink", ok);
+    checkTrue("kerr_equations_ink: Equations paper on, spin 0.9, 10 GM/c^2, 60 degrees, the moving gas", ok && eq.preset == bh::kFeedingKey && eq.disc && eq.eqPaper && near(eq.spin, 0.9) &&
+              near(eq.dist, 10) && near(eq.fovDeg, 60) && eq.gasMoving && !bh::glareOn(eq));
     {
         bh::Settings eqr = eq;
         realistic::apply(eqr);
         checkTrue("0.101.0: Most realistic switches Equations paper off and restores Our sky", !eqr.eqPaper && eqr.skyOurs && realistic::get(eqr, "sky") == "Our sky");
     }
-    bh::benchSettings("no.such", false, ok);
-    checkTrue("benchSettings: an unknown id says so", !ok);
-    // atom.emit_all: radium-226 (the heaviest with level clouds), every electron, Glow, Ultra, Cloud 3D, Emit and Absorb on offer (level clouds)
+    const bh::Settings al = bh::scenePreset("kerr_all_light", ok);
+    checkTrue("kerr_all_light: All light on (the glare off), spin 0.9", ok && bh::allLightOn(al) && !bh::glareOn(al) && near(al.spin, 0.9));
+    const bh::Settings st = bh::scenePreset("static_spin", ok), lg = bh::scenePreset("live_gas", ok);
+    checkTrue("static_spin: spin 0.9, the disc and the glare on, the moving gas off (a still picture)", near(st.spin, 0.9) && st.disc && bh::glareOn(st) && !bh::gasOn(st));
+    checkTrue("live_gas: the same with the moving gas on", ok && near(lg.spin, 0.9) && lg.disc && bh::glareOn(lg) && bh::gasOn(lg));
+    bool all = true;
+    for (const std::string& n : bh::scenePresetNames()) { bh::scenePreset(n, ok); all = all && ok; }
+    bh::scenePreset("blackhole.extreme", ok);
+    checkTrue("presets: every listed name is known; an old benchmark id is not", all && bh::scenePresetNames().size() == 9 && !ok);
+    // ra_emit_all: radium-226 (the heaviest with level clouds), every electron, Glow, Ultra, Cloud 3D, Emit and Absorb on offer (level clouds)
     atom::AtomLab L;
-    atom::benchSetup(L, atom::kBenchEmitAll, 1040, 713);
-    checkTrue("atom.emit_all: radium-226, every electron, Glow, Ultra, Cloud 3D, level clouds (Emit and Absorb on offer)",
+    atom::testPresetSetup(L, "ra_emit_all", 1040, 713);
+    checkTrue("ra_emit_all: radium-226, every electron, Glow, Ultra, Cloud 3D, level clouds (Emit and Absorb on offer)",
               L.p.Z == 88 && L.p.Z == atom::heaviestLevelAtom() && L.p.N == 138 && L.p.elec == "All" && L.p.cstyle == "Glow" && L.p.cdens == "Ultra" && L.p.view == "Cloud 3D" && L.levelOn());
     L.emit();
-    checkTrue("atom.emit_all: Emit starts a jump from the scene's start", L.s.trans.has_value() || L.s.photon.has_value());
-    // the texts name what each new scene sets (the Orbit, Molecule and Settings scenes are set in ui/benchmark.cpp: their lines in the report say what ran)
-    const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
-    const auto what = [&](const char* id) { const int i = app::benchSceneIndex(id); return i < 0 ? std::string() : v[std::size_t(i)].what; };
-    checkTrue("orbit.saturn_real_fast's text: orbit.flyby, Real, relativity, the fastest time", what("orbit.saturn_real_fast").find("orbit.flyby") != std::string::npos && what("orbit.saturn_real_fast").find("Real") != std::string::npos &&
-              what("orbit.saturn_real_fast").find("relativity") != std::string::npos && what("orbit.saturn_real_fast").find("fastest time") != std::string::npos);
-    checkTrue("molecule.live_hot's text: Live at 1,500 K", what("molecule.live_hot").find("Live at 1,500 K") != std::string::npos);
-    checkTrue("ui.settings_over_blackhole's text: blackhole.moving_gas's view with Settings", what("ui.settings_over_blackhole").find("blackhole.moving_gas") != std::string::npos && what("ui.settings_over_blackhole").find("Settings") != std::string::npos);
+    checkTrue("ra_emit_all: Emit starts a jump from the set-up", L.s.trans.has_value() || L.s.photon.has_value());
 }
-// ---- 0.56.1: the two lists, the stable ids, the summary table's rules, the waits and the rest (made-up results), the run's length, the texts ----
-static void testBenchSceneNumbers() {
-    const std::vector<app::BenchSceneText>& v = app::benchSceneTexts();
-    // 0.83.0 (on purpose, the owner's rule of 24 Nov 2026): 23 scenes whose 1 % low in his 0.82.0 run was at least 1.5 x 255 Hz moved to All scenes; 9 new hard
-    // scenes (atom.bfield_drag dropped: a field change remakes nothing heavy). REPORT 0.83.0.
-    checkTrue("benchmark lists (on purpose, 0.118.0: + collider.material, 24 and 79; 0.114.0: + atom.rabi_pulse, 23 and 78; 0.109.0: + blackhole.retro_radii, 22 and 77; 0.104.0: + collider.orbit, 21 and 76; 0.101.0: 20 and 75): 24 Hard scenes first, 79 in All", app::kBenchHardScenes == 24 && app::kBenchAllScenes == 79 && int(v.size()) == 79);
-    bool hardFirst = true;
-    for (std::size_t i = 0; i < v.size(); i++) hardFirst = hardFirst && v[i].hard == (int(i) < app::kBenchHardScenes);
-    checkTrue("benchmark lists: the Hard scenes come first and only they are in the default run", hardFirst);
-    // the ids: stable strings, in this order (an id is never reused; a scene that moves between the lists keeps its id: change this list only on purpose)
-    static const char* const ids[79] = {
-        // the Hard list (0.83.0): the 17 kept, in the owner's order, then the new ones a to j of the job (f dropped)
-        "blackhole.real_move", "blackhole.extreme", "blackhole.all_light", "blackhole.circle_spin",   // 0.94.0: blackhole.moving_gas to All scenes
-        "atom.nucleus_zoom", "atom.nucleon", "ui.settings_open", "atom.side_all_glow",
-        "blackhole.dolly_spin", "blackhole.everything", "orbit.saturn_real_fast", "atom.emit_all",   // 0.96.0: blackhole.over_poles to All scenes
-        "atom.stark_drag",                                                       // 0.93.0 (blackhole.edge_on went to All scenes by the 1.5 x rule)
-        "atom.rabi_pulse",                                                       // 0.114.0: Laser pulse (Rabi)
-        "ui.settings_over_blackhole", "ui.resize_blackhole",
-        "blackhole.thick_spin",                                                  // 0.95.0 (in blackhole.close_spin's place)
-        "orbit.true_light_stars",                                                // 0.86.0 (in place of blackhole.film_soft, removed with its drawing: R6)
-        "orbit.porkchop",                                                        // 0.92.0
-        "orbit.sun_surface",                                                     // 0.94.0 (blackhole.moving_gas went to All scenes by the 1.5 x rule)
-        "blackhole.equations",                                                   // 0.101.0: Equations paper visual skin
-        "collider.orbit",                                                        // 0.104.0: the Collider Lab
-        "blackhole.retro_radii",                                                 // 0.109.0: the disc against the spin, the special radii
-        "collider.material",                                                     // 0.118.0: Z0 to quark jets in the detector's material
-        // 0.100.3: moved to All scenes by the owner's job of 1 Dec 2026 (ids and set-ups the same)
-        "orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all",
-        "orbit.jupiter_limb",
-        "blackhole.over_poles",                                                  // 0.96.0: moved to All scenes (1 % low 639.3 fps in bench_0.85.2)
-        "blackhole.close_spin",                                                  // 0.95.0: moved to All scenes (blackhole.thick_spin has its view, at the disc's surface)
-        "blackhole.moving_gas",                                                  // 0.94.0: moved to All scenes (1 % low 650.9 fps in bench_0.85.2)
-        "blackhole.edge_on",                                                     // 0.93.0: moved to All scenes (1 % low 435.8 fps in bench_0.85.2)
-        "orbit.sun_edge", "orbit.oort_region",                                   // 0.92.0: moved to All scenes (1 % low 524.3 and 406.2 fps in bench_0.85.2)
-        "molecule.live_hot",                                                     // 0.91.0: moved to All scenes (1 % low 684.4 fps in bench_0.85.2)
-        // moved to All scenes in 0.83.0 (their ids and set-ups the same)
-        "orbit.saturn", "orbit.earth", "orbit.sky", "orbit.journey", "atom.slice_drag", "atom.slice_super_drag", "atom.slice_all_drag", "atom.side_all_classic",
-        "atom.slice_glow_ultra", "atom.slice_classic_ultra", "atom.all_true_zoomed", "atom.all_one_orbital", "atom.all_classic", "atom.nucleus_density", "molecule.density",
-        "molecule.spacefill_vib", "blackhole.disc_streaks", "ui.guide_scroll", "ui.data_plot", "orbit.alphacen", "orbit.flyby", "orbit.earth_clouds", "orbit.comet_tails",
-        // All scenes before 0.83.0
-        "orbit.rocks8", "atom.nucleus_whole", "atom.phase_wheel", "atom.jump_held", "atom.superposition", "atom.outline_first", "atom.chart_chain", "atom.uranium_true",
-        "atom.phase_wheel_cpu", "atom.jump_held_cpu", "atom.superposition_cpu", "atom.outline_first_cpu", "atom.slice_drag_cpu", "orbit.heaviest_cpu", "orbit.rocks8_cpu", "atom.uranium_true_cpu"};
-    bool same = true, unique = true, form = true;
-    std::set<std::string> seen;
-    for (std::size_t i = 0; i < v.size(); i++) {
-        same = same && v[i].id == ids[i];
-        unique = unique && seen.insert(v[i].id).second;
-        const std::size_t dot = v[i].id.find('.');
-        const std::string lab = dot == std::string::npos ? "" : v[i].id.substr(0, dot);
-        form = form && (lab == "orbit" || lab == "atom" || lab == "molecule" || lab == "blackhole" || lab == "collider" || lab == "ui") && dot + 1 < v[i].id.size();
-        for (char c : v[i].id) form = form && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.');
-        checkTrue("benchmark id " + v[i].id + ": benchSceneIndex finds it", app::benchSceneIndex(v[i].id) == int(i));
-    }
-    checkTrue("benchmark ids: the stable list, in order", same);
-    checkTrue("benchmark ids: unique, lab.what in small letters, digits and _", unique && form && app::benchSceneIndex("no.such") == -1);
-    // 0.83.0: the 23 moved scenes are in All scenes only, each still there with its id
-    for (const char* id : {"orbit.saturn", "orbit.earth", "orbit.sky", "orbit.journey", "atom.slice_drag", "atom.slice_super_drag", "atom.slice_all_drag", "atom.side_all_classic",
-                           "atom.slice_glow_ultra", "atom.slice_classic_ultra", "atom.all_true_zoomed", "atom.all_one_orbital", "atom.all_classic", "atom.nucleus_density",
-                           "molecule.density", "molecule.spacefill_vib", "blackhole.disc_streaks", "ui.guide_scroll", "ui.data_plot", "orbit.alphacen", "orbit.flyby",
-                           "orbit.earth_clouds", "orbit.comet_tails"})
-        checkTrue(std::string("benchmark lists (0.83.0): ") + id + " moved to All scenes", app::benchSceneIndex(id) >= app::kBenchHardScenes && !v[std::size_t(app::benchSceneIndex(id))].hard);
-    for (const char* id : {"orbit.real_fast", "orbit.heaviest", "atom.all_enlarged", "orbit.true_light", "atom.slice_dirac_drag", "molecule.vib_density", "atom.slice_dense", "atom.jump_all", "orbit.jupiter_limb"})
-        checkTrue(std::string("benchmark lists (0.100.3): ") + id + " moved to All scenes", app::benchSceneIndex(id) >= app::kBenchHardScenes && !v[std::size_t(app::benchSceneIndex(id))].hard);
-    checkTrue("benchmark lists (0.83.0): atom.bfield_drag is not made (a field change remakes nothing heavy)", app::benchSceneIndex("atom.bfield_drag") == -1);
-    // the scenes moved out of the default run (the owner, 16 Nov 2026): the dot of uranium at True scale, the chart, the old easy ones and the processor twins
-    for (const char* id : {"atom.uranium_true", "atom.chart_chain", "orbit.rocks8", "atom.nucleus_whole", "atom.phase_wheel", "atom.jump_held", "atom.superposition", "atom.outline_first"})
-        checkTrue(std::string("benchmark lists: ") + id + " is in All scenes only", app::benchSceneIndex(id) >= app::kBenchHardScenes);
-    bool twins = true; int nTwins = 0;
-    for (const app::BenchSceneText& t : v) {
-        if (t.twinOf.empty()) continue;
-        nTwins++;
-        const int o = app::benchSceneIndex(t.twinOf);
-        twins = twins && !t.hard && o >= 0 && v[std::size_t(o)].twinOf.empty() && v[std::size_t(o)].kind != app::BenchKind::BlackHole && t.what.find(t.twinOf) != std::string::npos;
-    }
-    checkTrue("benchmark lists: 8 processor twins, each in All only, naming a scene of the lists that is not itself a twin", twins && nTwins == 8);
-    // the texts: what the scene tests today, in two or three lines; no history, no scene numbers
-    bool shortText = true, noHistory = true;
-    for (const app::BenchSceneText& t : v) {
-        shortText = shortText && !t.name.empty() && t.what.size() >= 40 && t.what.size() <= 420 && t.name.size() <= 90;
-        for (const char* w : {"stage", "up to 0.", "from 0.", "Scene ", "scene ", "0.13", "0.46", "0.55"}) noHistory = noHistory && t.what.find(w) == std::string::npos && t.name.find(w) == std::string::npos;
-    }
-    checkTrue("benchmark texts: a name of at most 90 characters and two or three lines of what it tests (40 to 420 characters)", shortText);
-    checkTrue("benchmark texts: no history (stage, up to, from version) and no scene numbers: the ids name the scenes", noHistory);
-    const auto what = [&](const char* id) { const int i = app::benchSceneIndex(id); return i < 0 ? std::string() : v[std::size_t(i)].what; };   // (0.83.0: by id, the list's order changed)
-    checkTrue("benchmark texts: the new scenes say their zoom, distance or field of view", what("orbit.saturn").find("zoom 4.1") != std::string::npos && what("orbit.earth").find("zoom 5.14") != std::string::npos && /* (0.75.0, on purpose: the cap, 1.5 Earth radii) */
-              what("atom.all_enlarged").find("zoom 0.5") != std::string::npos && what("atom.all_true_zoomed").find("zoom 2.5") != std::string::npos && what("blackhole.extreme").find("2.2 GM/c") != std::string::npos && what("blackhole.extreme").find("360") != std::string::npos &&
-              what("atom.slice_all_drag").find("zoom -0.5") != std::string::npos && what("atom.side_all_glow").find("zoom -0.5") != std::string::npos);
-    // the run's length: about four minutes (rule 8 of the job; a static_assert holds it too)
-    // 0.72.0: 33 scenes, 291.3 s planned: the upper limit 4.9 minutes (0.64.0: 4.85; bench_scenes.cpp's static_assert, REPORT 0.72.0)
-    // 0.73.0 (on purpose): 34 scenes (orbit.alphacen), 297.8 s planned: the upper limit 5.0 minutes (REPORT 0.73.0); 0.75.0 (on purpose): 35 (orbit.flyby), 304.3 s: 5.1 minutes
-    // 0.77.0 (on purpose): 36 (orbit.earth_clouds), 310.8 s: 5.2 minutes (REPORT 0.77.0); 0.78.0 (on purpose): 37 (orbit.comet_tails), 317.3 s: 5.3 minutes (REPORT 0.78.0)
-    // 0.81.0 (on purpose): 39 (blackhole.film_soft), 335.1 s: 5.6 minutes (REPORT 0.81.0)
-    // 0.82.0 (on purpose): 40 (blackhole.circle_spin) and 39 waits (response.blackhole_tilt), 346.4 s: 5.8 minutes (REPORT 0.82.0)
-    // 0.83.0 (on purpose, the owner's decision of 24 Nov 2026): the limit is fixed at 4.5 minutes; 26 scenes and 42 waits (response.blackhole_dolly): 260.2 s
-    // 0.84.0 (on purpose): 27 scenes (blackhole.close_spin) and 42 waits: 266.7 s, under the same 4.5 minutes
-    // 0.85.0 (on purpose, the owner's decision of 25 Nov 2026): 30 scenes and 45 waits (response.sunspot_table): 291.0 s; the limit raised once to 4.9 minutes
-    // 0.87.0 (on purpose): 46 waits (response.blackhole_return, done once): 292.6 s, under the same 4.9 minutes
-    // 0.92.0 (on purpose): 29 scenes (orbit.porkchop in; orbit.sun_edge and orbit.oort_region to All scenes by the owner's rule) and 47 waits (response.porkchop_grid, done once): 287.7 s
-    // 0.94.0 (on purpose): 29 scenes (orbit.sun_surface in; blackhole.moving_gas to All scenes by the owner's rule) and 49 waits (response.sun_photo.network and .cache, once each): 290.9 s
-    // 0.100.2 (on purpose, the owner's decision of 30 Nov 2026): 28 scenes and 43 waits (blackhole.film_tilt, response.blackhole_look and _look_back removed with the Film look): 274.8 s
-    // 0.105.0 (on purpose): 44 waits (+ response.collider_burst, done once)
-    // 0.106.0 (on purpose): 45 waits (+ response.collider_isr_scan, done once)
-    // 0.118.0 (on purpose): 24 scenes (+ collider.material) and 49 waits (+ response.collider_spread_scan, done once)
-    // 0.109.0 (on purpose): 22 scenes (+ blackhole.retro_radii) and 48 waits (+ response.blackhole_radii, 3 tries): 243.8 s
-    checkTrue("benchmark run: planned within the owner's 4.9 minutes (0.85.0, raised once from 4.5; " + std::to_string(app::benchPlannedS()) + " s)", app::benchPlannedS() >= 210 && app::benchPlannedS() <= 4.9 * 60 && near(app::kBenchLimitS, 294) &&
-              app::kBenchResponseActions == 49);
-    checkTrue("benchmark run: every scene's warm-up and counted time are 0.65 of 0.56.0's 2 s and 8 s", near(kBenchWarmupS, 1.3) && near(kBenchMeasureS, 5.2));
-}
+// ---- the summary table's rule (reaches), slowest first, the head; the waits and the rests (made-up results) ----
 static void testBenchSummary() {
-    // made-up results: three scenes on a 144 Hz screen
-    BenchScene fast; fast.id = "x.fast"; fast.name = "Fast"; fast.frames = benchStats(std::vector<double>(100, 2.0)); fast.cpuAvgMs = 1.8; fast.gpuAvgMs = 0.5; fast.gpuSamples = 100;
-    BenchScene gpuBound; gpuBound.id = "x.gpu"; gpuBound.name = "GPU"; gpuBound.frames = benchStats(std::vector<double>(100, 10.0)); gpuBound.cpuAvgMs = 2; gpuBound.gpuAvgMs = 9; gpuBound.gpuSamples = 100;
-    BenchScene behind; behind.id = "x.behind"; behind.name = "Behind"; behind.frames = benchStats(std::vector<double>(100, 2.0)); behind.cpuAvgMs = 1.5; behind.gpuAvgMs = 1.2; behind.gpuSamples = 100;
-    behind.pictures = 10; behind.picturesBy = "processor";               // 10 new pictures in 0.2 s: 50 a second while the frames run at 500
-    BenchScene both; both.id = "x.both"; both.name = "Both"; both.frames = benchStats(std::vector<double>(100, 5.0)); both.cpuAvgMs = 4; both.gpuAvgMs = 3.5; both.gpuSamples = 100;
-    std::vector<double> spiky(100, 2.0); spiky[3] = 50;                  // fast on average, but its 1 % low is 20 fps
-    BenchScene hitch; hitch.id = "x.hitch"; hitch.name = "Hitch"; hitch.frames = benchStats(spiky); hitch.cpuAvgMs = 2; hitch.gpuAvgMs = 0.2; hitch.gpuSamples = 100;
     checkTrue("reaches: yes when the 1 % low and the new pictures are at least the rate, no when either is below, not known with no rate",
               benchReaches(150, 150, 144) == 1 && benchReaches(144, 144, 144) == 1 && benchReaches(143.9, 500, 144) == 0 && benchReaches(500, 100, 144) == 0 && benchReaches(500, 500, 0) == -1);
     // 0.83.0 (the owner, 24 Nov 2026): a Black Hole Lab scene also needs its lag at most 2 frames at the display's rate (255 Hz: 2 / 255 s = 7.84 ms)
     checkTrue("reaches (0.83.0): a lag over 2 frames reads no, 2 frames or less yes, no lag (not a Black Hole Lab scene) as before",
               benchReaches(500, 500, 255, 7.9) == 0 && benchReaches(500, 500, 255, 7.8) == 1 && benchReaches(500, 500, 255, 0) == 1 && benchReaches(500, 500, 255, -1) == 1 &&
               benchReaches(500, 500, 144, 13.0) == 1 && benchReaches(500, 500, 144, 14.0) == 0 && benchReaches(100, 500, 255, 1.0) == 0 && benchReaches(500, 500, 0, 9) == -1);
+    BenchScene fast; fast.id = "x.fast"; fast.name = "Fast"; fast.frames = benchStats(std::vector<double>(100, 2.0), 144);
+    BenchScene gpu; gpu.id = "x.gpu"; gpu.name = "GPU"; gpu.frames = benchStats(std::vector<double>(100, 10.0), 144);
+    BenchScene behind; behind.id = "x.behind"; behind.name = "Behind"; behind.frames = benchStats(std::vector<double>(100, 2.0), 144);
+    behind.pictures = 10; behind.picturesBy = "processor";               // 10 new pictures in 0.2 s: 50 a second while the frames run at 500
+    std::vector<double> spiky(100, 2.0); spiky[3] = 50; spiky[60] = 50;  // fast on average, but its 1 % low is 20 fps (the 99th of 100 frames by rank is 50 ms)
+    BenchScene hitch; hitch.id = "x.hitch"; hitch.name = "Hitch"; hitch.frames = benchStats(spiky, 144);
+    checkTrue("1 % low of 100 frames: one slow frame is the 100th by rank and leaves it alone, two set it", near(hitch.frames.low1Fps, 20) && near(benchStats([] { std::vector<double> v(100, 2.0); v[3] = 50; return v; }()).low1Fps, 500));
+    checkTrue("new pictures a second: 10 in 0.2 s is 50; off the frame when under 90 % of the frames a second", near(behind.picturesPerS(), 50) && behind.offFrame() && !fast.offFrame());
+    std::string order;
+    const std::vector<BenchScene> four = {fast, gpu, behind, hitch};   // (named: the list holds pointers into it)
+    for (const BenchScene* x : benchSlowestFirst(four)) order += x->id + " ";
+    checkStr("slowest first by the lower of the 1 % low and the new pictures a second", order, "x.hitch x.behind x.gpu x.fast ");
+    checkTrue("reaches: the scenes at 144 Hz", benchSceneReaches(fast, 144) == 1 && benchSceneReaches(gpu, 144) == 0 && benchSceneReaches(behind, 144) == 0 && benchSceneReaches(hitch, 144) == 0);
     {   BenchScene lagged = fast; lagged.id = "x.lag"; lagged.lagMs = 40;   // fast in every frame, but the picture 40 ms behind the settings
-        BenchScene keeps = fast; keeps.id = "x.keeps"; keeps.lagMs = 5;
-        const std::vector<BenchSummaryRow> lr = benchSummary({lagged, keeps}, 255, true);
-        checkTrue("summary (0.83.0): a scene with lag over 2 frames reads no, one within reads yes, and the row carries the lag", lr.size() == 2 && lr[0].id == "x.lag" && lr[0].reaches == 0 && near(lr[0].lagMs, 40) && lr[1].reaches == 1);
         BenchEnv le; le.refreshHz = 255;
         const std::string lt = benchResultText(le, {lagged});
-        checkTrue("report (0.83.0): the lag column and its rule under the table", lt.find("40.0 ms") != std::string::npos && lt.find("lag ") != std::string::npos &&
-                  lt.find("its lag (the worst time the shown picture was behind the settings) is at most 2 frames at that rate (7.8 ms") != std::string::npos);
-    }
-    checkStr("limited by: c >= 1.5 g is the processor", benchLimitedBy(fast, true), "processor");
-    checkStr("limited by: g >= 1.5 c is the graphics card", benchLimitedBy(gpuBound, true), "graphics card");
-    checkStr("limited by: neither is both", benchLimitedBy(both, true), "both");
-    checkStr("limited by: pictures behind the frames name what makes them", benchLimitedBy(behind, true), "processor (the pictures, made off the frame)");
-    checkStr("limited by: no reliable GPU time and c near the frame: processor?", benchLimitedBy(fast, false), "processor? (no GPU time)");
-    BenchScene light = gpuBound; light.cpuAvgMs = 2;
-    checkStr("limited by: no reliable GPU time and c far below the frame: not known", benchLimitedBy(light, false), "not known (no GPU time)");
-    const std::vector<BenchSummaryRow> rows = benchSummary({fast, gpuBound, behind, both, hitch}, 144, true);
-    std::string order;
-    for (const BenchSummaryRow& r : rows) order += r.id + " ";
-    checkStr("summary: slowest first by the lower of the 1 % low and the new pictures a second", order, "x.hitch x.behind x.gpu x.both x.fast ");
-    checkTrue("summary: the new pictures a second and the verdicts", near(rows[1].picsPerS, 50) && rows[1].reaches == 0 && rows[0].reaches == 0 && rows[2].reaches == 0 && rows[4].reaches == 1 && rows[3].reaches == 1);
+        checkTrue("report (0.83.0): the lag column and its rule under the table", benchSceneReaches(lagged, 255) == 0 && lt.find("40.0 ms") != std::string::npos &&
+                  lt.find("its lag is at most 2 frames at that rate") != std::string::npos); }
     BenchEnv env; env.refreshHz = 144; env.gpuReliable = true; env.gpuTimer = true;
-    env.cpu = "Test CPU 7"; env.cores = 8; env.threads = 16; env.memoryMB = 32768; env.peakMB = 812.4; env.startupMs = 1234.4;
-    const std::string t = benchResultText(env, {fast, gpuBound, behind});
-    checkTrue("report: the head names the processor, cores and threads, the memory and the app's peak, the start-up, the worst frame and its scene",
-              t.find("Processor: Test CPU 7, 8 cores, 16 threads\n") != std::string::npos && t.find("Memory installed: 32.0 GB; the app's peak during the run: 812 MB\n") != std::string::npos &&
-              t.find("Start-up: 1234 ms from the start of the app to its first finished picture\n") != std::string::npos && t.find("Worst single frame: 10.0 ms, in x.gpu\n") != std::string::npos &&
-              t.find("Run: Hard scenes\n") != std::string::npos);
+    env.cpu = "Test CPU 7"; env.cores = 8; env.threads = 16; env.memoryMB = 32768; env.peakMB = 812.4; env.startupMs = 1234.4; env.vramBudgetMB = 16087;
+    const std::string t = benchResultText(env, {fast, gpu, behind});
+    checkTrue("report: the head names the processor, cores and threads, the memory, the app's peak, the device memory budget, the start-up, the worst frame and its scene",
+              t.find("Processor: Test CPU 7, 8 cores, 16 threads\n") != std::string::npos && t.find("Memory installed: 32.0 GB; the app's peak at the scenes' ends: 812 MB\n") != std::string::npos &&
+              t.find("Device memory budget (VK_EXT_memory_budget): 16087 MB\n") != std::string::npos &&
+              t.find("Start-up: 1234 ms from the start of the app to its first finished picture\n") != std::string::npos && t.find("Worst single frame: 10.0 ms, in x.gpu\n") != std::string::npos);
     const std::size_t sum = t.find("SCENES, slowest first"), det = t.find("DETAILS"), r1 = t.find("x.behind "), r2 = t.find("x.gpu "), r3 = t.find("x.fast ");
     checkTrue("report: the summary table comes before the details, slowest first", sum != std::string::npos && det != std::string::npos && sum < r1 && r1 < r2 && r2 < r3 && r3 < det);
-    checkTrue("report: a summary row has the fps, the 1 % low, the pictures a second, reaches and limited by", t.find("x.gpu       100.0     100.0     100.0       -          no         graphics card                                 GPU\n")   /* (0.83.0, on purpose: the lag column, "-" for a scene that is not the Black Hole Lab's) */ != std::string::npos);
-    checkTrue("report: the rules are stated under the table", t.find("Rules: \"reaches\" is yes when the 1 % low and the new pictures a second are both at least the display's refresh rate (144 Hz)") != std::string::npos &&
-              t.find("processor when c >= 1.5 g, graphics card when g >= 1.5 c, else both") != std::string::npos);
+    checkTrue("report: the rules are stated under the table", t.find("Rules: \"reaches\" is yes when the 1 % low (1000 / the 99th percentile frame time) and the new pictures a second are both at least the display's refresh rate (144 Hz)") != std::string::npos);
     checkTrue("report: the details say the new pictures", t.find("  New pictures: 10 in 0.2 s (50.0 a second)\n") != std::string::npos && t.find("  New pictures: every frame\n") != std::string::npos);
     {   // 0.67.0: a scene with rests: the new pictures a second over the time the view moved (a frame at rest needs none)
         BenchScene rests = behind;
         rests.id = "x.rests"; rests.pictures = 30; rests.picturesS = 0.12;
-        checkTrue("report: a scene with rests counts its new pictures over the time the view moved", std::fabs(rests.picturesPerS() - 250.0) < 1e-9 && std::fabs(behind.picturesPerS() - 50.0) < 1e-9);
+        checkTrue("report: a scene with rests counts its new pictures over the time the view moved", std::fabs(rests.picturesPerS() - 250.0) < 1e-9);
         const std::string tr = benchResultText(env, {rests});
-        checkTrue("report: the details say the time the view moved", tr.find("  New pictures: 30 in the 0.12 s the view moved (250.0 a second; 0.2 s counted)\n") != std::string::npos);
+        checkTrue("report: the details say the time the view moved", tr.find("  New pictures: 30 in the 0.12 s the view moved (250.0 a second)\n") != std::string::npos);
     }
     const std::string none = benchResultText(BenchEnv(), {fast});
     checkTrue("report: what cannot be read says not available", none.find("Processor: not available, not available cores, not available threads\n") != std::string::npos &&
-              none.find("Memory installed: not available; the app's peak during the run: not available\n") != std::string::npos && none.find("Start-up: not measured\n") != std::string::npos &&
+              none.find("Memory installed: not available; the app's peak at the scenes' ends: not available\n") != std::string::npos && none.find("Start-up: not measured\n") != std::string::npos &&
               none.find("not known") != std::string::npos);
 }
 static void testBenchWaitsAndRest() {
     checkTrue("waits: the middle of 3 tries is the median, the worst the largest", near(benchMiddle({300, 100, 200}), 200) && near(benchWorst({300, 100, 200}), 300));
     checkTrue("waits: an even count takes the mean of the two middle ones; none is 0", near(benchMiddle({1, 2, 3, 4}), 2.5) && benchMiddle({}) == 0 && benchWorst({}) == 0);
-    BenchResponse r; r.id = "response.atom_density"; r.name = "Cloud density Normal to Ultra"; r.ms = {450, 610, 520}; r.worstFrameMs = {30, 41.5, 33};
-    BenchResponse c; c.id = "response.orbit_date"; c.name = "a far date"; c.ms = {15000, 900, 950}; c.worstFrameMs = {12, 12, 12}; c.capped = 1;
-    const std::string t = benchResultText(BenchEnv(), {}, {r, c});
-    checkTrue("report: the waits table with the middle, the worst and the worst frame", t.find("WAITS (each done 3 times") != std::string::npos &&
-              t.find("response.atom_density  520 ms      610 ms      41.5 ms      Cloud density Normal to Ultra\n") != std::string::npos);
+    BenchResponse r; r.id = "wait.atom_c_to_og_ultra"; r.name = "Carbon to oganesson"; r.ms = {450, 610, 520}; r.worstFrameMs = {30, 41.5, 33};
+    BenchResponse c; c.id = "wait.orbit_far_date_nbody"; c.name = "a far date"; c.ms = {15000, 900, 950}; c.worstFrameMs = {12, 12, 12}; c.capped = 1;
+    BenchResponse one; one.id = "wait.collider_isr_scan"; one.name = "a scan"; one.repeats = 1; one.ms = {2000}; one.worstFrameMs = {9};
+    const std::string t = benchResultText(BenchEnv(), {}, {r, c, one});
+    checkTrue("report: the waits table with the tries, the middle, the worst and the worst frame", t.find("WAITS (the middle and the worst of the tries") != std::string::npos &&
+              t.find("wait.atom_c_to_og_ultra    3      520 ms      610 ms      41.5 ms      Carbon to oganesson\n") != std::string::npos &&
+              t.find("wait.collider_isr_scan     1      2000 ms     2000 ms     9.0 ms       a scan\n") != std::string::npos);
     checkTrue("report: a try that hit the cap is shown as more than", t.find("> 15000 ms") != std::string::npos);
     // the rest: the rule on made-up numbers
-    BenchIdle q; q.id = "rest.orbit"; q.name = "Orbit Lab"; q.cpuShare = 0.01; q.threads = 16; q.gpuMs = 0.4; q.frames = 300;   // 16 % of a thread
+    BenchIdle q; q.id = "idle.orbit_paused"; q.name = "Orbit Lab"; q.cpuShare = 0.01; q.threads = 16; q.gpuMs = 0.4; q.frames = 300;   // 16 % of a thread
     BenchIdle cpu = q; cpu.cpuShare = 0.02;                                                    // 32 % of a thread
     BenchIdle work = q; work.workerBusy = true;
     BenchIdle kept = q; kept.keepsPicture = true; kept.redraws = 2;
     BenchIdle keptQuiet = q; keptQuiet.keepsPicture = true; keptQuiet.redraws = 0;
     BenchIdle drawsAll = q; drawsAll.keepsPicture = false; drawsAll.redraws = 300;            // a lab that draws every frame: not a fault by itself
+    BenchIdle gas = q; gas.animated = true; gas.keepsPicture = true; gas.redraws = 180;         // idle.bh_live_gas_budget: the moving gas draws by design
+    BenchIdle gasCpu = gas; gasCpu.cpuShare = 0.02;
     checkTrue("rest: quiet under a quarter of one thread with no worker and no redraw", !benchIdleBusy(q) && !benchIdleBusy(keptQuiet) && !benchIdleBusy(drawsAll));
     checkTrue("rest: busy above a quarter of one thread, with a worker busy, or a kept picture drawn anew", benchIdleBusy(cpu) && benchIdleBusy(work) && benchIdleBusy(kept));
+    checkTrue("rest (0.124.0): an animated rest is not busy for its redraws, but is for the processor", !benchIdleBusy(gas) && benchIdleBusy(gasCpu));
     BenchIdle na = q; na.cpuShare = -1;
     checkTrue("rest: a share that cannot be read does not make a lab busy by itself", !benchIdleBusy(na));
-    const std::string u = benchResultText(BenchEnv(), {}, {}, {q, kept, na});
+    const std::string u = benchResultText(BenchEnv(), {}, {}, {q, kept, na, gas});
     checkTrue("report: the rest table says quiet or busy per lab, the share, the GPU time and whether it was drawn anew", t.find("AT REST") == std::string::npos && u.find("AT REST") != std::string::npos &&
-              u.find("rest.orbit  quiet    1.0 % (16 % of a thread)  0.40 ms      every frame (this lab)  idle    Orbit Lab\n") != std::string::npos &&
-              u.find("busy     1.0 % (16 % of a thread)  0.40 ms      2 times") != std::string::npos && u.find("not available") != std::string::npos &&
+              u.find("idle.orbit_paused  quiet    1.0 % (16 % of a thread)  0.40 ms      every frame (this lab)  idle    Orbit Lab\n") != std::string::npos &&
+              u.find("busy     1.0 % (16 % of a thread)  0.40 ms      2 times") != std::string::npos && u.find("180 times (moving gas)") != std::string::npos && u.find("not available") != std::string::npos &&
               u.find("Rule: busy when a worker thread was busy") != std::string::npos);
 }
 // 0.56.1: orbit.earth's date is a solar eclipse by the app's own Moon and eclipse geometry (none taken from memory): at 12 Aug 2026 17:46 UTC the Moon's shadow
@@ -1361,7 +1368,7 @@ static void testBenchWaitsAndRest() {
 // 0.56.1: what the every-electron cloud really keeps at Ultra (the panel said 48,000; the old uranium scene said 240,000): 48,000 per electron, at most 240,000
 static void testBenchUltraDots() {
     atom::AtomLab L;
-    atom::benchSetup(L, atom::kBenchGlowAllScene, 800, 600);                // uranium-238, every electron, Whole atom, Ultra
+    atom::testPresetSetup(L, "u238_glow_all_true", 800, 600);                // uranium-238, every electron, Whole atom, Ultra
     checkTrue("Ultra with every electron: uranium's cloud keeps 240,000 dots, and the set-up filled them all", L.cloudCap() == 240000 && L.s.k >= 240000 && L.manyOn());
     L.p.cdens = "Normal"; checkTrue("Normal with every electron: 60,000 (12,000 per electron, at most five times)", L.cloudCap() == 60000);
     L.setParam("show", std::string("One orbital")); L.p.cdens = "Ultra";
@@ -1389,31 +1396,10 @@ static void testBenchEclipseDate() {
 }
 // ---- 0.13 stage 2: the CPU-comparison scenes for the superposition and the jump, and the sentence about which way it runs ----
 static void testBenchGpuCompute() {
-    using atom::kBenchFirstRisk;
-    const auto info = [](int which) { return atom::benchSceneInfo(which); };
     atom::AtomLab fresh; checkTrue("GPU superposition: a new lab has the switch On (the default)", fresh.gpuCompute);
-    atom::AtomLab odd; odd.gpuCompute = false; atom::benchSetup(odd, 10, 800, 600);
+    atom::AtomLab odd; odd.gpuCompute = false; atom::testPresetSetup(odd, "u238_super_orthogonal", 800, 600);
     checkTrue("GPU superposition: scene 13 switches it On even if the lab had it Off (no setting of the user's leaks into a scene)", odd.gpuCompute);
-    // scenes 25 to 28 (which 22 to 25) are scenes 11, 13, 14, 15 (which 8, 10, 11, 12) in everything but the switch: the same settings and the same dots
-    const int pairs[4][2] = {{22, 8}, {23, 10}, {24, 11}, {25, 12}};
-    for (const auto& pr : pairs) {
-        atom::AtomLab cpu, gpu;
-        atom::benchSetup(cpu, pr[0], 800, 600); atom::benchSetup(gpu, pr[1], 800, 600);
-        const std::string w = "scene " + std::to_string(pr[0] + 3) + " against scene " + std::to_string(pr[1] + 3) + ": ";
-        bool same = sameParams(cpu.p, gpu.p) && cpu.s.k == gpu.s.k && std::equal(cpu.s.pts.begin(), cpu.s.pts.begin() + 3 * 48000, gpu.s.pts.begin()) && cpu.s.sa == gpu.s.sa && cpu.gpuColours && gpu.gpuColours;
-        checkTrue(w + "the same settings and the same 48,000 dots; the CPU scene has GPU superposition Off, the other On, and both have GPU colours On (stage 2 is compared apart from stage 1)", same && !cpu.gpuCompute && gpu.gpuCompute);
-        const std::string tc = atom::benchSettingsText(cpu), tg = atom::benchSettingsText(gpu);
-        checkTrue(w + "the settings text says which way each ran", tc.find("GPU superposition Off") != std::string::npos && tg.find("GPU superposition On") != std::string::npos);
-        const std::string n = info(pr[0]).name, d = info(pr[0]).what;
-        checkTrue(w + "the name says OFF and the scene it compares with, the description says DIFFERENCE", n.find("GPU superposition OFF") != std::string::npos && n.find("scene " + std::to_string(pr[1] + 3)) != std::string::npos &&
-                  d.find("DIFFERENCE") != std::string::npos);
-        const std::string dg = info(pr[1]).what;
-        checkTrue(w + "the original scene keeps its name and points at its comparison scene", info(pr[1]).name.find("Risk 11") == 0 && dg.find("Vulkan: GPU superposition on") != std::string::npos);
-    }
-    // the jump scene driven by its CPU twin: benchFrame does what the original does (a jump is held half way)
-    atom::AtomLab J; atom::benchSetup(J, 22, 800, 600);
-    for (int f = 0; f < 600; f++) { atom::benchFrame(J, 22, f, f < 200 ? -1 : f - 200); J.tick(1.0 / 240); J.step(1.0 / 240); }
-    checkTrue("scene 25 (the CPU twin of scene 11): a jump is held half way, as in scene 11", J.s.trans && J.s.trans->t > 0.3 && J.s.trans->t < 0.7 && !J.gpuCompute);
+    // (0.124.0: the CPU twin scenes went with the old benchmark scene list)
     // the sentence for the Performance card and the benchmark report
     checkStr("compute path text, the switch on", app::computePathText(true, true), "Vulkan: GPU superposition on");
     checkStr("compute path text, no compute", app::computePathText(false, true), "Vulkan: CPU path");
@@ -1424,36 +1410,19 @@ static void testBenchGpuCompute() {
 // ---- 0.13 stage 3: the GPU outline switch and its two comparison scenes ----
 static void testBenchGpuChart() {
     // 0.13 stage 4 part B: the GPU chart cache switch and its two twin scenes (which 28, 29 = benchmark scenes 33, 34, after the Orbit Lab twins 31, 32)
-    using atom::kBenchChartCpuFirst; using atom::kBenchAtomScenes;
     atom::AtomLab fresh; checkTrue("GPU chart cache: a new lab has the switch On (the default)", fresh.gpuChart);
-    checkTrue("chart twins: which 28 and 29 come after the run of scenes numbered which + 3; 0.16 stage 3 adds which 30 after them (changed on purpose: kBenchAtomScenes 30 -> 31, 0.46: -> 33 with the two whole-atom Glow scenes; 0.56.1: -> 39 with the six every-electron and nucleus-density scenes; 0.63.0: -> 40 with the superposition's Slice; 0.64.0: -> 46 with the six heavy views; 0.83.0: -> 47 with atom.emit_all; 0.91.0: -> 48 with atom.slice_dense; 0.93.0: -> 49 with atom.stark_drag; 0.114.0: -> 50 with atom.rabi_pulse)", kBenchChartCpuFirst == 28 && atom::kBenchFullZoomScene == 30 && kBenchAtomScenes == 50 && atom::kBenchSceneCount == 28);
     {   // 0.16 stage 3: the nucleus at full zoom with the camera turning (the owner's slow case), the last scene of the list
         atom::AtomLab L; L.setParam("qstyle", std::string("Simple")); L.gpuChart = false;   // (0.116.0: an old quark style, accepted and ignored)
-        atom::benchSetup(L, atom::kBenchFullZoomScene, 1040, 713);
+        atom::testPresetSetup(L, "lr266_max_zoom", 1040, 713);
         checkTrue("full-zoom scene: lawrencium-266, Orbit view, Accurate, + Sea, Nucleons (0.43: were Cinematic and Fuzzy), the largest zoom (7 = x10,000,000), no glide, the whole nucleus there",
                   L.p.Z == 103 && L.p.N == 163 && L.p.view == "Orbit" && L.p.ostyle == "Modern" && L.p.detail == "+ Sea" && L.p.style == "Nucleons" && L.p.zoom == 7 && !L.s.zoomTo && int(L.s.nuc.size()) == 266 && L.gpuChart);
         const double y0 = L.s.oyaw, p0 = L.s.opitch;
-        atom::benchFrame(L, atom::kBenchFullZoomScene, 0, -1); const double y1 = L.s.oyaw;
-        atom::benchFrame(L, atom::kBenchFullZoomScene, 1, 0);
+        atom::testPresetFrame(L, "lr266_max_zoom", 0, -1); const double y1 = L.s.oyaw;
+        atom::testPresetFrame(L, "lr266_max_zoom", 1, 0);
         checkTrue("full-zoom scene: the camera turns every frame, warm-up included, as a fast drag does (0.15 rad a frame = 15 points at 0.01 rad per point)", near(y1 - y0, 0.15) && near(L.s.oyaw - y1, 0.15) && L.s.opitch > 0 && L.s.opitch < 3.15 && near(L.s.opitch, p0, 0.2));
-        const atom::BenchInfo& in = atom::benchSceneInfo(atom::kBenchFullZoomScene);
-        checkTrue("full-zoom scene: the name and the settings in words", in.name.find("full zoom") != std::string::npos && in.what.find("lawrencium-266") != std::string::npos && in.what.find("x10,000,000") != std::string::npos && in.what.find("+ Sea") != std::string::npos);
     }
-    atom::AtomLab odd; odd.gpuChart = false; atom::benchSetup(odd, atom::kBenchChartScene, 800, 600);
+    atom::AtomLab odd; odd.gpuChart = false; atom::testPresetSetup(odd, "chart_flat", 800, 600);
     checkTrue("GPU chart cache: scene 19 switches it On even if the lab had it Off (no setting of the user's leaks into a scene)", odd.gpuChart);
-    const int pairs[2][2] = {{28, 16}, {29, 17}};                    // scenes 33 and 34 are scenes 19 and 20 (which 16, 17)
-    for (const auto& pr : pairs) {
-        atom::AtomLab off, on;
-        atom::benchSetup(off, pr[0], 800, 600); atom::benchSetup(on, pr[1], 800, 600);
-        const std::string w = "scene " + std::to_string(pr[0] + 5) + " against scene " + std::to_string(pr[1] + 3) + ": ";
-        checkTrue(w + "the same view, tilt, zoom, chosen nuclide and height; only the chart cache differs (Off in the twin), stage 1 to 3 switches On in both",
-                  off.p.view == on.p.view && off.s.chartView == on.s.chartView && off.p.Z == on.p.Z && off.p.N == on.p.N && !off.gpuChart && on.gpuChart && off.gpuColours && off.gpuCompute && off.gpuOutline);
-        const std::string t0 = atom::benchSettingsText(off), t1 = atom::benchSettingsText(on);
-        checkTrue(w + "the settings text says which way each ran", t0.find("GPU chart cache Off") != std::string::npos && t1.find("GPU chart cache On") != std::string::npos);
-        const std::string n = atom::benchSceneInfo(pr[0]).name, d = atom::benchSceneInfo(pr[0]).what;
-        checkTrue(w + "the name says OFF and the scene it compares with, the description says DIFFERENCE", n.find("GPU chart cache OFF") != std::string::npos &&
-                  n.find(std::string("scene ") + std::to_string(pr[1] + 3)) != std::string::npos && d.find("DIFFERENCE") != std::string::npos);
-    }
 }
 
 static void testBenchGpuRocks() {
@@ -1468,30 +1437,10 @@ static void testBenchGpuRocks() {
 }
 
 static void testBenchGpuOutline() {
-    using atom::kBenchFirstRisk;
-    const auto info = [](int which) { return atom::benchSceneInfo(which); };
     atom::AtomLab fresh; checkTrue("GPU outline: a new lab has the switch On (the default)", fresh.gpuOutline);
-    atom::AtomLab odd; odd.gpuOutline = false; atom::benchSetup(odd, 13, 800, 600);
+    atom::AtomLab odd; odd.gpuOutline = false; atom::testPresetSetup(odd, "u238_outline_first", 800, 600);
     checkTrue("GPU outline: scene 16 switches it On even if the lab had it Off (no setting of the user's leaks into a scene)", odd.gpuOutline);
-    const int pairs[2][2] = {{26, 13}, {27, 14}};                  // scenes 29 and 30 (which 26, 27) are scenes 16 and 17 (which 13, 14)
-    for (const auto& pr : pairs) {
-        atom::AtomLab cpu, gpu;
-        atom::benchSetup(cpu, pr[0], 800, 600); atom::benchSetup(gpu, pr[1], 800, 600);
-        const std::string w = "scene " + std::to_string(pr[0] + 3) + " against scene " + std::to_string(pr[1] + 3) + ": ";
-        const bool same = sameParams(cpu.p, gpu.p) && cpu.s.k == gpu.s.k && std::equal(cpu.s.pts.begin(), cpu.s.pts.begin() + 3 * 12000, gpu.s.pts.begin()) && cpu.gpuColours && gpu.gpuColours && cpu.gpuCompute && gpu.gpuCompute;
-        checkTrue(w + "the same settings and the same dots; the CPU scene has GPU outline Off, the other On, and stages 1 and 2 are On in both (stage 3 is compared apart from the others)", same && !cpu.gpuOutline && gpu.gpuOutline);
-        const std::string tc = atom::benchSettingsText(cpu), tg = atom::benchSettingsText(gpu);
-        checkTrue(w + "the settings text says which way each ran", tc.find("GPU outline Off") != std::string::npos && tg.find("GPU outline On") != std::string::npos);
-        const std::string n = info(pr[0]).name, d = info(pr[0]).what, dg = info(pr[1]).what;
-        checkTrue(w + "the name says OFF and the scene it compares with, the description says DIFFERENCE", n.find("GPU outline OFF") != std::string::npos && n.find("scene " + std::to_string(pr[1] + 3)) != std::string::npos &&
-                  d.find("DIFFERENCE") != std::string::npos);
-        checkTrue(w + "the original scene keeps its name and points at its comparison scene", info(pr[1]).name.find("Risk 12") == 0 && dg.find("cene " + std::to_string(pr[0] + 3)) != std::string::npos);
-    }
-    // the CPU twin of scene 16 is driven like scene 16: the outline is switched on at the first counted frame and the cache is emptied every 120 frames
-    atom::AtomLab J; atom::benchSetup(J, 26, 800, 600);
-    checkTrue("scene 29: the outline is Off at the start, as in scene 16", J.p.outline == "Off" && !J.gpuOutline);
-    atom::benchFrame(J, 26, 200, 0);
-    checkTrue("scene 29: the first counted frame switches the outline On, as scene 16 does", J.p.outline == "On");
+    // (0.124.0: the CPU twin scenes went with the old benchmark scene list)
     checkStr("outline path text, the switch on", app::outlinePathText(true, true), "Vulkan: GPU outline on");
     checkStr("outline path text, no compute", app::outlinePathText(false, true), "Vulkan: CPU path");
     checkStr("outline path text, the switch off", app::outlinePathText(true, false), "Vulkan: GPU outline off (switched off, CPU path)");
@@ -1607,7 +1556,7 @@ static void testCloud() {
     // the benchmark: scene 3 is exactly the old cloud (Classic, Normal, 12,000 dots, the same dots), the new stress scene is Glow / Ultra
     {
         atom::AtomLab B3, B7, ref;
-        atom::benchSetup(B3, 1, 800, 600); atom::benchSetup(B7, 4, 800, 600);
+        atom::testPresetSetup(B3, "u238_cloud_classic", 800, 600); atom::testPresetSetup(B7, "u238_cloud_glow", 800, 600);
         checkTrue("benchmark scene 3: Classic, Normal, Cloud 3D 4f, cloud full", B3.p.cstyle == "Classic" && B3.p.cdens == "Normal" && B3.p.view == "Cloud 3D" && B3.p.orb == "4f" && B3.s.k >= 12000);
         checkTrue("benchmark scene 7: Glow, Ultra, Cloud 3D 4f, cloud full", B7.p.cstyle == "Glow" && B7.p.cdens == "Ultra" && B7.p.view == "Cloud 3D" && B7.p.orb == "4f" && B7.s.k >= 48000 && B7.s.sg.size() == 48000);
         atom::seedRandom(20260101);
@@ -1875,7 +1824,7 @@ static void testOutline() {
         checkTrue("90% outline: setParam turns it on", L.p.outline == "On");
         for (int which = 0; which < 5; which++) {
             atom::AtomLab B; B.setParam("outline", std::string("On"));
-            atom::benchSetup(B, which, 800, 600);
+            atom::testPresetSetup(B, atomPresetOld(which), 800, 600);
             checkTrue("benchmark scene " + std::to_string(which + 1) + ": the outline is Off", B.p.outline == "Off");
         }
     }
@@ -2030,7 +1979,7 @@ static void testSuperSetting() {
     lab.p = atom::AtomParams::appDefaults(); lab.restart();
     checkTrue("Defaults: Superposition Off, 2p, 50 % again", lab.p.super == "Off" && lab.p.orb2 == "2p" && lab.p.mix == 50 && !lab.superOn());
     bool allOff = true;
-    for (int which = 0; which < 5; which++) { atom::AtomLab b; b.nowMs = [] { return 0.0; }; b.p.super = "On"; atom::benchSetup(b, which, 800, 600); allOff = allOff && b.p.super == "Off" && !b.superOn(); }
+    for (int which = 0; which < 5; which++) { atom::AtomLab b; b.nowMs = [] { return 0.0; }; b.p.super = "On"; atom::testPresetSetup(b, atomPresetOld(which), 800, 600); allOff = allOff && b.p.super == "Off" && !b.superOn(); }
     checkTrue("the benchmark scenes (all five) set Superposition Off, even if it was on", allOff);
     // the lab: the control only works in the cloud views; the beat clock runs 4 s per beat at Playback speed 5, faster with the speed; equal energies: no beats; no photon jumps
     lab.setParam("view", std::string("Cloud")); lab.setParam("orb", std::string("1s")); lab.setParam("orb2", std::string("2p")); lab.setParam("super", std::string("On"));
@@ -2470,9 +2419,9 @@ static void testDepthOrder() {
 // (the steps made at once: up to 18,000), and once the owed steps are made, the dots, their count and the generator equal the steps' made at once.
 static void testSliceBudget() {
     long scenes = 0, over = 0, differ = 0, worstBudget = 0, worstAtOnce = 0;
-    for (const int scene : {atom::kBenchSliceDirac, atom::kBenchSliceAll, 14}) {
+    for (const char* scene : {"u238_slice_dirac", "og_slice_all", "u238_slice_drag"}) {
         atom::AtomLab A, B;
-        atom::benchSetup(A, scene, 1040, 713); atom::benchSetup(B, scene, 1040, 713);
+        atom::testPresetSetup(A, scene, 1040, 713); atom::testPresetSetup(B, scene, 1040, 713);
         A.setParam("cut", 0.3); B.setParam("cut", 0.3);           // the plane moves: every dot is made again
         A.dotBudgetMs = atom::AtomLab::kDotBudgetMs;
         A.workClock = [&A] { return double(A.s.k) * 0.001; };
@@ -2485,7 +2434,7 @@ static void testSliceBudget() {
             if (A.s.k - a0 > 1500 + 128) over++;
         }
         if (A.owedSteps() > 0 || A.s.k != B.s.k || A.s.crng != B.s.crng || A.s.pts != B.s.pts || A.s.sg != B.s.sg || A.s.ph != B.s.ph) differ++;
-        std::printf("Slice budget, scene %d: %ld dots in %d frames (made at once: in 10), owed left %ld\n", scene, A.s.k, frame, A.owedSteps());
+        std::printf("Slice budget, scene %s: %ld dots in %d frames (made at once: in 10), owed left %ld\n", scene, A.s.k, frame, A.owedSteps());
         scenes++;
     }
     std::printf("Slice budget: %ld scenes, most dots a frame %ld (made at once: %ld), %ld frames over the budget, %ld scenes differ\n", scenes, worstBudget, worstAtOnce, over, differ);
@@ -2497,9 +2446,9 @@ static void testSliceBudget() {
 // byte for byte, while the cloud fills, stands, and its Phase colours change; their epoch changes exactly when they were made again
 static void testKeptGroups() {
     long differ = 0, frames = 0, made = 0, kept = 0, wrongEpoch = 0;
-    for (const int scene : {atom::kBenchAllClassic, atom::kBenchSideAll, atom::kBenchFirstRisk}) {   // (and one electron, Wheel: Sign and back)
+    for (const char* scene : {"og_all_classic", "og_side_glow", "u238_wheel_3d"}) {   // (and one electron, Wheel: Sign and back)
         atom::AtomLab L;
-        atom::benchSetup(L, scene, 1040, 713);
+        atom::testPresetSetup(L, scene, 1040, 713);
         atom::GroupsKept K;
         std::vector<unsigned char> a, b;
         std::uint64_t last = 0;
@@ -2519,7 +2468,7 @@ static void testKeptGroups() {
             const bool remade = L.s.k < lastK || L.s.k - lastK >= cap || cap != lastCap || L.usesWheel() != lastWheel || f == 0;   // (a new cloud starts again at k = 0)
             if (e == 0 || (e == last) == remade) wrongEpoch++;
             (e == last ? kept : made)++;
-            if (remade) std::printf("  scene %d frame %d: groups made whole (k %ld, cap %ld, wheel %d)\n", scene, f, L.s.k, cap, int(L.usesWheel()));
+            if (remade) std::printf("  scene %s frame %d: groups made whole (k %ld, cap %ld, wheel %d)\n", scene, f, L.s.k, cap, int(L.usesWheel()));
             last = e; lastK = L.s.k; lastCap = cap; lastWheel = L.usesWheel();
             frames++;
         }
@@ -2660,9 +2609,11 @@ int main() {
     testFps();
     testWindow();
     testBench();
+    testBenchJson();
+    testBenchRosterV2();
+    testBenchColliderRestore();
     testBenchAtomScenes();
     testBenchRiskScenes();
-    testBenchSceneNumbers();
     testBenchNewScenes();
     testBenchSummary();
     testBenchWaitsAndRest();

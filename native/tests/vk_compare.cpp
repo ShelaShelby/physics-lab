@@ -23,7 +23,8 @@
 #include <string>
 #include <vector>
 
-#include "atom/atom_bench.h"
+#include "atom/atom_presets.h"
+#include "atom_preset_ids.h"
 #include "atom/chart_draw.h"
 #include "atom/cloud_dots.h"
 #include "atom/cloud_light.h"
@@ -230,7 +231,7 @@ static void swatches(render::Renderer2D& R, const std::string& dir) {
 // the scene's cloud, the way atom_view builds it, in the benchmark's own camera
 struct SceneCloud { AtomLab L; std::vector<unsigned char> grp; std::vector<float> PX, PY, PD; CloudCamera cam; double w = 1040, h = 713; long cnt = 0; };
 static void setupScene(SceneCloud& S, int which, const char* fAx = nullptr) {
-    benchSetup(S.L, which, S.w, S.h);
+    testPresetSetup(S.L, atomPresetOld(which), S.w, S.h);
     if (fAx) { S.L.setParam("fAx", std::string(fAx)); S.L.resetView(); for (int i = 0; i < 40000 && S.L.s.k < S.L.cloudCap(); i++) S.L.step(1.0 / 240); }   // a complex 4f: the phase takes every value, so all 24 colours show
     S.cnt = std::min<long>(S.L.s.k, S.L.cloudCap());
     S.grp.resize(std::size_t(S.cnt));
@@ -467,7 +468,7 @@ static void gpuSuperScenes(render::Renderer2D& R, const std::string& dir) {
     const Sc list[] = {{10, "scene 13 2p z + 2p x"}, {11, "scene 14 2p x + 2p m+1 (overlap)"}, {12, "scene 15 2p z + 3d z2 (beats)"}};
     for (const Sc& sc : list) {
         AtomLab L;
-        benchSetup(L, sc.which, 1040, 713);
+        testPresetSetup(L, atomPresetOld(sc.which), 1040, 713);
         check(std::string(sc.name) + ": the scene's superposition is on and has the 48,000 dots", L.superOn() && L.s.k >= 48000);
         GroupDiff total;
         for (const double beat : {0.0, 1.0, 2.0, 0.37, 3.1}) {              // t = 0, a quarter beat, half a beat (one beat is 4 s of the lab's beat clock), and two other times
@@ -535,7 +536,7 @@ static void gpuRabiScenes(render::Renderer2D& R, const std::string& dir) {
     check("Vulkan (Rabi): the renderer made a compute object", gc != nullptr && gc->ok());
     if (!gc) return;
     AtomLab L;
-    benchSetup(L, kBenchRabiPulse, 1040, 713);
+    testPresetSetup(L, "h_rabi_pulse", 1040, 713);
     check("atom.rabi_pulse: the Rabi mode is on with 48,000 dots", L.rabiOn() && L.s.k >= 48000);
     // pure (the ground level, after a pi/2 pulse, a detuned pure state), partly mixed (decay), the steady state, and fully mixed (r = 0, every shown dot grey)
     const double pi = 3.14159265358979323846;
@@ -585,7 +586,7 @@ static void gpuEdgeCases(render::Renderer2D& R) {
     render::IGroupCompute* gc = R.compute();
     if (!gc) return;
     {   // 1. colour-bin edges: B = 0, so the phase is arg(A); A at the phase of a bin edge plus a small step
-        AtomLab L; benchSetup(L, 12, 1040, 713);                               // 2p z + 3d z2, it beats
+        AtomLab L; testPresetSetup(L, "u238_super_beats", 1040, 713);                               // 2p z + 3d z2, it beats
         const double theta0 = L.beatTheta();
         std::vector<unsigned char> warm(static_cast<std::size_t>(std::min<long>(L.s.k, L.cloudCap())));
         L.superGroupsGpu(*gc, long(warm.size()), theta0, warm.data());                     // a first full upload, as a frame does
@@ -607,7 +608,7 @@ static void gpuEdgeCases(render::Renderer2D& R) {
         check("edge dots: the incremental upload took the changed dots (all other dots equal)", d.shownDiff + d.binDiff < n / 2);
     }
     {   // 2. thinning thresholds: A = 1, B = beta (real), theta = 0 (2p z + 2p x: one energy), so |c|^2 / q is a known function of beta; beta is chosen so that w / 2 = u + step for the dot's own u
-        AtomLab L; benchSetup(L, 10, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_super_orthogonal", 1040, 713);
         const Superposition su = L.superState();
         const double a = su.a, b = su.b;
         const double steps[] = {-3e-6, -1e-6, -3e-7, -1e-7, 0.0, 1e-7, 3e-7, 1e-6, 3e-6};
@@ -628,7 +629,7 @@ static void gpuEdgeCases(render::Renderer2D& R) {
         check("edge dots: every one of them is within the tolerance of its threshold", d.bad == 0);
     }
     {   // 2b. the real thing: frames in which the lab keeps sampling new dots (walkSuper writes 64 amplitudes a frame and marks them), the GPU copy following by dirty ranges only
-        AtomLab L; benchSetup(L, 12, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_super_beats", 1040, 713);
         GroupDiff total;
         for (int frame = 0; frame < 40; frame++) {
             L.tick(1.0 / 240); L.step(1.0 / 240);
@@ -638,7 +639,7 @@ static void gpuEdgeCases(render::Renderer2D& R) {
         check("running frames: the GPU copy kept up by dirty ranges (every frame equal to the CPU, except edge dots)", total.bad == 0 && total.shownDiff + total.binDiff < 5e-4 * double(total.dots));
     }
     {   // 3. a new epoch (the lab restarted) is a full upload: after a restart the GPU must not keep the old dots
-        AtomLab L; benchSetup(L, 11, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_super_overlap", 1040, 713);
         std::vector<unsigned char> g(static_cast<std::size_t>(std::min<long>(L.s.k, L.cloudCap())));
         L.superGroupsGpu(*gc, long(g.size()), 0, g.data());
         const std::uint64_t e0 = L.s.saEpoch;
@@ -893,10 +894,10 @@ static void gpuJumpScenes(render::Renderer2D& R, const std::string& dir) {
     for (const int which : {8, 9}) {
         for (const char* phase : {"Sign", "Wheel"}) {
             AtomLab L;
-            benchSetup(L, which, 1040, 713);
+            testPresetSetup(L, atomPresetOld(which), 1040, 713);
             L.p.phase = phase;
             const std::string name = std::string("scene ") + (which == 8 ? "11 jump held" : "12 jumps") + ", phase " + phase;
-            for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { benchFrame(L, which, f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
+            for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { testPresetFrame(L, atomPresetOld(which), f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
             check(name + ": a jump is in flight and built", L.s.trans && L.jumpDrawn());
             if (!(L.s.trans && L.jumpDrawn())) continue;
             GroupDiff total;
@@ -935,7 +936,7 @@ static void fallback33(const std::string& dir) {
     check("no card programs: the renderer starts on Vulkan and has its maps (" + why + ")", g_d2 && R33.loadMapsVulkan(why));
     check("no card programs: there is no compute object, so the CPU path is used", R33.compute() == nullptr);
     AtomLab L;
-    benchSetup(L, 11, 1040, 713);
+    testPresetSetup(L, "u238_super_overlap", 1040, 713);
     L.s.beatT = 0;
     const long cnt = std::min<long>(L.s.k, L.cloudCap());
     std::vector<unsigned char> viaFill(static_cast<std::size_t>(cnt)), cpu(static_cast<std::size_t>(cnt));

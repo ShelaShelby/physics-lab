@@ -66,6 +66,7 @@ struct AppState {
     bool jumpWaiting = false;              // 0.67.0: a jump in Real waits for its walk on a worker (ui jumpToDate, jumpTick)
     int64_t jumpWaitMs = 0;
     std::string jumpWaitNote;              // (its clamp note)
+    long colliderPictures = 0;             // 0.124.0: how many times the Collider Lab's picture was drawn (not kept; the benchmark's rest line)
     long orbitPictures = 0;                // 0.67.0: how many times the Orbit Lab's picture was drawn (not kept; the benchmark's rest line)
     std::string orbitKeyWhy;               // 0.75.1: why the picture was drawn anew frame after frame at rest (which parts of its key changed; main.cpp orbitFrameKey)
     // 0.85.2: every frame's picture drawn anew, counted by why (main.cpp): a key part that changed (its name), or the key unchanged ("the key unchanged: ...").

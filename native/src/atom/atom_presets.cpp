@@ -1,4 +1,4 @@
-#include "atom/atom_bench.h"
+#include "atom/atom_presets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,17 +13,21 @@
 namespace atom {
 
 namespace {
-// the scene a CPU-comparison scene repeats: 20 and 21 are 5 and 7 (stage 1), 22 to 25 are 8, 10, 11, 12 (stage 2); every other scene is itself
-int baseScene(int which) {
-    if (which == kBenchWheelCpuScene) return 5;
-    if (which == kBenchWheel2DCpuScene) return 7;
-    if (which == kBenchJumpCpuScene) return 8;
-    if (which >= kBenchSuperCpuFirst && which < kBenchOutlineCpuFirst) return 10 + (which - kBenchSuperCpuFirst);
-    if (which >= kBenchOutlineCpuFirst && which < kBenchSceneCount) return 13 + (which - kBenchOutlineCpuFirst);
-    if (which >= kBenchChartCpuFirst && which < kBenchFullZoomScene) return 16 + (which - kBenchChartCpuFirst);   // 28, 29: scenes 19 and 20 (which 16, 17)
-    if (which == kBenchGlowAllCpuScene) return kBenchGlowAllScene;
-    return which;
-}
+// the presets' own numbers (private: the presets are named, atom_presets.h). The old benchmark's CPU twins (20 to 29, 32) are gone with it (0.124.0).
+enum : int { kBenchChartScene = 16, kBenchLandscapeScene = 17, kBenchBindingScene = 18, kBenchChainScene = 19, kBenchFirstRisk = 5, kBenchFullZoomScene = 30, kBenchGlowAllScene = 31,
+             kBenchAllEnlarged = 33, kBenchAllTrueZoomed = 34, kBenchAllOneOrbital = 35, kBenchAllClassic = 36, kBenchJumpAll = 37, kBenchNucleusDensity = 38, kBenchSliceSuper = 39,
+             kBenchSliceAll = 40, kBenchSliceDirac = 41, kBenchSideAll = 42, kBenchSideAllClassic = 43, kBenchSliceGlowUltra = 44, kBenchSliceClassicUltra = 45, kBenchEmitAll = 46,
+             kBenchSliceDense = 47, kBenchStarkDrag = 48, kBenchRabiPulse = 49 };
+struct Named { const char* name; int which; };
+const Named kNamed[] = {
+    {"u238_nucleus", 0}, {"u238_cloud_classic", 1}, {"u238_nucleon", 2}, {"og294_nucleus_large", 3}, {"u238_cloud_glow", 4},
+    {"u238_wheel_3d", 5}, {"u238_sign_3d", 6}, {"u238_wheel_2d", 7}, {"u238_jump_held", 8}, {"u238_jumps", 9},
+    {"u238_super_orthogonal", 10}, {"u238_super_overlap", 11}, {"u238_super_beats", 12}, {"u238_outline_first", 13}, {"u238_slice_drag", 14}, {"og294_outline_nucleus", 15},
+    {"chart_flat", 16}, {"chart_landscape", 17}, {"chart_binding", 18}, {"chart_chain", 19}, {"lr266_max_zoom", 30}, {"u238_glow_all_true", 31},
+    {"og_all_enlarged", 33}, {"og_all_true_zoomed", 34}, {"og_all_one_orbital", 35}, {"og_all_classic", 36}, {"ra_jump_all", 37}, {"og_nucleus_density", 38},
+    {"md_slice_super", 39}, {"og_slice_all", 40}, {"u238_slice_dirac", 41}, {"og_side_glow", 42}, {"og_side_classic", 43}, {"u238_slice_glow_ultra", 44},
+    {"u238_slice_classic_ultra", 45}, {"ra_emit_all", 46}, {"na_slice_outer", 47}, {"h_stark_drag", 48}, {"h_rabi_pulse", 49}};
+int whichOf(const std::string& name) { for (const Named& n : kNamed) if (name == n.name) return n.which; return -1; }
 void fresh(AtomLab& L, int Z, int N, double w, double h) {
     seedRandom(20260101);                                // the same random numbers every run
     L.p = AtomParams::appDefaults();                                // the Atom Lab's own defaults (what "Defaults" gives): no setting of the user's can leak in (Orbit style Bohr 1913 hid the nucleons)
@@ -77,6 +81,7 @@ int heaviestLevelAtom() {
     static const int z = [] { for (int Z = 118; Z > 1; Z--) if (levelJumps(Z)) return Z; return 2; }();
     return z;
 }
+namespace {
 double benchZoom(int which) {
     // 0.56.1: chosen from four zooms tried in the lab's own range (REPORT 0.56.1): the heaviest a user reaches with the cloud filling the picture
     switch (which) {
@@ -98,6 +103,7 @@ double benchZoom(int which) {
         default: return 0.0;
     }
 }
+}  // namespace
 
 namespace {
 // One orbital keeps the same number of dots whichever orbital it is (cloudCap), and the view fits the orbital, so every one has all its dots on screen: the scene
@@ -133,7 +139,7 @@ void manyScene(AtomLab& L, int which, double w, double h) {
 }
 }  // namespace
 
-void benchGlowAtom(AtomLab& L, int Z, double w, double h) {
+void glowAtomPreset(AtomLab& L, int Z, double w, double h) {
     fresh(L, Z, defaultN(Z), w, h);
     if (Z > 1) { L.p.elec = "All"; L.p.mrel = "Relativistic"; L.p.show = "Whole atom"; L.p.rscale = "Shells enlarged"; }
     L.p.cdens = "Ultra"; L.p.cstyle = "Glow";
@@ -144,7 +150,8 @@ void benchGlowAtom(AtomLab& L, int Z, double w, double h) {
     still(L);
 }
 
-void benchSetup(AtomLab& L, int which, double w, double h) {
+namespace {
+void setupWhich(AtomLab& L, int which, double w, double h) {
     if ((which >= kBenchAllEnlarged && which <= kBenchJumpAll) || which == kBenchEmitAll) { manyScene(L, which, w, h); still(L); return; }
     if (which >= kBenchSliceAll && which <= kBenchSliceClassicUltra) {   // 0.64.0: the heavy views the benchmark missed (atom_bench.h)
         const bool many = which == kBenchSliceAll || which == kBenchSideAll || which == kBenchSideAllClassic;
@@ -224,11 +231,11 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
         still(L);
         return;
     }
-    const int base0 = baseScene(which);
+    const int base0 = which;
     if (base0 == kBenchChartScene || base0 == kBenchLandscapeScene || base0 == kBenchBindingScene || base0 == kBenchChainScene) {   // the chart of nuclides: the whole map (flat) or the landscape (full tilt), U-238 chosen (the marker is drawn), nothing to wait for
         fresh(L, 92, 146, w, h);
         L.chartReset();
-        L.gpuChart = which < kBenchChartCpuFirst;        // scenes 33 and 34 (which 28, 29) are scenes 19 and 20 with the chart drawn the old way
+        L.gpuChart = true;        // scenes 33 and 34 (which 28, 29) are scenes 19 and 20 with the chart drawn the old way
         L.setParam("view", std::string(kChartView));
         L.s.chartView.height = which == kBenchBindingScene ? ChartHeightMode::Binding : ChartHeightMode::HalfLife;   // (the scene says what the height means: no choice of the user's leaks in)
         if (base0 != kBenchChartScene) L.setChartTilt(1);
@@ -244,7 +251,7 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
     }
     if (base0 == kBenchGlowAllScene) {                   // 0.46: the whole uranium atom, every electron, Glow, Ultra, True scale; which 32: the same with the CPU building every dot (GPU cloud Off)
         fresh(L, 92, 146, w, h);
-        L.gpuCloud = which == kBenchGlowAllScene;
+        L.gpuCloud = true;
         L.p.elec = "All"; L.p.show = "Whole atom"; L.p.rscale = "True scale"; L.p.cstyle = "Glow"; L.p.cdens = "Ultra";
         L.setParam("view", std::string("Cloud 3D")); L.setParam("zoom", 0.0);
         L.resetView();
@@ -260,15 +267,9 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
         return;
     }
     if (which >= kBenchFirstRisk) {                      // the speed-risk scenes: U-238 like the benchmark's scene 3 (scene 18, which 15: oganesson-294), every setting named, nothing animated by itself
-        const bool cpuColours = which == kBenchWheelCpuScene || which == kBenchWheel2DCpuScene;   // scenes 23 and 24 are scene 8 and scene 10 again with the 0.12 way of colouring
-        const bool cpuCompute = which >= kBenchJumpCpuScene && which < kBenchOutlineCpuFirst;
-        const bool cpuOutline = which >= kBenchOutlineCpuFirst && which < kBenchChartCpuFirst;               // scenes 29 and 30 are scenes 16 and 17 again with the CPU making the outline (0.13 stage 3)                  // scenes 25 to 28 are scenes 11, 13, 14, 15 again with the CPU working out the colour groups (0.13 stage 2)
-        const int sc = baseScene(which);
+        const int sc = which;
         const bool og = sc == 15;
         fresh(L, og ? 118 : 92, og ? 176 : 146, w, h);
-        L.gpuColours = !cpuColours;
-        L.gpuCompute = !cpuCompute;
-        L.gpuOutline = !cpuOutline;
         if (sc <= 7) { L.setParam("phase", std::string(sc == 6 ? "Sign" : "Wheel")); cloud3D(L, "Classic", "Ultra", sc == 7 ? "Cloud" : "Cloud 3D"); }
         else if (sc <= 9) cloud3D(L, "Classic", "Ultra");                        // the jump itself starts in benchFrame
         else if (sc == 10) superScene(L, "2p", "z", "2p", "x");
@@ -306,69 +307,7 @@ void benchSetup(AtomLab& L, int which, double w, double h) {
     }
 }
 
-const BenchInfo& benchSceneInfo(int which) {
-    static const BenchInfo v[] = {
-        {"Risk 10: phase colours (Wheel), Classic dots, Cloud 3D, 48,000 dots", "uranium-238, Cloud 3D, 4f, cloud style Classic, density Ultra (48,000 dots), Phase colours Wheel (24 colours). Up to 0.12 the drawing went over all the dots once for each colour, in each of three depth bands (72 passes). From 0.13 each dot carries its colour number and the graphics card picks the colour (GPU colours On, the default). Scene 23 is this scene with the old way (GPU colours Off). Fixed camera"},
-        {"Risk 10 baseline: two colours (Sign), Classic dots, Cloud 3D, 48,000 dots", "the same as the scene before with Phase colours Sign (2 colours). The difference between the two was the cost of the 24 colours up to 0.12. From 0.13 both run with GPU colours On (the two Sign colours are picked on the graphics card too)"},
-        {"Risk 10: phase colours (Wheel), Classic dots, Cloud 2D (side view), 48,000 dots", "uranium-238, Cloud (the 2D side view), 4f, Classic, Ultra, Phase colours Wheel: the flat view. Up to 0.12 the same colour-by-colour scan; from 0.13 GPU colours On. Scene 24 is this scene with the old way (GPU colours Off)"},
-        {"Risk 11: cloud jump in flight (held half way), Cloud 3D, Classic dots, 48,000 dots", "uranium-238, Cloud 3D, 4f, Classic, Ultra: an emitted jump to a lower orbital is started and then held half way for the whole run, so every frame draws a jump in flight (the sum over two sets of 48,000 dots). From 0.13 stage 2, where the graphics card can (Vulkan), the colour group of every dot (shown or not, and its colour) is worked out by a compute shader instead of a loop on the processor (the report says 'Vulkan: GPU superposition on', or 'Vulkan: CPU path' where the card cannot); scene 25 is this scene with the old CPU way."},
-        {"Risk 11: cloud jumps one after another, Cloud 3D, Classic dots, 48,000 dots", "as the scene before, but the jump is let go: emit, then absorb back to 4f, again and again (the emitted photon is dropped). Each start builds 48,000 new dots in one frame: look at the worst frame. From 0.13 stage 2, where the graphics card can (Vulkan), the colour group of every dot (shown or not, and its colour) is worked out by a compute shader instead of a loop on the processor (the report says 'Vulkan: GPU superposition on', or 'Vulkan: CPU path' where the card cannot)."},
-        {"Risk 11: superposition, orthogonal pair 2p z + 2p x (one energy), Cloud 3D, 48,000 dots", "uranium-238, Cloud 3D, Classic, Ultra, Superposition On, 2p (z) with 2p (x), 50 % each: the two real p orbitals are orthogonal, so the dots are thinned every frame. From 0.13 stage 2, where the graphics card can (Vulkan), the colour group of every dot (shown or not, and its colour) is worked out by a compute shader instead of a loop on the processor (the report says 'Vulkan: GPU superposition on', or 'Vulkan: CPU path' where the card cannot); scene 26 is this scene with the old CPU way."},
-        {"Risk 11: superposition, overlapping pair 2p x + 2p m+1 (one energy), Cloud 3D, 48,000 dots", "the same with 2p (x) and the complex 2p (m = +1): these overlap, so the dots are sampled from the combined density (stage 4 of 0.10.6) and nothing is thinned. From 0.13 stage 2, where the graphics card can (Vulkan), the colour group of every dot (shown or not, and its colour) is worked out by a compute shader instead of a loop on the processor (the report says 'Vulkan: GPU superposition on', or 'Vulkan: CPU path' where the card cannot); scene 27 is this scene with the old CPU way."},
-        {"Risk 11: superposition, orthogonal pair 2p z + 3d z2 (two energies, it beats), Cloud 3D, 48,000 dots", "2p (z) with 3d (z2), 50 % each: orthogonal, and the energies differ, so the density beats and every dot's colour and thinning change with the beat phase. From 0.13 stage 2, where the graphics card can (Vulkan), the colour group of every dot (shown or not, and its colour) is worked out by a compute shader instead of a loop on the processor (the report says 'Vulkan: GPU superposition on', or 'Vulkan: CPU path' where the card cannot); scene 28 is this scene with the old CPU way."},
-        {"Risk 12: first use of an outline (cache emptied every 120 frames), Cloud 3D, 4f, 12,000 dots", "uranium-238, Cloud 3D, 4f, Classic, Normal (scene 3 of the benchmark). The outline is switched on at the first counted frame and the outline cache is emptied every 120 frames after that, so the 64 x 64 x 64 density pass runs again each time: look at the worst frame. From 0.13 stage 3, where the graphics card can (Vulkan), the 64 x 64 x 64 density pass and the 90 % level are made by compute shaders on the graphics card and the picture does not wait for them: the outline appears a frame or two later, so the worst frame should lose its hitch (about 20 ms on the PC of the first measurement); the report says 'Vulkan: GPU outline on', or 'Vulkan: CPU path' where the card cannot. Scene 29 is this scene with the old CPU way."},
-        {"Risk 12: outline with the cut dragged, Slice view, 4f, 12,000 dots", "uranium-238, Slice view, 4f, Classic, Normal, 90 % outline On: the cut moves 0.01 every frame between -0.90 and +0.90 (as a drag does), so the outline's slice (40,000 density values) is redone every frame. From 0.37 the dots lie on the cut plane, so each move also makes new dots on it (at most 1,500 a frame, replacing the oldest). From 0.13 stage 3, where the graphics card can (Vulkan), the cut's 40,000 density values are made by a compute shader without the picture waiting (the contour is a frame behind the cut while it moves); scene 30 is this scene with the old CPU way (about 1.7 of its 2 ms was the density values on the CPU of the machine where this was measured)"},
-        {"Risk 12: nucleus view, oganesson-294 (294 nucleons), whole nucleus, Accurate quarks, + Sea detail", "oganesson-294 (118 protons, 176 neutrons), the whole nucleus in view, Accurate quarks, + Sea detail, Nucleons style (scene 2 of the benchmark with the biggest nucleus)"},
-        {"Chart of nuclides: the whole chart, 3,557 squares", "the Atom Lab's Chart of nuclides view (0.11 stage 2): every nuclide of the lab's table as one square (3,557), the 14 magic-number bands, the legend and the text box, the chosen nuclide (uranium-238) marked. "
-                                                              "Nothing moves. Keep the pointer off the picture while it runs (a hovered square changes the text box). Compare it with scene 2 (the Atom Lab's own Orbit view of uranium-238, drawn by the same frame code) and look at the GPU time: "
-                                                              "this scene is all rectangles in one batch, so the CPU time to build them is what it measures"},
-        {"Chart of nuclides, tilted landscape (full tilt), 3,557 blocks", "the Chart of nuclides view at full tilt (0.11 stage 3): every nuclide a block whose height is the log of its half-life (stable ones on a plateau), drawn far to near with its top and two faces, "
-                                                                          "the ground and the magic-number bands, the legend, uranium-238 chosen. Nothing moves. It is the same data as the flat chart scene just before it, so the DIFFERENCE between the two is the cost of the third dimension: "
-                                                                          "about three times the triangles, and the per-frame loop over the blocks. Look at the CPU frame time first (the GPU is expected near idle); keep the pointer off the picture"},
-        {"Chart of nuclides, tilted landscape, BINDING-ENERGY height (full tilt), 3,557 blocks", "the same view as the scene before it (the tilted landscape, half-life height) with the height meaning the binding energy per nucleon (0.11 stage 4): the same 3,557 blocks drawn the same way, "
-                                                                          "but 2,549 solid blocks (the measured values) and 1,008 flat pale squares (estimates only), and the peak note. The three chart scenes are flat, tilted with half-life height and tilted with binding height, "
-                                                                          "so the DIFFERENCE between the last two is only the other height table (built once) and the notes: it should be about nothing. Look at the CPU frame time; keep the pointer off the picture"},
-        {"Chart of nuclides, tilted landscape with the DECAY CHAIN of uranium-238 drawn and walked, 3,557 blocks", "the same view as the tilted landscape with half-life height (0.12 stage 1) with the decay chain of the chosen nuclide, uranium-238, drawn over it: 43 trail segments between 28 nuclides (the likeliest way thick, the others thinner or faint) with their mode labels, "
-                                                                          "and the walker after five steps of a walk with a fixed random seed (its path, the squares it has been through and its disc). The chain is built once; the walk is not advancing during the scene. Scenes 19 to 21 draw no chain. "
-                                                                          "Compare this scene with the tilted-landscape scene before it: the DIFFERENCE is the cost of the trail, the labels and the walker. Keep the pointer off the picture while it runs."},
-        {"Phase colours (Wheel), Cloud 3D, 48,000 dots, GPU colours OFF (the 0.12 way, to compare with scene 8)", "exactly scene 8 (uranium-238, Cloud 3D, 4f, Classic, Ultra, Phase colours Wheel, the same dots and camera) with GPU colours Off: the CPU goes over all the dots once for each colour in each of three depth bands, as 0.12 did, and every dot carries its colour. "
-                                                   "The picture is the same; the DIFFERENCE between this scene and scene 8 is what moving the colours to the GPU is worth on this PC"},
-        {"Phase colours (Wheel), Cloud 2D (side view), 48,000 dots, GPU colours OFF (the 0.12 way, to compare with scene 10)", "exactly scene 10 (uranium-238, Cloud, 4f, Classic, Ultra, Wheel) with GPU colours Off: the 0.12 colour-by-colour scan. The DIFFERENCE between this scene and scene 10 is what moving the colours to the GPU is worth on this PC"},
-        {"Cloud jump in flight (held half way), Cloud 3D, 48,000 dots, GPU superposition OFF (the CPU path, to compare with scene 11)", "exactly scene 11 (uranium-238, Cloud 3D, 4f, Classic, Ultra, a jump held half way) with GPU superposition Off: the processor works out every dot's colour group, as before 0.13 stage 2. The DIFFERENCE between this scene and scene 11 is what moving the jump's per-dot work to the graphics card is worth on this PC; on a PC whose card has no Vulkan compute the two scenes run the same way"},
-        {"Superposition 2p z + 2p x (orthogonal), Cloud 3D, 48,000 dots, GPU superposition OFF (the CPU path, to compare with scene 13)", "exactly scene 13 with GPU superposition Off: the processor thins and colours every dot every frame. The DIFFERENCE between this scene and scene 13 is what the compute shader is worth on this PC"},
-        {"Superposition 2p x + 2p m+1 (overlapping), Cloud 3D, 48,000 dots, GPU superposition OFF (the CPU path, to compare with scene 14)", "exactly scene 14 (the slowest scene of 0.12) with GPU superposition Off. The DIFFERENCE between this scene and scene 14 is what the compute shader is worth on this PC"},
-        {"Superposition 2p z + 3d z2 (beats), Cloud 3D, 48,000 dots, GPU superposition OFF (the CPU path, to compare with scene 15)", "exactly scene 15 with GPU superposition Off: the processor works out every dot's phase, odds and colour every frame. The DIFFERENCE between this scene and scene 15 is what the compute shader is worth on this PC"},
-        {"First use of an outline (cache emptied every 120 frames), Cloud 3D, 4f, 12,000 dots, GPU outline OFF (the CPU path, to compare with scene 16)", "exactly scene 16 with GPU outline Off: the processor makes the outline's 64 x 64 x 64 density grid and its 90 % level on the frame that first needs them (about 30 ms on the machine where this was measured: 13 ms for the density, 17 ms to sort the cells), as before 0.13 stage 3. The DIFFERENCE in the worst frame between this scene and scene 16 is what the compute shaders are worth on this PC; on a PC whose card has no Vulkan compute the two scenes run the same way"},
-        {"Outline with the cut dragged, Slice view, 4f, 12,000 dots, GPU outline OFF (the CPU path, to compare with scene 17)", "exactly scene 17 with GPU outline Off: the processor makes the cut's 40,000 density values every frame. The DIFFERENCE between this scene and scene 17 is what the compute shader is worth on this PC"},
-        {"The chart of nuclides, flat, GPU chart cache OFF (the 0.13 stage 3 way, to compare with scene 19)", "exactly scene 19 (the whole chart, flat, uranium-238 chosen, nothing hovered) with the GPU chart cache Off: the 3,557 squares are turned into vertices and sent to the graphics card again every frame, as up to 0.13 stage 3. Scene 19 is the same with the squares kept in a GPU buffer. The DIFFERENCE between the two is what the cache is worth on this PC. Keep the pointer off the picture while it runs"},
-        {"The chart as a landscape, full tilt, GPU chart cache OFF (the 0.13 stage 3 way, to compare with scene 20)", "exactly scene 20 (the landscape at full tilt, uranium-238 chosen) with the GPU chart cache Off: the 3,557 blocks and their sides are turned into vertices and sent again every frame, as up to 0.13 stage 3. Scene 20 is the same with the blocks kept in a GPU buffer. The DIFFERENCE between the two is what the cache is worth on this PC. Keep the pointer off the picture while it runs"},
-        {"Nucleus, full zoom, camera moving: lawrencium-266, Accurate quarks, + Sea", "lawrencium-266 (103 protons, 163 neutrons), Orbit view, Accurate quarks, + Sea detail, Nucleons style, zoom at the maximum (x10,000,000: the picture is a small part of one nucleon), "
-         "the camera turning 0.15 rad every frame as a fast drag does (15 points of mouse movement a frame). The owner's slow case of 0.16, which scenes 4 and 5 missed because neither goes to the maximum zoom. "
-         "From 0.16 stage 3 the nucleons, blobs, rings and lines that lie wholly outside the picture are not made at all"},
-        {"Whole atom, every electron, Glow, Ultra, True scale: uranium-238, GPU cloud", "uranium-238, Cloud 3D, Electrons All, Whole atom, True scale, cloud style Glow, density Ultra (240,000 dots), fixed camera. From 0.46 the dots stay in a buffer on the graphics card: only the dots that changed are sent, the graphics card turns and lights them, and the brightness grid is summed there too"},
-        {"Whole atom, every electron, Glow, Ultra, True scale: uranium-238, GPU cloud OFF", "the same scene with GPU cloud Off: the processor turns, sorts and sends every dot each frame, as up to 0.45. The DIFFERENCE between the two is what the GPU cloud is worth on this PC"},
-        {"Every electron, Shells enlarged, Glow, Ultra, the heaviest atom", "0.56.1: the texts are app/bench_scenes.cpp's"},
-        {"Every electron, True scale zoomed in on the inner shells, Glow, Ultra", "0.56.1"},
-        {"Every electron, One orbital, Ultra", "0.56.1"},
-        {"Every electron, Classic with phase colours Wheel, Ultra", "0.56.1"},
-        {"A jump with every electron held half way, the heaviest level atom, Ultra", "0.56.1"},
-        {"The biggest nucleus in the Density look", "0.56.1"},
-        {"The Slice of a superposition dragged, mendelevium-258", "0.63.0"},
-        {"The Slice with every electron dragged, the heaviest atom", "0.64.0"},
-        {"The Slice of a Dirac state dragged, uranium 4f", "0.64.0"},
-        {"The side view with every electron, Glow", "0.64.0"},
-        {"The side view with every electron, Classic", "0.64.0"},
-        {"The Slice of one state dragged, Glow, Ultra", "0.64.0"},
-        {"The Slice of one state dragged, Classic, Ultra", "0.64.0"},
-        {"Emit and Absorb in turn with every electron, the heaviest level atom, Ultra", "0.83.0"},
-        {"The Slice's outer electron alone dragged, sodium 3d, Glow, Ultra", "0.91.0"},
-        {"The electric field's slider dragged at n = 5, hydrogen's parabolic state (4, 0, 0), Cloud 3D, Glow, Ultra", "0.93.0"},
-        {"Laser pulse (Rabi) on hydrogen 1s <-> 2p, the laser held on with decay, its strength dragged, Cloud 3D, Glow, Ultra", "0.114.0"},
-    };
-    return v[std::max(kBenchFirstRisk, std::min(which, kBenchAtomScenes - 1)) - kBenchFirstRisk];
-}
-
-void benchFrame(AtomLab& L, int which, int sceneFrame, int measureFrame) {
+void frameWhich(AtomLab& L, int which, int sceneFrame, int measureFrame) {
     if (which == kBenchEmitAll) return;                  // 0.83.0: atom.emit_all presses Emit and Absorb by the scene's clock (ui/benchmark.cpp)
     if (which == kBenchJumpAll) {                        // 0.56.1: a jump between two levels held half way in flight (the emitted photon is not part of it)
         if (L.s.trans) { L.s.trans->t = std::min(L.s.trans->t, 0.5 * L.s.trans->dur); return; }
@@ -377,7 +316,6 @@ void benchFrame(AtomLab& L, int which, int sceneFrame, int measureFrame) {
         for (int k = 0; k < int(ln.size()); k++) if (jumpOffered(L.p.Z, k)) { L.emitLevelLine(k); break; }
         return;
     }
-    which = baseScene(which);                            // a CPU-comparison scene does what its original does
     if (which == 8 || which == 9) {
         if (L.s.trans) { if (which == 8) L.s.trans->t = std::min(L.s.trans->t, 0.6); return; }       // 8: held half way (the jump lasts 1.2 s)
         if (L.s.photon && L.s.photon->kind == "emit") L.s.photon.reset();                               // the emitted photon is not part of the measurement
@@ -412,7 +350,9 @@ void benchFrame(AtomLab& L, int which, int sceneFrame, int measureFrame) {
     }
 }
 
-std::string benchShortText(const AtomLab& L) {
+}  // namespace
+
+std::string presetShortText(const AtomLab& L) {
     std::string t = std::string("Atom Lab: ") + symbol(L.p.Z) + "-" + std::to_string(L.p.Z + L.p.N) + ", " + L.p.view;
     if (L.chartOn()) return t + ", tilt " + std::to_string(int(std::lround(L.s.chartView.tilt * 100))) + " %";
     char z[32]; std::snprintf(z, sizeof z, ", zoom %.2f", L.p.zoom);
@@ -427,7 +367,7 @@ std::string benchShortText(const AtomLab& L) {
     return t;
 }
 
-std::string benchSettingsText(const AtomLab& L) {
+std::string presetSettingsText(const AtomLab& L) {
     if (L.chartOn()) return "view " + L.p.view + ", " + std::to_string(chartTiles().size()) + " squares, tilt " + std::to_string(int(std::lround(L.s.chartView.tilt * 100))) + " %, GPU chart cache " + (L.gpuChart ? "On" : "Off") + ", height " + (L.s.chartView.height == ChartHeightMode::Binding ? "binding energy per nucleon" : "half-life") + ", zoom " + std::to_string(int(std::lround(L.s.chartView.zoom * 100))) + " %, chosen Z " + std::to_string(L.p.Z) + " N " + std::to_string(L.p.N) + ", decay chain " + (L.s.showChain ? "drawn, walked " + std::to_string(L.s.walk.steps.size()) + " steps" : std::string("not drawn"));
     std::string t = "view " + L.p.view + ", Orbit style " + L.p.ostyle + ", quark style Accurate, detail " + L.p.detail + ", " + L.p.style + " nucleons";
     if (L.p.view != "Orbit") {                           // the cloud views: what the cost depends on
@@ -436,6 +376,26 @@ std::string benchSettingsText(const AtomLab& L) {
         if (L.p.outline == "On") t += ", 90 % outline On";
     }
     return t;
+}
+
+const std::vector<std::string>& testPresetNames() {
+    static const std::vector<std::string> v = [] { std::vector<std::string> r; for (const Named& n : kNamed) r.push_back(n.name); return r; }();
+    return v;
+}
+bool testPresetKnown(const std::string& name) { return whichOf(name) >= 0; }
+bool testPresetSetup(AtomLab& L, const std::string& name, double w, double h) {
+    const int which = whichOf(name);
+    if (which < 0) return false;
+    setupWhich(L, which, w, h);
+    return true;
+}
+void testPresetFrame(AtomLab& L, const std::string& name, int frame, int measureFrame) {
+    const int which = whichOf(name);
+    if (which >= 0) frameWhich(L, which, frame, measureFrame);
+}
+bool testPresetTurns(const std::string& name) {
+    const int w = whichOf(name);
+    return (w >= kBenchAllEnlarged && w <= kBenchJumpAll) || w == kBenchEmitAll || w == kBenchStarkDrag || w == kBenchRabiPulse;
 }
 
 }  // namespace atom

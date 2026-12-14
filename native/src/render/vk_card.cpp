@@ -278,7 +278,7 @@ bool VkCards::openSlot() {
     if (timing_ && tq_) {                                     // 0.63.0: the benchmark's timer: the batch's start
         const std::uint32_t q = 2u * static_cast<std::uint32_t>(pick);
         vkCmdResetQueryPool(s.cmd, tq_, q, 2);
-        vkCmdWriteTimestamp2(s.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, tq_, q);
+        vkCmdWriteTimestamp2(s.cmd, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, tq_, q);   // (0.124.0: the top of the pipe: ALL_COMMANDS waited for the work before)
         s.timed = true;
     }
     open_ = pick;
@@ -332,8 +332,10 @@ bool VkCards::batchTimes(std::uint64_t first, std::uint64_t last, double& busyMs
     // (0.63.1: only the frame thread's batches: a worker's long batch in the range no longer holds the frame's result back)
     for (const Slot& s : slots_) if (s.frame && s.timed && s.submitted && s.ticket >= first && s.ticket <= last) return false;   // (its times not yet there)
     for (auto it = times_.lower_bound(first); it != times_.end() && it->first <= last; it = times_.erase(it)) {
-        const double a = static_cast<double>(it->second.first) * tsNs_, b = static_cast<double>(it->second.second) * tsNs_;
-        if (it->second.first == 0 || it->second.second < it->second.first || (b - a) / 1e6 >= 1e4) { busyMs = -1; continue; }   // 0.63.1: not a time: the frame is thrown away
+        // 0.124.0: the difference with the counter's valid bits, so a counter that wrapped between the two stamps still counts right (app/gpu_timer.h)
+        const double a = static_cast<double>(it->second.first) * tsNs_;
+        const double b = a + static_cast<double>((it->second.second - it->second.first) & tsMask_) * tsNs_;
+        if (it->second.first == 0 || (b - a) / 1e6 >= 1e4) { busyMs = -1; continue; }   // 0.63.1: not a time: the frame is thrown away
         if (busyMs >= 0) busyMs += (b - a) / 1e6;
         if (t0Ns < 0 || a < t0Ns) t0Ns = a;
         if (b > t1Ns) t1Ns = b;

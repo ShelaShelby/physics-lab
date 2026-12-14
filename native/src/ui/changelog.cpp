@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.124.0", "Benchmark rebuilt: Quick, Standard and Full runs, 25 new scenes, a live readout, a tabbed result with a comparison to your last run, and more exact timing",
+     "Every old benchmark scene is replaced by a new list: 20 Core scenes (Standard), 5 more in Full, and Quick with the 8 heaviest. Each scene is one moving workload in one lab. "
+     "There are 15 waits (Full: 17) and 6 checks of each lab left alone. You can pick one lab and run the list up to three times. While it runs, a small readout shows the scene, its frames a second and the GPU and CPU time. "
+     "The result has tabs for the scenes, the waits, the labs at rest, the GPU passes, a comparison with your last saved run (green or red, in %) and the GPU guards. It is saved as a text file and as a .json file. "
+     "The timing is more exact: the GPU time of each frame no longer makes the frame wait, it is split into its passes with medians and percentiles, and each frame's CPU and GPU time are from the same frame. "
+     "No frame is left out. Missed refreshes are counted at your display's real rate. The Collider Lab is now put back as it was after a run."},
     {"0.123.0", "Faster: Orbit Lab with all bodies at high speed, Atom Lab Stark mode and nucleus glows, Collider Lab detector view and ISR scan",
      "Same physics and pictures, less work per frame. The Orbit Lab's accurate step computes each pair distance once and runs its five step sizes side by side on spare CPU cores, so the Saturn view at the fastest speed keeps up again. "
      "The Stark mode keeps the parts of its fine-structure levels that do not depend on the field and draws the weak-field diagram once per atom. "

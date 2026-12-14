@@ -140,7 +140,7 @@ struct GcFake : render::IGroupCompute {
 static void testGpuComputeLogic() {
     // a superposition: what is sent to the GPU, and which path made the groups
     for (const int which : {10, 11, 12}) {                                  // scenes 13, 14, 15
-        AtomLab L; benchSetup(L, which, 1040, 713);
+        AtomLab L; testPresetSetup(L, atomPresetOld(which), 1040, 713);
         const std::string tag = "scene " + std::to_string(which + 3) + ": ";
         const long cnt = std::min<long>(L.s.k, L.cloudCap());
         std::vector<unsigned char> grp(static_cast<std::size_t>(cnt)), ref(static_cast<std::size_t>(cnt));
@@ -165,14 +165,14 @@ static void testGpuComputeLogic() {
     }
     // a plain cloud (no jump, no superposition) never goes to the GPU
     {
-        AtomLab L; benchSetup(L, 5, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_wheel_3d", 1040, 713);
         std::vector<unsigned char> grp(48000);
         GcFake gc;
         checkTrue("a plain cloud: the CPU groups, the compute object is not called", fillGroups(L, &gc, 48000, grp.data()) == GroupsBy::Cpu && gc.superCalls == 0 && gc.jumpCalls == 0);
     }
     // the dirty range: after a frame of the lab, every amplitude that changed is inside the range the GPU copy will be sent
     {
-        AtomLab L; benchSetup(L, 11, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_super_overlap", 1040, 713);
         const long dots = std::min<long>(L.s.k, L.cloudCap());      // (s.k keeps counting past the cap: the dots go round a ring)
         GcFake gc; std::vector<unsigned char> g(static_cast<std::size_t>(dots));
         L.superGroupsGpu(gc, dots, 0, g.data());
@@ -193,9 +193,9 @@ static void testGpuComputeLogic() {
     }
     // a jump: both populations and the jump's terms
     for (const char* phase : {"Sign", "Wheel"}) {
-        AtomLab L; benchSetup(L, 8, 1040, 713);
+        AtomLab L; testPresetSetup(L, "u238_jump_held", 1040, 713);
         L.p.phase = phase;
-        for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { benchFrame(L, 8, f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
+        for (int f = 0; f < 700 && !(L.s.trans && L.jumpDrawn()); f++) { testPresetFrame(L, "u238_jump_held", f, f - 200); L.tick(1.0 / 240); L.step(1.0 / 240); }
         checkTrue(std::string("jump (") + phase + "): a jump is in flight and built", L.s.trans && L.jumpDrawn());
         const long jn = L.jumpDots();
         std::vector<unsigned char> grp(static_cast<std::size_t>(2 * jn)), ref(grp.size());

@@ -114,7 +114,7 @@ def part_guardturn(binary, work):
 # the start after that does not run them again (once per driver).
 # 0.110.3: three parts. The one part reached the 300 s limit of run_group.py on GitHub (235 s before 0.110.2's Black Hole run joined it).
 def part_gpuhelper(binary, work):
-    nd = {"PL_ATOM": "1", "PL_ATOM_BENCHSCENE": "38", "PL_ATOM_BENCHSTOP": "40", "PL_NO_GPU_HELPER": "0"}   # (0.68.0: the helpers on: shell_lib turns them off)
+    nd = {"PL_ATOM": "1", "PL_TEST_PRESET": "atom:og_nucleus_density", "PL_TEST_PRESET_STOP": "40", "PL_NO_GPU_HELPER": "0"}   # (0.124.0: the preset, was PL_ATOM_BENCHSCENE 38)   # (0.68.0: the helpers on: shell_lib turns them off)
     home = os.path.join(os.path.abspath(work), "home_gh"); subprocess.run(["rm", "-rf", home]); os.makedirs(home, exist_ok=True)
     a = run_app(binary, work, "gh_die", dict(nd, HOME=home, PL_GPU_DIE="the nucleus density's pipeline"), frames=150, timeout=1200)
     log1, cfg1 = _settings_files(home)

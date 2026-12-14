@@ -10,7 +10,7 @@
 import math
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shell_lib import run_app, Bmp
+from shell_lib import run_app, Bmp, preset_env, preset_paths, preset_bmp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 fails = checks = 0
@@ -345,29 +345,26 @@ def part_rings(binary, work):
     # from the processor's triangles), the benchmark's Path names the card; made to fail on purpose (PL_RINGS_CARDFAIL), the processor's triangles are kept
     # and the Path says why. Then the two pictures (card, processor) of the same moment differ in under 2 % of the pixels by more than 8 levels.
     import re
-    BENCH = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0.016", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "orbit.saturn",
-             "PL_BENCH_WARMUP": "0.3", "PL_BENCH_MEASURE": "0.7", "PL_BENCH_SHOT": "0.5"}
-    # (0.78.0: 0.7 s counted, the picture at 0.5 s; was 2.0 s and 1.5 s. The CPU run draws about 5 frames a second on the build machine's software GPU,
-    # so the part took 243-300 s on GitHub, at the 5-minute limit. The checks are the same: the start-up check, both Paths, and one moment in both runs.)
+    # 0.124.0: the preset orbit_saturn (PL_TEST_PRESET, independent of the benchmark's scene ids), the picture of frame 50 (0.8 s at 0.016 s a frame:
+    # the moment 0.123.0's benchmark run took, 0.3 s of warm-up and 0.5 s counted)
+    BENCH = preset_env("orbit_saturn", 50)
     runs = {}
     for tag, extra in (("card", {}), ("cpu", {"PL_RINGS_CARDFAIL": "1"})):
         d = os.path.join(work, "rings_" + tag); os.makedirs(d, exist_ok=True)
         for f in os.listdir(d):
             if f.endswith(".bmp"): os.remove(os.path.join(d, f))
-        runs[tag] = run_app(binary, d, "rings_" + tag, dict(BENCH, **extra), frames=100000, size="1280x800", timeout=900)
+        runs[tag] = run_app(binary, d, "rings_" + tag, dict(BENCH, **extra), frames=56, size="1280x800", timeout=900)
     out = runs["card"].out
     cases = [ln for ln in out.splitlines() if ln.startswith("PLRINGCARDCASE ")]
     pct = [float(m.group(1)) for m in (re.search(r"\(([\d.]+) %, limit 1 %\)", ln) for ln in cases) if m]
     check("PLRINGCARD state=1" in out and len(pct) == 5 and all(p <= 1.0 for p in pct), f"rings: the start-up check passes, five views within 1 % ({cases})")   # (0.75.0, on purpose: a fourth view, the pinhole camera close by; 0.75.1: a fifth, 30 degrees below the plane, orbit/ring_check.h)
-    rep = out[out.find("PLBENCH-RESULT-BEGIN"):out.find("PLBENCH-RESULT-END")]
-    path = [ln.strip() for ln in rep.splitlines() if ln.strip().startswith("Path:")]
-    check(any("Saturn's rings: the graphics card (Vulkan; its start-up check passed" in p for p in path), f"rings: the benchmark's Path names the card ({path})")
+    path = preset_paths(out)[-1:]
+    check(any("Saturn's rings: the graphics card (Vulkan; its start-up check passed" in p for p in path), f"rings: the preset's path names the card ({path})")
     out2 = runs["cpu"].out
-    rep2 = out2[out2.find("PLBENCH-RESULT-BEGIN"):out2.find("PLBENCH-RESULT-END")]
-    path2 = [ln.strip() for ln in rep2.splitlines() if ln.strip().startswith("Path:")]
+    path2 = preset_paths(out2)[-1:]
     check("PLRINGCARD state=-1" in out2 and any("Saturn's rings: the processor, because the check was made to fail" in p for p in path2), f"rings: a failed check keeps the processor's triangles and says why ({path2})")
     try:
-        a, b = Bmp(os.path.join(work, "rings_card", "orbit.saturn.bmp")), Bmp(os.path.join(work, "rings_cpu", "orbit.saturn.bmp"))
+        a, b = Bmp(os.path.join(work, "rings_card", preset_bmp("orbit_saturn"))), Bmp(os.path.join(work, "rings_cpu", preset_bmp("orbit_saturn")))
         n = over = 0
         for y in range(0, a.h, 2):
             for x in range(0, a.w, 2):
@@ -528,22 +525,20 @@ def part_flyby(binary, work):
     # 0.75.0: the new benchmark scene orbit.flyby (Saturn from the closest zoom, the camera through the ring plane: lines, rings and rocks cut at the near plane on the
     # card): the card's picture against the processor's (PL_NO_LINES_CARD, PL_RINGS_CARDFAIL; the rocks on the card in both: tests/vk_rocks.inc checks them) of the same moment, multisampling off, validation on, no
     # errors: at most 1 % of the pixels over 8 levels (the Vulkan picture limit)
-    BENCH = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0.016", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "orbit.flyby", "PL_NO_MSAA": "1",
-             "PL_BENCH_WARMUP": "0.3", "PL_BENCH_MEASURE": "1.6", "PL_BENCH_SHOT": "1.5"}
-    # 0.99.6: the counted time ends at 1.6 s (was 2.0): the compared picture is the one at 1.5 s, the frames after it were drawn for nothing (the part took
-    # up to 300 s on GitHub's machines; the same picture and the same validation check of every frame before it)
+    # 0.124.0: the preset orbit_flyby (PL_TEST_PRESET), the picture of frame 112 (1.8 s at 0.016 s a frame: the moment 0.123.0's benchmark run took)
+    BENCH = preset_env("orbit_flyby", 112, PL_NO_MSAA="1")
     runs = {}
     for tag, extra in (("card", {"PL_VK_VALIDATION": "1"}), ("cpu", {"PL_RINGS_CARDFAIL": "1", "PL_NO_LINES_CARD": "1"})):
         d = os.path.join(work, "flyby_" + tag); os.makedirs(d, exist_ok=True)
         for f in os.listdir(d):
             if f.endswith(".bmp"): os.remove(os.path.join(d, f))
-        runs[tag] = run_app(binary, d, "flyby_" + tag, dict(BENCH, **extra), frames=100000, size="1280x800", timeout=900)
+        runs[tag] = run_app(binary, d, "flyby_" + tag, dict(BENCH, **extra), frames=118, size="1280x800", timeout=900)
     card = runs["card"]
     errs = [l for l in card.err.splitlines() if l.startswith("PLVKVALIDATION error")]
     check("PLVKVALIDATION missing" not in card.err and not errs and "PLLINESCARD state=1" in card.out and "PLRINGCARD state=1" in card.out,
           f"flyby: the card drew the lines and the rings, validation on, no errors ({errs[:2]})")
     try:
-        a, b = Bmp(os.path.join(work, "flyby_card", "orbit.flyby.bmp")), Bmp(os.path.join(work, "flyby_cpu", "orbit.flyby.bmp"))
+        a, b = Bmp(os.path.join(work, "flyby_card", preset_bmp("orbit_flyby"))), Bmp(os.path.join(work, "flyby_cpu", preset_bmp("orbit_flyby")))
         n = over = 0
         for y in range(a.h):
             for x in range(a.w):
@@ -563,14 +558,15 @@ def part_cardlines(binary, work):
         px, py = x.pixels(), y.pixels()
         st = x.bpp
         return sum(1 for i in range(0, min(len(px), len(py)) - st + 1, st) if max(abs(px[i] - py[i]), abs(px[i + 1] - py[i + 1]), abs(px[i + 2] - py[i + 2])) > 8)
-    for sc in ("orbit.heaviest", "orbit.real_fast", "orbit.earth", "orbit.alphacen"):   # (0.73.0: and the Alpha Centauri scene's ellipses, validation on)
-        env = {"PL_NO_MSAA": "1", "PL_BENCH_SETUP": sc}
-        card = run_app(binary, work, "lines_card_" + sc, dict(env, PL_VK_VALIDATION="1") if sc == "orbit.alphacen" else env, frames=60)
-        if sc == "orbit.alphacen":
+    # 0.124.0: the presets (PL_TEST_PRESET), held still from their first frame as PL_BENCH_SETUP held them
+    for sc in ("orbit_heaviest", "orbit_real_fast", "orbit_earth_eclipse", "orbit_alphacen"):   # (0.73.0: and the Alpha Centauri scene's ellipses, validation on)
+        env = {"PL_NO_MSAA": "1", "PL_TEST_PRESET": sc, "PL_TEST_PRESET_STOP": "1"}
+        card = run_app(binary, work, "lines_card_" + sc, dict(env, PL_VK_VALIDATION="1") if sc == "orbit_alphacen" else env, frames=60)
+        if sc == "orbit_alphacen":
             errs = [l for l in card.err.splitlines() if l.startswith("PLVKVALIDATION error")]
             check("PLVKVALIDATION missing" not in card.err and not errs and "PLLINESCARD state=1" in card.out, f"lines, {sc}: the card drew it, validation on, no errors ({errs[:2]})")
         cpu = run_app(binary, work, "lines_cpu_" + sc, dict(env, PL_NO_LINES_CARD="1"), frames=60)
-        if sc == "orbit.heaviest":
+        if sc == "orbit_heaviest":
             cases = [ln for ln in card.out.splitlines() if ln.startswith("PLLINESCASE ")]
             check("PLLINESCARD state=1" in card.out and len(cases) == 6, f"lines: the start-up check passes, six cases ({cases})")   # (0.73.0, on purpose: a fourth case, the Alpha Centauri scene's ellipses; 0.75.0: a fifth and sixth, the camera by a line that passes it and goes behind it, orbit/lines_check.h)
             bad = run_app(binary, work, "lines_fail", dict(env, PL_LINES_CARDFAIL="1"), frames=60)

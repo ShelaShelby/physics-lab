@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.123.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.124.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -102,7 +102,7 @@ add_library(atom_core STATIC
   src/atom/atom_sim.cpp
   src/atom/atom_learn.cpp
   src/atom/atom_tools.cpp
-  src/atom/atom_bench.cpp
+  src/atom/atom_presets.cpp
   src/atom/cloud_dots.cpp
   src/atom/cloud_sample.cpp
   src/atom/atom_card.cpp
@@ -148,6 +148,7 @@ add_library(app_core STATIC
   src/app/shot.cpp
   src/app/fps.cpp
   src/app/bench.cpp
+  src/app/bench_json.cpp
   src/app/bench_scenes.cpp
   src/app/gpu_timer.cpp
   src/app/calc.cpp
@@ -203,7 +204,7 @@ add_library(blackhole_core STATIC
   src/blackhole/schwarzschild.cpp
   src/blackhole/presets.cpp
   src/blackhole/lab.cpp
-  src/blackhole/bench_settings.cpp
+  src/blackhole/scene_presets.cpp
   src/blackhole/looks.cpp
   src/blackhole/light.cpp
   src/blackhole/tone.cpp
@@ -321,7 +322,7 @@ if(PL_BUILD_TESTS)
   target_link_libraries(molecule_xyz PRIVATE molecule_core)
   add_executable(app_tests tests/test_app.cpp)
   target_include_directories(app_tests PRIVATE tests)
-  target_link_libraries(app_tests PRIVATE app_core atom_core blackhole_core realistic_core)   # (0.55.0: the About page's Black Hole Lab numbers against presets.h)
+  target_link_libraries(app_tests PRIVATE app_core atom_core blackhole_core realistic_core collider_core)   # (0.55.0: the About page's Black Hole Lab numbers against presets.h)
   target_compile_options(app_tests PRIVATE ${PL_WARNINGS})
   target_compile_definitions(app_tests PRIVATE PL_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")   # 0.14 stage 2: the bundled font and its licence are checked
   add_test(NAME app_settings COMMAND app_tests)
@@ -629,6 +630,8 @@ if(PL_BUILD_APP)
     src/ui/settings.cpp
     src/ui/shot.cpp
     src/ui/benchmark.cpp
+    src/ui/lab_presets.cpp
+    src/ui/test_preset.cpp
     src/ui/sysinfo.cpp
     src/ui/power.cpp)
   target_link_libraries(PhysicsLab PRIVATE analysis_core orbit_core atom_core app_core molecule_core blackhole_core collider_core realistic_core maps_core imgui SDL3::SDL3-static)

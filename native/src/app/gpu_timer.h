@@ -10,6 +10,13 @@
 
 namespace app {
 
+// 0.124.0: the difference of two GPU timestamps with the counter's valid bits (VkQueueFamilyProperties::timestampValidBits): (b - a) & mask, so a counter
+// that wrapped between them still gives the right count (0.63.0-0.123.0 threw such a pair away: "rb >= ra"). validBits 0 or 64: the whole 64 bits.
+inline unsigned long long benchTimestampDelta(unsigned long long a, unsigned long long b, unsigned validBits) {
+    const unsigned long long mask = (validBits == 0 || validBits >= 64) ? ~0ULL : ((1ULL << validBits) - 1ULL);
+    return (b - a) & mask;
+}
+
 class QueryRing {
 public:
     explicit QueryRing(int slots) : busy_(slots, false) {}
@@ -51,7 +58,8 @@ struct GpuVerdict {
     std::string why;             // for the result text: why the timer cannot be trusted, or how well it agreed
 };
 constexpr double kGpuCheckMinWallMs = 0.5;      // a load shorter than this tells nothing
-constexpr double kGpuCheckLow = 0.6, kGpuCheckHigh = 1.3;   // the timer must say 60 % to 130 % of the clock's time
+// 0.124.0: 75 % to 115 % (0.63.0-0.123.0: 60 % to 130 %): the new load is a plain buffer fill of at least 4 ms, so the clock adds little to it
+constexpr double kGpuCheckLow = 0.75, kGpuCheckHigh = 1.15;   // the timer must say 75 % to 115 % of the clock's time
 GpuVerdict judgeGpuTimer(double queryMs, double wallMs);
 
 // One scene's GPU numbers: how many of its frames got a result, and whether the average is believable next to the frame time.

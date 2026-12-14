@@ -96,6 +96,6 @@ moving_clump_lightcurve.png, disc_structure_options.png (each with a .txt). Numb
 - **The pattern the lab draws** is GasPattern::reduced() (half the patches, ages to 3.5 lifetimes, reach 2.5 sigma, c = 1.1 recalibrated to SKH06's 43.8 %):
   the full one per pixel took 7.7 times 0.71.0's sky pass on the working box, this one 4.0 with the travel time and the clump (the job's stop rule). The full
   pattern (cells found from the point: at most 12 of 28 per bin and slot) stays the processor's reference.
-- **Benchmark scene**: blackhole.moving_gas (Hard list).
+- **Benchmark scene**: blackhole.moving_gas (Hard list). 0.124.0: replaced by the v2 list; its view is the preset bh:kerr_moving_gas, under ui.settings_over_kerr.
 - Left: the processor's table path for a spinning hole (kKerrFS, the fallback when the card's sky is off) does not draw the moving gas yet (SpinFill::timed
   has phi and t); the full pattern per pixel; a figure-point check of the clump's light curve (ROADMAP).

@@ -24,6 +24,7 @@ static void testPowerRequest() {
 static void testBenchFocusFlag() {
     using namespace app;
     BenchRun run(3, 2.0, 8.0);
+    const auto fr = [] { FrameRecord r; r.totalMs = 100; r.cpuWorkMs = 5; return r; };   // (0.124.0: one record per frame)
     // drives scene k to its end; at frame `flagAt` (or never: -1) the window reports `state` (0 = lost focus, 1 = minimised)
     const auto driveScene = [&](int k, int flagAt, int state) {
         if (run.sceneToSetUp() >= 0) run.setUpDone();
@@ -31,7 +32,7 @@ static void testBenchFocusFlag() {
         while (!run.finished() && run.scene() == k && n < 1000) {
             const bool flag = n == flagAt;
             run.noteWindow(!(flag && state == 0), flag && state == 1);
-            run.frame(100, 5);
+            run.frame(fr());
             n++;
         }
     };
@@ -46,8 +47,8 @@ static void testBenchFocusFlag() {
     // a flag during the WARM-UP counts too (frame 5 of 20 warm-up frames)
     BenchRun warm(2, 2.0, 8.0);
     warm.setUpDone();
-    for (int n = 0; n < 5; n++) { warm.noteWindow(true, false); warm.frame(100, 5); }
-    warm.noteWindow(false, false); warm.frame(100, 5);
+    for (int n = 0; n < 5; n++) { warm.noteWindow(true, false); warm.frame(fr()); }
+    warm.noteWindow(false, false); warm.frame(fr());
     checkTrue("focus flag: lost in the warm-up (not counted frames) -> still flagged", warm.result(0).windowInactive);
     // a run that is not running (before the set-up is done) flags nothing
     BenchRun idle(2);

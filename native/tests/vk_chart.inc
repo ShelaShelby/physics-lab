@@ -24,7 +24,7 @@ static void chartPictures(render::Renderer2D& R, const std::string& dir) {
     for (const Sc& sc : list) {
         for (bool light : {false, true}) {
             AtomLab L;
-            benchSetup(L, sc.which, 1040, 713);
+            testPresetSetup(L, atomPresetOld(sc.which), 1040, 713);
             L.s.chartView.tilt = sc.tilt; L.s.chartView.zoom = sc.zoom; L.s.chartView.panX = sc.panX; L.s.chartView.panY = sc.panY;
             const ChartColours C = chartPalette(light);
             const bool flat = L.s.chartView.flat();
@@ -62,7 +62,7 @@ static void chartPictures(render::Renderer2D& R, const std::string& dir) {
 // without the card programs (called from fallback33): the retained mesh needs no card program, so the cached drawing works there too, with the same picture
 static void chartFallback33(render::Renderer2D& R33, const std::string& dir) {
     const ChartDummyText T;
-    AtomLab L; benchSetup(L, 16, 1040, 713);
+    AtomLab L; testPresetSetup(L, "chart_flat", 1040, 713);
     const ChartColours C = chartPalette(false);
     ChartCache cache;
     const Picture p = draw1(R33, 1040, 713, C.card, [&] { drawChart(R33, T, C, 1040, 713, L.p.Z, L.p.N, 82, 126, nullptr, &cache); });

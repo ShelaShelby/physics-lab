@@ -8,28 +8,96 @@
 
 namespace app {
 
-BenchStats benchStats(const std::vector<double>& frameMs) {
+const char* benchPassName(int pass) {
+    static const char* const n[kBenchPasses] = {"compute", "picture", "copy_ui", "total", "bh_sky", "bh_glare"};
+    return pass >= 0 && pass < kBenchPasses ? n[pass] : "";
+}
+
+double benchPercentile(std::vector<double> v, double pct) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    // nearest rank: rank = ceil(pct / 100 * n), at least 1. The product is rounded first: 99.9 / 100 * 1000 is 999.0000000000001 in doubles, and its
+    // ceiling would take rank 1000 instead of 999.
+    const double x = std::max(0.0, std::min(100.0, pct)) / 100.0 * double(v.size());
+    const double r = std::ceil(x - 1e-9 * std::max(1.0, x));
+    const std::size_t k = std::size_t(std::max(1.0, r)) - 1;
+    return v[std::min(k, v.size() - 1)];
+}
+
+BenchStats benchStats(const std::vector<double>& frameMs, double refreshHz) {
     BenchStats s;
     s.frames = int(frameMs.size());
     if (frameMs.empty()) return s;
     const double sum = std::accumulate(frameMs.begin(), frameMs.end(), 0.0);
     s.totalS = sum / 1000;
-    s.avgMs = sum / frameMs.size();
+    s.avgMs = sum / double(frameMs.size());
     s.avgFps = s.avgMs > 0 ? 1000 / s.avgMs : 0;
-    s.worstMs = *std::max_element(frameMs.begin(), frameMs.end());
-    s.slowFrames = int(std::count_if(frameMs.begin(), frameMs.end(), [](double ms) { return ms > kBenchSlowMs; }));
     std::vector<double> sorted = frameMs;
-    std::sort(sorted.begin(), sorted.end(), std::greater<double>());
-    const std::size_t n = std::max<std::size_t>(1, std::size_t(std::ceil(frameMs.size() * 0.01)));
-    const double slow = std::accumulate(sorted.begin(), sorted.begin() + n, 0.0) / n;
-    s.low1Fps = slow > 0 ? 1000 / slow : 0;
+    std::sort(sorted.begin(), sorted.end());
+    s.p50Ms = benchPercentile(sorted, 50);
+    s.p95Ms = benchPercentile(sorted, 95);
+    s.p99Ms = benchPercentile(sorted, 99);
+    s.p99_9Ms = benchPercentile(sorted, 99.9);
+    s.worstMs = sorted.back();
+    s.low1Fps = s.p99Ms > 0 ? 1000 / s.p99Ms : 0;
+    s.low01Fps = s.p99_9Ms > 0 ? 1000 / s.p99_9Ms : 0;
+    std::vector<double> dev(frameMs.size());
+    for (std::size_t i = 0; i < frameMs.size(); i++) dev[i] = std::fabs(frameMs[i] - s.p50Ms);
+    s.jitterMadMs = benchPercentile(dev, 50);
+    const std::size_t h = frameMs.size() / 2;
+    if (h > 0) {
+        const double a = std::accumulate(frameMs.begin(), frameMs.begin() + std::ptrdiff_t(h), 0.0) / double(h);
+        const double b = std::accumulate(frameMs.begin() + std::ptrdiff_t(h), frameMs.end(), 0.0) / double(frameMs.size() - h);
+        s.driftPct = a > 0 ? 100.0 * (b - a) / a : 0;
+    }
+    if (refreshHz > 0) {
+        const double period = 1000.0 / refreshHz;
+        s.missedRefreshCount = int(std::count_if(frameMs.begin(), frameMs.end(), [&](double ms) { return ms > 1.5 * period; }));
+        s.missedRefreshPct = 100.0 * s.missedRefreshCount / double(frameMs.size());
+    }
+    s.severeHitchCount = int(std::count_if(frameMs.begin(), frameMs.end(), [&](double ms) { return ms > kBenchSevereHitchMs && ms > 3 * s.p50Ms; }));
     return s;
+}
+
+bool benchOsSpike(const FrameRecord& r, double p50Ms, double refreshHz) {
+    const double period = refreshHz > 0 ? 1000.0 / refreshHz : 0;
+    return r.totalMs > 3.0 * p50Ms && r.totalMs > period && r.accountedMs() < 0.5 * r.totalMs;
+}
+
+BenchPassStats benchPassStats(const std::vector<double>& ms) {
+    BenchPassStats p;
+    p.samples = int(ms.size());
+    if (ms.empty()) return p;
+    p.avgMs = std::accumulate(ms.begin(), ms.end(), 0.0) / double(ms.size());
+    p.p50Ms = benchPercentile(ms, 50);
+    p.p95Ms = benchPercentile(ms, 95);
+    p.p99Ms = benchPercentile(ms, 99);
+    return p;
+}
+
+std::string benchBottleneck(double frameMs, double cpuMs, double gpuMs, double presentWaitMs, bool offFrame) {
+    if (offFrame) return "Off-frame";
+    if (frameMs <= 0) return "Balanced";
+    const bool gpu = gpuMs >= 0;
+    if (gpu && gpuMs >= 1.5 * cpuMs && gpuMs >= 0.5 * frameMs) return "GPU";
+    if ((!gpu || cpuMs >= 1.5 * gpuMs) && cpuMs >= 0.5 * frameMs) return "CPU";
+    if (presentWaitMs >= 0.5 * frameMs) return "Swapchain/Present";
+    return "Balanced";
+}
+
+const char* benchProfileName(BenchProfile p) { return p == BenchProfile::Quick ? "quick" : p == BenchProfile::Full ? "full" : "standard"; }
+bool benchProfileFromName(const std::string& s, BenchProfile& p) {
+    if (s == "quick") { p = BenchProfile::Quick; return true; }
+    if (s == "standard") { p = BenchProfile::Standard; return true; }
+    if (s == "full") { p = BenchProfile::Full; return true; }
+    return false;
 }
 
 namespace {
 std::string f(const char* fmt, double a) { char b[64]; std::snprintf(b, sizeof b, fmt, a); return b; }
 std::string pad(std::string s, std::size_t w) { std::size_t n = 0; for (unsigned char c : s) n += (c & 0xC0) != 0x80; while (n < w) { s += ' '; n++; } return s; }   // (UTF-8: counted in characters)
 std::string fps(double v) { return v >= 1000 ? f("%.0f", v) : v >= 10 ? f("%.1f", v) : f("%.2f", v); }
+std::string msOr(double v) { return v < 0 ? std::string("-") : f("%.2f", v); }
 }
 
 int benchReaches(double low1, double pics, double hz, double lagMs) {
@@ -37,28 +105,14 @@ int benchReaches(double low1, double pics, double hz, double lagMs) {
     if (lagMs >= 0 && lagMs > kBenchLagFrames * 1000 / hz) return 0;   // 0.83.0: the picture fell behind by more than 2 frames
     return low1 >= hz && pics >= hz ? 1 : 0;
 }
+int benchSceneReaches(const BenchScene& s, double hz) { return benchReaches(s.frames.low1Fps, s.picturesPerS(), hz, s.lagMs); }
 
-std::string benchLimitedBy(const BenchScene& s, bool gpuReliable) {
-    if (s.pictures >= 0 && s.frames.avgFps > 0 && s.picturesPerS() < 0.9 * s.frames.avgFps && !s.picturesBy.empty())
-        return s.picturesBy + " (the pictures, made off the frame)";
-    const bool gpu = gpuReliable && s.gpuSamples > 0 && s.gpuProblem.empty() && s.gpuAvgMs >= 0;
-    const double c = s.cpuAvgMs, g = s.gpuAvgMs;
-    if (!gpu) return s.frames.avgMs > 0 && c >= 0.8 * s.frames.avgMs ? "processor? (no GPU time)" : "not known (no GPU time)";
-    if (c >= 1.5 * g) return "processor";
-    if (g >= 1.5 * c) return "graphics card";
-    return "both";
-}
-
-std::vector<BenchSummaryRow> benchSummary(const std::vector<BenchScene>& scenes, double hz, bool gpuReliable) {
-    std::vector<BenchSummaryRow> v;
-    for (const BenchScene& s : scenes) {
-        BenchSummaryRow r;
-        r.id = s.id; r.name = s.name; r.avgFps = s.frames.avgFps; r.low1Fps = s.frames.low1Fps; r.picsPerS = s.picturesPerS(); r.lagMs = s.lagMs;
-        r.reaches = benchReaches(r.low1Fps, r.picsPerS, hz, r.lagMs);
-        r.limitedBy = benchLimitedBy(s, gpuReliable);
-        v.push_back(r);
-    }
-    std::stable_sort(v.begin(), v.end(), [](const BenchSummaryRow& a, const BenchSummaryRow& b) { return std::min(a.low1Fps, a.picsPerS) < std::min(b.low1Fps, b.picsPerS); });
+std::vector<const BenchScene*> benchSlowestFirst(const std::vector<BenchScene>& scenes) {
+    std::vector<const BenchScene*> v;
+    for (const BenchScene& s : scenes) v.push_back(&s);
+    std::stable_sort(v.begin(), v.end(), [](const BenchScene* a, const BenchScene* b) {
+        return std::min(a->frames.low1Fps, a->picturesPerS()) < std::min(b->frames.low1Fps, b->picturesPerS());
+    });
     return v;
 }
 
@@ -72,29 +126,45 @@ double benchWorst(const std::vector<double>& v) { return v.empty() ? 0 : *std::m
 
 bool benchIdleBusy(const BenchIdle& i) {
     if (i.workerBusy) return true;
-    if (i.keepsPicture && i.redraws > 0) return true;
+    if (!i.animated && i.keepsPicture && i.redraws > 0) return true;
     return i.cpuShare >= 0 && i.threads > 0 && i.cpuShare * i.threads > kBenchIdleBusyThread;
 }
 
-std::string benchResultText(const BenchEnv& e, const std::vector<BenchScene>& scenes, const std::vector<BenchResponse>& responses, const std::vector<BenchIdle>& idle) {
+std::string benchFrameText(const FrameRecord& c) {
+    std::string t = f("%.1f", c.totalMs) + " ms: frame thread " + f("%.1f", c.cpuWorkMs) + " ms, waited for the card " + f("%.1f", c.cardWaitMs) + " ms, acquire " +
+                    f("%.1f", c.acquireMs) + " ms, present " + f("%.1f", c.presentMs) + " ms";
+    if (c.pipelines) t += ", " + std::to_string(c.pipelines) + " pipeline(s) made " + f("%.1f", c.pipelineMs) + " ms";
+    if (c.readbacks) t += ", " + std::to_string(c.readbacks) + " batch(es) waited for " + f("%.1f", c.readbackMs) + " ms";
+    if (c.beforeMs > 0.05) t += ", the benchmark's own step " + f("%.1f", c.beforeMs) + " ms";
+    if (c.eventsMs > 0.05) t += ", events " + f("%.1f", c.eventsMs) + " ms";
+    if (c.bookMs > 0.05) t += ", the benchmark's numbers " + f("%.1f", c.bookMs) + " ms";
+    if (c.settingsMs > 0.05) t += ", the settings file saved " + f("%.1f", c.settingsMs) + " ms";
+    if (c.swapchains) t += ", the swapchain made again " + f("%.1f", c.swapchainMs) + " ms";
+    if (c.workerWaits) t += ", waited for a worker " + std::to_string(c.workerWaits) + "x " + f("%.1f", c.workerWaitMs) + " ms";
+    if (c.deferred) t += ", " + std::to_string(c.deferred) + " guarded step(s) deferred";
+    const double rest = c.totalMs - c.accountedMs();
+    if (rest > 0.05) t += ", outside the app's parts " + f("%.1f", rest) + " ms";
+    if (c.gpuMs[kPassTotal] >= 0) t += "; GPU " + f("%.2f", c.gpuMs[kPassTotal]) + " ms";
+    return t;
+}
+
+namespace {
+std::string head(const BenchEnv& e) {
     std::string t;
-    t += "Physics Lab benchmark\n";
+    t += "Physics Lab benchmark (v2)\n";
     t += "Version: " + e.version + "\n";
     t += "Date: " + e.when + "\n";
-    t += std::string("Run: ") + (e.allScenes ? "All scenes" : "Hard scenes") + "\n";
+    t += std::string("Profile: ") + benchProfileName(e.profile) + (e.labFilter.empty() ? std::string(", every lab") : ", " + e.labFilter + " only") + ", " +
+         std::to_string(e.repeats) + "x\n";
     t += "Processor: " + (e.cpu.empty() ? std::string("not available") : e.cpu) + ", " + (e.cores > 0 ? std::to_string(e.cores) : std::string("not available")) + " cores, " +
          (e.threads > 0 ? std::to_string(e.threads) : std::string("not available")) + " threads\n";
-    t += "Memory installed: " + (e.memoryMB > 0 ? f("%.1f", e.memoryMB / 1024) + " GB" : std::string("not available")) + "; the app's peak during the run: " +
+    t += "Memory installed: " + (e.memoryMB > 0 ? f("%.1f", e.memoryMB / 1024) + " GB" : std::string("not available")) + "; the app's peak at the scenes' ends: " +
          (e.peakMB > 0 ? f("%.0f", e.peakMB) + " MB" : std::string("not available")) + "\n";
+    t += "Device memory budget (VK_EXT_memory_budget): " + (e.vramBudgetMB > 0 ? f("%.0f", e.vramBudgetMB) + " MB" : std::string("not available")) + "\n";
     t += "Start-up: " + (e.startupMs >= 0 ? f("%.0f", e.startupMs) + " ms from the start of the app to its first finished picture" : std::string("not measured")) + "\n";
-    if (!e.startParts.empty()) t += "The benchmark's own start: " + e.startParts + "\n";   // 0.63.1
-    {   // 0.56.1: the worst single frame of the run and its scene
-        double w = 0; std::string at;
-        for (const BenchScene& s : scenes) if (s.frames.worstMs > w) { w = s.frames.worstMs; at = s.id; }
-        t += "Worst single frame: " + (at.empty() ? std::string("none") : f("%.1f", w) + " ms, in " + at) + "\n";
-    }
+    if (!e.startParts.empty()) t += "The benchmark's own start: " + e.startParts + "\n";
     t += "GPU: " + (e.gpu.empty() ? "unknown" : e.gpu) + "\n";
-    t += "Graphics: Vulkan " + (e.glVersion.empty() ? "unknown" : e.glVersion) + "\n";   // 0.63.0 (0.69.0: Vulkan is the only drawing system)
+    t += "Graphics: Vulkan " + (e.glVersion.empty() ? "unknown" : e.glVersion) + "\n";
     t += "Atom Lab superposition and jumps: " + (e.computePath.empty() ? "unknown" : e.computePath) + "\n";
     t += "Atom Lab 90 % outline: " + (e.outlinePath.empty() ? "unknown" : e.outlinePath) + "\n";
     t += "Orbit Lab rocks: " + (e.rocksPath.empty() ? "unknown" : e.rocksPath) + "\n";
@@ -104,45 +174,69 @@ std::string benchResultText(const BenchEnv& e, const std::vector<BenchScene>& sc
     t += "Display refresh rate: " + (e.refreshHz > 0 ? f("%.0f", e.refreshHz) + " Hz" : std::string("not available")) + "\n";
     t += "Text size: " + e.textSize + ", theme: " + e.theme + "\n";
     if (!e.power.empty()) t += e.power + "\n";
-    t += "VSync: off during the scenes, on during the waits and while the labs are left alone. Each scene: " + f("%.1f", e.warmupS) + " s warm-up (not counted), then " + f("%.1f", e.measureS) + " s counted.\n";
+    t += "VSync: off during the scenes, on during the waits and at rest. Each scene: " + f("%.1f", e.warmupS) + " s warm-up (not counted; longer while a card program "
+         "is undecided), then " + f("%.1f", e.measureS) + " s counted (at least " + std::to_string(kBenchMinFrames) + " frames, at most " + f("%.0f", kBenchMeasureCapS) + " s).\n";
     t += std::string("GPU timer (Vulkan timestamp queries): ") + (e.gpuTimer ? "available" : "not available") + "\n";
     if (e.gpuTimer) t += std::string("GPU timer check: ") + (e.gpuReliable ? "reliable, " : "NOT RELIABLE, ") + (e.gpuCheck.empty() ? "no check was made" : e.gpuCheck) + "\n";
-    t += "GPU time covers the whole drawing of a frame (the frame's command buffer: picture, panels and text; and the card programs' batches submitted for it, summed; a worker thread's batches, such as the light paths' fill, are not the frame's), up to just before the present. A frame's timestamps are read once its fence has signalled; a zero or backwards pair is thrown away (the timer check's line counts them).\n";
     t += "Input during the test: blocked\n";
     if (e.cancelled) t += "THE TEST WAS CANCELLED: only the finished scenes are listed.\n";
-    {   // 0.15 stage 2: scenes during which the window lost focus or was minimised (Windows can slow a background app, so those numbers may be lower than the PC can do)
+    return t;
+}
+}  // namespace
+
+std::string benchResultText(const BenchEnv& e, const std::vector<BenchScene>& scenes, const std::vector<BenchResponse>& responses, const std::vector<BenchIdle>& idle) {
+    std::string t = head(e);
+    {
         int inactive = 0;
         for (const BenchScene& s : scenes) if (s.windowInactive) inactive++;
         if (inactive) t += "WARNING: in " + std::to_string(inactive) + " scene(s) the window lost focus or was minimised; those numbers may be lower than this PC can do (they are marked below).\n";
+        double w = 0; std::string at;
+        for (const BenchScene& s : scenes) if (s.frames.worstMs > w) { w = s.frames.worstMs; at = s.id; }
+        t += "Worst single frame: " + (at.empty() ? std::string("none") : f("%.1f", w) + " ms, in " + at) + "\n";
     }
-    // ---- 0.56.1: the summary, slowest first ----
     if (!scenes.empty()) {
         t += "\nSCENES, slowest first\n";
         std::size_t w = 10;
         for (const BenchScene& s : scenes) w = std::max(w, s.id.size());
-        const std::vector<BenchSummaryRow> rows = benchSummary(scenes, e.refreshHz, e.gpuReliable);
-        std::size_t lw = 10;
-        for (const BenchSummaryRow& r : rows) lw = std::max(lw, r.limitedBy.size());
-        t += pad("id", w) + "  " + pad("avg fps", 8) + "  " + pad("1 % low", 8) + "  " + pad("pictures/s", 10) + "  " + pad("lag", 9) + "  " + pad("reaches", 9) + "  " + pad("limited by", lw) + "  name\n";
-        for (const BenchSummaryRow& r : rows)
-            t += pad(r.id, w) + "  " + pad(fps(r.avgFps), 8) + "  " + pad(fps(r.low1Fps), 8) + "  " + pad(fps(r.picsPerS), 10) + "  " + pad(r.lagMs >= 0 ? f("%.1f", r.lagMs) + " ms" : std::string("-"), 9) + "  " +
-                 pad(r.reaches > 0 ? "yes" : r.reaches == 0 ? "no" : "not known", 9) + "  " + pad(r.limitedBy, lw) + "  " + r.name + "\n";
-        t += "Rules: \"reaches\" is yes when the 1 % low and the new pictures a second are both at least the display's refresh rate (" +
-             (e.refreshHz > 0 ? f("%.0f", e.refreshHz) + " Hz" : std::string("not known here")) + "), and, for a Black Hole Lab scene, its lag (the worst "
-             "time the shown picture was behind the settings) is at most 2 frames at that rate (" + (e.refreshHz > 0 ? f("%.1f", kBenchLagFrames * 1000 / e.refreshHz) + " ms" : std::string("not known here")) +
-             "; \"-\": not a Black Hole Lab scene). \"Limited by\" compares the frame's CPU work c with the GPU's busy time g: "
-             "processor when c >= 1.5 g, graphics card when g >= 1.5 c, else both (no reliable GPU time: \"processor?\" when c is 80 % of the frame or more); where the new "
-             "pictures a second fall under 90 % of the frames a second it names what makes the pictures off the frame. Slowest first by the lower of the 1 % low and the "
-             "new pictures a second.\n";
+        t += pad("id", w) + "  " + pad("avg fps", 8) + "  " + pad("p50 fps", 8) + "  " + pad("1 % low", 8) + "  " + pad("0.1 % low", 9) + "  " + pad("pictures/s", 10) + "  " +
+             pad("lag", 9) + "  " + pad("reaches", 9) + "  " + pad("bottleneck", 17) + "  name\n";
+        for (const BenchScene* s : benchSlowestFirst(scenes)) {
+            const int r = benchSceneReaches(*s, e.refreshHz);
+            t += pad(s->id, w) + "  " + pad(fps(s->frames.avgFps), 8) + "  " + pad(fps(s->frames.p50Ms > 0 ? 1000 / s->frames.p50Ms : 0), 8) + "  " + pad(fps(s->frames.low1Fps), 8) + "  " +
+                 pad(fps(s->frames.low01Fps), 9) + "  " + pad(fps(s->picturesPerS()), 10) + "  " + pad(s->lagMs >= 0 ? f("%.1f", s->lagMs) + " ms" : std::string("-"), 9) + "  " +
+                 pad(r > 0 ? "yes" : r == 0 ? "no" : "not known", 9) + "  " + pad(s->bottleneck, 17) + "  " + s->name + (s->repeat > 0 ? " (repeat " + std::to_string(s->repeat + 1) + ")" : "") + "\n";
+        }
+        t += "Rules: \"reaches\" is yes when the 1 % low (1000 / the 99th percentile frame time) and the new pictures a second are both at least the display's refresh rate (" +
+             (e.refreshHz > 0 ? f("%.0f", e.refreshHz) + " Hz" : std::string("not known here")) + "), and, for a Black Hole Lab scene, its lag is at most 2 frames at that rate. "
+             "The raw 1 % low is the pass mark: frames the OS took the app off the processor for are counted apart (OS spikes) and not left out. Bottleneck: "
+             "Off-frame when the new pictures a second are under 90 % of the frames a second; GPU when the GPU time g >= 1.5 x the CPU work c and g >= half the frame; "
+             "CPU when c >= 1.5 g (or no reliable GPU time) and c >= half the frame; Swapchain/Present when the acquire and present take half the frame or more; else Balanced.\n";
+        t += "\nGPU PASSES (ms a frame: p50 / p95 / p99; - no samples)\n";
+        t += "What they cover: picture, from the frame's first command (the top of the pipe) to the end of the lab's picture; copy_ui, from there to the end of the "
+             "frame's command buffer (the copy to the screen, panels and text), up to just before the present; compute, the card programs' batches submitted for the "
+             "frame, summed (a worker thread's batches, such as the light paths' fill, are not the frame's); total, the three together; bh_sky and bh_glare, the Black "
+             "Hole Lab's sky pass and glare passes, for each new picture. A frame's timestamps are copied once its fence has signalled (no wait in the frame); "
+             "the difference is taken modulo the timer's valid bits; a zero or impossible result is thrown away.\n";
+        t += pad("id", w);
+        for (int p = 0; p < kBenchPasses; p++) t += "  " + pad(benchPassName(p), 20);
+        t += "\n";
+        for (const BenchScene& s : scenes) {
+            t += pad(s.id, w);
+            for (int p = 0; p < kBenchPasses; p++)
+                t += "  " + pad(s.gpu[p].samples > 0 ? msOr(s.gpu[p].p50Ms) + " / " + msOr(s.gpu[p].p95Ms) + " / " + msOr(s.gpu[p].p99Ms) : std::string("-"), 20);
+            t += "\n";
+        }
+        if (!e.gpuReliable) t += "(the GPU timer is not reliable here: these times are raw)\n";
     }
     if (!responses.empty()) {
-        t += "\nWAITS (each done " + std::to_string(kBenchResponseRepeats) + " times unless its line below says once: the middle and the worst, until the finished picture)\n";
+        t += "\nWAITS (the middle and the worst of the tries, until the finished picture)\n";
         std::size_t w = 10;
         for (const BenchResponse& r : responses) w = std::max(w, r.id.size());
-        t += pad("id", w) + "  " + pad("middle", 10) + "  " + pad("worst", 10) + "  " + pad("worst frame", 11) + "  name\n";
+        t += pad("id", w) + "  " + pad("tries", 5) + "  " + pad("middle", 10) + "  " + pad("worst", 10) + "  " + pad("worst frame", 11) + "  name\n";
         for (const BenchResponse& r : responses) {
             const double mid = benchMiddle(r.ms), wst = benchWorst(r.ms);
-            t += pad(r.id, w) + "  " + pad(r.ms.empty() ? "-" : f("%.0f", mid) + " ms", 10) + "  " + pad(r.ms.empty() ? "-" : (r.capped ? "> " : "") + f("%.0f", wst) + " ms", 10) + "  " +
+            t += pad(r.id, w) + "  " + pad(std::to_string(r.ms.size()), 5) + "  " + pad(r.ms.empty() ? "-" : f("%.0f", mid) + " ms", 10) + "  " +
+                 pad(r.ms.empty() ? "-" : (r.capped ? "> " : "") + f("%.0f", wst) + " ms", 10) + "  " +
                  pad(r.worstFrameMs.empty() ? "-" : f("%.1f", benchWorst(r.worstFrameMs)) + " ms", 11) + "  " + r.name + "\n";
         }
         for (const BenchResponse& r : responses) if (!r.what.empty()) t += "  " + r.id + ": " + r.what + "\n";
@@ -151,47 +245,65 @@ std::string benchResultText(const BenchEnv& e, const std::vector<BenchScene>& sc
         t += "\nAT REST (each lab left alone " + f("%.0f", kBenchIdleS) + " s after its picture is finished, VSync on)\n";
         std::size_t w = 10;
         for (const BenchIdle& i : idle) w = std::max(w, i.id.size());
-        t += pad("id", w) + "  " + pad("verdict", 7) + "  " + pad("processor", 22) + "  " + pad("GPU a frame", 11) + "  " + pad("drawn anew", 18) + "  " + pad("worker", 6) + "  name\n";
+        t += pad("id", w) + "  " + pad("verdict", 7) + "  " + pad("processor", 22) + "  " + pad("GPU a frame", 11) + "  " + pad("drawn anew", 22) + "  " + pad("worker", 6) + "  name\n";
         for (const BenchIdle& i : idle) {
             const std::string cpu = i.cpuShare < 0 ? std::string("not available") : f("%.1f", 100 * i.cpuShare) + " % (" + (i.threads > 0 ? f("%.0f", 100 * i.cpuShare * i.threads) + " % of a thread)" : std::string("?)"));
-            const std::string anew = i.keepsPicture ? (i.redraws > 0 ? std::to_string(i.redraws) + " times" : std::string("no")) : std::string("every frame (this lab)");
+            const std::string anew = i.keepsPicture ? (i.redraws > 0 ? std::to_string(i.redraws) + " times" + (i.animated ? " (moving gas)" : "") : std::string("no")) : std::string("every frame (this lab)");
             t += pad(i.id, w) + "  " + pad(benchIdleBusy(i) ? "busy" : "quiet", 7) + "  " + pad(cpu, 22) + "  " + pad(i.gpuMs < 0 ? "not available" : f("%.2f", i.gpuMs) + " ms", 11) + "  " +
-                 pad(anew, 18) + "  " + pad(i.workerBusy ? "busy" : "idle", 6) + "  " + i.name + (i.settled ? "" : " (the picture was not finished in " + f("%.0f", kBenchIdleSettleCapS) + " s)") + (i.why.empty() ? "" : "\n    why drawn anew: " + i.why) + "\n";
+                 pad(anew, 22) + "  " + pad(i.workerBusy ? "busy" : "idle", 6) + "  " + i.name + (i.settled ? "" : " (the picture was not finished in " + f("%.0f", kBenchIdleSettleCapS) + " s)") +
+                 (i.why.empty() ? "" : "\n    why drawn anew: " + i.why) + "\n";
         }
-        t += "Rule: busy when a worker thread was busy, or a lab that keeps its picture drew it anew, or the app used more than " + f("%.0f", 100 * kBenchIdleBusyThread) +
-             " % of one processor thread (all its threads together); else quiet. The processor share is of the whole processor (" +
-             (idle[0].threads > 0 ? std::to_string(idle[0].threads) + " threads" : std::string("threads not known")) + ").\n";
+        t += "Rule: busy when a worker thread was busy, or a lab that keeps its picture drew it anew (not an animated rest, where the moving gas draws by design), or the "
+             "app used more than " + f("%.0f", 100 * kBenchIdleBusyThread) + " % of one processor thread (all its threads together); else quiet. The processor share is of the "
+             "whole processor (" + (idle[0].threads > 0 ? std::to_string(idle[0].threads) + " threads" : std::string("threads not known")) + ").\n";
     }
     t += "\nDETAILS\n";
     for (const BenchScene& s : scenes) {
-        t += (s.id.empty() ? s.name : s.id + "  " + s.name) + "\n";
+        t += (s.id.empty() ? s.name : s.id + "  " + s.name) + (s.repeat > 0 ? " (repeat " + std::to_string(s.repeat + 1) + ")" : "") + "\n";
         if (s.windowInactive) t += "  WARNING: the window lost focus or was minimised during this scene.\n";
         t += "  What it tests: " + s.what + "\n";
         if (!s.line.empty()) t += "  " + s.line + "\n";
         if (!s.path.empty()) t += "  Path: " + s.path + "\n";
-        t += "  Frames counted: " + std::to_string(s.frames.frames) + "\n";
-        t += "  Average: " + f("%.2f", s.frames.avgMs) + " ms per frame = " + f("%.1f", s.frames.avgFps) + " fps\n";
-        t += "  1 % low: " + f("%.1f", s.frames.low1Fps) + " fps (average of the slowest 1 % of the frames)\n";
+        const BenchStats& fs = s.frames;
+        t += "  Frames counted: " + std::to_string(fs.frames) + " in " + f("%.2f", fs.totalS) + " s\n";
+        t += "  Frame time: avg " + f("%.2f", fs.avgMs) + " ms (" + f("%.1f", fs.avgFps) + " fps), p50 " + f("%.2f", fs.p50Ms) + ", p95 " + f("%.2f", fs.p95Ms) + ", p99 " +
+             f("%.2f", fs.p99Ms) + ", p99.9 " + f("%.2f", fs.p99_9Ms) + ", worst " + f("%.2f", fs.worstMs) + " ms\n";
+        t += "  1 % low " + f("%.1f", fs.low1Fps) + " fps, 0.1 % low " + f("%.1f", fs.low01Fps) + " fps; jitter (median absolute deviation) " + f("%.2f", fs.jitterMadMs) +
+             " ms; drift (second half against first) " + f("%+.1f", fs.driftPct) + " %\n";
+        t += "  Missed refreshes: " + (e.refreshHz > 0 ? std::to_string(fs.missedRefreshCount) + " frames (" + f("%.1f", fs.missedRefreshPct) + " %) longer than 1.5 refresh periods" : std::string("not known (no refresh rate)")) +
+             "; severe hitches (over " + f("%.0f", kBenchSevereHitchMs) + " ms and 3x the median): " + std::to_string(fs.severeHitchCount) + "; OS spikes: " + std::to_string(s.osExternalSpikes) + "\n";
         t += "  New pictures: " + (s.pictures < 0 ? std::string("every frame") : s.picturesS > 0 ? std::to_string(s.pictures) + " in the " + f("%.2f", s.picturesS) + " s the view moved (" +
-             f("%.1f", s.picturesPerS()) + " a second; " + f("%.1f", s.frames.totalS) + " s counted)" : std::to_string(s.pictures) + " in " + f("%.1f", s.frames.totalS) + " s (" + f("%.1f", s.picturesPerS()) + " a second)") + "\n";
-        t += "  Worst frame: " + f("%.2f", s.frames.worstMs) + " ms\n";
-        t += "  Frames slower than 16.7 ms: " + std::to_string(s.frames.slowFrames) + " of " + std::to_string(s.frames.frames) + "\n";   // 0.16 stage 3: 1 = a one-time hitch, many = a repeating one
-        t += "  CPU work per frame: " + f("%.2f", s.cpuAvgMs) + " ms" + (s.waitAvgMs >= 0 ? std::string(" (the waits for the card taken out)") : std::string()) + "\n";
-        if (s.waitAvgMs >= 0) t += "  Waited for the card per frame: " + f("%.2f", s.waitAvgMs) + " ms (the swapchain image's fence, its acquire, card batches waited for)\n";   // 0.63.1
+             f("%.1f", s.picturesPerS()) + " a second)" : std::to_string(s.pictures) + " in " + f("%.1f", fs.totalS) + " s (" + f("%.1f", s.picturesPerS()) + " a second)") + "\n";
+        t += "  CPU work per frame: avg " + f("%.2f", s.cpuAvgMs) + " ms, p95 " + f("%.2f", s.cpuP95Ms) + " ms (the waits for the card taken out); waited for the card " +
+             f("%.2f", s.waitAvgMs) + " ms; acquire and present " + f("%.2f", s.presentWaitAvgMs) + " ms\n";
+        t += "  Bottleneck: " + s.bottleneck + "\n";
+        t += "  Memory: the app " + (s.ramMB >= 0 ? f("%.0f", s.ramMB) + " MB" : std::string("not available")) + ", device memory in use " +
+             (s.vramMB >= 0 ? f("%.0f", s.vramMB) + " MB" : std::string("not available")) + " (at the scene's end)\n";
         if (s.swapchains > 0) t += "  Swapchain made again: " + std::to_string(s.swapchains) + " times in the counted frames, " + f("%.2f", s.swapchainMs / s.swapchains) +
-                                   " ms on average, " + f("%.2f", s.swapchainMaxMs) + " ms the longest\n";   // 0.89.0 (ui.resize_blackhole: what each new size costs the frame)
-        for (std::size_t k = 0; k < s.worst.size(); k++) t += "  Worst frame " + std::to_string(k + 1) + ": " + benchFrameCostText(s.worst[k]) + "\n";
-        if (s.gpuSamples <= 0) t += "  GPU time per frame: not available\n";
-        else if (e.gpuReliable && s.gpuProblem.empty()) {
-            t += "  GPU time per frame: " + f("%.2f", s.gpuAvgMs) + " ms\n";
-            t += "  GPU span per frame: " + f("%.2f", s.gpuSpanAvgMs) + " ms (from the first to the last GPU command of the frame, waiting included)\n";
-        } else {
-            const std::string why = !s.gpuProblem.empty() ? s.gpuProblem : std::string("the timer failed its self-check");
-            t += "  GPU time per frame: not reliable (" + why + ")\n";
-            t += "  (raw values, do not trust them: busy " + f("%.2f", s.gpuAvgMs) + " ms, span " + f("%.2f", s.gpuSpanAvgMs) + " ms, " + std::to_string(s.gpuSamples) + " of " + std::to_string(s.frames.frames) + " frames)\n";
-        }
-        for (const std::string& n : s.notes) t += "  " + n + "\n";   // 0.55.5
+                                   " ms on average, " + f("%.2f", s.swapchainMaxMs) + " ms the longest\n";
+        for (std::size_t k = 0; k < s.worst.size(); k++) t += "  Worst frame " + std::to_string(k + 1) + ": " + benchFrameText(s.worst[k]) + "\n";
+        const BenchPassStats& g = s.gpu[kPassTotal];
+        if (g.samples <= 0) t += "  GPU time per frame: not available\n";
+        else if (e.gpuReliable && s.gpuProblem.empty())
+            t += "  GPU time per frame: avg " + f("%.2f", g.avgMs) + " ms, p50 " + f("%.2f", g.p50Ms) + ", p95 " + f("%.2f", g.p95Ms) + ", p99 " + f("%.2f", g.p99Ms) + " ms (" +
+                 std::to_string(g.samples) + " of " + std::to_string(fs.frames) + " frames)\n";
+        else
+            t += "  GPU time per frame: not reliable (" + (!s.gpuProblem.empty() ? s.gpuProblem : std::string("the timer failed its self-check")) + "; raw avg " + f("%.2f", g.avgMs) + " ms)\n";
+        for (const std::string& n : s.notes) t += "  " + n + "\n";
     }
+    return t;
+}
+
+std::string benchSummaryText(const BenchEnv& e, const std::vector<BenchScene>& scenes, const std::vector<BenchResponse>& responses, const std::vector<BenchIdle>& idle) {
+    std::string t = "Physics Lab benchmark " + e.version + ", " + benchProfileName(e.profile) + ", " + e.when + "\n";
+    t += "GPU: " + e.gpu + "; display " + (e.refreshHz > 0 ? f("%.0f", e.refreshHz) + " Hz" : std::string("rate not known")) + "\n";
+    int yes = 0, known = 0;
+    for (const BenchScene& s : scenes) { const int r = benchSceneReaches(s, e.refreshHz); if (r >= 0) known++; if (r > 0) yes++; }
+    t += "Scenes reaching the display's rate: " + (known ? std::to_string(yes) + " of " + std::to_string(known) : std::string("not known")) + "\n";
+    for (const BenchScene* s : benchSlowestFirst(scenes))
+        t += "  " + s->id + ": 1 % low " + fps(s->frames.low1Fps) + " fps, p50 " + fps(s->frames.p50Ms > 0 ? 1000 / s->frames.p50Ms : 0) + " fps, " + s->bottleneck + "\n";
+    for (const BenchResponse& r : responses) t += "  " + r.id + ": " + (r.ms.empty() ? std::string("-") : f("%.0f", benchMiddle(r.ms)) + " ms") + "\n";
+    for (const BenchIdle& i : idle) t += "  " + i.id + ": " + (benchIdleBusy(i) ? "busy" : "quiet") + "\n";
     return t;
 }
 
@@ -236,79 +348,111 @@ std::string benchFileName(const ShotTime& t) {
     return b;
 }
 
-BenchRun::BenchRun(int sceneCount, double warmupS, double measureS)
-    : count_(sceneCount), warm_(warmupS), measure_(measureS), frameMs_(sceneCount), cpuSum_(sceneCount), gpuSum_(sceneCount), spanSum_(sceneCount), waitSum_(sceneCount),
-      cpuN_(sceneCount), gpuN_(sceneCount), waitN_(sceneCount), swapN_(sceneCount), swapMs_(sceneCount), swapMax_(sceneCount), worst_(sceneCount), inactive_(sceneCount, 0) {}
-
-std::string benchFrameCostText(const BenchFrameCost& c) {
-    std::string t = f("%.1f", c.frameMs) + " ms: frame thread " + f("%.1f", c.workMs) + " ms, waited for the card " + f("%.1f", c.cardWaitMs) + " ms, acquire " +
-                    f("%.1f", c.acquireMs) + " ms, present " + f("%.1f", c.presentMs) + " ms";
-    if (c.pipelines) t += ", " + std::to_string(c.pipelines) + " pipeline(s) made " + f("%.1f", c.pipelineMs) + " ms";
-    if (c.readbacks) t += ", " + std::to_string(c.readbacks) + " batch(es) waited for " + f("%.1f", c.readbackMs) + " ms" + (c.readbackWhat.empty() ? std::string() : " (the longest: " + c.readbackWhat + ")");
-    if (c.beforeMs > 0.05) t += ", the benchmark's own step " + f("%.1f", c.beforeMs) + " ms";
-    if (c.eventsMs > 0.05) t += ", events " + f("%.1f", c.eventsMs) + " ms";
-    if (c.bookMs > 0.05) t += ", the benchmark's numbers " + f("%.1f", c.bookMs) + " ms";
-    if (c.settingsMs > 0.05) t += ", the settings file saved " + f("%.1f", c.settingsMs) + " ms";
-    if (c.swapchains) t += ", the swapchain made again " + f("%.1f", c.swapchainMs) + " ms";
-    if (c.workerWaits) t += ", waited for a worker " + std::to_string(c.workerWaits) + "x " + f("%.1f", c.workerWaitMs) + " ms";
-    if (c.deferred) t += ", " + std::to_string(c.deferred) + " guarded step(s) deferred";
-    const double rest = c.frameMs - c.workMs - c.cardWaitMs - c.acquireMs - c.presentMs - c.readbackMs - c.beforeMs - c.eventsMs - c.bookMs - c.settingsMs;
-    if (rest > 0.05) t += ", the rest " + f("%.1f", rest) + " ms (not counted above)";
-    return t;
-}
-
-void BenchRun::gpuSample(double busyMs, double spanMs) {
-    if (finished_ || setup_ >= 0 || !measuring_) return;
-    gpuSum_[scene_] += busyMs; spanSum_[scene_] += spanMs; gpuN_[scene_]++;
+BenchRun::BenchRun(int sceneCount, double warmupS, double measureS, int minFrames, double capS)
+    : count_(sceneCount), minFrames_(minFrames), warm_(warmupS), measure_(measureS), cap_(std::max(capS, measureS)), rec_(std::size_t(std::max(0, sceneCount))),
+      bhSky_(std::size_t(std::max(0, sceneCount))), bhGlare_(std::size_t(std::max(0, sceneCount))), inactive_(std::size_t(std::max(0, sceneCount)), 0) {
+    if (count_ <= 0) { finished_ = true; setup_ = -1; }
+    else rec_[0].reserve(8192);
 }
 
 void BenchRun::noteWindow(bool focused, bool minimised) {
-    if (finished_ || setup_ >= 0) return;                // nothing is running yet (or any more)
-    if (!focused || minimised) inactive_[scene_] = 1;
+    if (finished_ || setup_ >= 0) return;
+    if (!focused || minimised) inactive_[std::size_t(scene_)] = 1;
 }
 
-void BenchRun::frame(double frameMs, double cpuMs, bool count, const BenchFrameCost* cost, bool hold) {
+void BenchRun::frame(const FrameRecord& r, bool hold) {
     if (finished_ || setup_ >= 0) return;
-    if (!count && measuring_) return;                      // (a frame that read the picture back: neither counted nor on the scene's clock)
-    elapsed_ += frameMs / 1000;
+    elapsed_ += r.totalMs / 1000;
     if (!measuring_) {
         if (elapsed_ >= warm_ && !hold) { measuring_ = true; elapsed_ = 0; }
         return;
     }
-    if (count) { frameMs_[scene_].push_back(frameMs); cpuSum_[scene_] += cpuMs; cpuN_[scene_]++; }
-    if (count && cost) {                                   // 0.63.1
-        waitSum_[scene_] += cost->cardWaitMs + cost->acquireMs + cost->readbackMs; waitN_[scene_]++;
-        if (cost->swapchains > 0) { swapN_[scene_] += cost->swapchains; swapMs_[scene_] += cost->swapchainMs; swapMax_[scene_] = std::max(swapMax_[scene_], cost->swapchainMs); }   // 0.89.0
-        std::vector<BenchFrameCost>& w = worst_[scene_];
-        BenchFrameCost c = *cost;
-        c.frameMs = frameMs;
-        w.push_back(c);
-        std::sort(w.begin(), w.end(), [](const BenchFrameCost& a, const BenchFrameCost& b) { return a.frameMs > b.frameMs; });
-        if (w.size() > 3) w.pop_back();
-    }
-    if (elapsed_ >= measure_) {
+    std::vector<FrameRecord>& v = rec_[std::size_t(scene_)];
+    v.push_back(r);
+    const bool enough = elapsed_ >= measure_ && int(v.size()) >= minFrames_;
+    if (enough || elapsed_ >= cap_) {
         measuring_ = false; elapsed_ = 0;
-        if (++scene_ >= count_) finished_ = true; else setup_ = scene_;
+        if (++scene_ >= count_) finished_ = true;
+        else { setup_ = scene_; rec_[std::size_t(scene_)].reserve(8192); }
     }
+}
+
+void BenchRun::gpuSample(long long frameId, const double (&passMs)[kBenchPasses]) {
+    // the scene being measured, or the one just before it (a result comes a few frames late)
+    for (int k = std::min(scene_, count_ - 1); k >= 0 && k >= scene_ - 1; k--) {
+        std::vector<FrameRecord>& v = rec_[std::size_t(k)];
+        for (std::size_t i = v.size(); i-- > 0;) {
+            if (v[i].frameId == frameId) { for (int p = 0; p < kBenchPasses; p++) v[i].gpuMs[p] = passMs[p]; return; }
+            if (v[i].frameId < frameId) break;
+        }
+    }
+}
+
+void BenchRun::bhPassSample(double skyMs, double glareMs) {
+    if (finished_ || setup_ >= 0 || !measuring_) return;
+    if (skyMs >= 0) bhSky_[std::size_t(scene_)].push_back(skyMs);
+    if (glareMs >= 0) bhGlare_[std::size_t(scene_)].push_back(glareMs);
 }
 
 double BenchRun::doneS() const {
     if (finished_) return totalS();
-    return scene_ * (warm_ + measure_) + (measuring_ ? warm_ : 0) + elapsed_;
+    return scene_ * (warm_ + measure_) + (measuring_ ? warm_ + std::min(elapsed_, measure_) : std::min(elapsed_, warm_));
+}
+
+double BenchRun::liveP50Ms() const {
+    if (finished_ || scene_ >= count_) return 0;
+    const std::vector<FrameRecord>& v = rec_[std::size_t(scene_)];
+    std::vector<double> t;
+    const std::size_t from = v.size() > 240 ? v.size() - 240 : 0;   // the last 240 frames (the HUD reads it every frame)
+    for (std::size_t i = from; i < v.size(); i++) t.push_back(v[i].totalMs);
+    return benchPercentile(t, 50);
+}
+double BenchRun::liveCpuMs() const {
+    if (finished_ || scene_ >= count_ || rec_[std::size_t(scene_)].empty()) return -1;
+    const std::vector<FrameRecord>& v = rec_[std::size_t(scene_)];
+    double s = 0;
+    for (const FrameRecord& r : v) s += r.cpuWorkMs;
+    return s / double(v.size());
+}
+double BenchRun::liveGpuMs() const {
+    if (finished_ || scene_ >= count_) return -1;
+    double s = 0; int n = 0;
+    for (const FrameRecord& r : rec_[std::size_t(scene_)]) if (r.gpuMs[kPassTotal] >= 0) { s += r.gpuMs[kPassTotal]; n++; }
+    return n ? s / n : -1;
 }
 
 BenchScene BenchRun::result(int i) const {
     BenchScene s;
-    s.frames = benchStats(frameMs_[i]);
-    s.cpuAvgMs = cpuN_[i] ? cpuSum_[i] / cpuN_[i] : 0;
-    s.gpuSamples = gpuN_[i];
-    s.gpuAvgMs = gpuN_[i] ? gpuSum_[i] / gpuN_[i] : -1;
-    s.gpuSpanAvgMs = gpuN_[i] ? spanSum_[i] / gpuN_[i] : -1;
-    s.windowInactive = inactive_[i] != 0;
-    s.waitAvgMs = waitN_[i] ? waitSum_[i] / waitN_[i] : -1;    // 0.63.1
-    s.swapchains = swapN_[i]; s.swapchainMs = swapMs_[i]; s.swapchainMaxMs = swapMax_[i];   // 0.89.0
-    s.worst = worst_[i];
-    s.gpuProblem = gpuN_[i] ? gpuSceneProblem(s.frames.frames, gpuN_[i], s.gpuAvgMs, s.gpuSpanAvgMs, s.frames.avgMs) : "";
+    const std::vector<FrameRecord>& v = rec_[std::size_t(i)];
+    std::vector<double> total, cpu;
+    total.reserve(v.size()); cpu.reserve(v.size());
+    double wait = 0, pres = 0;
+    for (const FrameRecord& r : v) {
+        total.push_back(r.totalMs); cpu.push_back(r.cpuWorkMs);
+        wait += r.cardWaitMs + r.acquireMs + r.readbackMs; pres += r.acquireMs + r.presentMs;
+        if (r.swapchains > 0) { s.swapchains += r.swapchains; s.swapchainMs += r.swapchainMs; s.swapchainMaxMs = std::max(s.swapchainMaxMs, r.swapchainMs); }
+    }
+    s.frames = benchStats(total, hz_);
+    const double n = v.empty() ? 1 : double(v.size());
+    s.cpuAvgMs = std::accumulate(cpu.begin(), cpu.end(), 0.0) / n;
+    s.cpuP95Ms = benchPercentile(cpu, 95);
+    s.waitAvgMs = wait / n; s.presentWaitAvgMs = pres / n;
+    for (int p = 0; p < kBenchPasses; p++) {
+        std::vector<double> g;
+        for (const FrameRecord& r : v) if (r.gpuMs[p] >= 0) g.push_back(r.gpuMs[p]);
+        if (p == kPassBhSky && g.empty()) g = bhSky_[std::size_t(i)];        // (the Black Hole Lab's sub-passes come by picture)
+        if (p == kPassBhGlare && g.empty()) g = bhGlare_[std::size_t(i)];
+        s.gpu[p] = benchPassStats(g);
+    }
+    for (const FrameRecord& r : v) if (benchOsSpike(r, s.frames.p50Ms, hz_)) s.osExternalSpikes++;
+    std::vector<FrameRecord> w = v;
+    std::partial_sort(w.begin(), w.begin() + std::ptrdiff_t(std::min<std::size_t>(3, w.size())), w.end(), [](const FrameRecord& a, const FrameRecord& b) { return a.totalMs > b.totalMs; });
+    w.resize(std::min<std::size_t>(3, w.size()));
+    s.worst = w;
+    s.windowInactive = inactive_[std::size_t(i)] != 0;
+    const BenchPassStats& g = s.gpu[kPassTotal];
+    s.gpuProblem = g.samples ? gpuSceneProblem(s.frames.frames, g.samples, g.avgMs, g.avgMs, s.frames.avgMs) : "";
+    s.bottleneck = benchBottleneck(s.frames.avgMs, s.cpuAvgMs, g.samples && s.gpuProblem.empty() ? g.avgMs : -1, s.presentWaitAvgMs, false);
     return s;
 }
 

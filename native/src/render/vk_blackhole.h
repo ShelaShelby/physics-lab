@@ -89,6 +89,9 @@ public:
     const Renderer2D::SkyStats& skyStats() const { return skyStats_; }
     const Renderer2D::GlareStats& glareStats() const { return glareStats_; }
     long redraws() const { return redraws_; }
+    // 0.124.0: the benchmark's sub-passes: each new picture's sky pass and glare passes (ms), from timestamps read without waiting
+    void setPassTiming(bool on);
+    void takePassTimes(std::vector<double>& skyMs, std::vector<double>& glareMs);
     long texAllocs() const { return texAllocs_; }        // 0.111.0: allocations of 1 MB or more for images so far (a window made smaller or as large as before: none)
     // 0.85.3: the lens pass's pipeline: 0 not asked, 1 being made, 2 made, -1 failed. The sky's first full picture needs it made.
     int lensState() const { return prog_[pLens].state.load(); }
@@ -213,6 +216,8 @@ private:
     int passEvery_ = 0, passSlot_ = -1, passMark_ = 0, passHead_ = 0, passTail_ = 0;
     std::uint64_t passTicket_[4] = {0, 0, 0, 0};
     std::vector<double> passMs_[kPassN];
+    bool benchPass_ = false;                                // 0.124.0 (setPassTiming)
+    std::vector<double> benchSky_, benchGlare_;
     void passStamp(VkCommandBuffer cb, int mark);   // writes marks passMark_..mark (a pass not drawn: 0 ms)
     void passRead();
     // the kept picture

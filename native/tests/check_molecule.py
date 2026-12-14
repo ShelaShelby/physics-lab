@@ -16,7 +16,7 @@
 #   check_molecule.py <PhysicsLab binary> <work folder> [rotation | anharm | card | cardpic | cardpicbenzene | cardpiclight | cardsurface]   (tests/TESTS.md)
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shell_lib import run_app, Bmp, inside, prefetch
+from shell_lib import run_app, Bmp, inside, prefetch, preset_env, preset_paths
 
 fails = checks = 0
 def check(ok, what):
@@ -200,8 +200,11 @@ def anharm(binary, work):
     check(wv is not None and wv["on"] == "1" and wv["anhbox"] == "0" and not any("Anharmonic (real bond)" in t[2] for t in w.texts) and not w.note("bondcard "), f"water: no tick box, no card ({wv})")
 
 MOL_STEPS = ["compile the Density cloud's shaders", "link the Density cloud's shaders", "the Density cloud's first small run", "the Density cloud's check", "the Density cloud's first full use"]
-MOL_BENCH = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "molecule.density,molecule.vib_density",
-             "PL_BENCH_WARMUP": "6.0", "PL_BENCH_MEASURE": "1.5"}   # (0.69.0: 6 s, was 1: on Vulkan the steps take their turns, one at a time, through the warm-up)
+# 0.124.0: the presets (PL_TEST_PRESET, independent of the benchmark's scene ids) in place of the benchmark's molecule.density and molecule.vib_density.
+# Each run lasts 8 s and on while a card program's start-up check is undecided (PL_TEST_PRESET_EACH; at most 24 s), then the app ends: on Vulkan the
+# programs' steps take their turns, one at a time (0.69.0 gave the benchmark's warm-up 6 s for them)
+MOL_BENCH = dict(preset_env("molecule_density", dt="0"), PL_TEST_PRESET_EACH="8")
+MOL_BENCH_VIB = dict(preset_env("molecule_vib_density", dt="0"), PL_TEST_PRESET_EACH="8")
 
 def card(binary, work):
     def folder(name):
@@ -217,7 +220,9 @@ def card(binary, work):
     # (0.68.1: the first scene's warm-up is 8 s, not 1 s: on this box's software renderer the card's program takes about 2.5 s from its first shader to the end of its first full use
     # (log: 3.9 s to 6.1 s of the run), so with a 1 s warm-up the first scene's path was read before the program was decided and said "once its start-up check has passed". The
     # path is read in the counted time, so the warm-up must outlast the program's steps; milliseconds of the box's load decide a shorter one)
-    calls = [((binary, work, "mc_ok", dict(MOL_BENCH, PL_BENCH_WARMUP="8.0", PL_SETTINGS=os.path.join(dirs["ok"], "settings.txt"))), BIG)]
+    calls = [((binary, work, "mc_ok", dict(MOL_BENCH, PL_SETTINGS=os.path.join(dirs["ok"], "settings.txt"))), BIG)]
+    dirs["vib"] = folder("mc_ok_vib")
+    calls.append(((binary, work, "mc_ok_vib", dict(MOL_BENCH_VIB, PL_SETTINGS=os.path.join(dirs["vib"], "settings.txt"))), BIG))
     for i, st in enumerate(MOL_STEPS[:1]):   # (0.76.0: one step: the guard is the same for every step; git keeps the run of all five)
         d = folder(f"mc_die{i}")
         dirs[i] = d
@@ -225,6 +230,7 @@ def card(binary, work):
     prefetch(calls)
     results = [run_app(*a, **kw) for a, kw in calls]
     ok = results[0]
+    okvib = results.pop(1)
     out = ok.out
     # 1. the start-up check passed, every case within its derived limits
     check("PLMOLCARD state=1" in out, "card: the Density cloud's program passes its start-up check here")
@@ -233,11 +239,10 @@ def card(binary, work):
         m = re.search(r"(\d+) drawn by one side only \((\d+) within the rounding at the picture's edge\); (\d+) beyond their limit", ln)
         return m and m.group(1) == m.group(2) and m.group(3) == "0"
     check(len(cases) == 12 and all(case_ok(ln) for ln in cases), f"card: 6 cameras x (the lab's own dots, a box beyond them): every dot within its derived limit, every one-sided dot at the picture's edge {cases}")
-    # 2. the benchmark says which path ran and why
-    rep = out[out.find("PLBENCH-RESULT-BEGIN"):out.find("PLBENCH-RESULT-END")]
-    paths = [ln.strip() for ln in rep.splitlines() if ln.strip().startswith("Path:")]
+    # 2. the path printed says which path ran and why (0.124.0: the presets' last PLTEST-PATH line, was the benchmark's report)
+    paths = preset_paths(out)[-1:] + preset_paths(okvib.out)[-1:]
     card_paths = [p for p in paths if "the Density cloud's dots: the graphics card (its start-up check passed" in p]
-    check(len(card_paths) == 2, f"card: the benchmark's report names the card for both scenes, with the check {paths}")
+    check(len(card_paths) == 2, f"card: the path names the card for both presets, with the check {paths}")
     # 3. the log: every step in order with its time, the whole path succeeded, kept "ok", no marker left
     log = lines_of(read(os.path.join(dirs["ok"], "gpu-paths-log.txt")))
     st = read(os.path.join(dirs["ok"], "settings.txt"))
@@ -310,11 +315,11 @@ def cardsurface(binary, work):
         px, py = x.pixels(), y.pixels()
         st = x.bpp
         return sum(1 for i in range(0, min(len(px), len(py)) - st + 1, st) if max(abs(px[i] - py[i]), abs(px[i + 1] - py[i + 1]), abs(px[i + 2] - py[i + 2])) > 8)
-    for sc in ("molecule.density", "molecule.vib_density"):
-        env = {"PL_NO_MSAA": "1", "PL_BENCH_SETUP": sc, "PL_DRAWSTAT": "1"}   # (0.90.0 PL_DRAWSTAT: PLMOLSTAT made= says who made the vibrating surface)
+    for sc in ("molecule_density", "molecule_vib_density"):   # (0.124.0: the presets, PL_TEST_PRESET; held still as PL_BENCH_SETUP held them)
+        env = {"PL_NO_MSAA": "1", "PL_TEST_PRESET": sc, "PL_TEST_PRESET_STOP": "1", "PL_DRAWSTAT": "1"}   # (0.90.0 PL_DRAWSTAT: PLMOLSTAT made= says who made the vibrating surface)
         c = run_app(binary, work, "surf_card_" + sc, env, frames=60)
         p = run_app(binary, work, "surf_cpu_" + sc, dict(env, PL_NO_SURFACE_CARD="1"), frames=60)
-        if sc == "molecule.density":
+        if sc == "molecule_density":
             cases = [ln for ln in c.out.splitlines() if ln.startswith("PLSURFACECASE ") and not ln.startswith("PLSURFACECASE made")]
             made = [ln for ln in c.out.splitlines() if ln.startswith("PLSURFACECASE made")]
             check("PLSURFACECARD state=1" in c.out and len(cases) == 3, f"surface: the start-up check passes, three cases ({cases})")
@@ -328,7 +333,7 @@ def cardsurface(binary, work):
         o = over(a, b)
         print(f"  {sc}: card against processor, {o} pixels over 8 levels ({100 * o / max(1, a.w * a.h):.3f} %)")
         check((a.w, a.h) == (b.w, b.h) and a.w > 0 and o <= 0.01 * a.w * a.h, f"surface, {sc}: the card's picture is the processor's within the limit ({o} pixels over 8 levels)")
-        if sc == "molecule.vib_density":
+        if sc == "molecule_vib_density":
             # 0.90.0: the vibrating surface made on the card (the run above: PLMOLSTAT made=1) against the processor's surface drawn by the card
             # (PL_NO_SURFACE_MAKE), the same view: at most 1 % of the pixels more than 8 levels off
             check(any(" made=1" in ln for ln in c.out.splitlines() if ln.startswith("PLMOLSTAT")), "surface, molecule.vib_density: the vibrating surface was made on the card (PLMOLSTAT made=1)")
@@ -350,9 +355,9 @@ def gridlate(binary, work):
     def stats(r):
         ln = [l for l in r.out.splitlines() if l.startswith("PLGRIDSTATS ")]
         return dict(kv.split("=") for kv in ln[-1].split()[1:]) if ln else {}
-    for sc in ("molecule.density", "atom Na"):
+    for sc in ("molecule_density", "atom Na"):
         env = {"PL_NO_MSAA": "1", "PL_GRIDSTATS": "1"}
-        env.update({"PL_BENCH_SETUP": sc} if sc.startswith("molecule") else {"PL_ATOM": "1", "PL_ATOM_SET": "Z=11"})   # (sodium: every electron, Glow, Cloud 3D)
+        env.update({"PL_TEST_PRESET": sc, "PL_TEST_PRESET_STOP": "1"} if sc.startswith("molecule") else {"PL_ATOM": "1", "PL_ATOM_SET": "Z=11"})   # (sodium: every electron, Glow, Cloud 3D)
         fr = 60 if sc.startswith("molecule") else 150   # (the Atom Lab's Glow program takes its guarded steps first: on the card from about frame 40 here)
         tag = sc.replace(" ", "_")
         late = run_app(binary, work, "grid_late_" + tag, env, frames=fr)

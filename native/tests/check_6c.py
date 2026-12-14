@@ -20,7 +20,7 @@ def check(ok, what):
 # failed check leaves the processor's picture (PL_NUCDENS_CARDFAIL)
 def part_nucdens(binary, work):
     from shell_lib import Bmp
-    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_ATOM_BENCHSCENE": "38", "PL_ATOM_BENCHSTOP": "45", "PL_DRAWSTAT": "1"}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_TEST_PRESET": "atom:og_nucleus_density", "PL_TEST_PRESET_STOP": "45", "PL_DRAWSTAT": "1"}   # (0.124.0: the preset, was PL_ATOM_BENCHSCENE 38)
     card = run_app(binary, work, "c_nd_card", env, frames=60)
     cpu = run_app(binary, work, "c_nd_cpu", dict(env, PL_VK_CARDFAIL="nucdensity"), frames=60)
     bad = run_app(binary, work, "c_nd_fail", dict(env, PL_NUCDENS_CARDFAIL="1"), frames=60)
@@ -53,20 +53,23 @@ def part_nucdenscard(binary, work):
     # (here 31 and 31; on one core 32 and 56). The checks are the same.
     import shutil
     home = os.path.join(os.path.abspath(work), "home_ndc"); shutil.rmtree(home, ignore_errors=True); os.makedirs(home, exist_ok=True)
-    env = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0.1", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "atom.nucleus_density", "PL_BENCH_WARMUP": "0.5", "PL_BENCH_MEASURE": "6.0",
-           "PL_NO_GPU_HELPER": "0", "HOME": home}
-    r = run_app(binary, work, "c_ndcard", env, frames=100000, size="2560x1369", timeout=1800)
+    # 0.124.0: the preset (PL_TEST_PRESET atom:og_nucleus_density: still to 3.5 s of its clock, then turning), was the benchmark's atom.nucleus_density
+    # (0.5 s warm-up, 3 s still, 3 s turning). Its PLTEST-NUCDENS lines give the grids made so far each frame. The halves are the same: still from 0.5 s, turning to 6.5 s.
+    env = {"PL_TEST_PRESET": "atom:og_nucleus_density", "PL_FIXED_DT": "0.1", "PL_NO_GPU_HELPER": "0", "HOME": home}
+    r = run_app(binary, work, "c_ndcard", env, frames=70, size="2560x1369", timeout=1800)
     log = ""
     for root, _d, files in os.walk(home):
         if "gpu-paths-log.txt" in files: log = open(os.path.join(root, "gpu-paths-log.txt"), errors="replace").read()
     check("[vulkan] [nucdensity]" in log and "The nucleus' Density look on Vulkan: the whole path succeeded" in log, "nucleus density card path: the log says the whole path succeeded (with the helper, at 2560 x 1369)")
     check("the Density look reached the card path" in log, "nucleus density card path: the log says the Density look reached the card path")
-    out = r.out
-    still = re.search(r"Standing still: (\d+) frames.*the density grid made (\d+) times", out)
-    turn = re.search(r"Turning: (\d+) frames.*the density grid made (\d+) times", out)
-    print(f"  still {still.groups() if still else None}; turning {turn.groups() if turn else None}")
-    check(still and turn and int(turn.group(2)) >= 3 and int(still.group(2)) <= 1, f"nucleus density card path: the density grid is made while turning ({turn.group(2) if turn else None}) and once standing still ({still.group(2) if still else None})")
-    check("not the Density look" not in out, "nucleus density card path: the scene draws the Density look")
+    rows = [(float(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))) for m in re.finditer(r"PLTEST-NUCDENS u=([\d.]+) turning=(\d) grids=(\d+) density=(\d)", r.out)]
+    def half(k):
+        h = [x for x in rows if 0.5 <= x[0] <= 6.5 and x[1] == k]
+        return (len(h), h[-1][2] - h[0][2] + (1 if k == 0 and h and h[0][2] == 1 else 0)) if h else None   # (the still half counts the first grid if it was made in its first frame)
+    still, turn = half(0), half(1)
+    print(f"  still (frames, grids) {still}; turning {turn}")
+    check(still and turn and turn[1] >= 3 and still[1] <= 1, f"nucleus density card path: the density grid is made while turning ({turn}) and once standing still ({still})")
+    check(rows and all(x[3] == 1 for x in rows if x[0] >= 0.5), "nucleus density card path: the preset draws the Density look")
 
 if __name__ == "__main__":
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]

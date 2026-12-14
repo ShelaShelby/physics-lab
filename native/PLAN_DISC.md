@@ -159,7 +159,7 @@ and glow. He wants the most realistic option. Pictures: native/docs/blackhole/di
   reuses the kKerrTableCS structure, it waits for that crash fix (ROADMAP **fix**, kKerrTableCS "step" part on the owner's Radeon). **The recommended work
   does not depend on kKerrTableCS**: spin 0 uses DiscTable and kLensFS; the thin disc uses kKerrSkyFS and kLensFS; spin > 0 hot flow is filled on the
   processor until the crash is fixed.
-- Benchmark scenes (Hard list, app/bench_scenes.cpp): blackhole.disc_streaks (feeding preset, camera turning at the closest distance, the streaks moving at
+- Benchmark scenes (0.124.0: the old list was replaced; bh.kerr_horizon_360 now moves the gas at 2.2 GM/c^2) (Hard list, app/bench_scenes.cpp): blackhole.disc_streaks (feeding preset, camera turning at the closest distance, the streaks moving at
   the top rate, Real), blackhole.hot_flow (Sagittarius A*, the flow on, camera moving in and out), blackhole.film_soft (Film, the paper's view, turning).
   Response line: "hot flow table" (the refill after a distance change).
 

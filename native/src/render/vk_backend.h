@@ -59,20 +59,26 @@ public:
     // 0.60.0: pic: the lab's picture under the text (one sample)
     bool renderToImage(ImDrawData* dd, int w, int h, const float clear[4], std::vector<uint8_t>& rgb, Renderer2D* pic = nullptr);
     void setVsync(bool on);                                  // takes effect at the next frame (the swapchain is made again)
-    // 0.63.0 (step 5): the benchmark's timer on Vulkan: timestamp queries at the start and the end of the frame's command buffer and of each card batch
-    // (render/vk_card.h setTiming). benchTimer(true): false when this queue has no timestamps. benchMark(): the next render() is timed (false: every
-    // slot still waits for its result: that frame is not measured). benchCollect: the frames whose times have come back, oldest first: the card's busy
-    // time (the frame's command buffer plus the batches submitted since the frame before, summed) and the span from the first start to the last end (ms).
+    // 0.124.0: the benchmark's timer on Vulkan, without stalls. A ring of kBenchSlots frames, kBenchQueries timestamps each: the frame's start (at the
+    // top of the pipe), after the lab's picture, and its end. The card batches submitted for the frame are timed too (render/vk_card.h setTiming).
+    // A frame's timestamps are copied to host memory by a later frame's command buffer, once its fence has signalled (no wait in the frame).
+    // benchTimer(true): false when this queue has no timestamps. benchMark(frameId): the next render() is timed (false: every slot still waits for
+    // its result, so that frame has no GPU time). benchCollect: the frames whose times have come back, oldest first.
+    struct BenchGpuFrame {
+        long long frameId = 0;
+        double computeMs = -1, pictureMs = -1, copyUiMs = -1, totalMs = -1;   // the card batches; the picture's passes; the copy and the panels; all
+        double spanMs = -1;                                                   // the first start to the last end
+    };
     bool benchTimer(bool on);
-    // 0.75.1: benchMark(tag) names the frame (the benchmark's own count); benchCollect gives each result's tag beside it (tags: one a result, same order), so a result that comes a
-    // frame or two late is the frame's own and a frame left out of the count can be left out of the card's times too
-    bool benchMark(long tag = 0);
-    void benchCollect(std::vector<std::pair<double, double>>& busySpanMs, std::vector<long>* tags = nullptr);
-    // 0.63.1: frames whose timestamps were thrown away (a zero, an end before its start, or over 10 s: the owner's 0.63.0 run gave about 1e12 ms a frame)
+    bool benchMark(long long frameId);
+    void benchCollect(std::vector<BenchGpuFrame>& out);
+    // 0.63.1: frames whose timestamps were thrown away (a zero, or over 10 s: the owner's 0.63.0 run gave about 1e12 ms a frame)
     int benchRejected() const;
-    // the timer's check: pic's picture drawn once into an image of its own, timed by the timestamps and by a clock
-    // from the submit to the end of the wait. False: not timed.
-    bool benchLoad(Renderer2D& pic, int w, int h, double& gpuMs, double& wallMs);
+    // 0.124.0: the timer's self-check: a known load (a device buffer filled again and again) timed by the timestamps and by a clock from the
+    // submit to the end of the wait. About 10 ms of work, no read-back of the buffer. False: not timed.
+    bool benchLoad(double& gpuMs, double& wallMs);
+    // 0.124.0: VK_EXT_memory_budget: the device-local heaps' use and budget (MB). False (both -1): the extension is not there.
+    bool memoryBudget(double& usedMB, double& budgetMB) const;
 
     const std::string& deviceName() const { return deviceName_; }
     const std::string& driverText() const { return driverText_; }   // "<driver name> <version>" as the driver reports it

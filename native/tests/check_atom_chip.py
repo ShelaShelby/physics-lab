@@ -13,7 +13,7 @@
 import threading
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shell_lib import run_app, inside, overlap, prefetch, Bmp
+from shell_lib import run_app, inside, overlap, prefetch, Bmp, preset_env, preset_paths, preset_bmp
 
 KEYS = ["view", "layer", "zoom", "zoomTo", "focus", "drag", "paused", "yaw", "pitch", "oyaw", "opitch", "ctilt", "czoom", "Z", "N", "usualN", "seed"]
 
@@ -30,12 +30,15 @@ def states(r):
 
 CARD_STEPS = {"slice": ["compile the Slice's dots shader", "link the Slice's dots shader", "the Slice's first small run", "the Slice's check", "the Slice's first full use"],
               "jump": ["compile the jump's groups shader", "link the jump's groups shader", "the jump's first small run", "the jump's check", "the jump's first full use"]}
-CARD_BENCH = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": "atom.slice_drag,atom.jump_all,atom.slice_super_drag",
-              "PL_BENCH_WARMUP": "6.0", "PL_BENCH_MEASURE": "1.5"}   # (0.69.0: 6 s, was 1: on Vulkan the steps take their turns, one at a time, through the warm-up)
+# 0.124.0: the presets (PL_TEST_PRESET, independent of the benchmark's scene ids), 8 s each, held while a card program's check is undecided (the app ends after the last), in place of the benchmark's atom.slice_drag, atom.jump_all and
+# atom.slice_super_drag (0.69.0 gave the benchmark's warm-up 6 s: on Vulkan the steps take their turns, one at a time)
+CARD_PRESETS = ["atom:u238_slice_drag", "atom:ra_jump_all", "atom:md_slice_super"]
+CARD_BENCH = dict(preset_env(",".join(CARD_PRESETS), dt="0"), PL_TEST_PRESET_EACH="8")   # (the app ends after the last one)
 
 # 0.76.0: one part per scene (a run of all five took 12 min, over the 5-minute part limit). Each part runs the scene on the card and on the processor.
-CLASSIC_SCENES = {"classic": "atom.all_classic", "classicside": "atom.side_all_classic", "classicsideglow": "atom.side_all_glow",
-                  "classicslice": "atom.slice_all_drag", "classicsliceglow": "atom.slice_glow_ultra"}
+# 0.124.0: the presets (PL_TEST_PRESET) in place of the benchmark's atom.all_classic, atom.side_all_classic, atom.side_all_glow, atom.slice_all_drag and atom.slice_glow_ultra
+CLASSIC_SCENES = {"classic": "atom:og_all_classic", "classicside": "atom:og_side_classic", "classicsideglow": "atom:og_side_glow",
+                  "classicslice": "atom:og_slice_all", "classicsliceglow": "atom:u238_slice_glow_ultra"}
 
 def classic_part(binary, work, scene):
     # 0.64.0: the Classic Cloud 3D dots from the card (Vulkan): the start-up check passes here (every dot's group, band and place, the squares in the
@@ -51,8 +54,7 @@ def classic_part(binary, work, scene):
         if not ok:
             fails += 1
             print("FAIL", what)
-    B = {"PL_BENCH": "start", "PL_BENCH_QUIT": "1", "PL_FIXED_DT": "0.016", "PL_BENCH_FINISH": "1", "PL_BENCH_ONLY": scene,
-         "PL_BENCH_WARMUP": "0.3", "PL_BENCH_MEASURE": "0.5", "PL_BENCH_SHOT_FRAME": "30"}   # (0.80.1: by frame, not by the clock: ROADMAP fix)
+    B = preset_env(scene, shot_frame=30, PL_EXIT_AFTER_FRAMES="40")   # (0.80.1: by frame, not by the clock: ROADMAP fix. 0.124.0: the preset, 10 frames past the picture)
     # 0.96.0: measured 0.5 s, not 2.0 s. The check reads only the picture of frame 30 and the Paths, and the 2.0 s window drew about 125 frames after it
     # (classicsideglow reached the 300 s part limit on GitHub in 0.95.0; 41-46 s a run here, 14-15 s now). The checks are the same.
     runs = {}
@@ -67,24 +69,23 @@ def classic_part(binary, work, scene):
     for t in ts: t.start()
     for t in ts: t.join()
     def paths(out):
-        rep = out[out.find("PLBENCH-RESULT-BEGIN"):out.find("PLBENCH-RESULT-END")]
-        return [ln.strip() for ln in rep.splitlines() if ln.strip().startswith("Path:")]
+        return preset_paths(out)[-1:]   # (0.124.0: the preset's last path, was the benchmark's report)
     out = runs["card"].out
     case = [ln for ln in out.splitlines() if ln.startswith("PLCLASSICCARDCASE ")]
     check("PLCLASSICCARD state=1" in out and len(case) == 1 and re.search(r"0 in another group, \d+ in another band \((\d+) at", case[0]) and " 0 places beyond" in case[0] and "0 keys out of order, 0 squares wrong" in case[0],
           f"classic: the start-up check passes ({case})")
     check(not case or ("| the side view, Glow " in case[0] and "0 beyond their limit" in case[0] and "| the Slice, Glow " in case[0]), f"classic: the side view's and the Slice's checks passed ({case})")
-    if scene == "atom.all_classic":
+    if scene == "atom:og_all_classic":
         check(any("the Classic dots: the graphics card (Vulkan; its start-up check passed" in p for p in paths(out)), f"classic: the benchmark's Path names the card ({paths(out)})")
         out2 = runs["cpu"].out
         check("PLCLASSICCARD state=-1" in out2 and any("the Classic dots: the processor, because the check was made to fail" in p for p in paths(out2)), f"classic: a failed check keeps the processor's squares and says why ({paths(out2)})")
-    elif scene.startswith("atom.side"):
+    elif scene.startswith("atom:og_side"):
         check(sum("the side view's dots: the graphics card (Vulkan; its start-up check passed" in p for p in paths(out)) == 1, f"classic: the side view's Path names the card ({paths(out)})")
     else:
         check(sum("drawn: the graphics card (Vulkan; its start-up check passed" in p for p in paths(out)) == 1, f"classic: the Slice's Path names the card ({paths(out)})")
     for scene in (scene,):
         try:
-            a, b = Bmp(os.path.join(work, "classic_card", scene + ".bmp")), Bmp(os.path.join(work, "classic_cpu", scene + ".bmp"))
+            a, b = Bmp(os.path.join(work, "classic_card", preset_bmp(scene))), Bmp(os.path.join(work, "classic_cpu", preset_bmp(scene)))
             n = over = 0
             for y in range(0, a.h, 2):
                 for x in range(0, a.w, 2):
@@ -110,7 +111,7 @@ def dirac_part(binary, work):
         if not ok:
             fails += 1
             print("FAIL", what)
-    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_ATOM_BENCHSCENE": "41", "PL_ATOM_BENCHSTOP": "150"}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_TEST_PRESET": "atom:u238_slice_dirac", "PL_TEST_PRESET_STOP": "150"}   # (0.124.0: the preset, was PL_ATOM_BENCHSCENE 41)
     card = run_app(binary, work, "dirac_card", env, frames=320, size="1280x800")
     cpu = run_app(binary, work, "dirac_cpu", dict(env, PL_ATOM_CARDFAIL="1"), frames=320, size="1280x800")
     dr = [ln for ln in card.out.splitlines() if ln.startswith("PLATOMCARDCASE dirac")]
@@ -142,7 +143,7 @@ def stark_part(binary, work):
     # 0.96.0: the picture is taken once the still cloud has all its dots (PL_ATOM_SETTLE: full for 10 frames from frame 160), at most frame 3000. It was taken at
     # frame 320: the cloud fills by the clock, and on GitHub (0.95.0) the card's picture held about half the cloud then (14,133 lit pixels, 29,278 here).
     # The limit is the same.
-    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_ATOM_BENCHSCENE": "48", "PL_ATOM_BENCHSTOP": "150", "PL_ATOM_SETTLE": "160:20"}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_TEST_PRESET": "atom:h_stark_drag", "PL_TEST_PRESET_STOP": "150", "PL_ATOM_SETTLE": "160:20"}   # (0.124.0: the preset, was PL_ATOM_BENCHSCENE 48)
     card = run_app(binary, work, "stark_card", env, frames=3000, size="1280x800")
     cpu = run_app(binary, work, "stark_cpu", dict(env, PL_ATOM_CARDFAIL="1"), frames=3000, size="1280x800")
     st = [ln for ln in card.out.splitlines() if ln.startswith("PLATOMCARDCASE stark")]
@@ -251,12 +252,11 @@ def card_part(binary, work):
     dr = [ln for ln in cases if ln.startswith("PLATOMCARDCASE dirac")]   # 0.91.0: the Slice's Dirac program, in the same check
     check(len(dr) == 6 and all(slice_ok(ln) for ln in dr), f"card: the Slice's Dirac dots at 6 planes (0.91.0), the same numbers as tryDiracOnPlane: every point within its derived limit, every differing answer within the rounding {dr}")
     check(len(jp) == 3 and all(re.search(r": 0 of \d+ groups differ", ln) for ln in jp), f"card: the jump's groups equal the processor's exactly {jp}")
-    # 2. the benchmark says which path ran and why
-    rep = out[out.find("PLBENCH-RESULT-BEGIN"):out.find("PLBENCH-RESULT-END")]
-    paths = [ln.strip() for ln in rep.splitlines() if ln.strip().startswith("Path:")]
+    # 2. the path printed says which path ran and why (0.124.0: each preset's last PLTEST-PATH line, was the benchmark's report)
+    paths = [p for n in CARD_PRESETS for p in preset_paths(out, n)[-1:]]
     check(any("the Slice's new dots: the graphics card (its start-up check passed" in p for p in paths) and any("drawn from a buffer on the graphics card; the jump's groups: the graphics card (its start-up check passed" in p for p in paths),
-          f"card: the benchmark's report names the card for both scenes, with the check {paths}")
-    # 0.64.0: the Slice of a superposition (atom.slice_super_drag) from the card too
+          f"card: the path names the card for both programs, with the check {paths}")
+    # 0.64.0: the Slice of a superposition (atom:md_slice_super, was atom.slice_super_drag) from the card too
     check(sum("the Slice's new dots: the graphics card (its start-up check passed" in p for p in paths) >= 2, f"card: atom.slice_super_drag's Path names the graphics card {paths}")
     # 3. the log: every step in order with its time, the whole path succeeded, kept "ok", no marker left
     log = read(os.path.join(dirs["ok"], "gpu-paths-log.txt"))

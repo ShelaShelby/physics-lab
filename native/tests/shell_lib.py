@@ -169,3 +169,19 @@ def old_strings_028(lines):
     return [OLD_TO_NEW_028.get(x, x).replace("sqrt(3/5)", "√(3/5)").replace("sqrt(5/3)", "√(5/3)")
             .replace("Heavy atoms: this lab uses non-relativistic physics, but a 1s electron", "Heavy atoms: the orbit is non-relativistic, but a 1s electron")
             .replace(" The readout gives the Dirac-equation value for a point nucleus.", " The Cloud and Slice views give the Dirac-equation energy for a point nucleus.") for x in lines]
+
+# 0.124.0: PL_TEST_PRESET (ui/test_preset.h): the UI checks' own set-ups, independent of the benchmark's scene ids
+def preset_env(name, shot_frame=None, dt="0.016", **more):
+    e = {"PL_TEST_PRESET": name, "PL_FIXED_DT": dt}
+    if shot_frame is not None:
+        e["PL_TEST_SHOT_FRAME"] = str(shot_frame)
+    e.update(more)
+    return e
+
+def preset_paths(out, name=None):
+    # every "PLTEST-PATH <name> | <path>" line's path, in order (the path that drew the preset, each time it changed); name: that preset's only
+    return [ln.split(" | ", 1)[1].strip() for ln in out.splitlines()
+            if ln.startswith("PLTEST-PATH ") and " | " in ln and (name is None or ln.split(" | ", 1)[0] == "PLTEST-PATH " + name)]
+
+def preset_bmp(name):
+    return name.replace(":", "_").replace("/", "_") + ".bmp"
