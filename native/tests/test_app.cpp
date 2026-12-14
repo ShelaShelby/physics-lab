@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <cstdio>
 #include <cstdlib>
@@ -761,7 +762,7 @@ static void testBenchJson() {
               j.str("s") == "x\"y\\z\n\xc2\xb0");
     std::string err;
     checkTrue("json: broken text is refused with a reason", !jsonParse("{\"a\": }", j, &err) && !err.empty() && !jsonParse("[1, 2", j) && !jsonParse("{} x", j) && !jsonParse("", j));
-    Json w = Json::object(); w.set("q", Json::string("a \"b\"\n\xc2\xb0")); w.set("n", Json::number(0.1)); w.set("inf", Json::number(1.0 / 0.0));
+    Json w = Json::object(); w.set("q", Json::string("a \"b\"\n\xc2\xb0")); w.set("n", Json::number(0.1)); w.set("inf", Json::number(std::numeric_limits<double>::infinity()));
     Json back;
     checkTrue("json: written and read back (escapes, UTF-8, a number that is not finite written as null)", jsonParse(jsonWrite(w), back) && back.str("q") == "a \"b\"\n\xc2\xb0" &&
               back.num("n", 0) == 0.1 && back.get("inf") && back.get("inf")->type == Json::Null && jsonParse(jsonWrite(w, 0), back) && jsonWrite(w, 0).find('\n') == std::string::npos);
