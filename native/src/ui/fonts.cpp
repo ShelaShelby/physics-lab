@@ -25,6 +25,8 @@ static Fonts g_fonts;
 static std::string g_family = "auto";
 
 const Fonts& fonts() { return g_fonts; }
+static long g_fontsGen = 0;
+long fontsGeneration() { return g_fontsGen; }
 
 static bool fileExists(const std::string& path) {
     if (FILE* f = std::fopen(path.c_str(), "rb")) { std::fclose(f); return true; }
@@ -38,6 +40,7 @@ static const EmbeddedFont* embedded(const std::string& name) {
 
 const char* loadFonts(float size) {
     ImGuiIO& io = ImGui::GetIO();
+    g_fontsGen++;
     static std::string used = "built-in";
     // Each family: regular, bold, italic. A face is a list of files tried in order (the first one found is used);
     // "@Name" is a font built into the .exe. Letters a face lacks come from the fallbacks (merged in after it).

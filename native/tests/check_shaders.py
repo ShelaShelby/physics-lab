@@ -30,14 +30,8 @@ ASSEMBLED = {"kKerrSkyMathFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyMa
              # 0.64.0: Saturn's rings per pixel (Vulkan) and their probe (the start-up check)
              "kRingsFS": ["kRingsHeadFSPart", "kRingsPart", "kRingsMainFSPart"], "kRingsProbeCS": ["kRingsHeadCSPart", "kRingsPart", "kRingsMainCSPart"],
              "kLinesCS": ["kLinesHeadCSPart", "kLinesPart", "kLinesMainCSPart"],   # 0.68.0: the Orbit Lab's lines
-             "kGlareLevelFS": ["kGlareHeadPart", "kGlareCommonPart", "kGlareLevelPart"],
-             "kGlareSumFS": ["kGlareHeadPart", "kGlareCommonPart", "kGlareCoarsePart", "kGlareSumTexPart", "kGlareSumFnPart", "kGlareSumPart"],
-             "kGlareFineFS": ["kGlareHeadPart", "kGlareCommonPart", "kGlareFinePart", "kGlareSumTexPart", "kGlareSumFnPart", "kGlareSumPart"],
-             "kGlareGeoFS": ["kGlareHeadPart", "kGlareCommonPart", "kGlareGeoPart"],   # 0.85.5: the glare veil on the GPU
-             # 0.125.0: the veil's passes as compute shaders
-             "kGlareLevelCS": ["kGlareCSHeadPart", "kGlareCommonPart", "kGlareLevelCSPart"],
-             "kGlareFineCS": ["kGlareCSHeadPart", "kGlareCommonPart", "kGlareFinePart", "kGlareFineCSTexPart", "kGlareSumFnPart", "kGlareFineCSPart"],
-             "kGlareSumCS": ["kGlareCSHeadPart", "kGlareCommonPart", "kGlareCoarsePart", "kGlareSumCSTexPart", "kGlareSumFnPart", "kGlareSumCSPart"]}
+             "kGlareLevelFS": ["kGlareHeadPart", "kGlareLevelPart"], "kGlareSumFS": ["kGlareHeadPart", "kGlareCoarsePart", "kGlareSumPart"],
+             "kGlareFineFS": ["kGlareHeadPart", "kGlareFinePart", "kGlareSumPart"], "kGlareGeoFS": ["kGlareHeadPart", "kGlareGeoPart"]}   # 0.85.5: the glare veil on the GPU
 # 0.68.0: shaders written for Vulkan only (GLSL 450 with descriptor sets), compiled here as the build does (glslang -V, relaxed rules, the loose uniforms in a block)
 VULKAN_ONLY = {"kLinesVS": ["kLinesHeadVSPart", "kLinesPart", "kLinesMainVSPart"], "kSurfaceVS": ["kSurfaceVSHeadPart", "kSurfaceVSMainPart"]}
 # 0.56.0, SIZE: every shader's SPIR-V (glslang's OpenGL target) is measured as glslang writes it and with its size optimiser (-Os: every function inlined, as

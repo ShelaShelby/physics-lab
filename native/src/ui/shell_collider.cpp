@@ -343,8 +343,10 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         // the cross sections at this energy (the natural mix picks among them in proportion)
         pHeading(p, "Cross sections here");
         int shown = 0, far = 0;
+        static collider::SigmaCache sigmas;                                  // 0.126.0: made again only when the energy changes
+        const auto& sg = sigmas.at(s.sqrtS);
         for (int i = 0; i < static_cast<int>(collider::Channel::Count); i++) {
-            const double x = collider::sigma(static_cast<collider::Channel>(i), s.sqrtS);
+            const double x = sg[static_cast<std::size_t>(i)];
             if (x <= 0 || x * collider::kGeV2mb * 1e12 < 1e-3) continue;      // below 0.001 fb: not listed
             if (collider::farOffPeak(static_cast<collider::Channel>(i), s.sqrtS)) { far++; continue; }   // 0.107.1: a fixed-width tail this far out is not physics
             pStat(p, collider::channelName(static_cast<collider::Channel>(i)), xsText(x));

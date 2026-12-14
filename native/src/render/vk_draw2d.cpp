@@ -132,8 +132,6 @@ bool reflectSpirv(const std::uint32_t* w, std::size_t n, VkDraw2D::Shader& out, 
         if (v.storage == 0) {
             const auto tt = types.find(pointee);
             if (tt != types.end() && tt->second.op == 27) { out.samplerBinding = binding.count(id) ? static_cast<int>(binding[id]) : -1; out.samplers[nm] = out.samplerBinding; }
-            if (tt != types.end() && tt->second.op == 25 && tt->second.a.size() >= 6 && tt->second.a[5] == 2)   // 0.125.0: a storage image (OpTypeImage, Sampled 2)
-                out.images[nm] = binding.count(id) ? static_cast<int>(binding[id]) : -1;
         }
     }
     return true;

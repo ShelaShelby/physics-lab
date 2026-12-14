@@ -4760,13 +4760,18 @@ static void testSpinSurface095() {
     // 0.99.7: the owner's views of 0.99.6 (Radeon RX 9060 XT): the feeding rate at 30 % of the Eddington limit (kThinMax, the thickest disc the lab draws),
     // 100 billion Suns, spin 0.36: close grazing above the surface, edge on from farther out (the camera rule's limit at 100 GM/c^2), close below the
     // surface; and grazing at spins 0 and 0.99. 0.99.6 folded, fell back to the plane and left holes there
-    for (const Vw& w : {Vw{"spin 0, far above", 0, 50, 10, 45}, Vw{"spin 0, near above", 0, 20, 5, 90}, Vw{"near above", 0.5, 12, 8, 90}, Vw{"far above", 0.9, 50, 10, 45},
+    // 0.126.0: the views run on threads of their own (each view's work is unchanged; the results are printed and checked in order after). One after
+    // another they took 220 s of blackhole_physics, which passed CTest's 600 s limit on a slow build machine.
+    struct Out { bool ran = false, ok = false; std::string line, what; };
+    const std::vector<Vw> views = {Vw{"spin 0, far above", 0, 50, 10, 45}, Vw{"spin 0, near above", 0, 20, 5, 90}, Vw{"near above", 0.5, 12, 8, 90}, Vw{"far above", 0.9, 50, 10, 45},
                         Vw{"below", 0.9, 20, -12, 90}, Vw{"near above", 0.99, 8, 10, 120}, Vw{"far below", 0.99, 40, -6, 60}, Vw{"grazing", 0.99, 20, 0, 90},
                         Vw{"30 % grazing", 0.36, 15, 0, 90, kThinMax, 1e11}, Vw{"30 % edge on", 0.36, 100, 0, 30, kThinMax, 1e11},
                         Vw{"30 % below", 0.36, 15, 1000, 90, kThinMax, 1e11}, Vw{"30 % grazing", 0, 15, 0, 90, kThinMax, 1e11},
                         Vw{"30 % grazing", 0.99, 15, 0, 90, kThinMax, 1e11},
-                        Vw{"3.4 % grazing", 0.99, 12, 0, 60, 0.034, 1e11}}) {   // (0.99.9: the owner's 0.99.8 dotted loop's view)
-        if (const char* only = std::getenv("PL_SURFVIEW")) if (std::string(w.name) != only || (std::getenv("PL_SURFSPIN") && std::atof(std::getenv("PL_SURFSPIN")) != w.a)) continue;   // (by hand: one view)
+                        Vw{"3.4 % grazing", 0.99, 12, 0, 60, 0.034, 1e11}};   // (0.99.9: the owner's 0.99.8 dotted loop's view)
+    const auto runView = [](const Vw& w, Out& out) {
+        if (const char* only = std::getenv("PL_SURFVIEW")) if (std::string(w.name) != only || (std::getenv("PL_SURFSPIN") && std::atof(std::getenv("PL_SURFSPIN")) != w.a)) return;   // (by hand: one view)
+        out.ran = true;
         Settings s = settingsDefaults();
         applyPreset(s, kFeedingKey);
         setSpin(s, w.a); setDistance(s, w.dist); setFov(s, w.fov);
@@ -4892,11 +4897,26 @@ static void testSpinSurface095() {
         const long cmp = disc - oneSided;
         const bool ok = disc > 200 && within >= 0.99 * static_cast<double>(cmp) && oneSided <= 0.01 * static_cast<double>(disc) && (a > 0 || (tabN > 200 && tabWithin >= 0.99 * static_cast<double>(tabN))) &&
                         innerMiss == 0 && innerJump <= 0.001 * static_cast<double>(inner);
-        std::printf("spin surface 095: %s, spin %g, %g M, %g deg: %ld of %ld within 0.5 px (worst %.3f px), %ld one-sided, spin-0 table %ld of %ld, inside %ld: %ld missed, %ld over 2 px\n", w.name, a, w.dist,
-                    w.aboveDeg, within, cmp, worst, oneSided, tabWithin, tabN, inner, innerMiss, innerJump);
-        check(ok, std::string("spin surface (") + w.name + ", spin " + f(a) + ", " + f(w.dist) + " M, " + f(w.aboveDeg) + " degrees): " + f(static_cast<double>(within)) + " of " +
+        char buf[512];
+        std::snprintf(buf, sizeof buf, "spin surface 095: %s, spin %g, %g M, %g deg: %ld of %ld within 0.5 px (worst %.3f px), %ld one-sided, spin-0 table %ld of %ld, inside %ld: %ld missed, %ld over 2 px\n", w.name, a, w.dist,
+                      w.aboveDeg, within, cmp, worst, oneSided, tabWithin, tabN, inner, innerMiss, innerJump);
+        out.line = buf;
+        out.ok = ok;
+        out.what = (std::string("spin surface (") + w.name + ", spin " + f(a) + ", " + f(w.dist) + " M, " + f(w.aboveDeg) + " degrees): " + f(static_cast<double>(within)) + " of " +
                   f(static_cast<double>(cmp)) + " disc pixels within 0.5 px of the integrator's surface (worst " + f(worst) + " px), " + f(static_cast<double>(oneSided)) +
                   " seen on the disc by one side only, inside the silhouette " + f(static_cast<double>(innerMiss)) + " missed and " + f(static_cast<double>(innerJump)) + " of " + f(static_cast<double>(inner)) + " over 2 px" + (a == 0 ? ", against 0.94.1's spin-0 surface " + f(static_cast<double>(tabWithin)) + " of " + f(static_cast<double>(tabN)) : std::string()));
+    };
+    std::vector<Out> outs(views.size());
+    std::atomic<std::size_t> next{0};
+    const unsigned nth = std::max(1u, std::min(static_cast<unsigned>(views.size()), std::thread::hardware_concurrency()));
+    std::vector<std::thread> pool;
+    for (unsigned t = 0; t < nth; t++)
+        pool.emplace_back([&] { for (std::size_t k = next++; k < views.size(); k = next++) runView(views[k], outs[k]); });
+    for (std::thread& t : pool) t.join();
+    for (const Out& o : outs) {
+        if (!o.ran) continue;
+        std::fputs(o.line.c_str(), stdout);
+        check(o.ok, o.what);
     }
 }
 

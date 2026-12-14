@@ -356,6 +356,19 @@ bool farOffPeak(Channel ch, double sqrtS) {
     return std::fabs(sqrtS - M) > kFarOffPeak * M;
 }
 
+const std::array<double, SigmaCache::kN>& SigmaCache::at(double sqrtS) {
+    if (!have_ || !(sqrtS == sqrtS_)) {                                  // (a NaN energy is never kept)
+        total_ = 0;
+        for (int i = 0; i < kN; i++) { v_[static_cast<std::size_t>(i)] = sigma(static_cast<Channel>(i), sqrtS); total_ += v_[static_cast<std::size_t>(i)]; }
+        sqrtS_ = sqrtS;
+        have_ = true;
+        made_++;
+    }
+    return v_;
+}
+
+double SigmaCache::total(double sqrtS) { at(sqrtS); return total_; }
+
 
 Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok) {
     ok = true;

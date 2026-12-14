@@ -1639,11 +1639,6 @@ void main() {
 // of its light about that direction (M: xx yy zz xy, then xz yz). kGlareSumFS lays the veil, top level first: at each sample point (one per block at the
 // finest level, 3 x 3 above) the coarser levels' veil (Lagrange's quadratic between the parent's 3 x 3 points) plus this level's pairs.
 static const char* const kGlareHeadPart = R"(#version 330 core
-)";
-// 0.125.0: the compute shaders' first line (kGlareLevelCS, kGlareFineCS, kGlareSumCS); the rest of the head is shared (kGlareCommonPart)
-static const char* const kGlareCSHeadPart = R"(#version 430 core
-)";
-static const char* const kGlareCommonPart = R"(
 const float PI = 3.14159265358979;
 const float kDegG = 0.0174532925199433;
 uniform ivec2 uSize;                                  // the picture, pixels
@@ -1765,9 +1760,8 @@ static const char* const kGlareFinePart = R"(
 static const char* const kGlareCoarsePart = R"(
 #define GLARE_FINE 0
 )";
-// 0.125.0: the sum's textures (kGlareSumTexPart: the fragment passes; the compute shaders declare their own, each at a binding of its text), its
-// functions (kGlareSumFnPart, shared) and its main (kGlareSumPart)
-static const char* const kGlareSumTexPart = R"(
+static const char* const kGlareSumPart = R"(
+const bool fine = GLARE_FINE == 1;
 out vec4 fragColor;
 uniform sampler2D uE;                                 // this level: light x solid angle (.a: has light), directions, spreads (0.111.0: the finest: the mean light, uD.w the solid angle, uM2 the near table's place)
 uniform sampler2D uD;
@@ -1775,18 +1769,11 @@ uniform sampler2D uM2;
 uniform sampler2D uPS;                                // the level above's veil at its 3 x 3 points per block
 uniform sampler2D uPE;                                // 0.100.3: the level above's light (.a: a child has light)
 uniform int uTop;                                     // 1: the top level (every block a source; no level above)
-#if GLARE_FINE == 1
-uniform sampler2D uNear;                              // light.cpp's near weights (kNf x kNp x 5 x 5, one row)
-uniform sampler2D uCorr;                              // light.cpp's flat ratios (23 x 23, from -11)
-#else
-uniform sampler2D uM1;
-#endif
-)";
-static const char* const kGlareSumFnPart = R"(
-const bool fine = GLARE_FINE == 1;
 const int kNear = 2, kCorrR = 11, kNf = 9, kNp = 16;
 const float kFmin = 0.05;
 #if GLARE_FINE == 1
+uniform sampler2D uNear;                              // light.cpp's near weights (kNf x kNp x 5 x 5, one row)
+uniform sampler2D uCorr;                              // light.cpp's flat ratios (23 x 23, from -11)
 float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight (0.100.3: u, v made once a block: kGlareGeoPart)
     int i0 = min(int(u), kNf - 2), j0 = int(v) % kNp, j1 = (j0 + 1) % kNp;
     float fu = u - float(i0), fv = v - floor(v);
@@ -1796,6 +1783,7 @@ float nearWeight(float u, float v, int di, int dj) {    // light.cpp nearWeight 
     return (1.0 - fu) * ((1.0 - fv) * w00 + fv * w01) + fu * ((1.0 - fv) * w10 + fv * w11);
 }
 #else
+uniform sampler2D uM1;
 float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Psi at the light's centre plus the second-order term of its spread
     float th = angleDeg(t, c), w = psf(th);
     if (!(w > 0.0) || !(m1.x + m1.y + m1.z > 0.0)) return w;
@@ -1812,21 +1800,6 @@ float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Ps
     return max(0.0, w + 0.5 * (d2 * mrr + d1 * u * mtt));
 }
 #endif
-// 0.125.0: the parent's veil at (px, py) by Lagrange's weights on its 3 x 3 points (q: the block, at level uF; the fragment pass and the compute shaders)
-vec3 parentVeil(ivec2 q, float px, float py) {
-    float fr[3] = float[3](0.125, 0.5, 0.875);
-    ivec2 pq = q / 4;
-    ivec2 psx = spanOf(pq.x, 4 * uF, uSize.x), psy = spanOf(pq.y, 4 * uF, uSize.y);
-    float xs[3] = float[3](0.0, 0.0, 0.0), ys[3] = float[3](0.0, 0.0, 0.0), wx[3] = float[3](1.0, 1.0, 1.0), wy[3] = float[3](1.0, 1.0, 1.0);
-    for (int m = 0; m < 3; m++) { xs[m] = float(psx.x) + float(psx.y - psx.x) * fr[m]; ys[m] = float(psy.x) + float(psy.y - psy.x) * fr[m]; }
-    for (int m = 0; m < 3; m++)
-        for (int o = 0; o < 3; o++) if (o != m) { wx[m] *= (px - xs[o]) / (xs[m] - xs[o]); wy[m] *= (py - ys[o]) / (ys[m] - ys[o]); }
-    vec3 S = vec3(0.0);
-    for (int my = 0; my < 3; my++) for (int mx = 0; mx < 3; mx++) S += wx[mx] * wy[my] * texelFetch(uPS, 3 * pq + ivec2(mx, my), 0).rgb;
-    return max(S, vec3(0.0));
-}
-)";
-static const char* const kGlareSumPart = R"(
 void main() {
     ivec2 t = ivec2(gl_FragCoord.xy);
     ivec2 q = fine ? t : t / 3, k = fine ? ivec2(1) : t - 3 * (t / 3);
@@ -1836,7 +1809,16 @@ void main() {
     float py = fine ? 0.5 * float(sy.x + sy.y) : float(sy.x) + float(sy.y - sy.x) * fr[k.y];
     vec3 d = dirAt(px, py);
     vec3 S = vec3(0.0);
-    if (uTop == 0) S = parentVeil(q, px, py);         // the coarser levels' veil: Lagrange's weights on the parent's three nodes each way
+    if (uTop == 0) {                                  // the coarser levels' veil: Lagrange's weights on the parent's three nodes each way
+        ivec2 pq = q / 4;
+        ivec2 psx = spanOf(pq.x, 4 * uF, uSize.x), psy = spanOf(pq.y, 4 * uF, uSize.y);
+        float xs[3] = float[3](0.0, 0.0, 0.0), ys[3] = float[3](0.0, 0.0, 0.0), wx[3] = float[3](1.0, 1.0, 1.0), wy[3] = float[3](1.0, 1.0, 1.0);
+        for (int m = 0; m < 3; m++) { xs[m] = float(psx.x) + float(psx.y - psx.x) * fr[m]; ys[m] = float(psy.x) + float(psy.y - psy.x) * fr[m]; }
+        for (int m = 0; m < 3; m++)
+            for (int o = 0; o < 3; o++) if (o != m) { wx[m] *= (px - xs[o]) / (xs[m] - xs[o]); wy[m] *= (py - ys[o]) / (ys[m] - ys[o]); }
+        for (int my = 0; my < 3; my++) for (int mx = 0; mx < 3; mx++) S += wx[mx] * wy[my] * texelFetch(uPS, 3 * pq + ivec2(mx, my), 0).rgb;
+        S = max(S, vec3(0.0));
+    }
     ivec2 a0 = ivec2(0), a1 = uN - 1;                 // the sources: all at the top; else the parent's neighbours' children
     if (uTop == 0) { a0 = max(ivec2(0), (q / 4 - kNear) * 4); a1 = min(uN - 1, (q / 4 + kNear) * 4 + 3); }
     // 0.100.3: below the top, the sources are the children of at most 5 x 5 parents. A parent without light (the level above's E.a, kGlareLevelPart: any
@@ -1888,276 +1870,6 @@ void main() {
     }
 #endif
     fragColor = vec4(S + acc, 1.0);
-}
-)";
-// 0.125.0: the veil's three passes as compute shaders (the fragment passes above stay: the fallback where these cannot run). Each does the fragment pass's
-// sums in the same order, so the veil is the same. What changes is where the sources are read from: a workgroup loads the blocks its threads share into
-// shared memory once (a lit list in row order, as the fragment pass visits them), and every thread sums from there.
-// kGlareLevelCS: one thread a block (kGlareLevelPart), each child read once (until 0.124.0 the second loop read the children again).
-static const char* const kGlareLevelCSPart = R"(
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(binding = 0) uniform sampler2D uSrc;           // uF 4: the blocks' mean light; above: the level below's E
-layout(binding = 2) uniform sampler2D uCD;            // the level below's directions
-layout(binding = 3) uniform sampler2D uCM1;           // the level below's spreads
-layout(binding = 4) uniform sampler2D uCM2;
-layout(binding = 5, rgba32f) writeonly uniform image2D oE;
-layout(binding = 6, rgba32f) writeonly uniform image2D oD;
-layout(binding = 8, rgba32f) writeonly uniform image2D oM1;
-layout(binding = 9, rg32f) writeonly uniform image2D oM2;
-uniform ivec2 uNc;                                    // the level below's blocks
-void main() {
-    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
-    if (q.x >= uN.x || q.y >= uN.y) return;
-    ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
-    float X = 0.5 * float(sx.x + sx.y), Y = 0.5 * float(sy.x + sy.y);
-    bool first = uF == 4;
-    ivec2 lo = 4 * q, hi = min(4 * q + 4, uNc);
-    vec3 ec[16];
-    vec4 dc[16];
-    for (int i = 0; i < 16; i++) { ec[i] = vec3(0.0); dc[i] = vec4(0.0); }
-    vec3 e = vec3(0.0), s = vec3(0.0);
-    int n = 0;
-    for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
-        vec3 c = texelFetch(uSrc, ivec2(ii, jj), 0).rgb;
-        vec4 d = vec4(0.0);
-        if (c.r > 0.0 || c.g > 0.0 || c.b > 0.0) {
-            d = texelFetch(uCD, ivec2(ii, jj), 0);
-            vec3 cw = first ? c * d.w : c;
-            e += cw;
-            s += (cw.r + cw.g + cw.b) * d.xyz;
-        }
-        ec[n] = c; dc[n] = d; n++;
-    }
-    vec4 E = vec4(e, (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) ? 1.0 : 0.0);
-    float m = length(s);
-    vec3 c0 = m > 0.0 ? s / m : dirAt(X, Y);
-    imageStore(oE, q, E);
-    imageStore(oD, q, vec4(c0, 0.0));
-    if (!(E.a > 0.5)) { imageStore(oM1, q, vec4(0.0)); imageStore(oM2, q, vec4(0.0)); return; }
-    float W = 0.0;
-    vec4 a = vec4(0.0);
-    vec2 b = vec2(0.0);
-    n = 0;
-    for (int jj = lo.y; jj < hi.y; jj++) for (int ii = lo.x; ii < hi.x; ii++) {
-        vec3 e3 = ec[n];
-        vec4 d = dc[n];
-        n++;
-        float w = e3.r + e3.g + e3.b;
-        if (!(w > 0.0)) continue;
-        vec4 m1 = vec4(0.0);
-        vec2 m2 = vec2(0.0);
-        if (first) {
-            w *= d.w;
-            float s2 = d.w / 12.0;
-            m1 = vec4(s2 * (1.0 - d.x * d.x), s2 * (1.0 - d.y * d.y), s2 * (1.0 - d.z * d.z), -s2 * d.x * d.y);
-            m2 = vec2(-s2 * d.x * d.z, -s2 * d.y * d.z);
-        } else { m1 = texelFetch(uCM1, ivec2(ii, jj), 0); m2 = texelFetch(uCM2, ivec2(ii, jj), 0).xy; }
-        vec3 ex = d.xyz - c0;
-        a += w * (m1 + vec4(ex.x * ex.x, ex.y * ex.y, ex.z * ex.z, ex.x * ex.y));
-        b += w * (m2 + vec2(ex.x * ex.z, ex.y * ex.z));
-        W += w;
-    }
-    imageStore(oM1, q, W > 0.0 ? a / W : vec4(0.0));
-    imageStore(oM2, q, vec4(W > 0.0 ? b / W : vec2(0.0), 0.0, 0.0));
-}
-)";
-// kGlareFineCS (the finest level, kGlareSumPart with GLARE_FINE 1): a group of 8 x 8 blocks is 2 x 2 parents. Its threads' sources lie in 6 x 6 parents
-// (24 x 24 blocks, from 2 parents before its own). The group loads every lit parent's blocks, and the 12 x 12 blocks round its own (the near sources, read
-// whatever their parent), into shared memory. Then one list of the lit blocks in row order: each thread takes from it the ones in its own 5 x 5 parents
-// that are not near, in the fragment pass's order.
-static const char* const kGlareFineCSTexPart = R"(
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(binding = 0) uniform sampler2D uE;             // the blocks' mean light
-layout(binding = 2) uniform sampler2D uD;             // xyz the direction, w the solid angle (kGlareGeoPart)
-layout(binding = 3) uniform sampler2D uM2;            // the near table's place
-layout(binding = 4) uniform sampler2D uPS;            // the level above's veil (its 3 x 3 points a block)
-layout(binding = 5) uniform sampler2D uPE;            // the level above's light (.a: lit)
-layout(binding = 6) uniform sampler2D uNear;
-layout(binding = 8) uniform sampler2D uCorr;
-layout(binding = 9, rgba32f) writeonly uniform image2D oS;
-uniform int uTop;
-)";
-static const char* const kGlareFineCSPart = R"(
-const int kW = 24, kWN = 576;
-shared vec4 sEw[kWN];                                 // rgb the mean light, w the solid angle
-shared vec4 sDu[kWN];                                 // xyz the direction, w the near table's u
-shared float sV[kWN];                                 // the near table's v
-shared int sLit[kWN];                                 // the lit list (window indices, row order)
-shared int sPLit[36];
-shared int sRowN[kW];
-shared int sLitN;
-void main() {
-    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
-    int lid = int(gl_LocalInvocationIndex);
-    ivec2 p0 = ivec2(gl_WorkGroupID.xy) * 2 - kNear;  // the window's first parent
-    ivec2 w0 = 4 * p0;                                // and its first block
-    if (lid < 36) {                                   // (every thread reaches each barrier: no return before the last)
-        ivec2 pp = p0 + ivec2(lid % 6, lid / 6);
-        bool lit = uTop == 1;
-        if (uTop == 0) {
-            ivec2 pn = textureSize(uPE, 0);
-            lit = pp.x >= 0 && pp.y >= 0 && pp.x < pn.x && pp.y < pn.y && texelFetch(uPE, pp, 0).a > 0.5;
-        }
-        sPLit[lid] = lit ? 1 : 0;
-    }
-    barrier();
-    for (int c = lid; c < kWN; c += 64) {
-        ivec2 l = ivec2(c % kW, c / kW), r = w0 + l;
-        bool inside = r.x >= 0 && r.y >= 0 && r.x < uN.x && r.y < uN.y;
-        bool near = l.x >= 4 * kNear - kNear && l.x < 4 * kNear + 8 + kNear && l.y >= 4 * kNear - kNear && l.y < 4 * kNear + 8 + kNear;
-        bool plit = sPLit[(l.y / 4) * 6 + l.x / 4] == 1;
-        vec4 ew = vec4(0.0), du = vec4(0.0);
-        float v = 0.0;
-        if (inside && (plit || near)) {
-            vec4 d = texelFetch(uD, r, 0);
-            vec2 uv = texelFetch(uM2, r, 0).xy;
-            ew = vec4(texelFetch(uE, r, 0).rgb, d.w);
-            du = vec4(d.xyz, uv.x);
-            v = uv.y;
-        }
-        sEw[c] = ew; sDu[c] = du; sV[c] = v;
-    }
-    barrier();
-    if (lid < kW) {                                   // the lit list: each row's count, then each row's place (row order kept)
-        int n = 0;
-        for (int i = 0; i < kW; i++) {
-            int c = lid * kW + i;
-            vec3 e = sEw[c].rgb;
-            if (sPLit[(lid / 4) * 6 + i / 4] == 1 && (e.r > 0.0 || e.g > 0.0 || e.b > 0.0)) n++;
-        }
-        sRowN[lid] = n;
-    }
-    barrier();
-    if (lid < kW) {
-        int at = 0;
-        for (int k = 0; k < lid; k++) at += sRowN[k];
-        for (int i = 0; i < kW; i++) {
-            int c = lid * kW + i;
-            vec3 e = sEw[c].rgb;
-            if (sPLit[(lid / 4) * 6 + i / 4] == 1 && (e.r > 0.0 || e.g > 0.0 || e.b > 0.0)) { sLit[at] = c; at++; }
-        }
-        if (lid == kW - 1) sLitN = at;
-    }
-    barrier();
-    if (q.x >= uN.x || q.y >= uN.y) return;
-    ivec2 sx = spanOf(q.x, 1, uSize.x), sy = spanOf(q.y, 1, uSize.y);
-    float px = 0.5 * float(sx.x + sx.y), py = 0.5 * float(sy.x + sy.y);
-    vec3 d = dirAt(px, py);
-    vec3 S = vec3(0.0);
-    if (uTop == 0) S = parentVeil(q, px, py);
-    ivec2 a0 = ivec2(0), a1 = uN - 1;
-    if (uTop == 0) { a0 = max(ivec2(0), (q / 4 - kNear) * 4); a1 = min(uN - 1, (q / 4 + kNear) * 4 + 3); }
-    vec3 acc = vec3(0.0);
-    int nLit = sLitN;
-    for (int k = 0; k < nLit; k++) {
-        int c = sLit[k];
-        ivec2 r = w0 + ivec2(c % kW, c / kW);
-        if (r.x < a0.x || r.y < a0.y || r.x > a1.x || r.y > a1.y) continue;
-        int di = q.x - r.x, dj = q.y - r.y, cd = max(abs(di), abs(dj));
-        if (cd <= kNear) continue;
-        vec4 ew = sEw[c];
-        vec3 e = ew.rgb * ew.w;
-        float w = psf(angleDeg(d, sDu[c].xyz)) * (cd <= kCorrR ? texelFetch(uCorr, ivec2(di + kCorrR, dj + kCorrR), 0).r : 1.0);
-        if (w <= 0.0) continue;
-        acc += w * e;
-    }
-    ivec2 n0 = max(ivec2(0), q - kNear), n1 = min(uN - 1, q + kNear);
-    for (int jj = n0.y; jj <= n1.y; jj++)
-        for (int ii = n0.x; ii <= n1.x; ii++) {
-            int c = (jj - w0.y) * kW + (ii - w0.x);
-            vec4 ew = sEw[c];
-            vec3 e = ew.rgb;
-            if (!(e.r > 0.0 || e.g > 0.0 || e.b > 0.0)) continue;
-            acc += nearWeight(sDu[c].w, sV[c], q.x - ii, q.y - jj) * ew.w * e;
-        }
-    imageStore(oS, q, vec4(S + acc, 1.0));
-}
-)";
-// kGlareSumCS (the coarser levels, kGlareSumPart with GLARE_FINE 0): a group of 12 x 12 threads is one parent's 4 x 4 blocks at their 3 x 3 points. All
-// its threads share their sources: the children of the 5 x 5 parents round it (20 x 20 blocks), loaded once into shared memory where the parent is lit.
-static const char* const kGlareSumCSTexPart = R"(
-layout(local_size_x = 12, local_size_y = 12) in;
-layout(binding = 0) uniform sampler2D uE;             // this level: light x solid angle
-layout(binding = 2) uniform sampler2D uD;             // directions
-layout(binding = 3) uniform sampler2D uM2;            // spreads (xz yz)
-layout(binding = 4) uniform sampler2D uPS;
-layout(binding = 5) uniform sampler2D uPE;
-layout(binding = 6) uniform sampler2D uM1;            // spreads (xx yy zz xy)
-layout(binding = 8, rgba32f) writeonly uniform image2D oS;
-uniform int uTop;
-)";
-static const char* const kGlareSumCSPart = R"(
-const int kW = 20, kWN = 400;
-shared vec4 sE[kWN];
-shared vec4 sD[kWN];
-shared vec4 sM1[kWN];
-shared vec2 sM2[kWN];
-shared int sLit[kWN];
-shared int sPLit[25];
-shared int sRowN[kW];
-shared int sLitN;
-void main() {
-    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
-    int lid = int(gl_LocalInvocationIndex);
-    ivec2 p0 = ivec2(gl_WorkGroupID.xy) - kNear;      // the window's first parent
-    ivec2 w0 = 4 * p0;
-    if (lid < 25) {
-        ivec2 pp = p0 + ivec2(lid % 5, lid / 5);
-        bool lit = uTop == 1;
-        if (uTop == 0) {
-            ivec2 pn = textureSize(uPE, 0);
-            lit = pp.x >= 0 && pp.y >= 0 && pp.x < pn.x && pp.y < pn.y && texelFetch(uPE, pp, 0).a > 0.5;
-        }
-        sPLit[lid] = lit ? 1 : 0;
-    }
-    barrier();
-    for (int c = lid; c < kWN; c += 144) {
-        ivec2 l = ivec2(c % kW, c / kW), r = w0 + l;
-        bool inside = r.x >= 0 && r.y >= 0 && r.x < uN.x && r.y < uN.y;
-        vec4 e = vec4(0.0), d = vec4(0.0), m1 = vec4(0.0);
-        vec2 m2 = vec2(0.0);
-        if (inside && sPLit[(l.y / 4) * 5 + l.x / 4] == 1) {
-            e = texelFetch(uE, r, 0);
-            if (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) { d = texelFetch(uD, r, 0); m1 = texelFetch(uM1, r, 0); m2 = texelFetch(uM2, r, 0).xy; }
-            else e = vec4(0.0);
-        }
-        sE[c] = e; sD[c] = d; sM1[c] = m1; sM2[c] = m2;
-    }
-    barrier();
-    if (lid < kW) {
-        int n = 0;
-        for (int i = 0; i < kW; i++) { vec3 e = sE[lid * kW + i].rgb; if (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) n++; }
-        sRowN[lid] = n;
-    }
-    barrier();
-    if (lid < kW) {
-        int at = 0;
-        for (int k = 0; k < lid; k++) at += sRowN[k];
-        for (int i = 0; i < kW; i++) { int c = lid * kW + i; vec3 e = sE[c].rgb; if (e.r > 0.0 || e.g > 0.0 || e.b > 0.0) { sLit[at] = c; at++; } }
-        if (lid == kW - 1) sLitN = at;
-    }
-    barrier();
-    if (t.x >= 3 * uN.x || t.y >= 3 * uN.y) return;
-    ivec2 q = t / 3, k = t - 3 * (t / 3);
-    ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
-    float fr[3] = float[3](0.125, 0.5, 0.875);
-    float px = float(sx.x) + float(sx.y - sx.x) * fr[k.x];
-    float py = float(sy.x) + float(sy.y - sy.x) * fr[k.y];
-    vec3 d = dirAt(px, py);
-    vec3 S = vec3(0.0);
-    if (uTop == 0) S = parentVeil(q, px, py);
-    vec3 acc = vec3(0.0);
-    int nLit = sLitN;
-    for (int i = 0; i < nLit; i++) {
-        int c = sLit[i];
-        ivec2 r = w0 + ivec2(c % kW, c / kW);
-        int di = q.x - r.x, dj = q.y - r.y, cd = max(abs(di), abs(dj));
-        if (cd <= kNear) continue;
-        float w = psiSpread(d, sD[c].xyz, sM1[c], sM2[c]);
-        if (w <= 0.0) continue;
-        acc += w * sE[c].rgb;
-    }
-    imageStore(oS, t, vec4(S + acc, 1.0));
 }
 )";
 

@@ -1148,6 +1148,31 @@ static void testRichCache0125() {
           "0.125.0: the RICH readout is made again when the radiator, the momentum, the track or its particle changes");
 }
 
+// 0.126.0: SigmaCache (the Controls panel's cross sections) gives sigma()'s values to the last bit at every energy, and makes them again only when the
+// energy changes. Energies: below every threshold, the J/psi, the phi, the Upsilon, the Z and above it, and back again.
+static void testSigmaCache0126() {
+    SigmaCache c;
+    long values = 0, differ = 0, totalDiffer = 0;
+    const double es[] = {0.5, 1.019461, 3.0969, 3.0969, 10.0, 10.5794, 45.0, 91.1876, 91.1876, 91.1876, 200.0, 3.0969, 0.5};
+    for (const double e : es) {
+        const auto& v = c.at(e);
+        double tot = 0;
+        for (int i = 0; i < SigmaCache::kN; i++) {
+            const double x = sigma(static_cast<Channel>(i), e);
+            tot += x;
+            values++;
+            if (!(v[static_cast<std::size_t>(i)] == x)) differ++;
+        }
+        if (!(c.total(e) == tot)) totalDiffer++;
+    }
+    check(values == 13L * 13L && differ == 0, "0.126.0: SigmaCache = sigma() to the last bit for all 13 channels at 13 energies (" + std::to_string(differ) + " of " +
+                                                  std::to_string(values) + " differ)");
+    check(totalDiffer == 0, "0.126.0: SigmaCache's total = the sum of sigma() in channel order");
+    check(c.made() == 10, "0.126.0: SigmaCache is made again only when the energy changes (13 energies, 10 changes: made " + std::to_string(c.made()) + " times)");
+    for (int k = 0; k < 1000; k++) c.at(91.1876);
+    check(c.made() == 11, "0.126.0: SigmaCache: 1000 more frames at the Z make it once more (" + std::to_string(c.made()) + ")");
+}
+
 int main() {
     testAtRest01073();
     testQuotes();
@@ -1174,6 +1199,7 @@ int main() {
     testFlightState0108();
     test0118();
     testRichCache0125();   // 0.125.0
+    testSigmaCache0126();   // 0.126.0
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

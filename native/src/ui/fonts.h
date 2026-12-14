@@ -22,6 +22,7 @@ struct Fonts {
 const char* loadFonts(float sizePixels);
 void logFontAtlas();   // PL_LOG_ATLAS=1: at the end print the font atlas (texture size, packed glyph area, baked font sizes) once; for the memory check of stage 5j (no per-frame work)
 const Fonts& fonts();                                   // the family in use
+long fontsGeneration();                                 // 0.126.0: one more each time loadFonts runs (the wrapped-text cache)
 const Fonts& fontFamily(const std::string& key);        // any family (the Settings samples)
 bool fontFamilyAvailable(const std::string& key);
 void useFontFamily(const std::string& key);             // switch the whole app's text (call before NewFrame)

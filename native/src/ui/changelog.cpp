@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.126.0", "The Black Hole Lab's glare is fast again; the Collider Lab rests quieter",
+     "0.125.0's new way of working out the eye's glare veil turned out five times slower on a real AMD graphics card, so the Black Hole Lab is back to the earlier way "
+     "(the same veil). It still reads the picture directly when a block is one pixel. The Collider Lab works out its cross-section list only when the energy changes, "
+     "and wrapped captions in every lab are kept instead of measured again every frame, so a lab at rest uses less of the processor. Background work is shared between "
+     "threads in larger pieces."},
     {"0.125.0", "Faster: the Black Hole Lab's eye glare and star images, the Collider Lab at rest; the benchmark's scene list wraps",
      "Same physics and pictures, less work. The eye's glare veil in the Black Hole Lab is now worked out by compute shaders that share the light of neighbouring blocks between "
      "pixels: the same sums in the same order, so the same veil to the last bit on the test machine. When a block is one pixel, the glare reads the picture directly instead of a copy. "

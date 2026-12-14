@@ -30,6 +30,7 @@
 // beta gamma c tau (-ln u) along its path. 0.118.0: tau -> pi pi0 nu by the rho(770)'s Breit-Wigner in m(pi pi0) on the flat Dalitz plot (rhoShape).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -98,6 +99,20 @@ double sigmaBorn(double sqrtS, double mf, double Qf, double T3f, bool photon, bo
 // physics (the real width changes with energy, other states and the continuum take over), so the app does not list it. The lab's choice. Continuum: false.
 constexpr double kFarOffPeak = 0.10;
 bool farOffPeak(Channel c, double sqrtS);
+// 0.126.0: every channel's sigma at one energy, made again only when the energy changes. The Controls panel asked for all 13 every frame
+// (255 Hz). Bhabha's alone is a 20-point Gauss-Legendre integral with alphaQED at each point: a quarter of a CPU thread at idle.
+class SigmaCache {
+public:
+    static constexpr int kN = static_cast<int>(Channel::Count);
+    const std::array<double, kN>& at(double sqrtS);   // sigma(c, sqrtS) for every channel, the same bits
+    double total(double sqrtS);                       // their sum, in channel order
+    long made() const { return made_; }               // the times the table was made (the tests)
+private:
+    bool have_ = false;
+    double sqrtS_ = 0, total_ = 0;
+    long made_ = 0;
+    std::array<double, kN> v_{};
+};
 
 // One generated event. Its particles' momenta do not depend on the magnetic field: a primary's is its lab momentum at the collision point; a
 // daughter's is its momentum in its parent's rest frame (lab axes), boosted into the lab at the parent's decay point by detector.h, so a changed

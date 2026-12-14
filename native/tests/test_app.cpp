@@ -39,6 +39,7 @@
 #include "app/gpu_timer.h"
 #include "app/gpu_guard.h"
 #include "app/gpu_helper.h"
+#include "app/text_wrap.h"
 #include "orbit/time_scale.h"
 #include "orbit/belts.h"
 #include "orbit/far_masses.h"
@@ -2593,6 +2594,66 @@ static void testGpuHelperColdStart() {
     checkTrue("helpers: other programs make no Black Hole pipeline", app::gpuHelperBlackHolePipelines("lightpaths").empty() && app::gpuHelperBlackHolePipelines("groups").empty());
 }
 
+// 0.126.0: the shell's wrapped-text cache (app/text_wrap.h, used by ui/shell_widgets.cpp wrapText) gives the same lines as wrapping afresh, for every
+// change of text, width, size and font, and measures nothing on a repeat. Two made-up faces: advance per byte times the size (W is wider).
+static void testWrapCache0126() {
+    long widthCalls = 0;
+    const auto widthOf = [&widthCalls](int face, float px) {
+        return [&widthCalls, face, px](const std::string& l) {
+            widthCalls++;
+            float w = 0;
+            for (const char ch : l) w += (ch == 'W' ? 1.0f : (face == 0 ? 0.5f : 0.6f)) * px;
+            return w;
+        };
+    };
+    const std::vector<std::string> texts = {
+        "Ideal detector: along the beam, the same everywhere. A charged particle circles with radius R = pT / (0.2998 |q| B).",
+        "Press R reset view or 1 2 3 switch lab, then + to zoom in on the Wide Wonderful World",
+        "Decays: alpha, beta minus, more decay modes …", "line one\nline two is a little longer than the first\n\nafter a blank line", "", "Word"};
+    const float widths[] = {40.0f, 80.0f, 120.0f, 400.0f};
+    const float sizes[] = {13.0f, 15.0f};
+    const int faces[] = {0, 1};
+    const int dummyFont[2] = {0, 0};
+    app::WrapCache cache;
+    long cases = 0, differ = 0, faceChanges = 0;
+    for (int round = 0; round < 2; round++)
+        for (const std::string& t : texts)
+            for (const float w : widths)
+                for (const float px : sizes)
+                    for (const int face : faces)
+                        for (const bool bold : {false, true}) {
+                            app::WrapCache::Key k;
+                            k.style = bold ? 1 : 0; k.font = &dummyFont[face]; k.fontGen = 1; k.px = px; k.maxW = w;
+                            const std::vector<std::string> fresh = app::wrapWords(t, w, widthOf(face, px));
+                            const std::vector<std::string>& got = cache.get(k, t, widthOf(face, px));
+                            cases++;
+                            if (got != fresh) differ++;
+                            if (face == 1 && fresh != app::wrapWords(t, w, widthOf(0, px))) faceChanges++;
+                        }
+    checkTrue("0.126.0: the wrapped-text cache gives the lines of a fresh wrap (" + std::to_string(differ) + " of " + std::to_string(cases) + " differ)", differ == 0);
+    checkTrue("0.126.0: the test changes the lines when only the face changes (" + std::to_string(faceChanges) + " cases)", faceChanges > 0);
+    checkTrue("0.126.0: the second round is all from the cache (" + std::to_string(cache.made()) + " wraps made for " + std::to_string(cases / 2) + " keys)", cache.made() == cases / 2);
+    {   // a repeat measures nothing; a new font generation (the fonts loaded again) wraps afresh
+        app::WrapCache::Key k;
+        k.font = &dummyFont[0]; k.fontGen = 1; k.px = 15.0f; k.maxW = 80.0f;
+        const long before = widthCalls;
+        cache.get(k, texts[0], widthOf(0, 15.0f));
+        checkTrue("0.126.0: a cached caption measures no text", widthCalls == before);
+        k.fontGen = 2;
+        const long made = cache.made();
+        const std::vector<std::string>& got = cache.get(k, texts[0], widthOf(1, 15.0f));
+        checkTrue("0.126.0: fonts loaded again: the caption is wrapped afresh", cache.made() == made + 1 && got == app::wrapWords(texts[0], 80.0f, widthOf(1, 15.0f)));
+    }
+    {   // bounded
+        app::WrapCache c2;
+        app::WrapCache::Key k;
+        k.font = &dummyFont[0]; k.px = 15.0f; k.maxW = 80.0f;
+        std::size_t most = 0;
+        for (int i = 0; i < 1300; i++) { c2.get(k, "caption number " + std::to_string(i), widthOf(0, 15.0f)); most = std::max(most, c2.size()); }
+        checkTrue("0.126.0: the wrapped-text cache holds at most 512 texts (" + std::to_string(most) + ")", most == app::WrapCache::kMax && c2.size() <= app::WrapCache::kMax);
+    }
+}
+
 int main() {
     testRealisticDefaults();
     testLookContrast();
@@ -2657,6 +2718,7 @@ int main() {
     testDiracPlaneDots();
     testSliceBudget();
     testDepthOrder();
+    testWrapCache0126();   // 0.126.0
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

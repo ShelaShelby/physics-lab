@@ -9,6 +9,7 @@
 #include <map>
 
 #include "app/look_options.h"
+#include "app/text_wrap.h"
 #include "app/theme_style.h"
 #include "fonts.h"
 #include "look.h"
@@ -124,38 +125,16 @@ void text(ImDrawList* dl, Type t, bool bold, ImVec2 pos, ImU32 col, const std::s
     auditText(typeName(floored(t)), px(t), s);
     if (g_bodyFloor) auditText("ctl", px(t), s);
 }
+// 0.126.0: the wrapping itself is app/text_wrap.h's (the tests run it); the lines are kept in a small cache by (type, bold, font, px, width, text)
 std::vector<std::string> wrapText(Type t, bool bold, const std::string& s, float maxW) {
-    std::vector<std::string> lines;
-    std::size_t a = 0;
-    while (a <= s.size()) {
-        std::size_t nl = s.find('\n', a);
-        if (nl == std::string::npos) nl = s.size();
-        const std::string para = s.substr(a, nl - a);
-        a = nl + 1;
-        std::string cur;
-        std::size_t p = 0;
-        while (p <= para.size()) {
-            std::size_t q = para.find(' ', p);
-            if (q == std::string::npos) q = para.size();
-            const std::string w = para.substr(p, q - p);
-            p = q + 1;
-            if (w.empty() && q != para.size()) continue;
-            const std::string tryLine = cur.empty() ? w : cur + " " + w;
-            if (!cur.empty() && width(t, bold, tryLine) > maxW + 0.01f) {   // (0.39.2: + a hair for float rounding: a room made exactly as wide as the text, as the fact line does, wrapped its last word in some fonts)
-                const std::size_t sp = cur.rfind(' ');
-                if (w == "…" && sp != std::string::npos) { lines.push_back(cur.substr(0, sp)); cur = cur.substr(sp + 1) + " …"; }   // stage 5j looks: a lone "…" ("more decay modes") never stands on a line of its own: the word before it comes with it
-                else {
-                    // 0.39.3: a lone key ("R" of "R reset view", "1 2 3" of "1 2 3 switch lab", "+") never ends a line: it goes down with the words after it
-                    const auto loneKey = [](const std::string& l, std::size_t at) { const char k = l[at + 1]; return l.size() == at + 2 && ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || k == '+'); };
-                    std::string head = cur, tail = w;
-                    for (std::size_t at = head.rfind(' '); at != std::string::npos && loneKey(head, at); at = head.rfind(' ')) { tail = head.substr(at + 1) + " " + tail; head = head.substr(0, at); }
-                    lines.push_back(head); cur = tail;
-                }
-            } else cur = tryLine;
-        }
-        lines.push_back(cur);
-    }
-    return lines;
+    static app::WrapCache cache;
+    app::WrapCache::Key k;
+    k.style = 2 * static_cast<int>(floored(t)) + (bold ? 1 : 0);
+    k.font = font(bold);
+    k.fontGen = fontsGeneration();
+    k.px = px(t);
+    k.maxW = maxW;
+    return cache.get(k, s, [&](const std::string& line) { return width(t, bold, line); });
 }
 float paragraph(ImDrawList* dl, Type t, bool bold, ImVec2 pos, float maxW, ImU32 col, const std::string& s) {
     const std::vector<std::string> lines = wrapText(t, bold, s, maxW);

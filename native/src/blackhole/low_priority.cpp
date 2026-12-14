@@ -45,7 +45,7 @@ bool thisThreadLow() { return tLow; }
 // parallelFor itself (its caller works through the inner task alone if every helper is busy) and nothing waits for a thread that never comes.
 namespace {
 struct PoolTask {
-    int n = 0, maxHelpers = 0, helpers = 0;
+    int n = 0, maxHelpers = 0, helpers = 0, chunk = 1;
     const std::function<void(int)>* job = nullptr;
     std::atomic<int> next{0};
 };
@@ -61,16 +61,25 @@ public:
     void run(int n, const std::function<void(int)>& job, int helpers) {
         PoolTask task;
         task.n = n; task.job = &job; task.maxHelpers = helpers;
+        task.chunk = std::max(1, n / (4 * (helpers + 1)));                // 0.126.0: about four pieces a thread (see work)
         {   std::lock_guard<std::mutex> g(mx_);
             while (static_cast<int>(threads_.size()) < helpers) threads_.emplace_back([this] { loop(); });
             tasks_.push_back(&task); }
         cv_.notify_all();
-        for (int k = task.next++; k < n; k = task.next++) job(k);
+        work(task);
         std::unique_lock<std::mutex> g(mx_);
         tasks_.erase(std::find(tasks_.begin(), tasks_.end(), &task));    // (no helper joins it from here on)
         doneCv_.wait(g, [&task] { return task.helpers == 0; });
     }
 private:
+    // 0.126.0: a thread takes the next chunk of indices at a time (until 0.125.0 one index: every step of a fast job contended for the shared counter's
+    // cache line, worst on a loaded 4-CPU build machine). Each index is still run exactly once. Chunks of n / (4 threads) keep the load balanced.
+    static void work(PoolTask& t) {
+        for (int k0 = t.next.fetch_add(t.chunk); k0 < t.n; k0 = t.next.fetch_add(t.chunk)) {
+            const int k1 = std::min(t.n, k0 + t.chunk);
+            for (int k = k0; k < k1; k++) (*t.job)(k);
+        }
+    }
     void loop() {
         if (low_) lowerThisThread();
         std::unique_lock<std::mutex> g(mx_);
@@ -84,7 +93,7 @@ private:
             if (stop_) return;
             t->helpers++;
             g.unlock();
-            for (int k = t->next++; k < t->n; k = t->next++) (*t->job)(k);
+            work(*t);
             g.lock();
             t->helpers--;
             if (t->helpers == 0) doneCv_.notify_all();

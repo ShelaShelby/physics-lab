@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.125.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.126.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -488,10 +488,7 @@ if(PL_BUILD_APP)
                       "lens_frag:kLensHeadPart+kSurfRootPart+kGasPart+kDiscLightPart+kLensMainPart" "kerr_frag:kKerrHeadPart+kSurfRootPart+kDiscLightPart+kKerrMainPart" "skytiny_frag:kKerrSkyTinyFS" "skymath_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyMathPart"
                       "sky_frag:kKerrSkyHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart" "maxdown_frag:kMaxDownFS" "expsum_frag:kExpSumFS"
                       "glaredown_frag:kGlareDownFS" "glareadd_frag:kGlareAddFS"
-                      "glaregeo_frag:kGlareHeadPart+kGlareCommonPart+kGlareGeoPart" "glarelevel_frag:kGlareHeadPart+kGlareCommonPart+kGlareLevelPart" "glaresum_frag:kGlareHeadPart+kGlareCommonPart+kGlareCoarsePart+kGlareSumTexPart+kGlareSumFnPart+kGlareSumPart" "glarefine_frag:kGlareHeadPart+kGlareCommonPart+kGlareFinePart+kGlareSumTexPart+kGlareSumFnPart+kGlareSumPart" "kerrtable_comp:kKerrTableCS"   # 0.85.5: the glare veil on the card
-                      # 0.125.0: the veil's passes as compute shaders (their bindings in their text; the loose uniforms at binding 7)
-                      "glarelevelcs_comp:kGlareCSHeadPart+kGlareCommonPart+kGlareLevelCSPart" "glarefinecs_comp:kGlareCSHeadPart+kGlareCommonPart+kGlareFinePart+kGlareFineCSTexPart+kGlareSumFnPart+kGlareFineCSPart"
-                      "glaresumcs_comp:kGlareCSHeadPart+kGlareCommonPart+kGlareCoarsePart+kGlareSumCSTexPart+kGlareSumFnPart+kGlareSumCSPart"
+                      "glaregeo_frag:kGlareHeadPart+kGlareGeoPart" "glarelevel_frag:kGlareHeadPart+kGlareLevelPart" "glaresum_frag:kGlareHeadPart+kGlareCoarsePart+kGlareSumPart" "glarefine_frag:kGlareHeadPart+kGlareFinePart+kGlareSumPart" "kerrtable_comp:kKerrTableCS"   # 0.85.5: the glare veil on the card
                       # 0.64.0: Saturn's rings per pixel and their probe (the start-up check)
                       "rings_frag:kRingsHeadFSPart+kRingsPart+kRingsMainFSPart" "ringprobe_comp:kRingsHeadCSPart+kRingsPart+kRingsMainCSPart"
                       "classic_comp:kClassicCS"   # 0.64.0: the Classic dots from the cloud buffer
