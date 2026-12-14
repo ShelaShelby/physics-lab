@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.126.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.127.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -487,6 +487,9 @@ if(PL_BUILD_APP)
                       # shader in double precision: shaderFloat64)
                       "lens_frag:kLensHeadPart+kSurfRootPart+kGasPart+kDiscLightPart+kLensMainPart" "kerr_frag:kKerrHeadPart+kSurfRootPart+kDiscLightPart+kKerrMainPart" "skytiny_frag:kKerrSkyTinyFS" "skymath_frag:kKerrSkyHeadPart+kEllipticPart+kKerrSkyMathPart"
                       "sky_frag:kKerrSkyHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kGasPart+kDiscLightPart+kKerrSkyMainPart" "maxdown_frag:kMaxDownFS" "expsum_frag:kExpSumFS"
+                      # 0.127.0: the sky pass's cache (shaders.h kKerrSkyCachePopPart: kKerrSkyFS's ray into 8 targets; kKerrSkyCacheShadePart: the picture from them)
+                      "skypop_frag:kKerrSkyCacheHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kKerrSkyCachePopPart"
+                      "skyshade_frag:kKerrSkyCacheShadeHeadPart+kGasPart+kDiscLightPart+kKerrSkyCacheShadePart"
                       "glaredown_frag:kGlareDownFS" "glareadd_frag:kGlareAddFS"
                       "glaregeo_frag:kGlareHeadPart+kGlareGeoPart" "glarelevel_frag:kGlareHeadPart+kGlareLevelPart" "glaresum_frag:kGlareHeadPart+kGlareCoarsePart+kGlareSumPart" "glarefine_frag:kGlareHeadPart+kGlareFinePart+kGlareSumPart" "kerrtable_comp:kKerrTableCS"   # 0.85.5: the glare veil on the card
                       # 0.64.0: Saturn's rings per pixel and their probe (the start-up check)
@@ -543,6 +546,15 @@ if(PL_BUILD_APP)
     COMMAND $<TARGET_FILE:glslang-standalone> -V -R --aml --amb --sdub uDefault 0 1 --target-env vulkan1.0 -S frag --vn k_r2d_sky1loop -o ${shOut} ${shGlsl}
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake glslang-standalone
     COMMENT "SPIR-V (Vulkan, kKerrSkyFS with one loop over its sets): r2d_sky1loop")
+  list(APPEND PL_VK_SHADER_HEADERS ${shOut})
+  # 0.127.0: the sky cache's pop pass with its one loop, for a processor's software Vulkan (as r2d_sky1loop: the same ray as the sky pass there)
+  set(shGlsl ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skypop1loop.frag)
+  set(shOut ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skypop1loop.h)
+  add_custom_command(OUTPUT ${shOut}
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h -DNAME=kKerrSkyCacheHeadPart+kSurfRootPart+kEllipticPart+kKerrSkyTracePart+kKerrSkyCachePopPart -DVARIANT=oneloop -DOUT=${shGlsl} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake
+    COMMAND $<TARGET_FILE:glslang-standalone> -V -R --aml --amb --sdub uDefault 0 1 --target-env vulkan1.0 -S frag --vn k_r2d_skypop1loop -o ${shOut} ${shGlsl}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/render/shaders.h ${CMAKE_CURRENT_SOURCE_DIR}/cmake/extract_glsl.cmake glslang-standalone
+    COMMENT "SPIR-V (Vulkan, the sky cache's pop pass with one loop over its sets): r2d_skypop1loop")
   list(APPEND PL_VK_SHADER_HEADERS ${shOut})
   foreach(kv 1 2 3 4 5)
     set(shGlsl ${CMAKE_BINARY_DIR}/vk_shaders/r2d_skystop${kv}.frag)

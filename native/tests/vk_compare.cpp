@@ -1514,6 +1514,39 @@ FillRun runFill(double scale, double framePeriodMs, bool gpuTimes = true) {
 // piece is on the card, a frame's batch (the graphics queue's VkCards, as Renderer2D's) is submitted and timed to its fence. On the owner's RX 9060 XT
 // the pieces shared the frames' queue until 0.103.0, and the frames' acquire waited 51 to 55 ms for each (REPORT 0.103.1). The bound: two frames at
 // the owner's 255 Hz (7.8 ms). Checked where the card has a compute-only queue family (with timestamps); PL_VK_ONE_QUEUE (the 0.103.0 path) fails it.
+// 0.127.0: the sky pass's cache (render/vk_blackhole.cpp skyPicture, blackhole_view.cpp skyCacheCompare): the top spin, the thickest disc nearly edge on,
+// the moving gas; the yaw and the gas's clock moved on. The cache's pictures against a fresh sky pass at the same yaw and clock: the Vulkan picture limit
+// (at most 1 % of the pixels over 8 levels of 255), aimed at none. The exposure kept bit for bit, made again for a brighter disc. The cache freed when
+// the lab is not drawn. PL_VK_CARDFAIL=skycache (the fresh pictures) turns it off cleanly. No validation error in the part.
+static void vkSkyCache0127(render::Renderer2D& R) {
+    blackhole::testShot() = [](render::Renderer2D& Rr, int w, int h, std::vector<unsigned char>& px) {
+        const Picture p = readOut(Rr, w, h);
+        px.assign(p.px.size(), 0);
+        for (int j = 0; j < h; j++) std::memcpy(&px[static_cast<std::size_t>(j) * w * 4], &p.px[static_cast<std::size_t>(h - 1 - j) * w * 4], static_cast<std::size_t>(w) * 4);
+        return true;
+    };
+    const int e0 = vkt::g_errors;
+    const blackhole::SkyCacheCheck c = blackhole::skyCacheCompare(R);
+    blackhole::testShot() = nullptr;
+    std::printf("0.127.0 sky cache: made %d, gas %d, crossings on the disc: 3rd %ld px, 4th %ld px; paths new %d, wait %d, fill %d, read %d, fresh %d, brighter %d; "
+                "fill pipeline %d, %.2f MB, %ld fills, %ld exposures kept\n", c.made ? 1 : 0, c.gas ? 1 : 0, c.third, c.fourth, c.pathNew, c.pathWait, c.pathFill,
+                c.pathRead, c.pathFresh, c.pathBright, c.pipe, c.mb, c.pops, c.skips);
+    std::printf("0.127.0 sky cache against the sky pass (%ld px): filled %ld over 8 levels, %ld differ, worst %d; read %ld over, %ld differ, worst %d; "
+                "brighter %ld over, %ld differ, worst %d\n", c.px, c.overFill, c.anyFill, c.maxFill, c.overRead, c.anyRead, c.maxRead, c.overBright, c.anyBright, c.maxBright);
+    std::printf("0.127.0 sky cache: exposure kept = fresh %d (fresh runs %ld), made again for a brighter disc %d, freed off the lab %d; validation errors in the part %d\n",
+                c.expSame ? 1 : 0, c.expFreshRuns, c.expRerun ? 1 : 0, c.released ? 1 : 0, vkt::g_errors - e0);
+    check("0.127.0: the sky cache's view has the moving gas and crossings 3 and 4 on the disc", c.made && c.gas && c.third > 0 && c.fourth > 0);
+    check("0.127.0: a new view: the sky pass; the same ray: the sky pass while the fill's pipeline is made, then filled, then read alone",
+          c.pathNew == 0 && c.pathWait == 0 && c.pipe == 2 && c.pathFill == 1 && c.pathRead == 2 && c.pops == 1 && c.mb > 8.19 && c.mb < 8.20);
+    check("0.127.0: PL_VK_CARDFAIL=skycache: the sky pass (no cache)", c.pathFresh == 0);
+    check("0.127.0: the filled cache's picture = the sky pass's at the same yaw and gas clock (at most 1 % over 8 levels; aim none)", c.overFill >= 0 && c.overFill * 100 <= c.px);
+    check("0.127.0: the cache read alone = the sky pass's at the same yaw and gas clock (at most 1 % over 8 levels; aim none)", c.overRead >= 0 && c.overRead * 100 <= c.px);
+    check("0.127.0: a brighter disc: the cache read = the sky pass's (at most 1 % over 8 levels)", c.pathBright == 2 && c.overBright >= 0 && c.overBright * 100 <= c.px);
+    check("0.127.0: the exposure kept on yaw and gas frames = the one made afresh, bit for bit; made again for a brighter disc", c.skips >= 3 && c.expSame && c.expFreshRuns >= 1 && c.expRerun);
+    check("0.127.0: the cache freed when the lab is not drawn; the next picture the sky pass", c.released);
+    check("0.127.0: no Vulkan validation error in the sky cache's part", vkt::g_errors == e0);
+}
+
 static void cardFillQueue() {
     if (!g_vk.f64) { std::printf("card fill queue: skipped (no double precision in shaders)\n"); return; }
     bool family = false;
@@ -1679,6 +1712,7 @@ int main(int argc, char** argv) {
         vkLensExposure0110(R);
         blackhole::testShot() = nullptr;
     }
+    if (want("vkSkyCache0127")) { part("vkSkyCache0127"); vkSkyCache0127(R); }   // 0.127.0
     if (want("fallback33")) { part("fallback33"); fallback33(dir); }
     vkDeviceWaitIdle(g_vk.dev);
     R.useVulkan(nullptr);                                              // (the card programs' objects deleted before the device)

@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 14 Dec 2026
+- Black Hole Lab: the spinning hole's sky may keep each pixel's crossings in video memory, about 448 MB at 2560 x 1369 (the owner's RX 9060 XT has 15,419 MB). Only when VK_EXT_memory_budget reports at least 3 times that free; freed on a resize and when the lab is left. The cache must stay exact against the sky pass (job 0.127.0).
+
 ## 13 Dec 2026
 - Atom Lab: the cartoon Simple quark style is removed. Zooming into a nucleon always shows the Accurate tomography cloud of dots; the Quark style choice goes (job 0.116.0).
 

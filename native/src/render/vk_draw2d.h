@@ -38,6 +38,7 @@ struct VkDevCtx {
     // VK_NULL_HANDLE: none (the card has no such family, or PL_VK_ONE_QUEUE): the fill shares the frames' queue as before.
     VkQueue lightQueue = VK_NULL_HANDLE;
     std::uint32_t lightFamily = 0;
+    bool memBudget = false;                                                   // 0.127.0: VK_EXT_memory_budget enabled on the device (the sky cache's check)
 };
 
 // 0.63.0 (Vulkan step 5): synchronization2 everywhere (as render/vk_blackhole.cpp): one image's layout change and the writes before it made visible to the

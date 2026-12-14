@@ -20,7 +20,8 @@ PAIRS = [("kVertexShader", "kFragmentShader"), ("kSquareVS", "kSquareFS"), ("kBl
          ("kCompositeVS", "kKerrSkyTinyFS"), ("kCompositeVS", "kKerrSkyMathFS"), ("kCompositeVS", "kKerrSkyFS"), ("kCompositeVS", "kMaxDownFS"),   # 0.56.0: the spinning hole per pixel
          ("kMolDotVS", "kBlobFS"), ("kMolGridVS", "kCloudGridFS"),   # 0.57.1: the Molecule Lab's Density cloud on the card
          ("kVertexShader", "kRingsFS"),   # 0.64.0: Saturn's rings per pixel
-         ("kCompositeVS", "kGlareLevelFS"), ("kCompositeVS", "kGlareSumFS")]   # 0.85.5: the glare veil on the GPU
+         ("kCompositeVS", "kGlareLevelFS"), ("kCompositeVS", "kGlareSumFS"),   # 0.85.5: the glare veil on the GPU
+         ("kCompositeVS", "kKerrSkyCachePopFS"), ("kCompositeVS", "kKerrSkyCacheShadeFS")]   # 0.127.0: the sky pass's cache
 
 # 0.56.0: shaders the renderer puts together from pieces (render/kerr_sky.cpp, the same order); a piece's name ends in "Part"
 ASSEMBLED = {"kKerrSkyMathFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyMathPart"],
@@ -31,7 +32,12 @@ ASSEMBLED = {"kKerrSkyMathFS": ["kKerrSkyHeadPart", "kEllipticPart", "kKerrSkyMa
              "kRingsFS": ["kRingsHeadFSPart", "kRingsPart", "kRingsMainFSPart"], "kRingsProbeCS": ["kRingsHeadCSPart", "kRingsPart", "kRingsMainCSPart"],
              "kLinesCS": ["kLinesHeadCSPart", "kLinesPart", "kLinesMainCSPart"],   # 0.68.0: the Orbit Lab's lines
              "kGlareLevelFS": ["kGlareHeadPart", "kGlareLevelPart"], "kGlareSumFS": ["kGlareHeadPart", "kGlareCoarsePart", "kGlareSumPart"],
-             "kGlareFineFS": ["kGlareHeadPart", "kGlareFinePart", "kGlareSumPart"], "kGlareGeoFS": ["kGlareHeadPart", "kGlareGeoPart"]}   # 0.85.5: the glare veil on the GPU
+             "kGlareFineFS": ["kGlareHeadPart", "kGlareFinePart", "kGlareSumPart"], "kGlareGeoFS": ["kGlareHeadPart", "kGlareGeoPart"],   # 0.85.5: the glare veil on the GPU
+             # 0.127.0: the sky pass's cache (shaders.h kKerrSkyCachePopPart, kKerrSkyCacheShadePart): kKerrSkyFS's ray into 8 targets, then the picture from them
+             "kKerrSkyCachePopFS": ["kKerrSkyCacheHeadPart", "kSurfRootPart", "kEllipticPart", "kKerrSkyTracePart", "kKerrSkyCachePopPart"],
+             "kKerrSkyCacheShadeFS": ["kKerrSkyCacheShadeHeadPart", "kGasPart", "kDiscLightPart", "kKerrSkyCacheShadePart"]}
+# 0.127.0: GLSL 420 core (packHalf2x16, unpackHalf2x16): the sky cache's two shaders
+V420 = {"kKerrSkyCachePopFS", "kKerrSkyCacheShadeFS"}
 # 0.68.0: shaders written for Vulkan only (GLSL 450 with descriptor sets), compiled here as the build does (glslang -V, relaxed rules, the loose uniforms in a block)
 VULKAN_ONLY = {"kLinesVS": ["kLinesHeadVSPart", "kLinesPart", "kLinesMainVSPart"], "kSurfaceVS": ["kSurfaceVSHeadPart", "kSurfaceVSMainPart"]}
 # 0.56.0, SIZE: every shader's SPIR-V (glslang's OpenGL target) is measured as glslang writes it and with its size optimiser (-Os: every function inlined, as
@@ -75,7 +81,7 @@ def main():
         for n in names:
             kind = "comp" if n.endswith("CS") else "vert" if n.endswith("VS") or n == "kVertexShader" else "frag"
             # 0.111.0: the lens pass is 400: its shadow edge needs `precise`, or the Radeon driver joins the edge's two parts and loses the second
-            want = "#version 430 core\n" if kind == "comp" else "#version 400 core\n" if "precise float" in shaders[n] else "#version 330 core\n"
+            want = "#version 430 core\n" if kind == "comp" else "#version 420 core\n" if n in V420 else "#version 400 core\n" if "precise float" in shaders[n] else "#version 330 core\n"
             if not shaders[n].startswith(want):
                 print("FAIL %s: does not start with '%s'" % (n, want.strip())); failed += 1
             p = os.path.join(d, n + "." + kind)
@@ -87,7 +93,7 @@ def main():
             elif "WARNING" in r.stdout + r.stderr:            # 0.55.7: a warning fails too (a stricter driver may reject what glslang only warns about)
                 print("FAIL %s (a warning):\n%s%s" % (n, r.stdout, r.stderr)); failed += 1
             else:
-                print("ok   %s (GLSL %s core)" % (n, "430" if kind == "comp" else "330"))
+                print("ok   %s (GLSL %s core)" % (n, want.split()[1]))
             for opt, into in (([], sizes), (["-Os"], inlined)):   # 0.56.0: the size of each as SPIR-V for OpenGL, plain and inlined
                 spv = os.path.join(d, n + ".size.spv")
                 r = subprocess.run([tool, "-G", "--aml", "--amb"] + opt + ["-o", spv, p], capture_output=True, text=True)

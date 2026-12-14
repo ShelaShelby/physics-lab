@@ -105,6 +105,15 @@ bool start(Ctx& h, std::string& why) {
     di.queueCreateInfoCount = light >= 0 ? 2u : 1u;
     di.pQueueCreateInfos = qis;
     di.pEnabledFeatures = &want;
+    // 0.127.0: VK_EXT_memory_budget where the device lists it, as the app asks for it (render/vk_backend.cpp; the sky cache's check). PL_VK_NO_MEMORY_BUDGET: off.
+    const char* budgetExt[1] = {VK_EXT_MEMORY_BUDGET_EXTENSION_NAME};
+    {   std::uint32_t ne = 0;
+        vkEnumerateDeviceExtensionProperties(h.phys, nullptr, &ne, nullptr);
+        std::vector<VkExtensionProperties> de(ne);
+        if (ne > 0) vkEnumerateDeviceExtensionProperties(h.phys, nullptr, &ne, de.data());
+        for (const VkExtensionProperties& e : de) if (std::strcmp(e.extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == 0) h.c.memBudget = true;
+        if (std::getenv("PL_VK_NO_MEMORY_BUDGET")) h.c.memBudget = false;
+        if (h.c.memBudget) { di.enabledExtensionCount = 1; di.ppEnabledExtensionNames = budgetExt; } }
     VkPhysicalDeviceVulkan13Features f13{};                                      // 0.62.0: dynamic rendering and synchronization2, as the app asks for them
     f13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     f13.dynamicRendering = VK_TRUE;

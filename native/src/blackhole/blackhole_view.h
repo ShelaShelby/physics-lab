@@ -79,9 +79,16 @@ float catalogueBrightestMag();   // 0.55.4: the brightest catalogue star seen wi
 // 0.110.0 (vk_compare, exposureCompare): one view of the card's exposure path at a manual exposure against the processor's
 struct ExposureCheck { const char* name = ""; double stops = 0; bool made = false; long px = 0, lit = 0, over = 0; int maxd = 0; double logAvgRel = 1; };
 std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R);
+// 0.127.0 (vk_compare, vkSkyCache0127): the sky pass's cache against the sky pass at the same yaw and gas clock (pictures: pixels over 8 levels of 255 and any
+// difference; paths: 0 the sky pass, 1 filled, 2 read; the exposure kept, bit for bit, and made again for a brighter disc; the cache freed off the lab)
+struct SkyCacheCheck { bool made = false, gas = false, expSame = false, expRerun = false, released = false; long third = 0, fourth = 0, px = 0, pops = 0, skips = 0, expFreshRuns = 0;
+                       int pathNew = -1, pathWait = -1, pathFill = -1, pathRead = -1, pathFresh = -1, pathBright = -1, pipe = 0; double mb = 0;
+                       long overFill = -1, anyFill = -1, overRead = -1, anyRead = -1, overBright = -1, anyBright = -1; int maxFill = 0, maxRead = 0, maxBright = 0; };
+SkyCacheCheck skyCacheCompare(render::Renderer2D& R);
 
 class BlackHoleView {
     friend std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R);
+    friend SkyCacheCheck skyCacheCompare(render::Renderer2D& R);   // 0.127.0
     friend void compareHook(render::Renderer2D& R, const char* spec);
     friend void toneCompare(render::Renderer2D& R);
     friend void eqPaperCompare(render::Renderer2D& R);

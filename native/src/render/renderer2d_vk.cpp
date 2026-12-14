@@ -123,7 +123,7 @@ bool Renderer2D::vkCardsFrame(bool forShot, int fbW, int fbH) {
         if (off & 4) { delete rocks_; rocks_ = nullptr; rocksWhy_ = "its first full use did not finish in time"; }
         if (off & 8) { dropVkGlow(vkGlow_); vkGlow_ = nullptr; }
     }
-    bool grids = false;
+    bool grids = false, lensSeen = false;
     vkc_->gridFrame(true);                                                    // 0.90.0: this frame's grids in their bank (the frame after reads them)
     for (std::size_t i = 0; i < n; i++) {
         const Segment& sg = segments_[i];
@@ -146,10 +146,14 @@ bool Renderer2D::vkCardsFrame(bool forShot, int fbW, int fbH) {
             vkbh_->lens(L, width_, height_, L.eqPaper && eqPaperW_ > 0 ? eqPaperW_ : texW_[static_cast<int>(Map::Sky)], fbW, fbH);
             skyStats_ = vkbh_->skyStats(); glareStats_ = vkbh_->glareStats(); lensRedraws_ = vkbh_->redraws(); vkGlareBusy_ = vkbh_->glareBusy();
             maskValid_ = vkbh_->mask() != VK_NULL_HANDLE;
+            lensSeen = true;
         }
         grids = grids || vkGrid_[i] >= 0;
     }
     vkc_->gridFrame(false);
+    // 0.127.0: the Black Hole Lab is no longer drawn (8 frames in a row with no picture of it): its sky cache's video memory is given back
+    lensMiss_ = lensSeen ? 0 : std::min(lensMiss_ + 1, 1000);
+    if (vkbh_ && lensMiss_ == 8) vkbh_->releaseCache();
     // 0.90.0: each Glow or Density cloud's exposure from its grid of the frame before (the same kind and number in the frame, the same size, made in the
     // frame just before): the frame does not wait for its own grid. The exposure is then one frame late. The Glow core's dots come from that frame too
     // (its pass and its places), so the exposure is the one that frame would have had. Only a cloud with no such grid (its first frame, a new size), the
@@ -256,6 +260,7 @@ void Renderer2D::glareVeilCard(int W, int H, double cx, double cy, double K, int
     if (vkbh_) vkbh_->veilTest(W, H, cx, cy, K, b, src, out, tables);
 }
 int Renderer2D::skyLensState() const { return vkbh_ ? vkbh_->lensState() : 2; }
+int Renderer2D::skyCacheState() const { return vkbh_ ? vkbh_->cacheState() : -1; }   // 0.127.0
 long Renderer2D::lensImageAllocs() const { return vkbh_ ? vkbh_->texAllocs() : 0; }
 void Renderer2D::bhPassTiming(bool on) { if (vkbh_) vkbh_->setPassTiming(on); }
 void Renderer2D::bhPassTimes(std::vector<double>& skyMs, std::vector<double>& glareMs) {
@@ -338,7 +343,11 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         if (sg.kind != Kind::LayerBegin) lastCalls_++;
         if (sg.kind == Kind::Squares || sg.kind == Kind::Blobs || sg.kind == Kind::RocksGpu || sg.kind == Kind::CloudGpu || sg.kind == Kind::MolCloud) lastInstances_ += sg.count;
     }
-    if (segments_.empty()) { V.noPicture(); return; }                         // (nothing drawn, the page shows)
+    if (segments_.empty()) {                                                  // (nothing drawn, the page shows)
+        lensMiss_ = std::min(lensMiss_ + 1, 1000);                            // (0.127.0: no Black Hole picture either: vkCardsFrame's rule)
+        if (vkbh_ && lensMiss_ == 8) vkbh_->releaseCache();
+        V.noPicture(); return;
+    }
     if (keep_ && !forShot && V.keepPicture(fbW, fbH, gray_)) return;          // 0.67.0: the kept picture (keepLast)
     if (gray_ && logDrawKinds()) kinds_[kdGray]++;
     const float bg[4] = {grayBg_.r, grayBg_.g, grayBg_.b, 1.0f};               // Monochrome: the page behind the picture, so the grey copy is opaque (as end())

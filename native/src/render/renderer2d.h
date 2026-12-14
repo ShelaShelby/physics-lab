@@ -92,7 +92,10 @@ public:
     // 0.56.0: the last sky pass: its time on the card (timestamp pairs, read back without waiting: a few frames old) for the whole picture and at the
     // resolution drawn, the resolution's scale (1 = full), the passes drawn, the card's exposure (its brightest disc channel and Y, read back a frame or two
     // later; white the screen's white it gives, 0 none yet) and how many sample points it had
-    struct SkyStats { double fullMs = -1, lastMs = -1, scale = 1; long draws = 0, lowDraws = 0; double white = 0, whiteY = 0, logAvg = 0; long whiteReads = 0; int expN = 0; double expMs = -1; long timed = 0; };
+    // 0.127.0 (render/vk_blackhole.cpp skyPicture): cachePath, how the last sky picture was made: 0 the sky pass, 1 the cache filled then read, 2 the cache
+    // read alone; cachePops, cacheShades: pictures made each way; expRuns, expSkips: exposures made and kept; cacheReleases: the cache freed; cacheMB: its size
+    struct SkyStats { double fullMs = -1, lastMs = -1, scale = 1; long draws = 0, lowDraws = 0; double white = 0, whiteY = 0, logAvg = 0; long whiteReads = 0; int expN = 0; double expMs = -1; long timed = 0;
+                      int cachePath = 0; long cachePops = 0, cacheShades = 0, expRuns = 0, expSkips = 0, cacheReleases = 0; double cacheMB = 0; };
     const SkyStats& skyStats() const { return skyStats_; }
     // 0.56.0: one star image laid over the bent picture through its open-sky share (LensSky::kerrSky's fourth output): hidden where the disc or the shadow is
     void maskedDisc(double x, double y, double r, Color c);
@@ -447,6 +450,7 @@ public:
     double skyWhiteWait();
     // 0.85.3: the lens pass's pipeline (render/vk_blackhole.h lensState): 2 made, -1 failed, 0 or 1 not yet. 2 without Vulkan's Black Hole programs.
     int skyLensState() const;
+    int skyCacheState() const;                         // 0.127.0 (tests): the sky cache's fill pipeline: 0 not asked, 1 being made, 2 made, -1 failed
     // 0.124.0: the benchmark's Black Hole Lab sub-passes (VkBlackHole::setPassTiming / takePassTimes): each new picture's sky pass and glare passes (ms)
     void bhPassTiming(bool on);
     void bhPassTimes(std::vector<double>& skyMs, std::vector<double>& glareMs);
@@ -522,6 +526,7 @@ private:
     VkCards* vkc_ = nullptr;                        // 0.61.0: the card programs on Vulkan (not owned; their objects below are)
     VkGlow* vkGlow_ = nullptr;
     VkBlackHole* vkbh_ = nullptr;                   // 0.62.0 (step 4): the Black Hole Lab's programs on Vulkan (owned); its Vulkan halves of the calls below
+    int lensMiss_ = 0;                              // 0.127.0: frames drawn in a row with no Black Hole picture (8: its sky cache is freed)
     void (*vkProbe_)(Renderer2D&, const LensSky&, int, int, bool, std::vector<float>*) = nullptr;
     bool (*vkProbeDone_)(Renderer2D&) = nullptr;
     void (*vkProbeRead_)(Renderer2D&, std::vector<float>&) = nullptr;

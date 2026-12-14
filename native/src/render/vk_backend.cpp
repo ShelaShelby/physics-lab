@@ -1476,6 +1476,7 @@ bool VkBackend::initPicture(Renderer2D& r, bool msaa, bool breakCheck, std::stri
     c.compute = d.computeQueue;
     c.lightQueue = d.lightQueue;                       // 0.103.1
     c.lightFamily = d.lightFamily >= 0 ? static_cast<std::uint32_t>(d.lightFamily) : 0;
+    c.memBudget = d.memBudget;                         // 0.127.0 (the sky cache)
     d.ctx = c;
     d.d2 = new VkDraw2D();
     std::string w;

@@ -2220,6 +2220,155 @@ std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R) {
     return out;
 }
 
+// 0.127.0 (vk_compare, vkSkyCache0127): the sky pass's cache (render/vk_blackhole.cpp skyPicture) against the sky pass itself. The top spin, the thickest
+// disc nearly edge on (exposureCompare's thick99sky view), with the moving gas. The yaw and the gas's clock change from frame to frame, as when you turn
+// the camera while the gas moves. The cache's pictures (filled, then read alone) against a fresh sky pass (PL_VK_CARDFAIL=skycache) at the same yaw and
+// clock, pixel by pixel. The exposure kept on those frames against the one made afresh, bit for bit; made again when the disc's brightness changes.
+namespace {
+void setCardFail(const char* v) {
+#ifdef _WIN32
+    _putenv_s("PL_VK_CARDFAIL", v ? v : "");
+#else
+    if (v) setenv("PL_VK_CARDFAIL", v, 1);
+    else unsetenv("PL_VK_CARDFAIL");
+#endif
+}
+}  // namespace
+
+SkyCacheCheck skyCacheCompare(render::Renderer2D& R) {
+    SkyCacheCheck r;
+    const int W = 320, H = 200;
+    for (int t = 0; t < 1500 && (R.skyLensState() == 0 || R.skyLensState() == 1); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    {
+        render::KerrSky& K = R.kerrSky();
+        struct NoSteps : render::KerrSteps { void begin(const std::string&) override {} void end(const std::string&, const std::string&) override {} } steps;
+        std::string why;
+        bool up = true;
+        for (int st = 0; up && st < render::KerrSky::kStages; st++)
+            for (int t = 0;; t++) {
+                if (!K.build(st, &steps, why) || t > 6000) { up = false; break; }
+                if (!K.building()) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        if (!up) { std::printf("0.127.0 skyCacheCompare: the sky pass was not made (%s)\n", why.c_str()); return r; }
+    }
+    for (int t = 0; t < 3000 && !streakFieldReady(); t++) std::this_thread::sleep_for(std::chrono::milliseconds(20));   // (the streaks: made on a worker)
+    const char* before = std::getenv("PL_VK_CARDFAIL");
+    const std::string keep = before ? before : "";
+    setCardFail(nullptr);
+    BlackHoleView view;
+    Settings u = settingsDefaults();
+    applyPreset(u, kFeedingKey);
+    u.skyOurs = true; u.glare = false;
+    setDistance(u, 20); setFov(u, 60);
+    u.pitch = 85 * kPi / 180;
+    setSpin(u, kSpinTop);
+    setMass(u, 1e11);
+    setFeed(u, kThinMax);
+    u.gasMoving = true; u.gasClump = true; u.gasPattern = true;
+    const auto lensAt = [&](double yaw, double T) {
+        Settings s0 = u;
+        s0.yaw = yaw;
+        const Settings s = shown(s0);
+        returnFluxNow(discSpin(s));
+        view.exact_ = true;
+        view.ensureSpin(s, true);
+        view.prepare(s, W, H, W / 2.0, H / 2.0, nullptr);
+        const HoleView v = holeView(s, W, H, W / 2.0, H / 2.0);
+        view.skyUse_ = true; view.lookUse_ = true;
+        view.ensureSkyF(discSpin(s));
+        view.gasT = T;
+        render::Renderer2D::LensSky L = view.lensFor(s, v);
+        L.glareKeep = 0;
+        L.moving = false;
+        return L;
+    };
+    struct Shot { std::vector<unsigned char> px; render::Renderer2D::SkyStats st; };
+    const auto draw = [&](const render::Renderer2D::LensSky& L) {
+        Shot o;
+        Fbo f = makeFbo(W, H, false);
+        R.skyWhiteWait();
+        R.begin(W, H); R.lensSky(L); endFbo(R, W, H, f);
+        R.skyWhiteWait();
+        o.px = f.px; o.st = R.skyStats();
+        dropFbo(f);
+        return o;
+    };
+    const auto cmp = [](const Shot& a, const Shot& b, long& over, long& any, int& maxd) {
+        over = any = 0; maxd = 0;
+        if (a.px.size() != b.px.size() || a.px.empty()) { over = -1; return; }
+        for (std::size_t k = 0; k + 3 < a.px.size(); k += 4) {
+            int d = 0;
+            for (int c = 0; c < 3; c++) d = std::max(d, std::abs(int(a.px[k + c]) - int(b.px[k + c])));
+            maxd = std::max(maxd, d);
+            if (d > 0) any++;
+            if (d > 8) over++;
+        }
+    };
+    const auto fresh = [&](render::Renderer2D::LensSky L) {   // the sky pass alone at the same inputs (a new gas version number: a new picture)
+        setCardFail("skycache");
+        L.gasVer ^= 2;
+        const Shot o = draw(L);
+        setCardFail(nullptr);
+        return o;
+    };
+    const double y0 = 0.4, T0 = 100;
+    render::Renderer2D::LensSky L0 = lensAt(y0, T0);
+    r.gas = L0.gas && L0.streak != nullptr && L0.kerrSky && L0.disc;
+    {   // the crossings that reach the disc (kKerrSkyFS uMode 4: 1 / r of each crossing)
+        render::Renderer2D::LensSky Lq = L0;
+        Lq.skyMode = 4;
+        std::vector<float> q;
+        R.lensFloat(Lq, W, H, q);
+        for (std::size_t k = 0; k + 3 < q.size(); k += 4)
+            for (int c = 2; c < 4; c++)
+                if (q[k + c] > 0 && 1 / q[k + c] >= L0.rIn && 1 / q[k + c] <= L0.rOut) (c == 2 ? r.third : r.fourth)++;
+    }
+    const Shot a = draw(L0);                                        // a new view: the sky pass
+    r.pathNew = a.st.cachePath;
+    // the next frames: the yaw and the clock move on. The fill's pipeline is made on a worker meanwhile (the sky pass draws).
+    double yaw = y0 + 0.01, T = T0 + 0.5;
+    const Shot w0 = draw(lensAt(yaw, T));                           // (the same ray: the fill's pipeline asked for; the sky pass draws meanwhile)
+    r.pathWait = w0.st.cachePath;
+    for (int t = 0; t < 6000 && R.skyCacheState() == 1; t++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    r.pipe = R.skyCacheState();
+    yaw += 0.7; T += 37;
+    const render::Renderer2D::LensSky L1 = lensAt(yaw, T);
+    const Shot b = draw(L1);                                        // filled (or read, when the last wait's frame filled it)
+    yaw += 1.9; T += 55;
+    const render::Renderer2D::LensSky L2 = lensAt(yaw, T);
+    const Shot c = draw(L2);                                        // read alone
+    r.pathFill = b.st.cachePath; r.pathRead = c.st.cachePath;
+    r.pops = c.st.cachePops; r.mb = c.st.cacheMB;
+    r.skips = c.st.expSkips - a.st.expSkips;
+    const Shot cf = fresh(L2);
+    const Shot bf = fresh(L1);
+    r.pathFresh = cf.st.cachePath;
+    cmp(b, bf, r.overFill, r.anyFill, r.maxFill);
+    cmp(c, cf, r.overRead, r.anyRead, r.maxRead);
+    r.px = long(W) * H;
+    // the exposure: kept on the yaw and clock frames (made last on frame a, at the first yaw) against the one made afresh at the last yaw (cf)
+    r.expSame = c.st.white == cf.st.white && c.st.whiteY == cf.st.whiteY && c.st.logAvg == cf.st.logAvg && c.st.white > 0;
+    r.expFreshRuns = cf.st.expRuns - c.st.expRuns;
+    // the disc's brightness changed (its temperature scale, as a new feeding rate): the exposure made again; the cache still read (the ray is the same)
+    render::Renderer2D::LensSky L3 = L2;
+    L3.tScale *= 1.25; L3.gasVer ^= 4;
+    const Shot d = draw(L3);
+    const Shot df = fresh(L3);
+    r.expRerun = d.st.expRuns > bf.st.expRuns && d.st.white != c.st.white;
+    r.pathBright = d.st.cachePath;
+    cmp(d, df, r.overBright, r.anyBright, r.maxBright);
+    // leaving the lab: frames with no Black Hole picture free the cache; the next picture is the sky pass again
+    for (int k = 0; k < 10; k++) { Fbo f = makeFbo(W, H, false); R.begin(W, H); endFbo(R, W, H, f); dropFbo(f); }
+    render::Renderer2D::LensSky L4 = L3;
+    L4.gasVer ^= 8;
+    const Shot e = draw(L4);
+    r.released = e.st.cacheReleases > d.st.cacheReleases && e.st.cachePath == 0;
+    setCardFail(keep.empty() ? nullptr : keep.c_str());
+    r.made = true;
+    return r;
+}
+
 // 0.95.0 (PL_BH_COMPARE=skytime, PL_BH_SKYTIME="w,h,reps"): the spinning hole's sky pass alone timed by GPU timestamps (Renderer2D::skyTime), the median and
 // the fastest of reps pictures, at two views: "spin" (toneCompare's: 0.9, 30 GM/c^2, 60 degrees, 80 degrees from the pole) and "thick" (the Hard scene
 // blackhole.thick_spin's view: the top spin, the closest distance, the camera at the disc's surface rule, the widest view). PL_BH_SKYSTOP (kerr_sky.cpp)

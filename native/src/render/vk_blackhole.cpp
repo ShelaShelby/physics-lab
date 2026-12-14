@@ -42,6 +42,9 @@
 #include "r2d_glarelevel_frag.h"
 #include "r2d_glaresum_frag.h"
 #include "r2d_kerrtable_comp.h"
+#include "r2d_skypop_frag.h"
+#include "r2d_skypop1loop.h"
+#include "r2d_skyshade_frag.h"
 
 namespace render {
 
@@ -77,12 +80,20 @@ Code codeOf(int p) {
     case VkBlackHole::pGlareSum: return {k_r2d_glaresum_frag, sizeof k_r2d_glaresum_frag};
     case VkBlackHole::pGlareFine: return {k_r2d_glarefine_frag, sizeof k_r2d_glarefine_frag};
     case VkBlackHole::pGlareGeo: return {k_r2d_glaregeo_frag, sizeof k_r2d_glaregeo_frag};
+    case VkBlackHole::pSkyPop: {                                       // 0.127.0: as pSky: the one loop on a processor's software Vulkan (the same ray as its sky pass)
+        static const bool oneLoop = std::getenv("PL_BH_SKY1LOOP") != nullptr;
+        if (g_cpuDevice.load() || oneLoop) return {k_r2d_skypop1loop, sizeof k_r2d_skypop1loop};
+        return {k_r2d_skypop_frag, sizeof k_r2d_skypop_frag}; }
+    case VkBlackHole::pSkyShade: return {k_r2d_skyshade_frag, sizeof k_r2d_skyshade_frag};
     default: return {k_r2d_cmp_frag, sizeof k_r2d_cmp_frag};
     }
 }
 constexpr VkFormat kRgba8 = VK_FORMAT_R8G8B8A8_UNORM, kF32 = VK_FORMAT_R32G32B32A32_SFLOAT, kR8 = VK_FORMAT_R8_UNORM, kR32 = VK_FORMAT_R32_SFLOAT, kRg32 = VK_FORMAT_R32G32_SFLOAT;
+constexpr VkFormat kU32 = VK_FORMAT_R32G32B32A32_UINT;                // 0.127.0: the sky cache's packed targets (integers: no float rounding of their bits)
+// 0.127.0: the sky cache's 8 targets (shaders.h kKerrSkyCachePopPart has the layout)
+constexpr VkFormat kCacheFmt[VkBlackHole::kCacheTargets] = {kF32, kF32, kU32, kF32, kU32, kF32, kF32, kU32};
 // each program's targets: variant 0 its own set, 1 one RGBA32F target (not the lens and the sky since 0.110.3: beginFloat), 2 one R8 target (the mask's stretch); UNDEFINED: not made
-struct Variants { VkFormat v[3][4]; int n[3]; };
+struct Variants { VkFormat v[3][VkBlackHole::kCacheTargets]; int n[3]; };
 Variants variantsOf(int p) {
     Variants o{};
     const auto set = [&](int k, std::initializer_list<VkFormat> f) { int i = 0; for (VkFormat x : f) o.v[k][i++] = x; o.n[k] = i; };
@@ -90,6 +101,8 @@ Variants variantsOf(int p) {
     case VkBlackHole::pLens: set(0, {kRgba8, kF32, kF32}); break;   // (0.110.3: its float outputs too: beginFloat)
     case VkBlackHole::pKerr: set(0, {kRgba8, kF32, kF32}); if (std::getenv("PL_BH_COMPARE")) set(1, {kF32}); break;   // (1: the tests' float outputs only)
     case VkBlackHole::pSky: set(0, {kRgba8, kF32, kF32, kR8}); break;   // (0.110.3: its float outputs too: beginFloat)
+    case VkBlackHole::pSkyShade: set(0, {kRgba8, kF32, kF32, kR8}); break;   // 0.127.0: the sky pass's four outputs
+    case VkBlackHole::pSkyPop: for (int k = 0; k < VkBlackHole::kCacheTargets; k++) o.v[0][k] = kCacheFmt[k]; o.n[0] = VkBlackHole::kCacheTargets; break;
     case VkBlackHole::pSkyTiny: case VkBlackHole::pSkyMath: case VkBlackHole::pMaxDown: case VkBlackHole::pExpSum:
     case VkBlackHole::pGlareDown: case VkBlackHole::pGlareSum: case VkBlackHole::pGlareFine: set(1, {kF32}); break;
     case VkBlackHole::pGlareLevel: set(0, {kF32, kF32, kF32, kRg32}); break;   // 0.100.2: E, D, M1, M2 in one pass
@@ -113,7 +126,8 @@ const char* VkBlackHole::progName(int p) {
                                               "the whole sky shader (kKerrSkyFS)", "exposure (kMaxDownFS)",
                                               "glare down (kGlareDownFS)", "glare add (kGlareAddFS)", "copy (kCompositeFS)",
                                               "the log-average (kExpSumFS)", "glare levels (kGlareLevelFS)", "glare veil (kGlareSumFS)",
-                                              "glare geometry (kGlareGeoPart)", "glare veil, finest level (kGlareSumPart)"};
+                                              "glare geometry (kGlareGeoPart)", "glare veil, finest level (kGlareSumPart)",
+                                              "the sky cache's fill (kKerrSkyCachePopFS)", "the sky cache's picture (kKerrSkyCacheShadeFS)"};
     return p >= 0 && p < pProgCount ? n[p] : "?";
 }
 std::size_t VkBlackHole::spirvBytes(int p) { return codeOf(p).bytes; }
@@ -205,6 +219,19 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
         if (!prepare(p, w) || !makePipelines(p, w)) { ok_ = false; why = std::string(progName(p)) + ": " + w; return false; }
         prog_[p].state = 2;
     }
+    // 0.127.0: the sky cache's picture pass (a small program): a failure, or a device without 8 targets of these formats, leaves the cache off
+    {
+        std::string w;
+        if (forced("skycache")) { prog_[pSkyShade].state = -1; prog_[pSkyShade].why = "PL_VK_CARDFAIL=skycache"; }
+        else if (!prepare(pSkyShade, w) || !makePipelines(pSkyShade, w)) { prog_[pSkyShade].state = -1; prog_[pSkyShade].why = w; }
+        else prog_[pSkyShade].state = 2;
+        const VkFormatFeatureFlags cf = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+        cacheCaps_ = prog_[pSkyShade].state == 2 && x.limits.maxColorAttachments >= static_cast<std::uint32_t>(kCacheTargets) && has(kU32, cf) && has(kF32, cf);
+        cacheWhy_ = cacheCaps_ ? "" : prog_[pSkyShade].state != 2 ? "its picture pass was not made: " + prog_[pSkyShade].why
+                                    : x.limits.maxColorAttachments < static_cast<std::uint32_t>(kCacheTargets) ? "the device draws into fewer than 8 targets at once"
+                                    : "R32G32B32A32_UINT cannot be drawn into and sampled here";
+        if (!cacheCaps_) { std::printf("PLVKBH skycache off: %s\n", cacheWhy_.c_str()); std::fflush(stdout); }
+    }
     // 0.85.5: the glare's veil on the card: made here as well (small programs), but a failure keeps only the processor's veil
     for (int p : {pGlareGeo, pGlareLevel, pGlareSum, pGlareFine}) {
         std::string w;
@@ -228,6 +255,7 @@ void VkBlackHole::destroy() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
     writeCache();
+    releaseCache();                                                    // 0.127.0
     for (Tex* t : {&lensTex_, &layer_[0], &layer_[1], &mask_, &out_, &low_[0], &low_[1], &low_[2], &low_[3], &glareSrc_, &glareVeil_, &glareNear_, &glareCorr_, &probe_,
                    &spare_[0], &spare_[1], &spare_[2], &debug_, &args_, &mathOut_, &table_, &discU_, &discP_, &discC_, &discTt_, &streak_, &hgt_, &ret_, &kA_, &kB_, &kC_, &kE_, &kT_, &kF_, &white_, &cpuTex_}) dropTex(*t);
     cpuVer_ = 0;   // 0.104.0: cpuTex_ is freed above (the 0.103.1 ui_smoke validation error)
@@ -437,7 +465,7 @@ bool VkBlackHole::makePipelines(int p, std::string& why) {
         VkPipelineMultisampleStateCreateInfo ms{};
         ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
         ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineColorBlendAttachmentState ba[4]{};
+        VkPipelineColorBlendAttachmentState ba[kCacheTargets]{};
         for (VkPipelineColorBlendAttachmentState& a : ba) a.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
         VkPipelineColorBlendStateCreateInfo cb{};                     // (the passes are opaque: no blending)
         cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -480,6 +508,8 @@ void VkBlackHole::startWorker(int p, KerrSteps* steps, const std::string& step) 
     std::string why;
     if (!prepare(p, why)) {
         if (steps) { steps->begin(step); steps->end(step, "FAILED: " + why); }
+        std::printf("PLVKBH pipeline %s FAILED before the worker: %s\n", progName(p), why.c_str());   // (0.127.0: said in the log)
+        std::fflush(stdout);
         P.why = why; P.state = -1; return;
     }
     P.state = 1;
@@ -537,10 +567,10 @@ int VkBlackHole::buildSky(int stage, KerrSteps* steps, std::string& why) {
 bool VkBlackHole::skyReady() const { return prog_[pSky].state == 2; }
 
 void VkBlackHole::begin(VkCommandBuffer cb, std::initializer_list<Tex*> targets, int vx, int vy, int vw, int vh, bool clear) {
-    VkRenderingAttachmentInfo at[4]{};
+    VkRenderingAttachmentInfo at[kCacheTargets]{};
     int n = 0, w = 0, h = 0;
     for (Tex* t : targets) {
-        if (n >= 4) break;
+        if (n >= kCacheTargets) break;
         use(cb, *t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             clear ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);   // (a load reads it)
         at[n].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -970,12 +1000,12 @@ void VkBlackHole::skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH
 }
 
 // 0.56.0's skyExposure: the samples into the chain's first level, 4 x 4 blocks to their largest down to one texel, read back without waiting
-void VkBlackHole::exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int, int)>& sample) {
-    if (prog_[pMaxDown].state != 2 || prog_[pExpSum].state != 2) return;
+bool VkBlackHole::exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int, int)>& sample) {
+    if (prog_[pMaxDown].state != 2 || prog_[pExpSum].state != 2) return false;
     int nx = 0, ny = 0;
     for (double X = L.expStep / 2; X < ptW_; X += L.expStep) nx++;
     for (double Y = L.expStep / 2; Y < ptH_; Y += L.expStep) ny++;
-    if (nx == 0 || ny == 0) return;
+    if (nx == 0 || ny == 0) return false;
     std::vector<int> w{nx}, h{ny};
     while (w.back() > 1 || h.back() > 1) { w.push_back((w.back() + 3) / 4); h.push_back((h.back() + 3) / 4); }   // (0.111.0: 16 x 16 blocks in fewer passes were slower: 0.72 ms, not 0.44)
     if (w != expW_ || h != expH_) {
@@ -984,13 +1014,14 @@ void VkBlackHole::exposure(VkCommandBuffer cb, int p, const LensSky& L, const st
         fit(exp_, w.size());
         fit(sum_, std::max<std::size_t>(1, w.size() - 1));              // (0.70.0: the log-average's chain: the max chain's sizes after the first, at least one)
         for (std::size_t k = 0; k < w.size(); k++)
-            if (!makeTex(exp_[k], w[k], h[k], kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "the exposure's chain")) { fit(exp_, 0); fit(sum_, 0); expW_.clear(); return; }
+            if (!makeTex(exp_[k], w[k], h[k], kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "the exposure's chain")) { fit(exp_, 0); fit(sum_, 0); expW_.clear(); return false; }
         for (std::size_t k = 0; k < sum_.size(); k++)
             if (!makeTex(sum_[k], w.size() > 1 ? w[k + 1] : 1, h.size() > 1 ? h[k + 1] : 1, kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                         "the log-average's chain")) { fit(exp_, 0); fit(sum_, 0); expW_.clear(); return; }
+                         "the log-average's chain")) { fit(exp_, 0); fit(sum_, 0); expW_.clear(); return false; }
         expW_ = w; expH_ = h;
+        expValid_ = false;                                                // (0.127.0: the new chain holds no exposure yet)
     }
-    if (!beginFloat(cb, p, exp_[0], false)) return;
+    if (!beginFloat(cb, p, exp_[0], false)) return false;
     sample(nx, ny);
     end(cb);
     VkUniforms& u = prog_[pMaxDown].u;
@@ -1021,6 +1052,7 @@ void VkBlackHole::exposure(VkCommandBuffer cb, int p, const LensSky& L, const st
     skyStats_.expN = nx * ny;
     if (!whiteBuf_.busy) readBack(cb, sum_.back(), 0, 0, 1, 1, whiteBuf_);   // (one read-back at a time; a newer one waits for it)
     use(cb, sum_.back(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    return true;
 }
 
 // 0.72.0: the moving gas's uniforms (renderer2d.h LensSky::gas; render/shaders.h kGasPart); off: uGas 0 and no crossing timed
@@ -1111,12 +1143,48 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
     if (!mask_.img || mask_.w != fbW || mask_.h != fbH)
         if (!makeTex(mask_, fbW, fbH, kR8, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "the open-sky mask")) return;
     const bool disc = L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
+    // 0.127.0: the keys of this picture's ray and exposure (vk_blackhole.h SkyKey). PL_VK_CARDFAIL=skycache: neither the cache nor the exposure kept.
+    const bool killed = forced("skycache");
+    const SkyKey tk = traceKey(L, fbW, fbH);
     if (L.whiteMode == 1 && disc) {
-        const auto e0 = std::chrono::steady_clock::now();
-        exposure(cb, pSky, L, [&](int nx, int ny) { skyPass(cb, L, fbW, fbH, 0, 0, 1, 10, false, 1, 0, 0, nx, ny); });
-        skyStats_.expMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - e0).count();
+        const SkyKey ek = expKey(L, tk);
+        if (!killed && expValid_ && !sum_.empty() && lastExpKey_ == ek) skyStats_.expSkips++;   // (no input of the samples changed: the same exposure, bit for bit)
+        else {
+            const auto e0 = std::chrono::steady_clock::now();
+            expValid_ = exposure(cb, pSky, L, [&](int nx, int ny) { skyPass(cb, L, fbW, fbH, 0, 0, 1, 10, false, 1, 0, 0, nx, ny); });
+            if (expValid_) { lastExpKey_ = ek; skyStats_.expRuns++; }
+            skyStats_.expMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - e0).count();
+        }
     }
     passStamp(cb, 1);
+    // 0.127.0: the cache. A new ray key: the sky pass as before (nothing kept, nothing made). The same key as the last picture's (only the yaw, the gas's
+    // clock or the look changed): the cache's fill pipeline is started on a worker (the sky pass meanwhile); once made, the cache is filled once for the
+    // key (path 1) and then read alone (path 2) until the key changes. Always at full resolution: path 2 is a few texel reads a pixel.
+    int path = 0;
+    if (!killed && !L.eqPaper && prevTraceKey_.set && tk == prevTraceKey_ && cacheCaps_) {
+        if (prog_[pSkyPop].state == 0) startWorker(pSkyPop, nullptr, "the sky cache's fill pipeline");
+        if (cacheValid_ && cacheKey_ == tk && cacheW_ == fbW && cacheH_ == fbH) path = 2;
+        else if (prog_[pSkyPop].state == 2 && cacheMake(fbW, fbH)) path = 1;
+    }
+    prevTraceKey_ = tk;
+    skyStats_.cachePath = path;
+    if (path != 0) {
+        if (path == 1) {
+            begin(cb, {&skyC_[0], &skyC_[1], &skyC_[2], &skyC_[3], &skyC_[4], &skyC_[5], &skyC_[6], &skyC_[7]}, 0, 0, fbW, fbH, true);
+            cachePass(cb, L, fbW, fbH, true, raw);
+            end(cb);
+            cacheKey_ = tk; cacheValid_ = true;
+            skyStats_.cachePops++;
+        } else skyStats_.cacheShades++;
+        for (Tex& t : skyC_) use(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        begin(cb, {&lensTex_, &layer_[0], &layer_[1], &mask_}, 0, 0, fbW, fbH, false);
+        cachePass(cb, L, fbW, fbH, false, raw);
+        end(cb);
+        skyStats_.scale = 1;
+        passStamp(cb, 2);
+        skyStats_.draws++;                                             // (not timed: the sky pass's time stays the full trace's, for the resolution rule)
+        return;
+    }
     double scale = 1;
     if (L.moving && L.lowRes && linearFloat_) {                       // (a card that cannot filter float pictures: every pixel always)
         const double full = L.slowMs > 0 ? L.slowMs : skyStats_.fullMs;
@@ -1160,6 +1228,158 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
         qHead_++;
     }
     skyStats_.draws++;
+}
+
+// =====================================================================================================================================================
+// 0.127.0: the sky pass's cache (vk_blackhole.h SkyKey; shaders.h kKerrSkyCachePopPart has the layout and why it holds)
+// =====================================================================================================================================================
+bool VkBlackHole::SkyKey::operator==(const SkyKey& o) const {
+    if (!set || !o.set || v != o.v) return false;
+    for (int k = 0; k < 4; k++) if (!(std::fabs(static_cast<double>(kO[k]) - static_cast<double>(o.kO[k])) <= 2.5e-7)) return false;
+    return true;
+}
+
+// every input of kKerrSkyCachePopFS (the ray, its crossings, their coverage, shift, emission angle, footprint and tilt): the picture's size in pixels and
+// points, the centre and scale, the camera, the metric, the disc's edges and surface, the disc's direction, the held camera's shift, the limb table, the
+// radii whose crossings are timed (the moving gas), and that the sky is not the Equations paper
+VkBlackHole::SkyKey VkBlackHole::traceKey(const LensSky& L, int fbW, int fbH) const {
+    SkyKey k;
+    k.set = true;
+    const bool disc = L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
+    std::vector<double>& v = k.v;
+    v.reserve(96);
+    for (double x : {double(fbW), double(fbH), ptW_, ptH_, L.cx, L.cy, L.kRad, disc ? 1.0 : 0.0, L.rIn, L.rOut, double(L.hgtVersion), double(L.hgtC), double(L.discSgn),
+                     L.eqPaper ? 1.0 : 0.0, hgt_.img && L.hgt ? double(L.hgtR[3]) : 0.0})
+        v.push_back(x);
+    for (int i = 0; i < 4; i++) { v.push_back(L.skyCam[i]); v.push_back(L.skyMet[i]); v.push_back(L.skyMet2[i]); }
+    for (int i = 0; i < 3; i++) v.push_back(L.hgtR[i]);
+    for (int i = 0; i < 2; i++) { v.push_back(L.fido[i]); v.push_back(L.gas ? L.timeR[i] : 0.0f); }
+    for (float x : L.limb) v.push_back(x);
+    std::copy(L.kO, L.kO + 4, k.kO);
+    return k;
+}
+
+// the exposure's samples (kKerrSkyFS uMode 10: the first crossing's light before the white, no moving gas, no yaw): the ray's key and the disc's light
+VkBlackHole::SkyKey VkBlackHole::expKey(const LensSky& L, const SkyKey& trace) const {
+    SkyKey k = trace;
+    for (double x : {double(L.discFVersion), L.discFLog0, L.discFDl, double(L.discFN), double(L.colVersion), L.colLog0, L.colDlog, double(L.discC), L.tScale,
+                     L.allInvTsun, L.expStep, L.toneDelta, double(L.whiteMode)})
+        k.v.push_back(x);
+    for (float x : L.discLight) k.v.push_back(x);
+    return k;
+}
+
+// the owner's rule: the cache only where VK_EXT_memory_budget reports at least 3 times its size free in a device-local heap
+bool VkBlackHole::cacheAllowed(int fbW, int fbH, std::string& why) {
+    const VkDevCtx& x = c_->ctx();
+    const double bytes = double(fbW) * double(fbH) * kCacheBytesPerPixel;
+    if (!x.memBudget || !vkGetPhysicalDeviceMemoryProperties2) { why = "VK_EXT_memory_budget is not on this device (its free memory is not known)"; return false; }
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT bp{};
+    bp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+    VkPhysicalDeviceMemoryProperties2 mp{};
+    mp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+    mp.pNext = &bp;
+    vkGetPhysicalDeviceMemoryProperties2(x.phys, &mp);
+    double best = 0;
+    for (std::uint32_t i = 0; i < mp.memoryProperties.memoryHeapCount && i < VK_MAX_MEMORY_HEAPS; i++)
+        if (mp.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            best = std::max(best, bp.heapBudget[i] > bp.heapUsage[i] ? double(bp.heapBudget[i] - bp.heapUsage[i]) : 0.0);
+    if (best < 3 * bytes) {
+        char b[200];
+        std::snprintf(b, sizeof b, "%.0f MB free in video memory, under 3 times the cache's %.0f MB", best / 1e6, bytes / 1e6);
+        why = b;
+        return false;
+    }
+    return true;
+}
+
+bool VkBlackHole::cacheMake(int fbW, int fbH) {
+    if (skyC_[0].img && cacheW_ == fbW && cacheH_ == fbH) return true;
+    if (cacheDenied_) return false;                                    // (asked again only after a new size or a release)
+    releaseCache();
+    std::string why;
+    bool ok = cacheAllowed(fbW, fbH, why);
+    for (int k = 0; ok && k < kCacheTargets; k++)
+        ok = makeTex(skyC_[k], fbW, fbH, kCacheFmt[k], VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "the sky cache");
+    if (!ok) {
+        releaseCache();
+        cacheDenied_ = true;
+        cacheWhy_ = why.empty() ? "its images could not be made" : why;
+        std::printf("PLVKBH skycache off at %dx%d: %s\n", fbW, fbH, cacheWhy_.c_str());
+        std::fflush(stdout);
+        return false;
+    }
+    cacheW_ = fbW; cacheH_ = fbH;
+    cacheWhy_.clear();
+    skyStats_.cacheMB = double(fbW) * double(fbH) * kCacheBytesPerPixel / 1e6;   // (MB of 10^6 bytes: 448.6 at 2560 x 1369)
+    std::printf("PLVKBH skycache made %dx%d %.1f MB\n", fbW, fbH, skyStats_.cacheMB);
+    std::fflush(stdout);
+    return true;
+}
+
+void VkBlackHole::releaseCache() {
+    if (!dev_ || !c_) return;
+    bool had = false;
+    for (Tex& t : skyC_) { had = had || t.img || t.mem; dropTex(t); }
+    cacheValid_ = false; cacheDenied_ = false;
+    cacheW_ = cacheH_ = 0;
+    cacheKey_ = SkyKey(); prevTraceKey_ = SkyKey();
+    if (had) { skyStats_.cacheReleases++; skyStats_.cacheMB = 0; }
+}
+
+// the fill (pop: kKerrSkyCachePopFS into the 8 targets) or the picture (kKerrSkyCacheShadeFS into the sky pass's 4): skyPass's uniforms at scale 1, mode 0
+void VkBlackHole::cachePass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool pop, bool raw) {
+    const int p = pop ? pSkyPop : pSkyShade;
+    VkUniforms& u = prog_[p].u;
+    const double ppp = fbW / ptW_;
+    const double cxPx = std::round(L.cx * ppp), cyPx = std::round(L.cy * ppp), Kpx = L.kRad * ppp;
+    const bool disc = L.disc && L.discF && L.discCol && L.discFN >= 2 && L.discC >= 2;
+    const auto f1 = [&](const char* n, double v) { const float x = static_cast<float>(v); u.f(n, &x, 1); };
+    const auto i1 = [&](const char* n, int v) { u.i(n, &v, 1); };
+    const float dr[4] = {static_cast<float>(L.rIn), static_cast<float>(L.rOut), static_cast<float>(L.discFLog0), static_cast<float>(L.discFDl)};
+    u.f("uDR", dr, 4);
+    u.f("uLimb", L.limb, 4, 11);
+    if (pop) {
+        u.f("uCam", L.skyCam, 4);
+        u.f("uMet", L.skyMet, 4);
+        u.f("uMet2", L.skyMet2, 4);
+        u.f("uDiscSgn", &L.discSgn, 1);
+        u.f("uFido", L.fido, 2);
+        const float centre[2] = {static_cast<float>(cxPx), static_cast<float>(fbH - cyPx)};
+        u.f("uCentre", centre, 2);
+        f1("uKpx", Kpx);
+        u.f("uKO", L.kO, 4);
+        const float none[2] = {0, 0};
+        u.f("uTimeR", L.gas ? L.timeR : none, 2);
+        const float hr[4] = {L.hgtR[0], L.hgtR[1], L.hgtR[2], hgt_.img && L.hgt ? L.hgtR[3] : 0.0f};
+        u.f("uHgtR", hr, 4);
+        u.f("uHgtC", &L.hgtC, 1);
+        draw(cb, p, 0, {{"uHgt", hgt_.img ? hgt_.view : white_.view, nearest_}}, 0, 0, fbW, fbH);
+        return;
+    }
+    setMat3T(p, "uKs", L.kM);
+    f1("uBright", std::clamp(L.bright, 0.0, 1.0));
+    i1("uSky", L.sky ? 1 : 0);
+    i1("uDisc", disc ? 1 : 0);
+    const float dt[4] = {static_cast<float>(L.tScale), static_cast<float>(1 / L.white), static_cast<float>(L.colLog0), static_cast<float>(L.colDlog)};
+    u.f("uDT", dt, 4);
+    f1("uAll", L.allInvTsun);
+    u.f("uDL", L.discLight, 4);
+    toneUniforms(u, L);
+    const int dn[3] = {L.discFN, L.discC, 0};
+    u.i("uDN", dn, 3);
+    i1("uGasFoot", L.gasNoFoot ? 0 : 1);
+    const bool cardWhite = L.whiteMode == 1 && disc && !sum_.empty();
+    i1("uWhiteMode", cardWhite ? 1 : 0);
+    i1("uRaw", raw ? 1 : 0);
+    gasUniforms(u, L);
+    VkDraw2D* d2 = c_->draw2d();
+    const VkImageView sky = d2 ? d2->mapView(static_cast<int>(Map::Sky)) : VK_NULL_HANDLE;
+    draw(cb, p, 0, {{"uTex", sky, d2 ? d2->mapSampler() : VK_NULL_HANDLE}, {"uDC", discC_.view, nearest_}, {"uDF", kF_.view, nearest_},
+                    {"uWhite", cardWhite ? sum_.back().view : white_.view, nearest_}, {"uStreak", streak_.img ? streak_.view : white_.view, nearest_},
+                    {"uCSky", skyC_[0].view, nearest_}, {"uC0a", skyC_[1].view, nearest_}, {"uC0b", skyC_[2].view, nearest_}, {"uC1a", skyC_[3].view, nearest_},
+                    {"uC1b", skyC_[4].view, nearest_}, {"uC2a", skyC_[5].view, nearest_}, {"uC3a", skyC_[6].view, nearest_}, {"uC23b", skyC_[7].view, nearest_}},
+         0, 0, fbW, fbH);
 }
 
 // the disc's light averaged over blocks of b pixels into glareSrc_ (nx x ny)
@@ -1531,6 +1751,7 @@ void VkBlackHole::lens(const LensSky& L, double ptW, double ptH, int skyTexW, in
     times();
     if (fbW != lensTex_.w || fbH != lensTex_.h || !lensTex_.img) {
         lensValid_ = false;
+        releaseCache();                                                // 0.127.0: a new size: the cache's 8 images go (made again at the new size when asked)
         if (!makeTex(lensTex_, fbW, fbH, kRgba8, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "the bent sky") ||
             !makeTex(layer_[0], fbW, fbH, kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "the disc's light") ||
             !makeTex(layer_[1], fbW, fbH, kF32, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "the sky behind it")) return;

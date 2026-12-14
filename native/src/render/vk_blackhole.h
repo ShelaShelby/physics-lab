@@ -44,7 +44,9 @@ public:
     using LensSky = Renderer2D::LensSky;
     // the programs (each its SPIR-V from shaders.h's text); the first six are made on the worker thread
     // (0.126.0: 0.125.0's compute glare passes are gone: the fragment passes make the veil)
-    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pGlareGeo, pGlareFine, pProgCount };
+    // (0.127.0: pSkyPop, pSkyShade: the sky pass's cache, kKerrSkyCachePopFS on a worker thread when first asked, kKerrSkyCacheShadeFS in init)
+    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pGlareGeo, pGlareFine,
+                pSkyPop, pSkyShade, pProgCount };
     static const char* progName(int p);
     static std::size_t spirvBytes(int p);
 
@@ -107,8 +109,13 @@ public:
     // cache (here, on the workers, and the light paths' VkKerr) and vkGetPipelineCacheData take it shared
     std::shared_mutex& cacheMx() { return cacheMx_; }
     void stopGlareThread();
-    // PL_VK_CARDFAIL=sky / lens (tests): that program's pipeline fails as a driver that says no would
+    // PL_VK_CARDFAIL=sky / lens (tests): that program's pipeline fails as a driver that says no would. 0.127.0: skycache: no sky cache and no exposure skip
     static bool forced(const char* name);
+    // 0.127.0: the sky pass's cache (skyPicture): its 8 targets freed (once the batches that use them are done). Called on a new picture size, when the
+    // Black Hole Lab is no longer drawn (renderer2d_vk.cpp) and in destroy().
+    void releaseCache();
+    static constexpr int kCacheTargets = 8;
+    static constexpr int kCacheBytesPerPixel = 128;
 
 private:
     struct Tex {
@@ -152,7 +159,7 @@ private:
     void lensPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, int ox, int oy, bool disc, bool bend, bool exp, bool raw, int variant);
     void kerrPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool kdisc, bool raw, int variant = 0);
     void skyPass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, int ox, int oy, double scale, int mode, bool raw, int variant, int vx, int vy, int vw, int vh);
-    void exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int nx, int ny)>& sample);
+    bool exposure(VkCommandBuffer cb, int p, const LensSky& L, const std::function<void(int nx, int ny)>& sample);   // (0.127.0: false: not made)
     void times();
     void skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool raw);
     void glareDown(VkCommandBuffer cb, int fbW, int fbH, int b, int nx, int ny);
@@ -161,6 +168,21 @@ private:
     void glareWant(const LensSky& L, int fbW, int fbH);
     void glarePump();
     void compose(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH);
+    // 0.127.0: the sky pass's cache. A key holds every input of the ray (traceKey) or of the exposure's samples (expKey: the trace's and the disc's light).
+    // kO (the screen directions of e_theta and e_phi) is compared within 2.5e-7: blackhole_view.cpp makes it from the yaw's cosines in double, and its float
+    // changes by an ulp from one yaw to the next (analytically it does not change). Everything else is compared exactly.
+    struct SkyKey { std::vector<double> v; float kO[4] = {0, 0, 0, 0}; bool set = false;
+                    bool operator==(const SkyKey& o) const; bool operator!=(const SkyKey& o) const { return !(*this == o); } };
+    SkyKey traceKey(const LensSky& L, int fbW, int fbH) const;
+    SkyKey expKey(const LensSky& L, const SkyKey& trace) const;
+    bool cacheAllowed(int fbW, int fbH, std::string& why);         // the device's limits, the formats, the memory budget (VK_EXT_memory_budget)
+    bool cacheMake(int fbW, int fbH);
+    void cachePass(VkCommandBuffer cb, const LensSky& L, int fbW, int fbH, bool pop, bool raw);
+    Tex skyC_[kCacheTargets];                          // 0.127.0: the sky cache's 8 images
+    bool cacheValid_ = false, cacheCaps_ = false, expValid_ = false, cacheDenied_ = false;
+    int cacheW_ = 0, cacheH_ = 0;
+    SkyKey prevTraceKey_, cacheKey_, lastExpKey_;
+    std::string cacheWhy_;
     void readCache(const std::string& dir);
     void writeCache();
 public:
@@ -282,10 +304,12 @@ private:
     bool glareCard() const { return prog_[pGlareGeo].state == 2 && prog_[pGlareLevel].state == 2 && prog_[pGlareSum].state == 2 && prog_[pGlareFine].state == 2; }
 public:
     bool lastVeilDirect() const { return glareDirect_; }                // 0.126.0 (the tests): the last veil read layer_[0] directly
+    int cacheState() const { return cacheCaps_ ? prog_[pSkyPop].state.load() : -1; }   // 0.127.0 (tests): the fill pipeline's state (-1: no cache here)
+    const std::string& cacheWhy() const { return cacheWhy_; }           // 0.127.0: why the sky cache is not used (empty: it may be)
 private:
     // the frame's pass state
     VkCommandBuffer cb_ = VK_NULL_HANDLE;
-    VkFormat passFmt_[4] = {};
+    VkFormat passFmt_[kCacheTargets] = {};
     int passN_ = 0;
 };
 

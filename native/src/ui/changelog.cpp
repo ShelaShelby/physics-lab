@@ -19,6 +19,12 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.127.0", "The Black Hole Lab turns and runs its moving gas faster on a spinning hole",
+     "With a spinning hole, the lab now keeps each pixel's light paths in your graphics card's memory (about 450 MB on a 2560 x 1369 window) once the view "
+     "only turns around the hole or the gas moves on. Turning the camera around the spin axis and the moving gas then reuse those paths instead of working "
+     "them out again for every frame. The same picture: the test machine finds no pixel more than 8 levels of 255 away from the full calculation. "
+     "The automatic exposure is also kept while only the turn or the gas changes, because it does not depend on them. The memory is used only when the card "
+     "reports at least three times that much free, and it is given back when the window changes size or you leave the lab."},
     {"0.126.0", "The Black Hole Lab's glare is fast again; the Collider Lab rests quieter",
      "0.125.0's new way of working out the eye's glare veil turned out five times slower on a real AMD graphics card, so the Black Hole Lab is back to the earlier way "
      "(the same veil). It still reads the picture directly when a block is one pixel. The Collider Lab works out its cross-section list only when the energy changes, "

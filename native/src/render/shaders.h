@@ -3772,6 +3772,238 @@ void main() {
 )";
 
 
+// 0.127.0: the sky pass's cache (render/vk_blackhole.cpp skyPicture; owner's decision of 14 Dec 2026: about 448 MB of video memory while the Black Hole Lab
+// is open). kKerrSkyFS is not changed. Two shaders of their own, GLSL 420 core (packHalf2x16):
+//   kKerrSkyCachePopFS = kKerrSkyCacheHeadPart + kSurfRootPart + kEllipticPart + kKerrSkyTracePart + kKerrSkyCachePopPart: kKerrSkyFS's
+//   ray (the same traceRay, the same pixel rules) and each crossing's numbers that do not depend on the camera's yaw or the gas's clock, into 8 targets.
+//   kKerrSkyCacheShadeFS = kKerrSkyCacheShadeHeadPart + kGasPart + kDiscLightPart + kKerrSkyCacheShadePart: kKerrSkyFS's picture (its four outputs) from
+//   the 8 targets, the yaw (uKs, uGasCam), the gas's clock (uGasTau) and the look (exposure, curve, brightness) of this frame.
+// Why the cache holds: the hole is axisymmetric. A turn of the camera about the spin axis changes only uKs (the chart's axes to the sky map) and uGasCam
+// (the camera's phi). The ray, its end direction R.dir in the chart, its crossings' r, phi from the camera and t, and the coverage are the same.
+// The 8 targets, 128 bytes a pixel:
+//   0 RGBA32F  (dir.x, dir.y, dir.z, bits): dir = R.dir at a sky end, else (1, 0, 0) as kKerrSkyFS's mapUV argument. bits: 0x3F800000 | flags << 16 | cover16:
+//              a normal float in [1, 2) (exponent bits 0x7F: no flush to zero, no NaN). flags bit k: crossing k is drawn (kKerrSkyFS: !(cov <= 0)).
+//              cover16 = round(cover 65535) (the open sky's share; a step of 1.5e-5, far below one level of 255).
+//   1, 3, 5, 6 RGBA32F  (rc, phi, t, cov) of crossings 0, 1, 2, 3. cov, not tr cov: the shade pass forms tr in kKerrSkyFS's order (bit for bit).
+//   2, 4 RGBA32UI  crossings 0 and 1: (g_eff, limb, half2(fe, fph), dth) as float bits. g_eff = shiftKerr(rc, b) (fido.x - b fido.y), limb = limbOf(muE),
+//              fe = 0.3 fw / rk and fph (the footprint, clamped to [0, 4]: strkField's lod is at its top 7 from fe 2 and fph 0.79), dth (the surface's tilt).
+//   7 RGBA32UI  crossings 2 and 3: half2(g_eff, limb), half2(fe, fph) each (their dth is always 0). Half precision: 4.9e-4 relative at most.
+static const char* const kKerrSkyCacheHeadPart = R"(#version 420 core
+)";
+static const char* const kKerrSkyCacheShadeHeadPart = R"(#version 420 core
+const float PI = 3.14159265358979;
+)";
+
+static const char* const kKerrSkyCachePopPart = R"(
+uniform vec2 uCentre;
+uniform float uKpx;
+uniform vec4 uKO;
+uniform float uDiscSgn;
+uniform vec2 uFido;
+layout(location = 0) out vec4 cSky;
+layout(location = 1) out vec4 c0a;
+layout(location = 2) out uvec4 c0b;
+layout(location = 3) out vec4 c1a;
+layout(location = 4) out uvec4 c1b;
+layout(location = 5) out vec4 c2a;
+layout(location = 6) out vec4 c3a;
+layout(location = 7) out uvec4 c23b;
+uniform vec4 uLimb[11];                               // (kDiscLightPart's limbOf, the same text: that part's other textures would be bound and never read here)
+float limbOf(float mu) {
+    float q = clamp(mu, 0.0, 1.0) * 40.0;
+    int i = min(int(q), 39), j = i + 1;
+    return mix(uLimb[i >> 2][i & 3], uLimb[j >> 2][j & 3], q - float(i));
+}
+float shiftKerr(float r, float b) {                   // (kKerrSkyMainPart's, the same text)
+    float a = uCam.x, D = r * r - 2.0 * r + a * a, S2 = (r * r + a * a) * (r * r + a * a) - a * a * D;
+    float al = sqrt(r * r * D / S2), om = 2.0 * a * r / S2, vp = sqrt(S2) / r;
+    float Om = uDiscSgn / (r * sqrt(r) + uDiscSgn * a), V = (Om - om) * vp / al;
+    return al * sqrt(max(1.0 - V * V, 0.0)) / (1.0 - Om * b);
+}
+void main() {                                         // (kKerrSkyMainPart pixel() at uMode 0, uSky 0 or 1, up to each crossing's light)
+    vec2 pos = gl_FragCoord.xy;
+    vec2 o = pos - uCentre;
+    float rr = length(o), th = rr / uKpx;
+    vec2 dn = rr > 0.0 ? o / rr : vec2(0.0, 1.0);
+    float chi = atanS(dot(dn, uKO.zw), dot(dn, uKO.xy));
+    if (chi < 0.0) chi += 2.0 * PI;
+    float thc = min(th, PI);
+    SkyRay R = traceRay(vec3(-cos(thc), sin(thc) * cos(chi), sin(thc) * sin(chi)));
+    bool skyEnd = R.kind == 1;
+    float gx = dFdx(R.f), gy = dFdy(R.f), gl = length(vec2(gx, gy));
+    float xpx = (abs(R.f) < 1e29 && gl > 0.0 && gl < 1e20) ? R.f / gl : (skyEnd ? 1e3 : -1e3);
+    if (!skyEnd && xpx > 0.0) xpx = -xpx;
+    if (skyEnd && xpx < 0.0) xpx = -xpx;
+    vec4 rk = vec4(1e9);
+    for (int k = 0; k < 4; k++) rk[k] = (R.u[k] > 0.0 && th <= PI && R.kind != 0) ? 1.0 / R.u[k] : 1e9;
+    vec4 fw = covW(rk);
+    vec4 pdx = dFdx(R.ph), pdy = dFdy(R.ph);
+    pdx -= 2.0 * PI * floor(pdx / (2.0 * PI) + 0.5); pdy -= 2.0 * PI * floor(pdy / (2.0 * PI) + 0.5);
+    vec4 fph = 0.3 * (abs(pdx) + abs(pdy));
+    float cover = skyEnd && th <= PI ? clamp(xpx + 0.5, 0.0, 1.0) : 0.0;
+    vec4 A[4], B[4];
+    float dt0 = 0.0, dt1 = 0.0;
+    uint flags = 0u;
+    for (int k = 0; k < 4; k++) {
+        A[k] = vec4(0.0); B[k] = vec4(0.0);
+        float w = fw[k];
+        float cov = (k < 2 && R.sHit[k]) ? 1.0 : (w > 1e-5 * rk[k] ? clamp((min(rk[k] + 0.5 * w, uDR.y) - max(rk[k] - 0.5 * w, uDR.x)) / w, 0.0, 1.0) : ((rk[k] >= uDR.x && rk[k] <= uDR.y) ? 1.0 : 0.0));
+        if (cov <= 0.0) continue;
+        flags |= 1u << uint(k);
+        float rc = clamp(rk[k], uDR.x, uDR.y), g = shiftKerr(rc, R.b), fc = uFido.x - R.b * uFido.y;
+        vec3 smk = k == 0 ? R.sm0 : R.sm1;
+        float dth = (k < 2 && R.sHit[k]) ? asin(min(abs(smk.x), 1.0)) : 0.0;
+        float muE = (k < 2 && R.sHit[k]) ? surfCos(g, uCam.x, R.b, R.q, rc / sqrt(max(1.0 - smk.x * smk.x, 1e-30)), smk.x, smk.y, smk.z, hgtSlope(rc)) : g * sqrt(max(R.q, 0.0)) / rc;
+        A[k] = vec4(rc, R.ph[k], R.tt[k], cov);
+        B[k] = vec4(g * fc, limbOf(muE), 0.3 * fw[k] / rk[k], fph[k]);
+        if (k == 0) dt0 = dth;
+        if (k == 1) dt1 = dth;
+    }
+    cSky = vec4(skyEnd ? R.dir : vec3(1.0, 0.0, 0.0), uintBitsToFloat(0x3F800000u | (flags << 16u) | uint(round(clamp(cover, 0.0, 1.0) * 65535.0))));
+    c0a = A[0];
+    c0b = uvec4(floatBitsToUint(B[0].x), floatBitsToUint(B[0].y), packHalf2x16(clamp(B[0].zw, vec2(0.0), vec2(4.0))), floatBitsToUint(dt0));
+    c1a = A[1];
+    c1b = uvec4(floatBitsToUint(B[1].x), floatBitsToUint(B[1].y), packHalf2x16(clamp(B[1].zw, vec2(0.0), vec2(4.0))), floatBitsToUint(dt1));
+    c2a = A[2];
+    c3a = A[3];
+    c23b = uvec4(packHalf2x16(B[2].xy), packHalf2x16(clamp(B[2].zw, vec2(0.0), vec2(4.0))), packHalf2x16(B[3].xy), packHalf2x16(clamp(B[3].zw, vec2(0.0), vec2(4.0))));
+}
+)";
+
+static const char* const kKerrSkyCacheShadePart = R"(
+uniform sampler2D uTex;
+uniform sampler2D uDF;
+uniform sampler2D uWhite;
+uniform sampler2D uCSky;
+uniform sampler2D uC0a;
+uniform usampler2D uC0b;
+uniform sampler2D uC1a;
+uniform usampler2D uC1b;
+uniform sampler2D uC2a;
+uniform sampler2D uC3a;
+uniform usampler2D uC23b;
+uniform mat3 uKs;
+uniform float uBright;
+uniform int uSky;
+uniform int uDisc;
+uniform vec4 uDR;
+uniform vec4 uDT;
+uniform ivec3 uDN;
+uniform int uWhiteMode;
+uniform int uRaw;
+uniform int uTone;
+uniform float uEV;
+uniform float uKey;
+uniform float uLw;
+uniform float uAll;
+uniform int uGas;
+uniform float uGasTau;
+uniform float uGasCam;
+uniform int uGasFoot;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 discOut;
+layout(location = 2) out vec4 skyOut;
+layout(location = 3) out vec4 maskOut;
+// (kKerrSkyMainPart's functions, the same text)
+float gEvF = 1.0;
+void cardExposure(vec4 e, inout float inv, inout float lw) {
+    if (uTone == 1) { if (e.a > 0.5 && e.g > 0.0) { float a0 = uKey / exp(e.b / e.a); inv = a0; gEvF = exp2(uEV); lw = a0 * e.g; } }
+    else if (e.r > 0.0) { inv = 1.0 / e.r; gEvF = exp2(uEV); }
+}
+vec3 toneRGB(vec3 c, float lw) {
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    if (!(y > 0.0)) return vec3(0.0);
+    if (isinf(y) || (lw > 0.0 && y >= lw)) return vec3(1.0);
+    float d = lw > 0.0 ? y * (1.0 + y / (lw * lw)) / (1.0 + y) : y / (1.0 + y);
+    vec3 o = c * (d / y);
+    float m = max(o.r, max(o.g, o.b));
+    return m > 1.0 ? (d < 1.0 ? mix(vec3(d), o, (1.0 - d) / (m - d)) : vec3(1.0)) : o;
+}
+vec2 mapUV(vec3 v) {
+    vec3 g = uKs * v;
+    float l = atan(g.y, g.x), b = asin(clamp(g.z, -1.0, 1.0));
+    return vec2(0.5 - l / (2.0 * PI), 0.5 - b / PI);
+}
+vec3 encS(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l)); }
+vec3 allLight(vec3 c, float s, float T) {
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722)), q = T * uAll;
+    q *= q;
+    return y > 0.0 ? c * (q * q * s / y) : vec3(0.0);
+}
+vec3 lightOfT(float T) {
+    float c = (log(T) * 0.43429448 - uDT.z) / uDT.w;
+    if (c < 0.0) return vec3(0.0);
+    float cc = min(c, float(uDN.y - 1) - 0.001);
+    vec3 col = bbAt(cc) * exp2((c - cc) * uDT.w * 3.3219281);
+    if (uAll > 0.0) col = allLight(col, 1.0, T);
+    return col;
+}
+vec3 discLightLimb(float r, float g, float gf, float limb) {   // kKerrSkyMainPart's discLightRaw with limbOf(mu) given (the pop pass's)
+    float q = (log(r) - uDR.z) / uDR.w;
+    if (q < 0.0) return vec3(0.0);
+    q = min(q, float(uDN.x - 1) - 0.001);
+    int i = int(q);
+    float f4 = mix(texelFetch(uDF, ivec2(i, 0), 0).r, texelFetch(uDF, ivec2(i + 1, 0), 0).r, q - float(i));
+    float T0 = uDT.x * f4 * sqrt(sqrt(gf)), fc = fcolOf(T0 * uDL.z);
+    float T = T0 * g * fc;
+    if (!(T > 0.0)) return vec3(0.0);
+    return lightOfT(T) * (limb / (fc * fc * fc * fc));
+}
+vec3 scaledColour(vec3 c) { float m = max(c.r, max(c.g, c.b)); return m > 1.0 ? c / m : c; }
+// one crossing (kKerrSkyMainPart pixel()'s loop body at uMode 0): A = (rc, phi, t, cov); its light into acc, accRaw; tr times 1 - cov
+void crossing(vec4 A, float ge, float limb, vec2 f, float dth, float inv, inout vec3 acc, inout vec3 accRaw, inout float tr) {
+    float rc = A.x, cov = A.w, gf = 1.0;
+    if (uGas == 1 && A.z >= 0.0) {
+        bool fz = uGasFoot == 0;
+        vec2 gl = gasLight(rc, A.y + uGasCam, uGasTau - A.z, fz ? 0.0 : f.x, fz ? 0.0 : f.y, dth);
+        gf = gl.x * (1.0 + uGasT.w * gl.y);
+        if (isnan(gf) || isinf(gf)) gf = 1.0;
+    }
+    vec3 raw = discLightLimb(rc, ge, gf, limb);
+    vec3 cr = (raw * inv) * gEvF;
+    acc += tr * cov * scaledColour(cr);
+    accRaw += tr * cov * cr;
+    tr *= 1.0 - cov;
+}
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 s = texelFetch(uCSky, p, 0);
+    uint bits = floatBitsToUint(s.w);
+    float cover = float(bits & 0xFFFFu) / 65535.0;
+    uint flags = (bits >> 16u) & 0xFu;
+    vec2 uv = mapUV(s.xyz);                           // (every pixel, before any branch: the derivatives)
+    vec2 ux = dFdx(uv), uy = dFdy(uv);
+    ux.x -= floor(ux.x + 0.5); uy.x -= floor(uy.x + 0.5);
+    ux = clamp(ux, vec2(-0.25), vec2(0.25)); uy = clamp(uy, vec2(-0.25), vec2(0.25));
+    vec3 c = textureGrad(uTex, uv, ux, uy).rgb;
+    vec3 back = uSky == 0 ? vec3(0.0) : c * uBright * cover;
+    discOut = vec4(0.0);
+    if (uDisc == 0) { fragColor = vec4(encS(back), 1.0); skyOut = vec4(back, 1.0); maskOut = vec4(cover); return; }
+    vec3 acc = vec3(0.0), accRaw = vec3(0.0);
+    float tr = 1.0, lw = uLw, inv = uDT.y;
+    if (uWhiteMode == 1) cardExposure(texelFetch(uWhite, ivec2(0, 0), 0), inv, lw);
+    if ((flags & 1u) != 0u) {
+        uvec4 b = texelFetch(uC0b, p, 0);
+        crossing(texelFetch(uC0a, p, 0), uintBitsToFloat(b.x), uintBitsToFloat(b.y), unpackHalf2x16(b.z), uintBitsToFloat(b.w), inv, acc, accRaw, tr);
+    }
+    if ((flags & 2u) != 0u) {
+        uvec4 b = texelFetch(uC1b, p, 0);
+        crossing(texelFetch(uC1a, p, 0), uintBitsToFloat(b.x), uintBitsToFloat(b.y), unpackHalf2x16(b.z), uintBitsToFloat(b.w), inv, acc, accRaw, tr);
+    }
+    if ((flags & 0xCu) != 0u) {
+        uvec4 b = texelFetch(uC23b, p, 0);
+        if ((flags & 4u) != 0u) { vec2 gL = unpackHalf2x16(b.x); crossing(texelFetch(uC2a, p, 0), gL.x, gL.y, unpackHalf2x16(b.y), 0.0, inv, acc, accRaw, tr); }
+        if ((flags & 8u) != 0u) { vec2 gL = unpackHalf2x16(b.z); crossing(texelFetch(uC3a, p, 0), gL.x, gL.y, unpackHalf2x16(b.w), 0.0, inv, acc, accRaw, tr); }
+    }
+    if (uTone == 1) acc = toneRGB(accRaw, lw);
+    vec3 finalLin = acc + tr * back;
+    fragColor = vec4(encS(finalLin), 1.0);
+    discOut = vec4(uRaw == 1 ? accRaw : acc, 1.0);
+    skyOut = vec4(tr * back, 1.0);
+    maskOut = vec4(tr * cover);
+}
+)";
+
 // 0.56.0: the card's exposure: each texel the largest of a 4 x 4 block of the texture below (texels past uN left out); repeated down to one texel
 static const char* const kMaxDownFS = R"(#version 330 core
 uniform sampler2D uTex;
