@@ -43,7 +43,9 @@ class VkBlackHole {
 public:
     using LensSky = Renderer2D::LensSky;
     // the programs (each its SPIR-V from shaders.h's text); the first six are made on the worker thread
-    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pGlareGeo, pGlareFine, pProgCount };
+    // 0.125.0: pGlareLevelCS, pGlareFineCS, pGlareSumCS: the veil's passes as compute shaders (the fragment passes stay as their fallback)
+    enum Prog { pLens, pKerr, pSkyTiny, pSkyMath, pSky, pMaxDown, pGlareDown, pGlareAdd, pCopy, pExpSum, pGlareLevel, pGlareSum, pGlareGeo, pGlareFine,
+                pGlareLevelCS, pGlareFineCS, pGlareSumCS, pProgCount };
     static const char* progName(int p);
     static std::size_t spirvBytes(int p);
 
@@ -117,6 +119,8 @@ private:
     struct Program {
         VkUniforms u;
         std::map<std::string, int> samplers;             // name -> binding (from the SPIR-V)
+        std::map<std::string, int> images;               // 0.125.0: the storage images (a compute program)
+        bool compute = false;                            // 0.125.0: a compute shader (pipe[0]; its block at binding 7)
         int blockBinding = -1, outputs = 1;
         VkShaderModule fs = VK_NULL_HANDLE;
         VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
@@ -139,6 +143,9 @@ private:
     // one pass: targets (their views and formats; variant 1 = one RGBA32F target), the viewport in the targets' pixels, the textures by name
     void begin(VkCommandBuffer cb, std::initializer_list<Tex*> targets, int vx, int vy, int vw, int vh, bool clear);
     void draw(VkCommandBuffer cb, int p, int variant, std::initializer_list<Bind> tex, int vx, int vy, int vw, int vh);
+    // 0.125.0: a compute program: its textures (sampled) and its storage images (each image already in the GENERAL layout, use()), gx x gy groups
+    struct ImgBind { const char* name; Tex* t; };
+    void dispatch(VkCommandBuffer cb, int p, std::initializer_list<Bind> tex, std::initializer_list<ImgBind> img, int gx, int gy);
     bool beginFloat(VkCommandBuffer cb, int p, Tex& t, bool clear);   // 0.110.3: one float picture t by program p (the lens, the sky: with the picture's own pipeline)
     void end(VkCommandBuffer cb);
     void upload(VkCommandBuffer cb, Tex& t, int w, int h, VkFormat f, const float* data, int comps, const char* what);
@@ -267,7 +274,8 @@ private:
     bool veilCard_ = false;
     float glareEye_[2] = {0, 0};                         // the eye's age and pigmentation (light.h), from the tables' call
     // the veil on the card from glareSrc_ (kGlareLevelFS, kGlareSumFS) into gL_[0].S, recorded into cb; false: it cannot be made (the processor's then)
-    bool glareOnCard(VkCommandBuffer cb, const GlareJob& j);
+    bool glareOnCard(VkCommandBuffer cb, const GlareJob& j, Tex& src);   // 0.125.0: src the blocks' light (glareSrc_, or layer_[0] at one pixel a block)
+    bool glareDirect_ = false;                                          // 0.125.0: the last veil read layer_[0] (no glareDown)
     GlareTabKey glareTabKey(const GlareJob& j) const;                   // 0.111.0: the tables' parts of glareOnCard
     bool glareTabsHere(const GlareJob& j) const;
     const GlareTabs* glareTabsAsk(const GlareJob& j);
@@ -275,6 +283,18 @@ private:
     std::array<double, 7> glareGeo_{};                                  // 0.111.0: the geometry gL_[0].D and .M2 were made for
     bool glareGeoOk_ = false;
     bool glareCard() const { return prog_[pGlareGeo].state == 2 && prog_[pGlareLevel].state == 2 && prog_[pGlareSum].state == 2 && prog_[pGlareFine].state == 2; }
+    // 0.125.0: the veil's compute shaders: made (the device has the storage images, the shared memory and the group size they need), and not switched off
+    bool glareCS() const { return glareCSOn_ && prog_[pGlareLevelCS].state == 2 && prog_[pGlareFineCS].state == 2 && prog_[pGlareSumCS].state == 2; }
+    bool glareCSOn_ = true;
+    std::string glareCSWhy_;                                            // why they are not used (empty: they are)
+public:
+    // 0.125.0 (the tests): the veil by the compute shaders (true, where they are made) or by the fragment passes; which was used by the last veil
+    void setGlareCompute(bool on) { glareCSOn_ = on; }
+    bool glareComputeMade() const { return prog_[pGlareLevelCS].state == 2 && prog_[pGlareFineCS].state == 2 && prog_[pGlareSumCS].state == 2; }
+    const std::string& glareComputeWhy() const { return glareCSWhy_; }
+    bool lastVeilCompute() const { return lastVeilCS_; }
+private:
+    bool lastVeilCS_ = false;
     // the frame's pass state
     VkCommandBuffer cb_ = VK_NULL_HANDLE;
     VkFormat passFmt_[4] = {};

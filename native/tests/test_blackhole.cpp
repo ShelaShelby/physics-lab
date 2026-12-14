@@ -53,6 +53,7 @@
 #include "render/cie1931.h"
 #include "blackhole/looks.h"
 #include "blackhole/light.h"
+#include "blackhole/low_priority.h"
 #include "blackhole/tone.h"
 #include "blackhole/sky_card.h"
 #include "render/shaders.h"
@@ -6412,6 +6413,72 @@ static void testAudit0122() {
     }
 }
 
+// 0.125.0: the stars' two lookups (SpinTable::lookupDir, lookupB: the far direction and b alone, no atan or tan of the slopes) give lookup()'s .dir and
+// .b to the last bit, over both sides of the edge, close to it, at the columns' cut-off and past psi = pi, at three spins and tilts. SpinStars::images
+// reads only lookupDir, so its images are those of 0.124.0 (also checked: each image's place sends the table's far direction there, the same bits both
+// ways). And the kept threads (low_priority.cpp parallelFor): every job once, nested calls, calls from several threads at once, no new thread per call.
+static void testStars0125() {
+    struct V { double a, rC, thC; };
+    const V vs[3] = {{0.9, 20, 1.2}, {0.99, 2.6, 1.5707963267948966}, {0.5, 1000, 0.3}};
+    long pts = 0, diffDir = 0, diffB = 0, imgs = 0, diffImg = 0;
+    for (const V& v : vs) {
+        const SpinTable T(v.a, v.rC, v.thC, kSpinChiCoarse, kSpinSCoarse, kSpinEdgeCoarse, nullptr, 0, kSpinMoving);
+        if (!T.ok()) { check(false, "0.125.0: the coarse spin table is made"); continue; }
+        const auto one = [&](double psi, double chi) {
+            const SpinHit h = T.lookup(psi, chi);
+            const Vec3 d = T.lookupDir(psi, chi);
+            const double b = T.lookupB(psi, chi);
+            pts++;
+            if (!(d.x == h.dir.x && d.y == h.dir.y && d.z == h.dir.z)) diffDir++;
+            if (!(b == h.b)) diffB++;
+        };
+        for (int i = 0; i <= 400; i++)
+            for (int j = 0; j < 97; j++) one(3.2 * i / 400.0, 2 * kPi * j / 97.0 + 1e-3 * i);
+        for (int j = 0; j < 500; j++) {                                    // at the edge: inside, outside, within the cut-off
+            const double chi = 2 * kPi * (j + 0.37) / 500, e = T.edge(chi);
+            for (const double x : {-1e-3, -1e-7, -1e-9, 0.0, 1e-9, 1e-7, 1e-3}) one(e + x, chi);
+        }
+        const SpinStars St(T);
+        std::vector<SpinImage> im;
+        for (int k = 0; k < 600; k++) {
+            const double z = 1 - 2 * (k + 0.5) / 600, ph = k * 2.399963229728653, sn = std::sqrt(1 - z * z);
+            im.clear();
+            St.images(Vec3{sn * std::cos(ph), sn * std::sin(ph), z}, im);
+            for (const SpinImage& q : im) {
+                imgs++;
+                const Vec3 a = T.lookup(q.psi, q.chi).dir, c = T.lookupDir(q.psi, q.chi);
+                if (!(a.x == c.x && a.y == c.y && a.z == c.z) || !(T.lookup(q.psi, q.chi).b == T.lookupB(q.psi, q.chi))) diffImg++;
+            }
+        }
+    }
+    check(pts > 100000 && diffDir == 0 && diffB == 0, "0.125.0: SpinTable::lookupDir and lookupB = lookup()'s .dir and .b to the last bit (" + f(pts) + " points, " + f(diffDir) + " and " + f(diffB) + " differ)");
+    check(imgs > 500 && diffImg == 0, "0.125.0: at every star image the two lookups agree to the last bit (" + f(imgs) + " images, " + f(diffImg) + " differ)");
+    // the kept threads
+    {
+        std::vector<std::atomic<int>> hit(5000);
+        for (std::atomic<int>& h : hit) h = 0;
+        parallelFor(5000, [&](int k) { hit[static_cast<std::size_t>(k)]++; });
+        bool once = true;
+        for (const std::atomic<int>& h : hit) once = once && h.load() == 1;
+        check(once, "0.125.0: parallelFor runs every job once");
+        std::atomic<long> sum{0};
+        parallelFor(16, [&](int a) { parallelFor(100, [&](int b) { sum += a * 100 + b; }); });   // (nested: each outer job runs an inner one)
+        check(sum.load() == 1600L * 1599L / 2, "0.125.0: parallelFor inside a parallelFor job: every inner job once (" + f(sum.load()) + ")");
+        std::atomic<long> tot{0};
+        std::vector<std::thread> callers;
+        for (int c = 0; c < 4; c++) callers.emplace_back([&tot, c] { for (int r = 0; r < 50; r++) parallelFor(200, [&tot, c](int k) { tot += c + k; }); });
+        for (std::thread& t : callers) t.join();
+        check(tot.load() == 50L * (4L * 19900L + 200L * 6L), "0.125.0: parallelFor from four threads at once: every job once (" + f(tot.load()) + ")");
+#ifdef __linux__
+        const auto threads = [] { long n = 0; if (std::FILE* fp = std::fopen("/proc/self/status", "r")) { char line[256]; while (std::fgets(line, sizeof line, fp)) if (!std::strncmp(line, "Threads:", 8)) n = std::atol(line + 8); std::fclose(fp); } return n; };
+        const long before = threads();
+        for (int r = 0; r < 300; r++) parallelFor(64, [](int) {});
+        const long after = threads();
+        check(after == before, "0.125.0: 300 calls of parallelFor start no new threads (" + f(before) + " threads before, " + f(after) + " after)");
+#endif
+    }
+}
+
 int main() {
     if (const char* only = std::getenv("PL_BH_ONLY")) {             // (by hand: one of 0.79.0's tests)
         if (!std::strcmp(only, "audit0122")) { testAudit0122(); std::printf("blackhole_tests (audit0122): %d checks, %d failed\n", g_checks, g_failed); return g_failed ? 1 : 0; }
@@ -6531,6 +6598,7 @@ int main() {
     testRetroDisc0109();
     testClockPacing0113();
     testAudit0122();
+    testStars0125();   // 0.125.0
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

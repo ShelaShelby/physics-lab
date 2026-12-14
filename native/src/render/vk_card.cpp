@@ -415,12 +415,13 @@ VkDescriptorSet VkCards::descriptorSet(VkDescriptorSetLayout dsl) {
     Slot& s = slots_[static_cast<std::size_t>(open_)];
     for (int attempt = 0; attempt < 2; attempt++) {
         if (s.pool >= s.pools.size()) {
-            const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 256}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 64},
-                                                {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 256}};   // (0.62.0: the Black Hole Lab's textures)
+            const VkDescriptorPoolSize ps[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 256}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 64},
+                                                {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 256},   // (0.62.0: the Black Hole Lab's textures)
+                                                {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 64}};            // (0.125.0: the glare's compute shaders)
             VkDescriptorPoolCreateInfo pi{};
             pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
             pi.maxSets = 64;
-            pi.poolSizeCount = 3;
+            pi.poolSizeCount = 4;
             pi.pPoolSizes = ps;
             VkDescriptorPool p = VK_NULL_HANDLE;
             if (!c_.check(vkCreateDescriptorPool(c_.device, &pi, nullptr, &p), "vkCreateDescriptorPool (card programs)")) { failed_ = true; return VK_NULL_HANDLE; }

@@ -63,4 +63,31 @@ struct Hypothesis {
 // e, mu, pi, K, p at momentum p (GeV/c) in a radiator of index n
 std::vector<Hypothesis> cherenkovHypotheses(double p, double n);
 
+// 0.125.0: the RICH readout's numbers for one track in one radiator (the Collider panel drew them anew every frame: 600 Simpson steps and 48 photons
+// at 255 Hz while nothing changed, idle.collider_still busy). The same calls in the same order as the panel made them, so the same numbers.
+struct RichPhoton { double lambda = 0, theta = 0, azimuth = 0; };
+struct RichReadout {
+    double theta = 0, threshold = 0, yieldRel = 0, thetaMax = 0;
+    std::vector<Hypothesis> hyp;
+    double perM = 0;                                         // frankTammYield (photons per m, 400-700 nm); 0 below threshold
+    double th400 = 0, th700 = 0, n400 = 0, n700 = 0;         // only with a dispersion fit and light
+    bool chroma = false;
+    std::vector<RichPhoton> photons;                         // up to 48 (a photon whose angle is not above 0 is left out, as before)
+};
+// gen seeds the photons (the track's number): Rng((gen + 7) * 0x9E3779B97F4A7C15 ^ (uint64) (p 1e6))
+RichReadout richReadout(const Radiator& r, double p, double m, int gen);
+// the last readout, kept while the track (gen, id), its momentum and the radiator are the same
+class RichCache {
+public:
+    const RichReadout& get(const Radiator& r, double p, double m, int gen, int id);
+    long made() const { return made_; }
+private:
+    bool have_ = false;
+    const Radiator* r_ = nullptr;
+    double p_ = 0, m_ = 0;
+    int gen_ = 0, id_ = 0;
+    long made_ = 0;
+    RichReadout v_;
+};
+
 }  // namespace collider

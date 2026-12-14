@@ -41,6 +41,9 @@
 #include "r2d_glaregeo_frag.h"
 #include "r2d_glarelevel_frag.h"
 #include "r2d_glaresum_frag.h"
+#include "r2d_glarelevelcs_comp.h"
+#include "r2d_glarefinecs_comp.h"
+#include "r2d_glaresumcs_comp.h"
 #include "r2d_kerrtable_comp.h"
 
 namespace render {
@@ -77,6 +80,9 @@ Code codeOf(int p) {
     case VkBlackHole::pGlareSum: return {k_r2d_glaresum_frag, sizeof k_r2d_glaresum_frag};
     case VkBlackHole::pGlareFine: return {k_r2d_glarefine_frag, sizeof k_r2d_glarefine_frag};
     case VkBlackHole::pGlareGeo: return {k_r2d_glaregeo_frag, sizeof k_r2d_glaregeo_frag};
+    case VkBlackHole::pGlareLevelCS: return {k_r2d_glarelevelcs_comp, sizeof k_r2d_glarelevelcs_comp};
+    case VkBlackHole::pGlareFineCS: return {k_r2d_glarefinecs_comp, sizeof k_r2d_glarefinecs_comp};
+    case VkBlackHole::pGlareSumCS: return {k_r2d_glaresumcs_comp, sizeof k_r2d_glaresumcs_comp};
     default: return {k_r2d_cmp_frag, sizeof k_r2d_cmp_frag};
     }
 }
@@ -95,6 +101,7 @@ Variants variantsOf(int p) {
     case VkBlackHole::pGlareLevel: set(0, {kF32, kF32, kF32, kRg32}); break;   // 0.100.2: E, D, M1, M2 in one pass
     case VkBlackHole::pGlareGeo: set(0, {kF32, kRg32}); break;                 // 0.111.0: the finest level's D and near-table place
     case VkBlackHole::pGlareAdd: set(0, {kRgba8}); break;
+    case VkBlackHole::pGlareLevelCS: case VkBlackHole::pGlareFineCS: case VkBlackHole::pGlareSumCS: break;   // 0.125.0: compute (no targets)
     default: set(0, {kRgba8}); set(1, {kF32}); set(2, {kR8}); break;               // pCopy: the low layers stretched over the picture's own
     }
     return o;
@@ -113,7 +120,8 @@ const char* VkBlackHole::progName(int p) {
                                               "the whole sky shader (kKerrSkyFS)", "exposure (kMaxDownFS)",
                                               "glare down (kGlareDownFS)", "glare add (kGlareAddFS)", "copy (kCompositeFS)",
                                               "the log-average (kExpSumFS)", "glare levels (kGlareLevelFS)", "glare veil (kGlareSumFS)",
-                                              "glare geometry (kGlareGeoPart)", "glare veil, finest level (kGlareSumPart)"};
+                                              "glare geometry (kGlareGeoPart)", "glare veil, finest level (kGlareSumPart)",
+                                              "glare levels (kGlareLevelCS)", "glare veil, finest level (kGlareFineCS)", "glare veil (kGlareSumCS)"};
     return p >= 0 && p < pProgCount ? n[p] : "?";
 }
 std::size_t VkBlackHole::spirvBytes(int p) { return codeOf(p).bytes; }
@@ -210,6 +218,24 @@ bool VkBlackHole::init(VkCards& c, const std::string& cacheDir, std::string& why
         std::string w;
         if (forced("glare") || !prepare(p, w) || !makePipelines(p, w)) { prog_[p].state = -1; prog_[p].why = forced("glare") ? "PL_VK_CARDFAIL=glare" : w; continue; }
         prog_[p].state = 2;
+    }
+    // 0.125.0: the veil's compute shaders, where the device has what they need (else the fragment passes above make the veil)
+    {
+        VkPhysicalDeviceProperties dp{};
+        vkGetPhysicalDeviceProperties(x.phys, &dp);
+        const VkPhysicalDeviceLimits& lim = dp.limits;
+        const VkFormatFeatureFlags st = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+        if (forced("glarecs")) glareCSWhy_ = "PL_VK_CARDFAIL=glarecs";
+        else if (!has(kF32, st) || !has(kRg32, st)) glareCSWhy_ = "R32G32B32A32_SFLOAT or R32G32_SFLOAT cannot be a storage image here";
+        else if (lim.maxComputeSharedMemorySize < 24576) glareCSWhy_ = "less than 24 KB of shared memory per group (" + std::to_string(lim.maxComputeSharedMemorySize) + " bytes)";
+        else if (lim.maxComputeWorkGroupInvocations < 144 || lim.maxComputeWorkGroupSize[0] < 12 || lim.maxComputeWorkGroupSize[1] < 12) glareCSWhy_ = "groups of 12 x 12 are too large here";
+        for (int p : {pGlareLevelCS, pGlareFineCS, pGlareSumCS}) {
+            std::string w;
+            if (!glareCSWhy_.empty() || prog_[pGlareLevel].state != 2) { prog_[p].state = -1; prog_[p].why = glareCSWhy_.empty() ? "the fragment passes failed" : glareCSWhy_; continue; }
+            prog_[p].compute = true;
+            if (!prepare(p, w) || !makePipelines(p, w)) { prog_[p].state = -1; prog_[p].why = w; glareCSWhy_ = std::string(progName(p)) + ": " + w; continue; }
+            prog_[p].state = 2;
+        }
     }
     app::GpuGuard& G = app::gpuVkLensGuard();
     if (G.started() && !G.allowed()) { why = G.offText().empty() ? "switched off by its guard" : G.offText(); prog_[pLens].state = -1; prog_[pKerr].state = -1; return true; }
@@ -335,7 +361,7 @@ void VkBlackHole::dropTex(Tex& t) {
 // synchronization2: the image from its last use (stage, access, layout) to the next; none between two reads in the same layout
 void VkBlackHole::use(VkCommandBuffer cb, Tex& t, VkImageLayout layout, VkPipelineStageFlags2 stage, VkAccessFlags2 access) {
     if (!t.img) return;
-    const VkAccessFlags2 writes = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+    const VkAccessFlags2 writes = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     if (t.layout == layout && !(t.access & writes) && !(access & writes)) { t.stage |= stage; t.access |= access; return; }
     VkImageMemoryBarrier2 b{};
     b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -367,17 +393,26 @@ bool VkBlackHole::prepare(int p, std::string& why) {
     const Code code = codeOf(p);
     VkDraw2D::Shader sh;
     if (!reflectSpirv(code.w, code.bytes / 4, sh, why)) return false;
-    if (!sh.block.m.empty() && sh.blockBinding != 1) { why = "its uniform block is not at binding 1"; return false; }
+    const int blockAt = P.compute ? 7 : 1;                             // (0.125.0: a compute shader's loose uniforms at binding 7: CMakeLists.txt --sdub)
+    const VkShaderStageFlags stage = P.compute ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
+    if (!sh.block.m.empty() && sh.blockBinding != blockAt) { why = "its uniform block is not at binding " + std::to_string(blockAt); return false; }
     P.u.blk = sh.block;
-    P.blockBinding = sh.block.m.empty() ? -1 : 1;
+    P.blockBinding = sh.block.m.empty() ? -1 : blockAt;
     P.samplers = sh.samplers;
+    P.images = sh.images;
     P.outputs = static_cast<int>(sh.out.size());
+    if (P.compute != !P.images.empty()) { why = P.compute ? "a compute shader without a storage image" : "a fragment shader with a storage image"; return false; }
     std::vector<VkDescriptorSetLayoutBinding> b;
-    if (P.blockBinding >= 0) b.push_back({1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+    if (P.blockBinding >= 0) b.push_back({static_cast<std::uint32_t>(blockAt), VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, stage, nullptr});
     for (const auto& [name, at] : P.samplers) {
-        if (at < 0 || at == 1) { why = "its texture " + name + " has no binding of its own"; return false; }
+        if (at < 0 || at == blockAt) { why = "its texture " + name + " has no binding of its own"; return false; }
         for (const VkDescriptorSetLayoutBinding& o : b) if (o.binding == static_cast<std::uint32_t>(at)) { why = "its texture " + name + " shares another one's binding (never read by the shader)"; return false; }   // (0.111.0)
-        b.push_back({static_cast<std::uint32_t>(at), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+        b.push_back({static_cast<std::uint32_t>(at), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stage, nullptr});
+    }
+    for (const auto& [name, at] : P.images) {
+        if (at < 0 || at == blockAt) { why = "its image " + name + " has no binding of its own"; return false; }
+        for (const VkDescriptorSetLayoutBinding& o : b) if (o.binding == static_cast<std::uint32_t>(at)) { why = "its image " + name + " shares another one's binding"; return false; }
+        b.push_back({static_cast<std::uint32_t>(at), VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, stage, nullptr});
     }
     const VkDevCtx& x = c_->ctx();
     VkDescriptorSetLayoutCreateInfo li{};
@@ -402,6 +437,24 @@ bool VkBlackHole::makePipelines(int p, std::string& why) {
     Program& P = prog_[p];
     const Variants V = variantsOf(p);
     const double t0 = nowMs();
+    if (P.compute) {                                                    // 0.125.0: one compute pipeline
+        VkComputePipelineCreateInfo ci{};
+        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        ci.stage.module = P.fs;
+        ci.stage.pName = "main";
+        ci.layout = P.pl;
+        VkPipeline pipe = VK_NULL_HANDLE;
+        app::FrameCostSpan made(app::FrameCostKind::Pipeline);
+        VkResult r = VK_SUCCESS;
+        {   std::shared_lock<std::shared_mutex> lk(cacheMx_);
+            r = vkCreateComputePipelines(dev_, cache_, 1, &ci, nullptr, &pipe); }
+        if (!c_->ctx().check(r, "vkCreateComputePipelines (black hole)")) { why = "vkCreateComputePipelines failed"; return false; }
+        P.pipe[0] = pipe;
+        P.ms = nowMs() - t0;
+        return true;
+    }
     for (int k = 0; k < 3; k++) {
         if (V.n[k] == 0) continue;
         if ((p == pSky && forced("sky")) || (p == pLens && forced("lens"))) { why = std::string("made to fail on purpose (PL_VK_CARDFAIL=") + (p == pSky ? "sky" : "lens") + ")"; return false; }
@@ -628,6 +681,62 @@ void VkBlackHole::draw(VkCommandBuffer cb, int p, int variant, std::initializer_
     const VkDeviceSize off = 0;
     vkCmdBindVertexBuffers(cb, 0, 1, &corners_.b, &off);
     vkCmdDraw(cb, 6, 1, 0, 0);
+}
+
+// 0.125.0: one compute program's groups. Its textures as draw binds them (none named: the white texture); its images in the GENERAL layout
+void VkBlackHole::dispatch(VkCommandBuffer cb, int p, std::initializer_list<Bind> tex, std::initializer_list<ImgBind> img, int gx, int gy) {
+    Program& P = prog_[p];
+    const VkPipeline pipe = P.state == 2 && P.compute ? P.pipe[0] : VK_NULL_HANDLE;
+    if (!pipe || gx <= 0 || gy <= 0) return;
+    const VkDescriptorSet set = c_->descriptorSet(P.dsl);
+    if (!set) return;
+    VkDescriptorBufferInfo ub{};
+    std::vector<VkDescriptorImageInfo> ii;
+    std::vector<VkWriteDescriptorSet> wr;
+    ii.reserve(P.samplers.size() + P.images.size());
+    if (P.blockBinding >= 0) {
+        if (!c_->uniformBlock(P.u, ub)) return;
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = set;
+        w.dstBinding = static_cast<std::uint32_t>(P.blockBinding);
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        w.pBufferInfo = &ub;
+        wr.push_back(w);
+    }
+    for (const auto& [name, at] : P.samplers) {
+        VkDescriptorImageInfo d{nearest_, white_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        for (const Bind& b : tex)
+            if (name == b.name && b.view) { d.imageView = b.view; d.sampler = b.sampler ? b.sampler : nearest_; }
+        ii.push_back(d);
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = set;
+        w.dstBinding = static_cast<std::uint32_t>(at);
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w.pImageInfo = &ii.back();
+        wr.push_back(w);
+    }
+    for (const auto& [name, at] : P.images) {
+        Tex* t = nullptr;
+        for (const ImgBind& b : img) if (name == b.name) t = b.t;
+        if (!t || !t->view || t->layout != VK_IMAGE_LAYOUT_GENERAL) return;   // (every image the shader writes must be given)
+        ii.push_back({VK_NULL_HANDLE, t->view, VK_IMAGE_LAYOUT_GENERAL});
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = set;
+        w.dstBinding = static_cast<std::uint32_t>(at);
+        w.descriptorCount = 1;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w.pImageInfo = &ii.back();
+        wr.push_back(w);
+    }
+    vkUpdateDescriptorSets(dev_, static_cast<std::uint32_t>(wr.size()), wr.data(), 0, nullptr);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, P.pl, 0, 1, &set, 0, nullptr);
+    vkCmdDispatch(cb, static_cast<std::uint32_t>(gx), static_cast<std::uint32_t>(gy), 1);
 }
 
 // a table or picture from the processor: (re)made at its size, staged and copied, then ready to be sampled (RGB tables get alpha 1)
@@ -1198,8 +1307,10 @@ const VkBlackHole::GlareTabs* VkBlackHole::glareTabsAsk(const GlareJob& j) {
 
 // 0.85.5: the veil on the card (light.cpp glareVeil's levels and pairs; render/shaders.h kGlareLevelFS, kGlareSumFS), recorded after glareDown in the same
 // batch: no read-back, nothing on the processor but the tables (made again only when the finest block or the pixels per radian change)
-bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
-    if (!glareCard() || !j.tables || !glareSrc_.img || !cb || j.nx <= 0 || j.ny <= 0) return false;
+// 0.125.0: src: the blocks' mean light (glareSrc_; or the picture's own disc light, layer_[0], when the block is one pixel: glarePump). The levels and the
+// sums by the compute shaders where they are made (glareCS), else by the fragment passes. Both give the same veil (the same sums in the same order).
+bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j, Tex& src0) {
+    if (!glareCard() || !j.tables || !src0.img || !cb || j.nx <= 0 || j.ny <= 0) return false;
     constexpr int kCW = 23;                                              // light.cpp: 2 kCorrR + 1 flat ratios each way
     if (!glareTabsHere(j)) {
         GlareTabs now;
@@ -1225,7 +1336,10 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
     }
     for (std::size_t l = dims.size(); l < gL_.size(); l++) for (Tex* t : {&gL_[l].E, &gL_[l].D, &gL_[l].M1, &gL_[l].M2, &gL_[l].S}) dropTex(*t);
     gL_.resize(dims.size());
-    const VkImageUsageFlags use2 = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // (0.125.0: where the compute shaders are made the levels can be written by either path: storage images too)
+    const VkImageUsageFlags use2 = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | (glareComputeMade() ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
+    const bool cs = glareCS();
+    lastVeilCS_ = cs;
     for (std::size_t l = 0; l < dims.size(); l++) {
         GlareLevel& g = gL_[l];
         const int nx = dims[l][0], ny = dims[l][1], sx = l == 0 ? nx : 3 * nx, sy = l == 0 ? ny : 3 * ny;
@@ -1245,7 +1359,10 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
         const float c[2] = {static_cast<float>(j.cx), static_cast<float>(j.cy)}, k = static_cast<float>(j.K);
         u.i("uSize", size, 2); u.f("uC", c, 2); u.f("uK", &k, 1); u.i("uB", &j.b, 1); u.f("uEye", glareEye_, 2); u.i("uN", n, 2); u.i("uF", &g.f, 1);
     };
-    const auto read = [&](Tex& t) { use(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT); };
+    const VkPipelineStageFlags2 rdStage = cs ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    const auto read = [&](Tex& t) { use(cb, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, rdStage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT); };
+    const auto write = [&](Tex& t) { use(cb, t, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT); };
+    const auto groups = [](int n, int per) { return (n + per - 1) / per; };
     const int top = static_cast<int>(gL_.size()) - 1;
     const std::array<double, 7> geo = {double(j.fbW), double(j.fbH), j.cx, j.cy, j.K, double(j.b), double(top)};
     if (!glareGeoOk_ || geo != glareGeo_) {                             // 0.111.0: the finest level's geometry, once (kGlareGeoPart)
@@ -1260,14 +1377,21 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
         GlareLevel& g = gL_[static_cast<std::size_t>(l)];
         GlareLevel* c = l > 1 ? &gL_[static_cast<std::size_t>(l - 1)] : nullptr;   // (null: the finest level: glareSrc_ and its D)
         Tex& cD = gL_[static_cast<std::size_t>(l - 1)].D;
-        VkUniforms& u = prog_[pGlareLevel].u;
+        VkUniforms& u = prog_[cs ? pGlareLevelCS : pGlareLevel].u;
         common(u, g);
         const int nc[2] = {gL_[static_cast<std::size_t>(l - 1)].nx, gL_[static_cast<std::size_t>(l - 1)].ny};
         u.i("uNc", nc, 2);
-        Tex& src = c ? c->E : glareSrc_;                               // 0.100.2: the four textures in one pass (kGlareLevelPart)
+        Tex& src = c ? c->E : src0;                                    // 0.100.2: the four textures in one pass (kGlareLevelPart)
         read(src);
         read(cD);
         if (c) { read(c->M1); read(c->M2); }
+        if (cs) {                                                       // 0.125.0 (kGlareLevelCS)
+            for (Tex* t : {&g.E, &g.D, &g.M1, &g.M2}) write(*t);
+            dispatch(cb, pGlareLevelCS, {{"uSrc", src.view, nearest_}, {"uCD", cD.view, nearest_}, {"uCM1", c ? c->M1.view : VK_NULL_HANDLE, nearest_},
+                                         {"uCM2", c ? c->M2.view : VK_NULL_HANDLE, nearest_}}, {{"oE", &g.E}, {"oD", &g.D}, {"oM1", &g.M1}, {"oM2", &g.M2}},
+                     groups(g.nx, 8), groups(g.ny, 8));
+            continue;
+        }
         begin(cb, {&g.E, &g.D, &g.M1, &g.M2}, 0, 0, g.nx, g.ny, false);
         draw(cb, pGlareLevel, 0, {{"uSrc", src.view, nearest_}, {"uCD", cD.view, nearest_}, {"uCM1", c ? c->M1.view : VK_NULL_HANDLE, nearest_},
                                   {"uCM2", c ? c->M2.view : VK_NULL_HANDLE, nearest_}}, 0, 0, g.nx, g.ny);
@@ -1278,14 +1402,26 @@ bool VkBlackHole::glareOnCard(VkCommandBuffer cb, const GlareJob& j) {
         if (l == 0) passStamp(cb, 5);
         GlareLevel& g = gL_[static_cast<std::size_t>(l)];
         GlareLevel* pa = l < top ? &gL_[static_cast<std::size_t>(l + 1)] : nullptr;
-        const Prog sum = l == 0 ? pGlareFine : pGlareSum;
+        const Prog sum = l == 0 ? (cs ? pGlareFineCS : pGlareFine) : (cs ? pGlareSumCS : pGlareSum);
         VkUniforms& u = prog_[sum].u;
         common(u, g);
         const int isTop = l == top ? 1 : 0;
         u.i("uTop", &isTop, 1);
-        Tex& E = l == 0 ? glareSrc_ : g.E;                              // 0.111.0: the finest: the blocks' mean light
+        Tex& E = l == 0 ? src0 : g.E;                                   // 0.111.0: the finest: the blocks' mean light
         for (Tex* t : {&E, &g.D, &g.M1, &g.M2, &glareNear_, &glareCorr_}) read(*t);
         if (pa) { read(pa->S); read(pa->E); }
+        if (cs) {                                                       // 0.125.0 (kGlareFineCS: 8 x 8 blocks a group; kGlareSumCS: one parent's 12 x 12 points a group)
+            write(g.S);
+            if (l == 0)
+                dispatch(cb, pGlareFineCS, {{"uE", E.view, nearest_}, {"uD", g.D.view, nearest_}, {"uM2", g.M2.view, nearest_}, {"uPS", pa ? pa->S.view : VK_NULL_HANDLE, nearest_},
+                                            {"uPE", pa ? pa->E.view : VK_NULL_HANDLE, nearest_}, {"uNear", glareNear_.view, nearest_}, {"uCorr", glareCorr_.view, nearest_}},
+                         {{"oS", &g.S}}, groups(g.nx, 8), groups(g.ny, 8));
+            else
+                dispatch(cb, pGlareSumCS, {{"uE", E.view, nearest_}, {"uD", g.D.view, nearest_}, {"uM1", g.M1.view, nearest_}, {"uM2", g.M2.view, nearest_},
+                                           {"uPS", pa ? pa->S.view : VK_NULL_HANDLE, nearest_}, {"uPE", pa ? pa->E.view : VK_NULL_HANDLE, nearest_}},
+                         {{"oS", &g.S}}, groups(g.nx, 4), groups(g.ny, 4));
+            continue;
+        }
         begin(cb, {&g.S}, 0, 0, g.S.w, g.S.h, false);
         draw(cb, sum, 1, {{"uE", E.view, nearest_}, {"uD", g.D.view, nearest_}, {"uM1", g.M1.img ? g.M1.view : VK_NULL_HANDLE, nearest_}, {"uM2", g.M2.view, nearest_},
                                 {"uPS", pa ? pa->S.view : VK_NULL_HANDLE, nearest_}, {"uPE", pa ? pa->E.view : VK_NULL_HANDLE, nearest_},
@@ -1393,9 +1529,17 @@ void VkBlackHole::glarePump() {
         glareT0_ = t0;
         VkCommandBuffer cb = c_->cmd();
         if (cb) {
-            glareDown(cb, job_.fbW, job_.fbH, job_.b, job_.nx, job_.ny);
-            passStamp(cb, 3);
-            if (glareOnCard(cb, job_)) {                                // 0.85.5: the veil on the card, in this batch
+            // 0.125.0: a block of one pixel is the pixel itself (glareDown's mean of one, divided by 1): the card's veil reads the picture's disc light
+            // (layer_[0]) directly, with no copy. The copy is made only where the processor's veil needs it read back.
+            const bool direct = job_.b == 1 && layer_[0].w == job_.nx && layer_[0].h == job_.ny && layer_[0].fmt == kF32;
+            bool onCard = false;
+            if (direct) { passStamp(cb, 3); onCard = glareOnCard(cb, job_, layer_[0]); }
+            if (!onCard) {
+                glareDown(cb, job_.fbW, job_.fbH, job_.b, job_.nx, job_.ny);
+                passStamp(cb, 3);
+            }
+            glareDirect_ = direct && onCard;
+            if (onCard || (!direct && glareOnCard(cb, job_, glareSrc_))) {   // 0.85.5: the veil on the card, in this batch
                 glareStats_.b = job_.b; glareStats_.nx = job_.nx; glareStats_.ny = job_.ny; glareStats_.readMs = 0; glareStats_.veilMs = 0;
                 glareStats_.spread = glareStats_.laid = 0; glareStats_.made++;
                 glareStats_.waitMs = since(t0);
@@ -1761,7 +1905,7 @@ void VkBlackHole::veilTest(int W, int H, double cx, double cy, double K, int b, 
     upload(cb, glareSrc_, j.nx, j.ny, kF32, src.data(), 3, "the glare's blocks (the tests)");
     glareTabB_ = 0;                                                     // (the tables made again for this grid)
     glareTabsWait_ = true;
-    const bool made = glareOnCard(cb, j);
+    const bool made = glareOnCard(cb, j, glareSrc_);
     glareTabsWait_ = false;
     if (made) readBack(cb, gL_[0].S, 0, 0, j.nx, j.ny, debugBuf_);
     c_->flush(true);

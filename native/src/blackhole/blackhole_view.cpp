@@ -891,7 +891,7 @@ bool BlackHoleView::prepareSpin(const Settings& s, double W, double H, double cx
                 for (const SpinImage& im : sc) {
                     if (!(im.mag > 0)) continue;
                     const double mag = st.mag - 2.5 * std::log10(im.mag);
-                    const double fb = shifts ? heldCameraShift(s, spin_->lookup(im.psi, im.chi).b) : 1.0;     // 0.84.0: this image's ray's own b
+                    const double fb = shifts ? heldCameraShift(s, spin_->lookupB(im.psi, im.chi)) : 1.0;     // 0.84.0: this image's ray's own b
                     if (!imageSeen(mag, starSeenBucket(st.bucket, fb).dmag)) continue;                           // 0.98.3: cut after this image's own shift
                     const Vec3 N = lookAt(im.psi, im.chi), dir = er * N.x + et * N.y + ep * N.z;
                     double X, Y;
@@ -1463,6 +1463,13 @@ void BlackHoleView::drawAsync(render::Renderer2D& R, const Settings& s, double W
     else if (behindSince_ == 0) behindSince_ = now;
     st_.behindMs = st_.behind ? 1000 * (now - behindSince_) : 0;
     st_.lagMs = !st_.behind ? 0 : 1000 * (now - (shownWanted_ >= 0 ? std::max(shownWanted_, behindSince_) : behindSince_));   // 0.83.0
+    // 0.125.0: the card draws the sky and the disc of the settings asked for. Without the catalogue's stars (Sky not ours, or the Equations paper) the
+    // worker's picture adds no dots (prepareSpin clears them), so what the screen shows is current: no lag. The worker still runs for the readouts.
+    // (Under the true exposure the stars are not left out here: a lensed image can be many times brighter than its star, so no magnitude bounds it.)
+    if (sky && (!s.skyOurs || s.eqPaper)) {
+        dots_.clear();
+        st_.behind = false; st_.behindMs = 0; st_.lagMs = 0;
+    }
     st_.picture = shownSeq_;
     std::copy(made_, made_ + 4, st_.made);
     const render::Renderer2D::SkyStats& ks = R.skyStats();

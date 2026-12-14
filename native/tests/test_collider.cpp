@@ -1091,6 +1091,63 @@ static void testFlightState0108() {
 
 #include "test_collider0118.inc"
 
+// 0.125.0: the RICH readout's numbers kept between frames (cherenkov.h richReadout, RichCache). Each value against the calls the panel made each frame
+// until 0.124.0 (the same functions in the same order, so the same bits), the 48 photons from the same seed; the cache makes them again exactly when the
+// radiator, the momentum, the track's number or its particle change, and not otherwise.
+static void testRichCache0125() {
+    long values = 0, differ = 0;
+    const int ids[2] = {211, 2212};
+    for (const Radiator& rd : radiators())
+        for (const int id : ids)
+            for (const double pm : {0.3, 1.7, 4.0, 25.0}) {
+                const int gen = 3;
+                const double m = mass(id), n = rd.n;
+                const RichReadout o = richReadout(rd, pm, m, gen);
+                const double th = cherenkovAngle(pm, m, n);
+                const auto same = [&](double a, double b) { values++; if (!(a == b)) differ++; };
+                same(o.theta, th); same(o.threshold, cherenkovThreshold(m, n)); same(o.yieldRel, cherenkovYieldRel(pm, m, n)); same(o.thetaMax, cherenkovMaxAngle(n));
+                const std::vector<Hypothesis> hyp = cherenkovHypotheses(pm, n);
+                same(static_cast<double>(o.hyp.size()), static_cast<double>(hyp.size()));
+                for (std::size_t i = 0; i < hyp.size() && i < o.hyp.size(); i++) { same(o.hyp[i].theta, hyp[i].theta); same(o.hyp[i].emits ? 1 : 0, hyp[i].emits ? 1 : 0); }
+                if (th > 0) same(o.perM, frankTammYield(rd, pm, m));
+                const bool chroma = rd.sellmeierTerms > 0 && th > 0;
+                same(o.chroma ? 1 : 0, chroma ? 1 : 0);
+                if (chroma) {
+                    same(o.th400, cherenkovAngleAt(rd, pm, m, kLambdaMin)); same(o.th700, cherenkovAngleAt(rd, pm, m, kLambdaMax));
+                    same(o.n400, refractiveIndex(rd, kLambdaMin)); same(o.n700, refractiveIndex(rd, kLambdaMax));
+                    Rng rr(static_cast<std::uint64_t>(gen + 7) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(pm * 1e6));   // (shell_collider.cpp 0.124.0)
+                    std::size_t k2 = 0;
+                    for (int k = 0; k < 48; k++) {
+                        const double l = sampleWavelength(rd, pm, m, [&rr] { return rr.uniform(); });
+                        const double tl = cherenkovAngleAt(rd, pm, m, l);
+                        if (!(tl > 0)) continue;
+                        const double a = 2 * kPi * rr.uniform();
+                        if (k2 < o.photons.size()) { same(o.photons[k2].lambda, l); same(o.photons[k2].theta, tl); same(o.photons[k2].azimuth, a); }
+                        k2++;
+                    }
+                    same(static_cast<double>(o.photons.size()), static_cast<double>(k2));
+                }
+            }
+    check(values > 500 && differ == 0, "0.125.0: the RICH readout's numbers = the panel's calls of 0.124.0, to the last bit (" + f(values) + " values, " + f(differ) + " differ)");
+    RichCache c;
+    const std::vector<Radiator>& R = radiators();
+    const RichReadout& a = c.get(R[0], 2.0, mass(211), 4, 211);
+    const double th0 = a.theta;
+    for (int i = 0; i < 100; i++) c.get(R[0], 2.0, mass(211), 4, 211);
+    check(c.made() == 1 && c.get(R[0], 2.0, mass(211), 4, 211).theta == th0, "0.125.0: the RICH readout is made once while nothing changes (" + f(c.made()) + ")");
+    c.get(R[1], 2.0, mass(211), 4, 211);
+    const long m1 = c.made();
+    c.get(R[1], 2.5, mass(211), 4, 211);
+    const long m2 = c.made();
+    c.get(R[1], 2.5, mass(211), 5, 211);
+    const long m3 = c.made();
+    c.get(R[1], 2.5, mass(211), 5, -211);
+    const long m4 = c.made();
+    const RichReadout& b = c.get(R[1], 2.5, mass(2212), 5, 2212);
+    check(m1 == 2 && m2 == 3 && m3 == 4 && m4 == 5 && c.made() == 6 && b.theta == cherenkovAngle(2.5, mass(2212), R[1].n),
+          "0.125.0: the RICH readout is made again when the radiator, the momentum, the track or its particle changes");
+}
+
 int main() {
     testAtRest01073();
     testQuotes();
@@ -1116,6 +1173,7 @@ int main() {
     testPerspective0108();
     testFlightState0108();
     test0118();
+    testRichCache0125();   // 0.125.0
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

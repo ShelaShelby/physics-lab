@@ -156,7 +156,7 @@ public:
                  VkImageView srgbView = VK_NULL_HANDLE; };   // 0.98.0: the picture's sRGB view (makeImage srgbToo)
     struct Member { std::uint32_t offset = 0, arrayStride = 0, matrixStride = 0; };
     struct Block { std::uint32_t size = 0; std::map<std::string, Member> m; std::vector<std::uint8_t> data; };
-    struct Shader { std::map<std::string, int> in, out; Block block; int blockBinding = -1, samplerBinding = -1; std::vector<int> storage; std::map<std::string, int> samplers; };   // (0.62.0: every texture by name)   // (reflection of one stage; 0.61.0: its storage buffers' bindings)
+    struct Shader { std::map<std::string, int> in, out; Block block; int blockBinding = -1, samplerBinding = -1; std::vector<int> storage; std::map<std::string, int> samplers, images; };   // (0.125.0: images: storage images by name)   // (0.62.0: every texture by name)   // (reflection of one stage; 0.61.0: its storage buffers' bindings)
 
 private:
     struct Targets { int w = 0, h = 0, s = 1; Img ms, pic, gray; };

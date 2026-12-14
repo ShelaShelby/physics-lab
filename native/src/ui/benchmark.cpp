@@ -1241,7 +1241,7 @@ void benchmarkWindow(AppState& app) {
             const float buttonsH = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y;
             const float room = std::max(60.0f, std::min(vp->WorkSize.y * 0.92f, vp->Size.y - std::max(0.0f, shellTopBarH()) - 2 * 8.0f) - ImGui::GetCursorPosY() - buttonsH - ImGui::GetStyle().ItemSpacing.y);
             ImGui::BeginChild("##benchBody", ImVec2(0, bodyH > 0 ? std::min(bodyH, room) : room), ImGuiChildFlags_None);
-            for (int i : sc) ImGui::BulletText("%s  %s", sceneText(i).id.c_str(), sceneText(i).name.c_str());
+            for (int i : sc) { ImGui::Bullet(); ImGui::TextWrapped("%s  %s", sceneText(i).id.c_str(), sceneText(i).name.c_str()); }   // 0.125.0: wrapped (long names ran past the right edge)
             ImGui::Spacing();
             ImGui::TextWrapped("VSync is off during the scenes (on for the waits and the rest), and the picture is drawn at the size it has now. Close other programs for the "
                                "most useful number. Do not move or resize the window: that stops the test. Your settings, the labs, the pages and the panels are put back when it ends, and Esc stops it.");

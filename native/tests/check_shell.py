@@ -130,7 +130,8 @@ def part_gpuhelper(binary, work):
     home2 = os.path.join(os.path.abspath(work), "home_gh2"); subprocess.run(["rm", "-rf", home2]); os.makedirs(home2, exist_ok=True)
     c = run_app(binary, work, "gh_lp", dict(nd, HOME=home2, PL_GPU_DIE="the light paths' pipeline"), frames=60, timeout=1200)
     check("PLGPUHELPER lightpaths died making the light paths' pipeline" in c.out and os.path.exists(c.bmp), "helper: the light paths' helper died, the app ran on")
-    d = run_app(binary, work, "gh_var", dict(nd, HOME=home2), frames=240, timeout=1200)
+    # 0.125.0: PL_HELPERS_SETTLE (as gh_two): the run waits for the five variants' helpers. Without it the run could end before the last of them finished
+    d = run_app(binary, work, "gh_var", dict(nd, HOME=home2, PL_HELPERS_SETTLE="1"), frames=240, timeout=1200)
     log4, _c = _settings_files(home2)
     vs = re.findall(r"PLGPUHELPER variant (\w+): (.*)", d.out)
     print(f"  the variants: {vs}")

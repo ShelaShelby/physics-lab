@@ -105,17 +105,19 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
     const double n = rd.n, pm = t.p0.p(), m = collider::mass(t.id);
     pStat(p, "Radiator", std::string(rd.name) + ", n = " + sig(n, 5) + " (PDG 2025)");
     pStat(p, clicked ? "Clicked particle" : "Fastest charged particle", particleText(t.id) + " at " + energyText(pm) + "/c");
-    const double th = collider::cherenkovAngle(pm, m, n), thr = collider::cherenkovThreshold(m, n);
+    static collider::RichCache cache;                                        // 0.125.0: made again only when the track, its momentum or the radiator change
+    const collider::RichReadout& ro = cache.get(rd, pm, m, t.gen, t.id);
+    const double th = ro.theta, thr = ro.threshold;
     if (th > 0) {
         pStat(p, "Cherenkov angle θc", sig(th * 1e3, 4) + " mrad  ·  " + sig(th * 180.0 / collider::kPi, 4) + "°  (cos θc = 1/(nβ))");
-        pStat(p, "Light", sig(100.0 * collider::cherenkovYieldRel(pm, m, n), 3) + " % of the most it can give (sin²θc / sin²θmax)");
+        pStat(p, "Light", sig(100.0 * ro.yieldRel, 3) + " % of the most it can give (sin²θc / sin²θmax)");
     } else {
         pStat(p, "Cherenkov angle θc", "none: below threshold");
         pStat(p, "Threshold", "p > " + energyText(thr) + "/c (v > c/n)");
     }
     // the ring diagram. 0.106.1: the caption has its own row above the box, the box is at most 200 px, and every
     // ring label is kept inside the box (at 1280x800 the labels ran past the card's right edge and the caption crossed the outer circle).
-    const double thMax = collider::cherenkovMaxAngle(n);
+    const double thMax = ro.thetaMax;
     pCaption(p, "Ring radius ∝ θc. Outer circle: θmax = " + sig(thMax * 1e3, 3) + " mrad.");
     const float side = std::min(p.w, 200.0f);
     const ImVec2 o = here(p);
@@ -125,7 +127,7 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
     p.dl->AddCircle(c, R, cHair(), 96, 1.0f);
     p.dl->AddLine(ImVec2(c.x - 3, c.y), ImVec2(c.x + 3, c.y), cMuted());
     p.dl->AddLine(ImVec2(c.x, c.y - 3), ImVec2(c.x, c.y + 3), cMuted());
-    const std::vector<collider::Hypothesis> hyp = collider::cherenkovHypotheses(pm, n);
+    const std::vector<collider::Hypothesis>& hyp = ro.hyp;
     std::string dark;
     const float lh = lineH(Type::Caption);
     for (std::size_t i = 0; i < hyp.size(); i++) {
@@ -142,40 +144,35 @@ void richSection(AppState& app, Panel& p, const collider::Track& t, bool clicked
     if (th > 0) p.dl->AddCircle(c, static_cast<float>(th / thMax) * R, cAccent(0.95f), 128, 2.5f);
     // 0.118.0: the colours. n(lambda): the photons spread between the 400 nm (blue) and 700 nm (red) rings; 48 photons drawn from the Frank-Tamm
     // spectrum, each at its own wavelength's angle and a random azimuth (the same photons each frame: seeded by the track)
-    const bool chroma = rd.sellmeierTerms > 0 && th > 0;
+    const bool chroma = ro.chroma;
     if (chroma) {
         const auto lamCol = [](double l, float a) {                         // a drawing choice: the visible band from blue to red
             const float f = static_cast<float>(std::clamp((l - collider::kLambdaMin) / (collider::kLambdaMax - collider::kLambdaMin), 0.0, 1.0));
             const float r = std::clamp(2.0f * f - 0.6f, 0.0f, 1.0f), g = std::clamp(1.0f - std::fabs(2.0f * f - 1.0f) * 1.2f, 0.0f, 1.0f), b = std::clamp(1.0f - 2.0f * f, 0.0f, 1.0f);
             return IM_COL32(static_cast<int>(40 + 215 * r), static_cast<int>(40 + 215 * g), static_cast<int>(40 + 215 * b), static_cast<int>(255 * a));
         };
-        for (double l : {collider::kLambdaMin, collider::kLambdaMax}) {
-            const double tl = collider::cherenkovAngleAt(rd, pm, m, l);
+        for (int e = 0; e < 2; e++) {
+            const double l = e == 0 ? collider::kLambdaMin : collider::kLambdaMax, tl = e == 0 ? ro.th400 : ro.th700;
             if (tl > 0) p.dl->AddCircle(c, static_cast<float>(std::min(1.0, tl / thMax)) * R, lamCol(l, 0.9f), 128, 1.2f);
         }
-        collider::Rng rr(static_cast<std::uint64_t>(t.gen + 7) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(pm * 1e6));
-        for (int k = 0; k < 48; k++) {
-            const double l = collider::sampleWavelength(rd, pm, m, [&rr] { return rr.uniform(); });
-            const double tl = collider::cherenkovAngleAt(rd, pm, m, l);
-            if (!(tl > 0)) continue;
-            const double a = 2 * collider::kPi * rr.uniform();
-            const float rad = static_cast<float>(std::min(1.0, tl / thMax)) * R;
-            p.dl->AddCircleFilled(ImVec2(c.x + std::cos(static_cast<float>(a)) * rad, c.y + std::sin(static_cast<float>(a)) * rad), 2.2f, lamCol(l, 0.95f), 8);
+        for (const collider::RichPhoton& ph : ro.photons) {                 // (48 photons from the Frank-Tamm spectrum, seeded by the track: collider/cherenkov.h)
+            const float rad = static_cast<float>(std::min(1.0, ph.theta / thMax)) * R;
+            p.dl->AddCircleFilled(ImVec2(c.x + std::cos(static_cast<float>(ph.azimuth)) * rad, c.y + std::sin(static_cast<float>(ph.azimuth)) * rad), 2.2f, lamCol(ph.lambda, 0.95f), 8);
         }
     }
     p.y += side + 6.0f;
     if (th > 0) {
-        const double perCm = collider::frankTammYield(rd, pm, m) / 100;
+        const double perCm = ro.perM / 100;
         pStat(p, "Photons, 400-700 nm", sig(perCm, 3) + " per cm (Frank-Tamm, PDG 2025 Eq. (34.44))");
-        if (chroma) pStat(p, "θc from 400 to 700 nm", sig(collider::cherenkovAngleAt(rd, pm, m, collider::kLambdaMin) * 1e3, 4) + " to " + sig(collider::cherenkovAngleAt(rd, pm, m, collider::kLambdaMax) * 1e3, 4) +
-                                                       " mrad (n " + sig(collider::refractiveIndex(rd, collider::kLambdaMin), 5) + " to " + sig(collider::refractiveIndex(rd, collider::kLambdaMax), 5) + ", " + rd.dispersionSource + ")");
+        if (chroma) pStat(p, "θc from 400 to 700 nm", sig(ro.th400 * 1e3, 4) + " to " + sig(ro.th700 * 1e3, 4) +
+                                                       " mrad (n " + sig(ro.n400, 5) + " to " + sig(ro.n700, 5) + ", " + rd.dispersionSource + ")");
     }
     pCaption(p, std::string("Solid: this particle's ring. Dashed: e, μ, π, K, p of the same momentum.") + (dark.empty() ? "" : " No light at this momentum: " + dark + ".") +
                 " Same track, different mass, different ring." + (chroma ? " Coloured dots: photons by wavelength; coloured circles: 400 and 700 nm." : rd.sellmeierTerms == 0 ? " This radiator: one n for every colour (no published fit saved)." : "") +
                 " No scattering in the radiator.");
     char b[260];
     std::snprintf(b, sizeof b, "corich track=%d clicked=%d id=%d rad=%s n=%.9g p=%.12g theta=%.12g yield=%.9g thr=%.12g", t.gen, clicked ? 1 : 0, t.id, rd.key, n, pm, th,
-                  collider::cherenkovYieldRel(pm, m, n), thr);
+                  ro.yieldRel, thr);
     auditNote(b);
 }
 

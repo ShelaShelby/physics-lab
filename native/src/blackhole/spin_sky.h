@@ -143,7 +143,11 @@ public:
     const std::vector<float>& texTau() const { return ft_; }
     // the lookup the card does, in double
     SpinHit lookup(double psi, double chi) const;
+    // 0.125.0: lookup's .dir and .b alone (the stars and their shifts read no more), bit for bit lookup's: no atan or tan of the crossings' slopes
+    Vec3 lookupDir(double psi, double chi) const;
+    double lookupB(double psi, double chi) const;
 private:
+    void stencilAt(double psi, double chi, int& side, int& j0, double wc[4], int& i, double wr[4]) const;
     double a_, rC_, thC_, xlo_ = kSpinXlo, xc_ = kSpinXc;
     int nChi_, nS_, nEdge_;
     bool ok_ = true, card_ = false;

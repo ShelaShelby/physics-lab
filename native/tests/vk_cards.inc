@@ -462,6 +462,54 @@ static void vkBlackHole01072(render::VkBlackHole& bh) {
     }
 }
 
+// 0.125.0: the veil by the compute shaders (kGlareLevelCS, kGlareFineCS, kGlareSumCS) against light.cpp glareVeil, and against the fragment passes on
+// the same device. Three grids: one pixel a block (320 x 200 at 240 px/rad: b 1, four levels), b 3 (1000 px/rad), and a grid of 6 x 4 that is its own top
+// level (uTop 1). The source: a lit ring, a bright point, and scattered blocks (dark parents between them). The limits are (3)'s.
+static void vkGlareCompute0125(render::VkBlackHole& bh) {
+    struct Case { const char* name; int W, H; double cx, cy, K; };
+    const Case cs[3] = {{"b 1", 320, 200, 160.3, 100.7, 240.0}, {"b 3", 331, 205, 140.2, 110.6, 1000.0}, {"top 6 x 4", 18, 12, 8.4, 6.2, 1000.0}};
+    const bool made = bh.glareComputeMade();
+    std::printf("0.125.0 Vulkan glare compute shaders: %s%s\n", made ? "made" : "not made: ", made ? "" : bh.glareComputeWhy().c_str());
+    check("0.125.0: the glare veil's compute shaders are made on this device (" + bh.glareComputeWhy() + ")", made);
+    for (const Case& c : cs) {
+        const blackhole::GlareGrid G = blackhole::glareGrid(c.W, c.H, c.cx, c.cy, c.K);
+        std::vector<float> src(static_cast<std::size_t>(G.nx) * G.ny * 3, 0.0f), cpu, comp, frag;
+        std::uint32_t r = 12345u;
+        for (int j = 0; j < G.ny; j++)
+            for (int i = 0; i < G.nx; i++) {
+                const double X = (i + 0.5) * G.b - c.cx, Y = (j + 0.5) * G.b - c.cy, e = std::hypot(X / (0.2 * c.W), Y / (0.1 * c.H));
+                float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
+                r = r * 1664525u + 1013904223u;
+                if (e > 0.8 && e < 1.2) { const float v = static_cast<float>(3.0 + 2.0 * X / c.W); p[0] = 1.3f * v; p[1] = v; p[2] = 0.7f * v; }
+                else if ((r >> 24) < 3) { p[0] = 0.5f; p[1] = 0.25f; p[2] = 2.0f; }
+            }
+        for (int k = 0; k < 3; k++) src[3 * (static_cast<std::size_t>(G.ny / 2) * G.nx + G.nx / 2 + 1) + k] = 400.0f;
+        blackhole::glareVeil(G, src, cpu);
+        bh.setGlareCompute(true);
+        bh.veilTest(c.W, c.H, c.cx, c.cy, c.K, G.b, src, comp, vkGlareTables01072);
+        const bool usedCS = bh.lastVeilCompute();
+        bh.setGlareCompute(false);
+        bh.veilTest(c.W, c.H, c.cx, c.cy, c.K, G.b, src, frag, vkGlareTables01072);
+        bh.setGlareCompute(true);
+        double peak = 0, worst = 0, worstRel = 0, worstFrag = 0;
+        long notFinite = 0, sameBits = 0;
+        for (float v : cpu) peak = std::max(peak, static_cast<double>(v));
+        for (float v : comp) if (!std::isfinite(v)) notFinite++;
+        if (comp.size() == cpu.size())
+            for (std::size_t k = 0; k < cpu.size(); k++) {
+                const double d = std::fabs(static_cast<double>(comp[k]) - cpu[k]);
+                worst = std::max(worst, d);
+                if (cpu[k] > 1e-2 * peak) worstRel = std::max(worstRel, d / cpu[k]);
+                if (frag.size() == comp.size()) { worstFrag = std::max(worstFrag, std::fabs(static_cast<double>(comp[k]) - frag[k])); sameBits += comp[k] == frag[k]; }
+            }
+        std::printf("0.125.0 Vulkan glare veil by compute (%s): grid %dx%d b %d, compute %d, peak %.4g, diff from light.cpp %.3g of it, rel %.3g, from the fragment passes %.3g of it"
+                    " (%ld of %zu values the same bits), %ld not finite\n", c.name, G.nx, G.ny, G.b, usedCS ? 1 : 0, peak, peak > 0 ? worst / peak : 1.0, worstRel,
+                    peak > 0 ? worstFrag / peak : 1.0, sameBits, comp.size(), notFinite);
+        check(std::string("0.125.0: the compute shaders' glare veil (") + c.name + ") = light.cpp glareVeil (1e-4 of the peak, 1e-3 relative) and = the fragment passes' (1e-5 of the peak)",
+              usedCS && comp.size() == cpu.size() && frag.size() == cpu.size() && notFinite == 0 && peak > 0 && worst <= 1e-4 * peak && worstRel <= 1e-3 && worstFrag <= 1e-5 * peak);
+    }
+}
+
 // 0.110.0: the lens picture's whole exposure path at a manual exposure (kExpSumFS, then cardExposure with the card's white and your 2^stops) against the
 // processor's (blackhole_view.cpp exposureCompare: the same samples in double, tone.cpp at the same stops), and the thickest disc's tilted surface (its
 // emission angle, disc.h) on the lens, sky and table passes. The Vulkan picture limit: at most 1 % of the
@@ -535,6 +583,7 @@ static void vkBlackHole(render::VkCards& cards, bool f64) {
                     c.light[1].px, c.light[1].bad, c.light[1].worst);
         check("Vulkan sky: the start-up check (both probes and the light check) passes (sky_card.h's limits; " + c.why + ")", c.ok);
         vkBlackHole01072(bh);
+        vkGlareCompute0125(bh);
     }
     bh.destroy();
 }

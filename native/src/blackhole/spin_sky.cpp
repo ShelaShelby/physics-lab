@@ -206,13 +206,7 @@ SpinTable::SpinTable(double a, double rC, double thC, int nChi, int nS, int nEdg
     const double rtol = fill.rtol;
     const int nth = threads > 0 ? threads : std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16);
     const auto parallel = [&](int n, const std::function<void(int)>& job) {   // (a plain std::function: generic lambdas nested in lambdas crashed one compiler)
-        std::atomic<int> next{0};
-        const auto worker = [&] { for (int i = next++; i < n; i = next++) { if (cancel && cancel->load()) return; job(i); } };
-        std::vector<std::thread> pool;
-        const bool low = thisThreadLow();                                     // 0.55.5 (low_priority.h)
-        for (int w = 1; w < nth; w++) pool.emplace_back([&worker, low] { if (low) lowerThisThread(); worker(); });
-        worker();
-        for (std::thread& t : pool) t.join();
+        parallelFor(n, [&](int i) { if (cancel && cancel->load()) return; job(i); }, nth);   // 0.125.0: the kept threads (low_priority.cpp)
     };
     edge_.assign(static_cast<std::size_t>(nEdge_), 0);
     parallel(nEdge_, [&](int i) { edge_[static_cast<std::size_t>(i)] = shadowEdge(a, cam, 2 * kPi * i / nEdge_); });
@@ -350,6 +344,44 @@ void SpinTable::finish(const std::atomic<long>& mism, const std::atomic<long>& l
     }
     fe_.assign(edge_.begin(), edge_.end());
     ft_.assign(tau_.begin(), tau_.end());
+}
+
+// 0.125.0: the lookup's stencil (shared by lookup, lookupDir and lookupB: the same steps, so the same bits)
+void SpinTable::stencilAt(double psi, double chi, int& side, int& j0, double wc[4], int& i, double wr[4]) const {
+    const double pe = edge(chi), x = psi - pe;
+    side = x > 0 ? 0 : 1;
+    const double ax = std::max(std::fabs(x), xlo_);
+    const double t = (sOf(ax, xc_) - sLo()) / (sHi(side, pe) - sLo()) * (nS_ - 1);
+    j0 = stencil(t, nS_, wc);
+    double q = tauOf(chi) * nChi_;
+    q -= std::floor(q / nChi_) * nChi_;
+    i = std::min(static_cast<int>(q), nChi_ - 1);
+    cubicW(q - i, wr);
+}
+
+// 0.125.0: only the far direction, or only b (the stars read no more): no atan or tan of the slopes. The sums run in lookup's order: bit for bit the same
+Vec3 SpinTable::lookupDir(double psi, double chi) const {
+    int side, j0, i;
+    double wc[4], wr[4];
+    stencilAt(psi, chi, side, j0, wc, i, wr);
+    Vec3 d{0, 0, 0};
+    for (int r = 0; r < 4; r++) {
+        const int row = ((i - 1 + r) % nChi_ + nChi_) % nChi_;
+        for (int c = 0; c < 4; c++) d = d + node(side, row, j0 + c).dir * (wr[r] * wc[c]);
+    }
+    const double L = length(d);
+    return L > 0 ? d * (1 / L) : d;
+}
+double SpinTable::lookupB(double psi, double chi) const {
+    int side, j0, i;
+    double wc[4], wr[4];
+    stencilAt(psi, chi, side, j0, wc, i, wr);
+    double b = 0;
+    for (int r = 0; r < 4; r++) {
+        const int row = ((i - 1 + r) % nChi_ + nChi_) % nChi_;
+        for (int c = 0; c < 4; c++) b += wr[r] * wc[c] * node(side, row, j0 + c).b;
+    }
+    return b;
 }
 
 SpinHit SpinTable::lookup(double psi, double chi) const {
@@ -615,7 +647,7 @@ int SpinStars::images(const Vec3& s, std::vector<SpinImage>& out) const {
         double mag = 0;
         for (int it = 0; it < 3; it++) {                                   // (two Newton steps from the triangle's linear map: well inside the cubic's own error)
             const double h = 1e-7;
-            const Vec3 d0 = T_.lookup(psi, chi).dir, dp = T_.lookup(psi + h, chi).dir, dc = T_.lookup(psi, chi + h).dir;
+            const Vec3 d0 = T_.lookupDir(psi, chi), dp = T_.lookupDir(psi + h, chi), dc = T_.lookupDir(psi, chi + h);   // (0.125.0: lookupDir)
             const Vec3 gp = (dp - d0) * (1 / h), gc = (dc - d0) * (1 / h);
             mag = std::sin(psi) / length(cross(gp, gc));
             if (it == 2) break;

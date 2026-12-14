@@ -19,6 +19,13 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.125.0", "Faster: the Black Hole Lab's eye glare and star images, the Collider Lab at rest; the benchmark's scene list wraps",
+     "Same physics and pictures, less work. The eye's glare veil in the Black Hole Lab is now worked out by compute shaders that share the light of neighbouring blocks between "
+     "pixels: the same sums in the same order, so the same veil to the last bit on the test machine. When a block is one pixel, the glare reads the picture directly instead of a copy. "
+     "The star images of a spinning hole look up only the numbers they need, and the background threads are kept instead of started for every new view. "
+     "With the Sky not ours or the Equations paper, where no stars are drawn, the picture is no longer counted as lagging behind. "
+     "The Collider Lab's Cherenkov readout keeps its numbers until the track or radiator changes, so the lab at rest no longer recomputes 48 photons and the photon yield every frame. "
+     "Long scene names in the benchmark's start window now wrap instead of running off the right edge."},
     {"0.124.0", "Benchmark rebuilt: Quick, Standard and Full runs, 25 new scenes, a live readout, a tabbed result with a comparison to your last run, and more exact timing",
      "Every old benchmark scene is replaced by a new list: 20 Core scenes (Standard), 5 more in Full, and Quick with the 8 heaviest. Each scene is one moving workload in one lab. "
      "There are 15 waits (Full: 17) and 6 checks of each lab left alone. You can pick one lab and run the list up to three times. While it runs, a small readout shows the scene, its frames a second and the GPU and CPU time. "

@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
+#include "collider/kinematics.h"
 #include "collider/pdg.h"
 
 namespace collider {
@@ -88,6 +90,40 @@ std::vector<Hypothesis> cherenkovHypotheses(double p, double n) {
         v.push_back(h);
     }
     return v;
+}
+
+// 0.125.0 (shell_collider.cpp richSection's numbers until 0.124.0, moved here unchanged)
+RichReadout richReadout(const Radiator& rd, double pm, double m, int gen) {
+    RichReadout o;
+    const double n = rd.n;
+    o.theta = cherenkovAngle(pm, m, n);
+    o.threshold = cherenkovThreshold(m, n);
+    o.yieldRel = cherenkovYieldRel(pm, m, n);
+    o.thetaMax = cherenkovMaxAngle(n);
+    o.hyp = cherenkovHypotheses(pm, n);
+    o.chroma = rd.sellmeierTerms > 0 && o.theta > 0;
+    if (o.chroma) {
+        o.th400 = cherenkovAngleAt(rd, pm, m, kLambdaMin); o.th700 = cherenkovAngleAt(rd, pm, m, kLambdaMax);
+        o.n400 = refractiveIndex(rd, kLambdaMin); o.n700 = refractiveIndex(rd, kLambdaMax);
+        Rng rr(static_cast<std::uint64_t>(gen + 7) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(pm * 1e6));
+        for (int k = 0; k < 48; k++) {
+            const double l = sampleWavelength(rd, pm, m, [&rr] { return rr.uniform(); });
+            const double tl = cherenkovAngleAt(rd, pm, m, l);
+            if (!(tl > 0)) continue;
+            o.photons.push_back({l, tl, 2 * kPi * rr.uniform()});
+        }
+    }
+    if (o.theta > 0) o.perM = frankTammYield(rd, pm, m);
+    return o;
+}
+
+const RichReadout& RichCache::get(const Radiator& r, double p, double m, int gen, int id) {
+    if (!have_ || r_ != &r || p_ != p || m_ != m || gen_ != gen || id_ != id) {
+        v_ = richReadout(r, p, m, gen);
+        have_ = true; r_ = &r; p_ = p; m_ = m; gen_ = gen; id_ = id;
+        made_++;
+    }
+    return v_;
 }
 
 }  // namespace collider
