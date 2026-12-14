@@ -190,6 +190,13 @@ public:
     // Gaussian, 0); a blob's c0 is the colour and the Gaussians' strength, fx the profile's strength, fy how far its quad reaches (units of r, at most 1).
     static constexpr int kMaxGlow = 16;
     void glowStacks(const Blob* b, int count, bool additive, const float* table, int n);
+    // 0.123.0: the same glow stacks (the same blobs and table as glowStacks) added up in one pass over the picture: the picture is cut into kGlowTile-point
+    // squares, each drawn once (kind 12) with the stacks whose quads reach it (at most kMaxTileStacks a draw; more: another draw on the same square). Each pixel
+    // sums exactly the stacks whose glowStacks quad covers it, so the light is the same; it is written once or twice instead of once per stack (atom.nucleus_zoom:
+    // about 16 times, the GPU's time went to blending the float layer).
+    static constexpr int kMaxTileStacks = 64;
+    static constexpr double kGlowTile = 128;
+    void glowField(const Blob* b, int count, const float* table, int n);
     static constexpr int kFuzzN = 65;   // 0.117.0: the fuzzy profile's samples, 0 .. 1 (was 17; the shader's uFuzz has the same size)
     static float fuzzAt(float d);   // 0.46.5: the fuzzy nucleon's profile (kind 1 blobs) at d = distance / blob radius, 0..1 (1 at the centre, 0 beyond the edge), as the shader draws it
     // 0.40: kind 9, spheres with a true depth at every pixel: x, y, r as a blob; fx = the sphere's index in this call (0, 1, ...), fy = its centre's depth in points (larger = nearer),
@@ -452,7 +459,7 @@ public:
 
 private:
     enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
-    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; bool hdr = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
+    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; int stackFirst = 0, stackN = 0; bool hdr = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;
     std::vector<float> sunSpots_;             // 0.85.0: this frame's sunspot groups (Segment::spotFirst, spotN)
@@ -486,6 +493,7 @@ private:
     std::vector<Mesh> meshes_;
     long meshUploads_ = 0;
     std::vector<Blob> blobs_;                 // all blobs of this frame
+    std::vector<float> tileStacks_;           // 0.123.0: glowField's stacks, 8 floats each (x, y, quad half size, profile strength; colour, Gaussians' strength)
     std::vector<CloudGpuDraw> clouds_;              // 0.46: this frame's GPU clouds (Segment::slot)
     long clBytes_ = 0;
     float layerScale_ = 0.5f;

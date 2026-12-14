@@ -1,12 +1,16 @@
 #include "nbody.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <vector>
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#endif
 
 #include "moon_elp.h"
 #include "solar_system.h"
@@ -161,12 +165,20 @@ namespace {
 // of every body with mass on every body (0.29-0.120: the Sun's 1PN field alone). moon: the Moon seen from the Earth's centre at this instant (used when emb >= 0).
 void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* a, bool gr, int emb, const Vec3& moon, bool sunJ2 = false) {
     // (0.36: two test particles, GM 0, do not pull on each other; the pair is skipped)
-    for (int i = 0; i < n; i++) a[i] = Vec3{};
+    // 0.123.0: each pair's separation, distance and 1 / r^3 are worked out once here and used again by the 1PN terms below (until 0.122.0 the 1PN part worked them out
+    // twice more for every pair). The same operations in the same order: the result is bit for bit the old one (tests/test_nbody.cpp, testAccelParity0123).
+    // d[i][j] = x[j] - x[i]; d[j][i] = -d[i][j] is the same number as x[i] - x[j] (IEEE subtraction is exact under a sign change).
+    Vec3 dp[kNBodyMax][kNBodyMax];
+    double rp[kNBodyMax][kNBodyMax], i3[kNBodyMax][kNBodyMax];
+    double phi[kNBodyMax];
+    for (int i = 0; i < n; i++) { a[i] = Vec3{}; phi[i] = 0; }
     for (int i = 0; i < n; i++)
         for (int j = i + 1; j < n; j++) {
             if (gm[i] == 0 && gm[j] == 0) continue;
             const Vec3 d = x[j] - x[i];
-            const double r2 = dot(d, d), inv3 = 1.0 / (r2 * std::sqrt(r2));
+            const double r2 = dot(d, d), r = std::sqrt(r2), inv3 = 1.0 / (r2 * r);
+            dp[i][j] = d; dp[j][i] = Vec3{-d.x, -d.y, -d.z};
+            rp[i][j] = rp[j][i] = r; i3[i][j] = i3[j][i] = inv3;
             a[i] = a[i] + d * (gm[j] * inv3);
             a[j] = a[j] - d * (gm[i] * inv3);
         }
@@ -180,9 +192,9 @@ void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* 
         const Vec3 xe = x[emb] - moon * (gMoon / gSum), xm = x[emb] + moon * (gE / gSum);
         for (int j = 0; j < n; j++) {
             if (j == emb) continue;
-            const Vec3 de = x[j] - xe, dm = x[j] - xm, db = x[j] - x[emb];
-            const double re = dot(de, de), rm = dot(dm, dm), rb = dot(db, db);
-            const Vec3 pe = de * (1.0 / (re * std::sqrt(re))), pm = dm * (1.0 / (rm * std::sqrt(rm))), pb = db * (1.0 / (rb * std::sqrt(rb)));   // per unit GM of j
+            const Vec3 de = x[j] - xe, dm = x[j] - xm, db = dp[emb][j];        // (0.123.0: the barycentre's pair from above, the same numbers)
+            const double re = dot(de, de), rm = dot(dm, dm);
+            const Vec3 pe = de * (1.0 / (re * std::sqrt(re))), pm = dm * (1.0 / (rm * std::sqrt(rm))), pb = db * i3[emb][j];   // per unit GM of j
             const Vec3 diff = (pe * gE + pm * gMoon) * (1.0 / gSum) - pb;
             a[emb] = a[emb] + diff * gm[j];
             a[j] = a[j] - diff * gSum;
@@ -195,8 +207,8 @@ void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* 
         static const Vec3 k = sunPoleEcliptic();
         const double pre = 1.5 * kSunJ2 * gm[0] * kSunJ2Radius * kSunJ2Radius;
         for (int i = 1; i < n; i++) {
-            const Vec3 r = x[i] - x[0];
-            const double rr = std::sqrt(dot(r, r)), sk = dot(r, k) / rr;
+            const Vec3 r = dp[0][i];                                       // (0.123.0: the Sun's pair from above, the same numbers)
+            const double rr = rp[0][i], sk = dot(r, k) / rr;
             const Vec3 g = (r * ((1 - 5 * sk * sk) / rr) + k * (2 * sk)) * (-pre / (rr * rr * rr * rr));
             a[i] = a[i] + g;
             a[0] = a[0] - g * (gm[i] / gm[0]);
@@ -211,24 +223,27 @@ void accurateAccel(int n, const double* gm, const Vec3* x, const Vec3* v, Vec3* 
         // a_B the Newtonian point-mass acceleration (enough at this order, as the report says). The Newtonian term itself is above. With one body at rest this is the
         // Sun's Schwarzschild field of 0.29-0.120 (IERS 2010 eq. 10.12). The Earth-Moon barycentre enters as one point; test particles (GM 0) feel the terms and add none.
         const double c2 = kLightSpeed * kLightSpeed;
-        double phi[kNBodyMax];
-        for (int i = 0; i < n; i++) phi[i] = 0;
+        // phi: sum_{C != A} GM_C / r_AC, from the pair distances above (a pair of two test particles adds 0 and is skipped there)
         for (int i = 0; i < n; i++)
             for (int j = i + 1; j < n; j++) {
-                const double r = length(x[j] - x[i]);
+                if (gm[i] == 0 && gm[j] == 0) continue;
+                const double r = rp[i][j];
                 phi[i] += gm[j] / r; phi[j] += gm[i] / r;
             }
+        double vv[kNBodyMax];                                                    // v_B . v_B, once per body
+        for (int i = 0; i < n; i++) vv[i] = dot(v[i], v[i]);
         for (int A = 0; A < n; A++) {
             Vec3 add;
-            const double vA2 = dot(v[A], v[A]);
+            const double vA2 = vv[A];
+            const Vec3 vA4 = v[A] * 4.0;
             for (int B = 0; B < n; B++) {
                 if (B == A || gm[B] == 0) continue;
-                const Vec3 d = x[B] - x[A];                   // r_B - r_A
-                const double r2 = dot(d, d), r = std::sqrt(r2), inv3 = 1.0 / (r2 * r);
+                const Vec3 d = dp[A][B];                      // r_B - r_A
+                const double r = rp[A][B], inv3 = i3[A][B];
                 const double nvB = -dot(d, v[B]) / r;          // (r_A - r_B) . v_B / r_AB
-                const double br = -4 * phi[A] - phi[B] + vA2 + 2 * dot(v[B], v[B]) - 4 * dot(v[A], v[B]) - 1.5 * nvB * nvB + 0.5 * dot(d, aN[B]);
+                const double br = -4 * phi[A] - phi[B] + vA2 + 2 * vv[B] - 4 * dot(v[A], v[B]) - 1.5 * nvB * nvB + 0.5 * dot(d, aN[B]);
                 add = add + d * (gm[B] * inv3 * br);
-                add = add + (v[A] - v[B]) * (gm[B] * inv3 * -dot(d, v[A] * 4.0 - v[B] * 3.0));
+                add = add + (v[A] - v[B]) * (gm[B] * inv3 * -dot(d, vA4 - v[B] * 3.0));
                 add = add + aN[B] * (3.5 * gm[B] / r);
             }
             a[A] = a[A] + add * (1.0 / c2);
@@ -244,32 +259,132 @@ Vec3 moonAt(const Vec3* m3, double u) {
 
 }  // namespace
 
+// 0.123.0: the extrapolation's stages are independent of each other until they are combined, so they run side by side on a few helper threads (orbit.saturn_real_fast
+// needs about 18,000 steps a second at the fastest time; 0.122.0's step made about 13,000 on the owner's PC). Each stage does exactly the arithmetic it did on one thread,
+// and the stages are combined afterwards in the old order, so the result is bit for bit the same whichever thread ran which stage (tests/test_orbit0123.inc).
+namespace {
+void cpuRelax() {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#else
+    std::this_thread::yield();
+#endif
+}
+class StagePool {
+public:
+    // made once and never destroyed: its helper threads sleep when there is no work and end with the process
+    static StagePool& get() { static StagePool* p = new StagePool(); return *p; }
+    int helpers() const { return helpers_; }
+    // Runs job(ctx, k) for k = 0 .. items - 1, on the calling thread and the helpers. Each thread takes the next item that nobody has taken.
+    // The caller takes items too, so a helper that the system has not woken yet never holds the step back. The caller returns when every item is done.
+    // false (nothing run) while another thread uses the pool: the caller then works alone.
+    bool run(void (*job)(void*, int), void* ctx, int items) {
+        if (helpers_ == 0 || items < 1 || items > 255) return false;
+        std::unique_lock<std::mutex> own(use_, std::try_to_lock);
+        if (!own.owns_lock()) return false;
+        const unsigned long long g = gen_.load(std::memory_order_relaxed) + 1;
+        job_ = job; ctx_ = ctx;
+        done_.store(0, std::memory_order_relaxed);
+        claim_.store((g << 16) | (static_cast<unsigned long long>(items) << 8), std::memory_order_release);   // (generation, item count, next item): a helper of an older generation takes nothing
+        { std::lock_guard<std::mutex> lk(m_); gen_.store(g, std::memory_order_release); }
+        cv_.notify_all();
+        work(g);
+        for (int spin = 1; done_.load(std::memory_order_acquire) != items; spin++) {
+            if (spin % 64 == 0) std::this_thread::yield(); else cpuRelax();
+        }
+        return true;
+    }
+private:
+    StagePool() {
+        const unsigned hw = std::thread::hardware_concurrency();
+        helpers_ = hw >= 8 ? 3 : hw >= 4 ? 2 : hw >= 2 ? 1 : 0;   // (the drawing thread and the clock's own worker need cores too)
+        for (int i = 0; i < helpers_; i++) std::thread([this] { loop(); }).detach();
+    }
+    // takes and runs items of generation g until none is left. An item taken belongs to g, so the job and its data stay valid until it is done.
+    void work(unsigned long long g) {
+        for (;;) {
+            unsigned long long c = claim_.load(std::memory_order_acquire);
+            int k = -1;
+            while ((c >> 16) == g && (c & 0xff) < ((c >> 8) & 0xff)) {
+                if (claim_.compare_exchange_weak(c, c + 1, std::memory_order_acq_rel, std::memory_order_acquire)) { k = int(c & 0xff); break; }
+            }
+            if (k < 0) return;
+            job_(ctx_, k);
+            done_.fetch_add(1, std::memory_order_release);
+        }
+    }
+    void loop() {
+        unsigned long long seen = 0;
+        for (;;) {
+            const auto t0 = std::chrono::steady_clock::now();
+            unsigned long long g;
+            for (int spin = 1; (g = gen_.load(std::memory_order_acquire)) == seen; spin++) {
+                // between the steps of a stretch the next job comes within microseconds: wait for it awake, and sleep after 0.2 ms without one
+                if (spin % 64 == 0) {
+                    if (std::chrono::steady_clock::now() - t0 > std::chrono::microseconds(200)) {
+                        std::unique_lock<std::mutex> lk(m_);
+                        cv_.wait(lk, [&] { return gen_.load(std::memory_order_acquire) != seen; });
+                    } else std::this_thread::yield();
+                } else cpuRelax();
+            }
+            seen = g;
+            work(g);
+        }
+    }
+    int helpers_ = 0;
+    std::mutex use_, m_;
+    std::condition_variable cv_;
+    std::atomic<unsigned long long> gen_{0};
+    std::atomic<unsigned long long> claim_{0};
+    std::atomic<int> done_{0};
+    void (*job_)(void*, int) = nullptr;
+    void* ctx_ = nullptr;
+};
+
+// one stage of the extrapolation: Gragg's modified midpoint rule with 2 (q + 1) substeps, its result in tx, tv (the same steps as 0.122.0's loop body)
+struct GbsJob {
+    int n; const double* gm; const Vec3* x; const Vec3* v; double h; bool gr; int emb; const Vec3* moon3; bool sunJ2;
+    Vec3 (*tx)[kNBodyMax]; Vec3 (*tv)[kNBodyMax];
+};
+void gbsStage(const GbsJob& J, int q) {
+    const int n = J.n;
+    const Vec3 noMoon{};
+    const int steps = 2 * (q + 1);
+    const double sub = J.h / steps;
+    Vec3 x0[kNBodyMax], v0[kNBodyMax], x1[kNBodyMax], v1[kNBodyMax], a[kNBodyMax];
+    for (int i = 0; i < n; i++) { x0[i] = J.x[i]; v0[i] = J.v[i]; }
+    accurateAccel(n, J.gm, x0, v0, a, J.gr, J.emb, J.moon3 ? moonAt(J.moon3, 0.0) : noMoon, J.sunJ2);
+    for (int i = 0; i < n; i++) { x1[i] = x0[i] + v0[i] * sub; v1[i] = v0[i] + a[i] * sub; }
+    for (int m = 1; m < steps; m++) {
+        accurateAccel(n, J.gm, x1, v1, a, J.gr, J.emb, J.moon3 ? moonAt(J.moon3, double(m) / steps) : noMoon, J.sunJ2);
+        for (int i = 0; i < n; i++) {
+            const Vec3 nx = x0[i] + v1[i] * (2 * sub), nv = v0[i] + a[i] * (2 * sub);
+            x0[i] = x1[i]; v0[i] = v1[i]; x1[i] = nx; v1[i] = nv;
+        }
+    }
+    accurateAccel(n, J.gm, x1, v1, a, J.gr, J.emb, J.moon3 ? moonAt(J.moon3, 1.0) : noMoon, J.sunJ2);
+    for (int i = 0; i < n; i++) { J.tx[q][i] = (x0[i] + x1[i] + v1[i] * sub) * 0.5; J.tv[q][i] = (v0[i] + v1[i] + a[i] * sub) * 0.5; }
+}
+// item k of the pool's job: the costliest stages first (stage q evaluates the pulls 2 q + 3 times), so the last ones taken are short
+void gbsItem(void* ctx, int k) { gbsStage(*static_cast<const GbsJob*>(ctx), kGbsStages - 1 - k); }
+}  // namespace
+
 void nbodyStepAccurateN(int n, const double* gm, Vec3* x, Vec3* v, double h, bool gr, int emb, const Vec3* moon3, bool sunJ2) {
     // Gragg's modified midpoint rule with n_q = 2, 4, ..., 2 kGbsStages substeps, extrapolated to substep 0 in powers of the substep squared (Aitken-Neville):
     // E. Hairer, S. P. Norsett & G. Wanner, Solving Ordinary Differential Equations I, 2nd ed. (Springer 1993), section II.9.
     Vec3 tx[kGbsStages][kNBodyMax], tv[kGbsStages][kNBodyMax];
-    const Vec3 noMoon{};
-    for (int q = 0; q < kGbsStages; q++) {
-        const int steps = 2 * (q + 1);
-        const double sub = h / steps;
-        Vec3 x0[kNBodyMax], v0[kNBodyMax], x1[kNBodyMax], v1[kNBodyMax], a[kNBodyMax];
-        for (int i = 0; i < n; i++) { x0[i] = x[i]; v0[i] = v[i]; }
-        accurateAccel(n, gm, x0, v0, a, gr, emb, moon3 ? moonAt(moon3, 0.0) : noMoon, sunJ2);
-        for (int i = 0; i < n; i++) { x1[i] = x0[i] + v0[i] * sub; v1[i] = v0[i] + a[i] * sub; }
-        for (int m = 1; m < steps; m++) {
-            accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, double(m) / steps) : noMoon, sunJ2);
-            for (int i = 0; i < n; i++) {
-                const Vec3 nx = x0[i] + v1[i] * (2 * sub), nv = v0[i] + a[i] * (2 * sub);
-                x0[i] = x1[i]; v0[i] = v1[i]; x1[i] = nx; v1[i] = nv;
-            }
-        }
-        accurateAccel(n, gm, x1, v1, a, gr, emb, moon3 ? moonAt(moon3, 1.0) : noMoon, sunJ2);
-        for (int i = 0; i < n; i++) { tx[q][i] = (x0[i] + x1[i] + v1[i] * sub) * 0.5; tv[q][i] = (v0[i] + v1[i] + a[i] * sub) * 0.5; }
+    StagePool& pool = StagePool::get();
+    const GbsJob J{n, gm, x, v, h, gr, emb, moon3, sunJ2, tx, tv};
+    if (!pool.run(gbsItem, const_cast<GbsJob*>(&J), kGbsStages))
+        for (int q = 0; q < kGbsStages; q++) gbsStage(J, q);
+    // the tableau, in place, in 0.122.0's order (each stage's row was combined as soon as it was made; the arithmetic is the same)
+    for (int q = 1; q < kGbsStages; q++)
         for (int p = q - 1; p >= 0; p--) {
             const double ratio = double(q + 1) / double(p + 1), f = 1.0 / (ratio * ratio - 1);
             for (int i = 0; i < n; i++) { tx[p][i] = tx[p + 1][i] + (tx[p + 1][i] - tx[p][i]) * f; tv[p][i] = tv[p + 1][i] + (tv[p + 1][i] - tv[p][i]) * f; }
         }
-    }
     // The pulls are equal and opposite, so the total momentum and the motion of the centre of mass are exact properties of the flow; the extrapolation keeps them only to
     // rounding, which adds up over a long run (2e-12 of sum GM |v| in 300 years, measured). As in the Wisdom-Holman step, the Sun is put where the balance says.
     // 0.121.0: not with gr: the Einstein-Infeld-Hoffmann pulls keep the 1PN momentum (Folkner et al. 2014 eq. (3)), not sum GM v, so the Sun is stepped like every body.

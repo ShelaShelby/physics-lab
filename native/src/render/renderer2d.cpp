@@ -46,6 +46,7 @@ void Renderer2D::begin(double w, double h) {
     verts_.clear();
     inst_.clear();
     blobs_.clear();
+    tileStacks_.clear();
     clouds_.clear();
     molClouds_.clear();
     ringDraws_.clear();
@@ -272,6 +273,48 @@ void Renderer2D::glowStacks(const Blob* b, int count, bool additive, const float
     std::copy(table, table + 4 * sg.glowN, sg.glow);
     segments_.push_back(sg);
     blobs_.insert(blobs_.end(), b, b + count);
+}
+
+void Renderer2D::glowField(const Blob* b, int count, const float* table, int n) {
+    PL_KIND(kdBlobs); if (logKinds()) for (int i = 0; i < count; i++) kindOf(b[i]);
+    if (count <= 0 || n <= 0) return;
+    closeTriangles();
+    // each stack's quad as kBlobVS makes it for kind 10: half size r * clamp(fy, 0, 1) + 1 round its centre
+    const double T = kGlowTile;
+    const int nx = std::max(1, static_cast<int>(std::ceil(width_ / T))), ny = std::max(1, static_cast<int>(std::ceil(height_ / T)));
+    std::vector<std::vector<int>> in(static_cast<std::size_t>(nx * ny));
+    const float rmax = b[0].r;
+    for (int i = 0; i < count; i++) {
+        const Blob& o = b[i];
+        const double e = double(o.r) * std::min(1.0, std::max(0.0, double(o.fy))) + 1.0;
+        const int x0 = std::max(0, static_cast<int>(std::floor((o.x - e) / T))), x1 = std::min(nx - 1, static_cast<int>(std::floor((o.x + e) / T)));
+        const int y0 = std::max(0, static_cast<int>(std::floor((o.y - e) / T))), y1 = std::min(ny - 1, static_cast<int>(std::floor((o.y + e) / T)));
+        for (int ty = y0; ty <= y1; ty++)
+            for (int tx = x0; tx <= x1; tx++) in[static_cast<std::size_t>(ty * nx + tx)].push_back(i);
+    }
+    for (int ty = 0; ty < ny; ty++)
+        for (int tx = 0; tx < nx; tx++) {
+            const std::vector<int>& L = in[static_cast<std::size_t>(ty * nx + tx)];
+            for (std::size_t k0 = 0; k0 < L.size(); k0 += kMaxTileStacks) {
+                Segment sg{};
+                sg.kind = Kind::Blobs; sg.first = static_cast<int>(blobs_.size()); sg.count = 1; sg.additive = true;
+                sg.glowN = std::min(n, kMaxGlow);
+                std::copy(table, table + 4 * sg.glowN, sg.glow);
+                sg.stackFirst = static_cast<int>(tileStacks_.size() / 8);
+                sg.stackN = static_cast<int>(std::min<std::size_t>(kMaxTileStacks, L.size() - k0));
+                for (int j = 0; j < sg.stackN; j++) {
+                    const Blob& o = b[L[k0 + static_cast<std::size_t>(j)]];
+                    const float e = o.r * std::min(1.0f, std::max(0.0f, o.fy)) + 1.0f;   // (the same float sum as kBlobVS's)
+                    const float st[8] = {o.x, o.y, e, o.fx, o.c0.r, o.c0.g, o.c0.b, o.c0.a};
+                    tileStacks_.insert(tileStacks_.end(), st, st + 8);
+                }
+                segments_.push_back(sg);
+                Blob q{};
+                q.x = static_cast<float>((tx + 0.5) * T); q.y = static_cast<float>((ty + 0.5) * T); q.r = static_cast<float>(0.5 * T); q.kind = 12;
+                q.fx = rmax;                                               // (every stack's r: the radius the table is in units of)
+                blobs_.push_back(q);
+            }
+        }
 }
 
 void Renderer2D::spheres(const Blob* b, int count) {
@@ -531,8 +574,14 @@ void Renderer2D::line(double x0, double y0, double x1, double y1, double width, 
     double w = width;
     if (w < 1) { c.a *= static_cast<float>(w); w = 1; }
     const double nx = -dy / len * w / 2, ny = dx / len * w / 2;
-    push(x0 + nx, y0 + ny, 0, 0, c, 0); push(x1 + nx, y1 + ny, 0, 0, c, 0); push(x1 - nx, y1 - ny, 0, 0, c, 0);
-    push(x0 + nx, y0 + ny, 0, 0, c, 0); push(x1 - nx, y1 - ny, 0, 0, c, 0); push(x0 - nx, y0 - ny, 0, 0, c, 0);
+    // 0.123.0: the six vertices written in place (the same numbers as six push calls: collider.material draws about 14,000 lines a frame)
+    const float ax = static_cast<float>(x0 + nx), ay = static_cast<float>(y0 + ny), bx = static_cast<float>(x1 + nx), by = static_cast<float>(y1 + ny);
+    const float cx = static_cast<float>(x1 - nx), cy = static_cast<float>(y1 - ny), ex = static_cast<float>(x0 - nx), ey = static_cast<float>(y0 - ny);
+    const std::size_t at = verts_.size();
+    verts_.resize(at + 6);
+    Vertex* v = verts_.data() + at;
+    v[0] = {ax, ay, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0}; v[1] = {bx, by, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0}; v[2] = {cx, cy, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0};
+    v[3] = {ax, ay, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0}; v[4] = {cx, cy, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0}; v[5] = {ex, ey, 0, 0, c.r, c.g, c.b, c.a, 0, 0, 0, 0};
 }
 
 void Renderer2D::quad(double cx, double cy, double half, Color c, float mode, float p1, float p2, float s, float p3) {

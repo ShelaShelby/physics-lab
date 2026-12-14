@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 #include <cstdio>
 
 #include "collider/detector.h"
@@ -339,12 +340,29 @@ ScanResult runScanCpu(const ScanInput& in) {
     const int target = std::max(10, in.targetPeakCounts);
     out.lumiNbInv = peakSig > 0.0 ? static_cast<double>(target) / peakSig : 1.0;
     out.points.resize(static_cast<std::size_t>(nPts));
+    // 0.123.0: each point's cross section first, the points shared among a few threads when ISR or the beam spread makes them costly (a Z0 scan with ISR of the
+    // natural mix: 41 x 2,048 Born sums, about 0.7 s on one core of the build machine; response.collider_isr_scan runs it before the card's check has passed).
+    // Each point is still worked out whole by one thread, and the counts are drawn afterwards in the old order from the one generator: bit for bit the same.
+    std::vector<double> sigs(static_cast<std::size_t>(nPts), 0.0);
+    const auto sigAt = [&](int i) {
+        const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
+        const double E = eMin + (eMax - eMin) * f;
+        const auto born = [&](double e) { return in.isr ? sigmaProcessIsrNb(in.process, e) : sigmaProcessNb(in.process, e); };
+        sigs[static_cast<std::size_t>(i)] = in.beamSpread > 0.0 ? spreadConvolve(E, in.beamSpread, out.pdgMass, out.pdgWidth, born) : born(E);
+    };
+    const int threads = (in.isr || in.beamSpread > 0.0) ? std::max(1, std::min(nPts, static_cast<int>(std::thread::hardware_concurrency()))) : 1;
+    if (threads <= 1) for (int i = 0; i < nPts; i++) sigAt(i);
+    else {
+        std::vector<std::thread> pool;
+        for (int t = 1; t < threads; t++) pool.emplace_back([&, t] { for (int i = t; i < nPts; i += threads) sigAt(i); });
+        for (int i = 0; i < nPts; i += threads) sigAt(i);
+        for (std::thread& th : pool) th.join();
+    }
     Rng r(in.seed ^ 0x517CC1B727220A95ull);
     for (int i = 0; i < nPts; i++) {
         const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
         const double E = eMin + (eMax - eMin) * f;
-        const auto born = [&](double e) { return in.isr ? sigmaProcessIsrNb(in.process, e) : sigmaProcessNb(in.process, e); };
-        const double sig = in.beamSpread > 0.0 ? spreadConvolve(E, in.beamSpread, out.pdgMass, out.pdgWidth, born) : born(E);
+        const double sig = sigs[static_cast<std::size_t>(i)];
         const double mu = sig * out.lumiNbInv;
         const std::uint32_t k = samplePoisson(mu, r);
         ScanPoint pt;

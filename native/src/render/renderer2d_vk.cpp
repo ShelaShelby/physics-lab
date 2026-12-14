@@ -438,6 +438,10 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             } else {
                 if (sg.glowN > 0) { V.setF(VkDraw2D::kBlob, "uSph", sg.glow, 4, sg.glowN); V.setI(VkDraw2D::kBlob, "uSphN", &sg.glowN, 1); }   // 0.66.0: kind 10's table
                 else V.setI(VkDraw2D::kBlob, "uSphN", &zero, 1);
+                if (sg.stackN > 0) {                                           // 0.123.0: kind 12, glowField's tile and its stacks
+                    V.setF(VkDraw2D::kBlob, "uStk", tileStacks_.data() + 8 * static_cast<std::size_t>(sg.stackFirst), 4, 2 * sg.stackN);
+                    V.setI(VkDraw2D::kBlob, "uStkN", &sg.stackN, 1);
+                }
                 const int linOut = inCloudHdr ? 1 : 0;
                 V.setI(VkDraw2D::kBlob, "uLinOut", &linOut, 1);
             }

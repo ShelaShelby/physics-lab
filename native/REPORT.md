@@ -1,21 +1,22 @@
-# Report: native 0.122.0
+# Report: native 0.123.0
 
 ## What changed
-- Molecule density: blendVib now uses Lagrangian promolecule nuclear-cusp advection (H 1s analytic + HF atomic tables from atom::hf) plus quadratic interpolation of the smooth deformation density delta_rho = rho - rho_pro (exact at s = -1, 0, +1, single cusp at moving R_A(s), conserving N_e); kSurfaceMakeCS matches on the GPU. sampleDots uses trilinear rejection sampling inside each coarse and fine voxel.
-- Molecule spectra & geometry: rotation.cpp extends hasRotation and line generation to symmetric and asymmetric tops via A, B, C constants and Jacobi/Wang diagonalization across all 15 molecules, adds HCl Herman-Wallis F(m) (Ogilvie, Rodwell & Tipping 1980 Table IV), and adds O2 3Sigma_g- spin-spin / spin-rotation triplet splitting (Johns & Lepard 1975; checked vs JPL 32001). morse.cpp adds curveD0 constrained to saved ATcT 1.228 / Altmann-Hölsch 2019 D0. Ball-and-stick atoms use linear-light Lambert spheres (kBlobFS kind 9) and curvilinear bend coordinates preserve terminal bond lengths in non-Realistic modes.
-- Black Hole Lab: spin-0 thick-disc surface hits (discRayTable and kLensFS) use spherical radius hypot(R, z) in discShift (keeping cylindrical R for slab bounds and height). Clump::density (gas.cpp) and kGasPart / kLensFS / kKerrSkyFS add the polar metric term g_thth dtheta^2 = rc^2 asin(|cos theta|)^2 on thick-disc hits with zero extra uniforms or texture fetches.
-- About links: one-time HTTP audit of all 335 URLs in app_text.inc fixed 3 confirmed dead/broken links (Nature DOI s41586-023-05730-4, CDS viz-bin/cat/VI/79, CCCBDB expgeom1x.asp) and added JPL 18003/32001 and Ogilvie 1980 citations. Sources pushed to the private repo (JPL H2O 18003, JPL O2 32001, Ogilvie 1980) with 3 new extracts and O2 footnote 70.
+- Orbit accurate step (nbody.cpp): accurateAccel computes each pair's distance, 1/r^3 and the EIH potentials once. The five GBS stages run on up to 3 helper threads. Each thread takes the next free stage, so a thread the system has not woken never holds the step back. The stages are combined in the old order. Results are bit-identical. The step takes 40 µs instead of 119 µs on the build machine (3x, 4 cores).
+- Atom Stark mode (stark.cpp, atom_panel.cpp): fineSet keeps the field-free fine-structure matrix and field terms per (n, 2mj, N) and uses a Jacobi solver without eigenvectors. lineComponents keeps the field-free components per line. The weak-field diagram is cached per (mu, N). Bit-identical to the old functions (kept as fineSetDirect and lineComponentsDirect for the tests).
+- Atom nucleus glows: one pass over the picture (Renderer2D::glowField, kBlobFS kind 12). Each 128-pixel tile sums the profiles of the stacks that reach it (at most 64 per draw). The old one-quad-per-stack path stays behind PL_NUC_STACKGLOW=1.
+- Collider 3D view (collider_view.cpp): each tower projects its 8 corners once. The parts are sorted with a radix sort that gives the same order as before. Circles and lines reuse their buffers.
+- Collider Discovery: the CPU scan computes its points on all cores, then draws the Poisson counts in the old order (same numbers). The peak-pair statistic is computed off the frame.
 
 ## Tests run
-- Written first (failed on 0.121.0 before fixes): test_density.cpp (blendVib s=0.5 cusp & electron count, exact endpoints, sampleDots steep-gradient bias), test_rotation.cpp (H2O JPL 18003 levels, HCl Herman-Wallis ratio, O2 triplet splitting, Morse D0), test_blackhole.cpp (audit0122: spherical-radius discRayTable, Clump::density polar metric factor).
-- density_tests 392/0 (dots chi-square 217.1 / 220 dof, z = -0.14), rotation_tests 746/0, blackhole_tests (PL_BH_ONLY=audit0122) 26/0, check_shaders.py 50/0, vk_compare_tests 987/0 (0 validation errors), check_sources.py ok (961 manifest lines, 152 extracts).
-- Quick CTest suite + ui_smoke passed; ui_molecule (main, spheres, rotation, anharm, card, cardpiclight), ui_molecule_card (cardpic, cardpicbenzene, cardsurface 0 px over 8 levels, gridlate), and ui_blackhole_disc (gasrow 18/0, edgeon, precision 74/0) all passed.
+- Written first: test_orbit0123.inc (the 0.122.0 accurate step copied verbatim, 400 days forward and back, GR on and off, memcmp of the state) and test_atom0123.inc (fineSet and lineComponents against the 0.122.0 functions bit for bit, n = 1..5, every 2mj, N = 0 and 1, two reduced masses).
+- nbody_tests 75/0, atom_tests 12671/0, collider_tests 3799/0, jpl_tests 62/0, vk_compare_tests 987/0 (0 validation errors), glsl_shaders passed.
+- Glow pictures (1280x800, scenes atom.nucleus_zoom, atom.nucleon, glow-all): one pass against the old path at most 30 pixels over 8 levels (0.003 %). The only other differences are the frame-time text.
+- check.sh job: quick 19/19 and ui_smoke passed. A first run had orbit_physics time out (600 s) under parallel load. The fixed stage split was the cause, fixed as above (now 98 s). ui_atom_card passed, check_shell.py collider 19/0.
 
 ## Not done
-- Black Hole plunging-region emission inside r_ISCO: skipped per stop rule. Computing plunging-gas redshift requires radial velocity u^r in kKerrSkyFS (already at 191/192 VGPRs for 255 Hz on Radeon) and no saved T_eff profile inside ISCO at 0.1 L_Edd is in the sources repo; left in ROADMAP.md.
-- pc_tests.ps1 on the owner's PC is recommended: Molecule shaders (kSurfaceMakeCS, kBlobFS kind-9 usage) and Black Hole shaders (kLensFS, kGasPart, kKerrSkyFS) changed — verify kKerrSkyFS VGPR count and frame time did not regress.
+- The build machine has no real GPU. pc_tests.ps1 on the owner's PC is required after the push to confirm all four scenes are over 255 Hz again.
+- collider.material: the draw still takes about 2.5 ms of CPU on the build machine (20,000 parts). Drawing the detector on the GPU is in ROADMAP.md.
+- response.collider_isr_scan: on the build machine the card is not ready in time and the CPU scan runs (225 ms instead of 700 ms on 4 cores). The card's readback was already polled without waiting.
 
 ## References changed on purpose
-- test_density.cpp (testPlainWaste0571): updated for Lagrangian promolecule blendVib.
-- test_rotation.cpp (testWeights): 15 molecules now have rotational spectra (was 7 linear).
-- check_molecule.py: H2O Ball-and-stick now emits 15 blobs (3 kind-9 spheres + 4*3 bond blobs, was 18) and H2O now exposes asymmetric-top rotation controls.
+- None.

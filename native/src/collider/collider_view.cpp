@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -100,7 +102,8 @@ struct Pen {
         }
     }
     void circle(double rad, double z, double width, Color c, int n = 96) {
-        std::vector<V3> pts;
+        static thread_local std::vector<V3> pts;                        // (0.123.0: its memory kept between calls)
+        pts.clear();
         for (int i = 0; i <= n; i++) { const double a = 2 * kPi * i / n; pts.push_back({rad * std::cos(a), rad * std::sin(a), z}); }
         path(pts, width, c);
     }
@@ -131,16 +134,54 @@ struct Pen {
         if (scene) { Prim p; p.kind = Prim::Quad; for (int i = 0; i < 4; i++) { p.a[2 * i] = x[i]; p.a[2 * i + 1] = y[i]; } p.c = c; scene->put(dm, p); }
         else { r.triangle(x[0], y[0], c, x[1], y[1], c, x[2], y[2], c); r.triangle(x[0], y[0], c, x[2], y[2], c, x[3], y[3], c); }
     }
+    // 0.123.0: quad() for corners already on the screen (x, y, depth of each), the same tests and the same part
+    void quadScreen(const double* x, const double* y, const double* d, Color c, double depthBias = 0) {
+        const double m = 4;
+        if ((x[0] < -m && x[1] < -m && x[2] < -m && x[3] < -m) || (x[0] > w + m && x[1] > w + m && x[2] > w + m && x[3] > w + m) ||
+            (y[0] < -m && y[1] < -m && y[2] < -m && y[3] < -m) || (y[0] > h + m && y[1] > h + m && y[2] > h + m && y[3] > h + m)) return;
+        for (int i = 0; i < 4; i++) if (!std::isfinite(x[i]) || !std::isfinite(y[i])) return;
+        const double dm = 0.25 * (d[0] + d[1] + d[2] + d[3]) + depthBias;
+        if (scene) { Prim p; p.kind = Prim::Quad; for (int i = 0; i < 4; i++) { p.a[2 * i] = x[i]; p.a[2 * i + 1] = y[i]; } p.c = c; scene->put(dm, p); }
+        else { r.triangle(x[0], y[0], c, x[1], y[1], c, x[2], y[2], c); r.triangle(x[0], y[0], c, x[2], y[2], c, x[3], y[3], c); }
+    }
     double depthCue(double depth) const {                   // 0.108.0: 1 at 3 m nearer than the collision point, 0.45 at 3 m farther (3D only)
         if (!(P.camDist > 0)) return 1.0;
         return 0.45 + 0.55 * std::max(0.0, std::min(1.0, (depth + 3.0) / 6.0));
     }
 };
 
+// 0.123.0: the scene's order, far (small depth) first and in the order put for equal depths: the order std::sort gave the (depth, index) pairs until 0.122.0,
+// made by a stable radix sort on the depth's bits (each -0 made +0 first, as the comparison treats them equal), about 20,000 parts a frame in collider.material
+void sortScene(Scene& sc, std::vector<int>& order) {
+    struct KI { std::uint64_t k; int i; };
+    static thread_local std::vector<KI> a, b;
+    const std::size_t n = sc.keys.size();
+    a.resize(n); b.resize(n);
+    for (std::size_t j = 0; j < n; j++) {
+        const double d = sc.keys[j].first + 0.0;                       // (-0 + 0 = +0)
+        std::uint64_t u = 0;
+        std::memcpy(&u, &d, sizeof u);
+        u = (u >> 63) ? ~u : (u | (std::uint64_t(1) << 63));            // ascending as unsigned = ascending as double
+        a[j] = {u, sc.keys[j].second};
+    }
+    for (int shift = 0; shift < 64; shift += 8) {
+        std::size_t count[257] = {};
+        for (std::size_t j = 0; j < n; j++) count[((a[j].k >> shift) & 255u) + 1]++;
+        if (count[((a[0].k >> shift) & 255u) + 1] == n) continue;       // (every part has this byte alike: the pass changes nothing)
+        for (int q = 0; q < 256; q++) count[q + 1] += count[q];
+        for (std::size_t j = 0; j < n; j++) b[count[(a[j].k >> shift) & 255u]++] = a[j];
+        a.swap(b);
+    }
+    order.resize(n);
+    for (std::size_t j = 0; j < n; j++) order[j] = a[j].i;
+}
+
 void drawScene(render::Renderer2D& r, Scene& sc) {
-    std::sort(sc.keys.begin(), sc.keys.end());                // far (small depth) first
-    for (const auto& k : sc.keys) {
-        const Prim& p = sc.prims[static_cast<std::size_t>(k.second)];
+    static thread_local std::vector<int> order;
+    if (sc.keys.empty()) return;
+    sortScene(sc, order);
+    for (const int idx : order) {
+        const Prim& p = sc.prims[static_cast<std::size_t>(idx)];
         switch (p.kind) {
         case Prim::Seg: r.line(p.a[0], p.a[1], p.a[2], p.a[3], p.a[4], p.c); break;
         case Prim::Quad:
@@ -245,16 +286,22 @@ void tower(Pen& pen, const Tower& t, Color c, Color dark, Color edge, bool selec
     const Face faces[6] = {{0, 1, 3, 2, dir * -1.0}, {4, 5, 7, 6, dir}, {0, 1, 5, 4, t.v * -1.0}, {2, 3, 7, 6, t.v}, {0, 2, 6, 4, t.u * -1.0}, {1, 3, 7, 5, t.u}};
     double cxs = 0, cys = 0, cd = 0;
     pen.P.toScreen(t.base + axis * 0.5, cxs, cys, cd);
+    double sx[8], sy[8], sd[8];                                           // (0.123.0: each corner on the screen once; the faces and edges use these numbers)
+    for (int k = 0; k < 8; k++) pen.P.toScreen(corner[k], sx[k], sy[k], sd[k]);
     // the tower's parts share one depth (its middle) and keep their order: a box's faces that look at the camera never overlap each other
     Scene* sc0 = pen.scene;
-    Scene local;
+    static thread_local Scene local;                                       // (0.123.0: its memory kept between towers)
+    local.clear();
     pen.scene = &local;
     for (const Face& f : faces) {
         const V3 mid = (corner[f.a] + corner[f.b] + corner[f.c] + corner[f.d]) * 0.25;
         if (f.n.dot(pen.P.toEye(mid)) <= 0) continue;                     // it looks away
-        pen.quad(corner[f.a], corner[f.b], corner[f.c], corner[f.d], litColor(c, dark, lambert(pen.P, f.n), 0.96f));
         const int idx[5] = {f.a, f.b, f.c, f.d, f.a};
-        for (int e = 0; e < 4; e++) pen.path({corner[idx[e]], corner[idx[e + 1]]}, (selected ? 2.0 : 0.9) * sc, selected ? halo : edge);
+        double qx[4], qy[4], qd[4];
+        for (int e = 0; e < 4; e++) { qx[e] = sx[idx[e]]; qy[e] = sy[idx[e]]; qd[e] = sd[idx[e]]; }
+        pen.quadScreen(qx, qy, qd, litColor(c, dark, lambert(pen.P, f.n), 0.96f));
+        for (int e = 0; e < 4; e++)
+            pen.seg(sx[idx[e]], sy[idx[e]], sx[idx[e + 1]], sy[idx[e + 1]], (selected ? 2.0 : 0.9) * sc, selected ? halo : edge, 0.5 * (sd[idx[e]] + sd[idx[e + 1]]));
     }
     pen.scene = sc0;
     for (const Prim& p : local.prims) {

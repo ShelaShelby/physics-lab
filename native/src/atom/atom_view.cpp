@@ -883,6 +883,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             // 0.66.0: a nucleon's glows (its rest profile, kind 1, and the Gaussians of its quarks' density, kind 4) in one quad, a glow stack (kind 10): until 0.66.0 a
             // quad each, at full zoom each over the whole picture (atom.nucleus_zoom: 85 quads, 66 pictures' worth of pixels). The same sum, added up in the same layer.
             static const bool oldGlow = std::getenv("PL_NUC_OLDGLOW") != nullptr;   // (the check's reference: tests/check_6c.py nucglow)
+            static const bool stackGlow = std::getenv("PL_NUC_STACKGLOW") != nullptr;   // 0.123.0: the glow stacks a quad each, as until 0.122.0 (the hand check's reference)
             static const PkGlow glows[3] = {pkGlow(2), pkGlow(3), pkGlow(7)};
             const PkGlow& Gl = glows[p.detail == "Valence" ? 0 : p.detail == "+ Gluons" ? 1 : 2];
             double peak = 0;
@@ -1002,7 +1003,8 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 g_nst.blobs += long(glowB.size()); g_nst.blobRuns++; g_nst.cover += coverOf(glowB.data(), int(glowB.size()), w, h); g_nst.layers++;
                 R.beginCloudLayer();
                 if (oldGlow) R.blobs(glowB.data(), int(glowB.size()), true);   // added up in the float layer (colour and coverage)
-                else R.glowStacks(glowB.data(), int(glowB.size()), true, table, tn);
+                else if (stackGlow) R.glowStacks(glowB.data(), int(glowB.size()), true, table, tn);   // (0.66.0-0.122.0: a quad a stack; PL_NUC_STACKGLOW, the check's reference)
+                else R.glowField(glowB.data(), int(glowB.size()), table, tn);   // 0.123.0: one pass over the picture (renderer2d.h glowField: the same sum, written once a pixel)
                 R.endCloudLayer(!css.light);                               // dark page: the light is added; light page: laid over as one sheet
             }
         }

@@ -170,6 +170,7 @@ void main() {
     float r = aPosKind.z;
     float ext = kind > 1.5 && kind < 2.5 ? r : r + 1.0;   // squares are exact; round things get a pixel for the smooth edge
     if (kind > 9.5 && kind < 10.5) ext = r * clamp(aFocal.y, 0.0, 1.0) + 1.0;   // 0.66.0, kind 10: the quad reaches only where its light is (fy, units of r)
+    if (kind > 11.5 && kind < 12.5) ext = r;              // 0.123.0, kind 12: a tile of glowField, exact (the tiles meet edge to edge)
     vec2 p = aPosKind.xy + aCorner * 2.0 * ext;
     vLocal = aCorner * 2.0 * ext / max(r, 1e-6);
     vPosKind = vec4(aPosKind.xyz, kind); vFocal = aFocal; vC0 = c0; vC1 = aC1; vC2 = aC2;
@@ -187,6 +188,8 @@ uniform float uFuzz[65];                    // 0.117.0: 65 samples (was 17)
 uniform vec4 uSph[64];                      // 0.40, kind 9: every sphere of the draw (Renderer2D::spheres): x, y (points), z (points, towards the viewer), r (points)
 uniform int uSphN;
 uniform int uLinOut;                        // 0.99.3, kind 9: 1 = drawn through sRGB view; 0.102.0 (Bug #19): inside HDR cloud layer, decode sRGB dot colours to linear light
+uniform vec4 uStk[128];                     // 0.123.0, kind 12: the tile's glow stacks, two each: (x, y, the stack's quad half size, profile strength), (colour, Gaussians' strength)
+uniform int uStkN;
 out vec4 fragColor;
 // 0.98.0: IEC 61966-2-1 (sRGB) transfer functions for kind 9; C++ twin render/shading.h (srgbDecode, srgbEncode)
 vec3 sphDecode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
@@ -241,6 +244,35 @@ void main() {
             } else a += vC0.a * S.y * (exp(-9.0 * di * di) - 1.2340980e-4) * 1.00012342 * step(di, 1.0);   // 0.117.0: cut at 3 sigma (atom/quark_tomo.h pkGlowKernel; was exp(-4 d^2))
         }
         fragColor = vec4(blobRgb(vC0.rgb), a);
+        return;
+    }
+    if (kind == 12) {                                        // 0.123.0: a tile of glowField: every glow stack (kind 10) whose quad covers this pixel, summed here, written once
+        float R = vFocal.x;                                  // the stacks' radius (points): their table is in units of it
+        vec2 px = vPosKind.xy + vLocal * vPosKind.z;         // this pixel's centre (points)
+        float ppx = abs(dFdx(px.x)), ppy = abs(dFdy(px.y));  // points per pixel (fwidth of kind 10's distance, worked out per stack below)
+        vec3 sumC = vec3(0.0);
+        float sumA = 0.0;
+        for (int k = 0; k < uStkN; k++) {
+            vec4 P = uStk[2 * k], C = uStk[2 * k + 1];
+            vec2 q = px - P.xy;
+            if (max(abs(q.x), abs(q.y)) >= P.z) continue;   // outside the stack's own quad (kind 10 draws no pixel there)
+            float lq = length(q), d = lq / R, fw = (abs(q.x) * ppx + abs(q.y) * ppy) / (max(lq, 1e-6) * R), a = 0.0;
+            for (int i = 0; i < uSphN; i++) {                // (as kind 10)
+                vec4 S = uSph[i];
+                float di = d / S.x;
+                if (S.z > 0.5) {
+                    if (P.w == 0.0) continue;                // (no rest profile on this stack: kind 10 adds 0 times it)
+                    float aa = max(fw / S.x, 1e-4);
+                    float x = clamp(di, 0.0, 1.0) * 64.0;
+                    int j = int(min(floor(x), 63.0));
+                    a += P.w * S.y * mix(uFuzz[j], uFuzz[j + 1], x - float(j)) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, di));
+                } else if (C.w != 0.0) a += C.w * S.y * (exp(-9.0 * di * di) - 1.2340980e-4) * 1.00012342 * step(di, 1.0);
+            }
+            sumC += blobRgb(C.rgb) * a;
+            sumA += a;
+        }
+        if (sumA <= 0.0) discard;
+        fragColor = vec4(sumC / sumA, sumA);                 // (the additive blend multiplies the colour by sumA again)
         return;
     }
     if (kind == 7) {                                         // a ring (0.16 stage 5): a band of half width vFocal.z round the circle of radius vFocal.x (units of r)

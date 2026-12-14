@@ -865,7 +865,10 @@ static void testMoonOutside01015() {
     }
 }
 
+#include "test_orbit0123.inc"    // 0.123.0: the faster accurate step against 0.122.0's, bit for bit
+
 int main() {
+    t0123::testAccelParity0123();
     testMoonOutside01015();
     testPlutoDiagnostics0992();
     testTwoBody();

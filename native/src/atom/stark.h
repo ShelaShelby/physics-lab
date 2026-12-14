@@ -96,6 +96,7 @@ double normalisation(const ParSampler& ps);        // int |psi|^2 dV from the sa
 // |<n_u l m| r |n_l l' m'>|^2 over all its states (the eigenvectors are orthonormal).
 struct Component { Par up, lo; int q = 0; double shiftAu = 0, strength = 0; };   // shift: of the transition energy from the field-free line, hartree
 std::vector<Component> lineComponents(int nu, int nl, double F, double mu = 1.0);
+std::vector<Component> lineComponentsDirect(int nu, int nl, double F, double mu);   // 0.123.0: 0.122.0's lineComponents (no kept parts), for the tests only
 double fieldFreeStrength(int nu, int nl);          // the field-free sum of |<n_u l m| r_q |n_l l' m'>|^2 over q and all states
 
 // ---- 0.117.0: the fine structure in the field ----
@@ -113,6 +114,9 @@ struct FineLevel { double shiftAu = 0; int l = 0, twoJ = 1; bool paired = false;
 struct FineSet { std::vector<FineLevel> level; };                  // lowest first
 FineSet fineSet(int n, int twoMj, double F, double mu, int N);     // one m_j (2 m_j odd; m_j and -m_j have the same levels)
 std::vector<double> fineLevelsAu(int n, int twoMj, double F, double mu, int N);   // the shifts alone
+// 0.123.0: fineSet keeps the parts of its matrix that do not depend on the field (per n, m_j and N) and is bit for bit fineSetDirect, which builds them every call
+// (0.122.0's fineSet, kept for the tests only)
+FineSet fineSetDirect(int n, int twoMj, double F, double mu, int N);
 
 std::string limitsText();                          // the limits in plain words
 }  // namespace atom::stark

@@ -14,7 +14,6 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - **source needed**: valence-only multipoles D_k of the GRASP2018 levels (tools/grasp). "Outer electron alone" in the Slice uses the whole atom's D_k / D_0, so near the core its shape is too round. Needs a new GRASP run that stores them.
 - Slice samplers on the GPU: the many-electron sampler (hf::samplePlane with the level clouds' aligned shape and the outer electron alone). The Dirac and one-electron samplers are there.
 - atom.nucleon on the GPU: its quark dots use a double-precision sine hash. A GPU version needs an integer hash on both sides (the dots then change).
-- The nucleus views at full zoom fill about 16 pictures of pixels a frame (one glow quad per nucleon). One pass over the picture for all glows would fill one.
 - The Slice of an overlapping superposition on the GPU: a kept point takes one more random number, so attempts have no fixed numbering.
 - **fix**: levels with no cloud (0.91.0 tried up to 11 starts per orbital, with damping and highest-J blocks): Ca 3d4s ³D and Ba 6s5d (6-10 % low: core-core correlation is left out), Ca 4p² ¹D (not identified, 0.30 of its weight). ns(n+1)s levels come out 7-42 % high (Hg 6s7s, Ra 7s8s 7s9s, Cd 5s6s, Ba 6s7s): the RCI spreads them over the correlation s orbitals. No Dirac-Fock orbital with the right node count for Hg 7p 6d 8p 5f, Cd 5d 6d 7d, Ra 8p. Ra 7s5f is +7.1 %.
 - **source needed**: charge profiles for He-4, Li, Be, B, N-14 (de Vries 1987). Ra pear shapes (Butler et al. 2020), alpha clusters in Be-8, C-12, O-16, the deuteron's nucleon centres (Forest et al. 1996).
@@ -125,6 +124,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Idea, not planned: a "radio picture" look at 1.3 mm.
 
 ## Collider Lab
+- The 3D detector view (collider.material) projects, sorts and draws about 20,000 parts on the CPU each frame (about 2.5 ms on the build machine). Drawing the towers and shower slices on the GPU would remove it.
 - Single-event stepping in detector.cpp runs on the CPU (0.118.0 with the material: about 0.6 ms median, 1 ms worst for Z -> q qbar on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
 - The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces; 0.118.0: more with the shower slices) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
 - New processes: W+W- pair production and 4-fermion events, the Z in Bhabha's t channel (now the photon only there), alpha_s running with the energy and its higher orders.

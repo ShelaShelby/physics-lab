@@ -19,6 +19,11 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.123.0", "Faster: Orbit Lab with all bodies at high speed, Atom Lab Stark mode and nucleus glows, Collider Lab detector view and ISR scan",
+     "Same physics and pictures, less work per frame. The Orbit Lab's accurate step computes each pair distance once and runs its five step sizes side by side on spare CPU cores, so the Saturn view at the fastest speed keeps up again. "
+     "The Stark mode keeps the parts of its fine-structure levels that do not depend on the field and draws the weak-field diagram once per atom. "
+     "The nucleus glows are drawn in one pass over the picture instead of one quad per nucleon. "
+     "The Collider Lab's 3D detector projects each tower once and sorts its parts with a radix sort, and the ISR scan on the CPU computes its points on all cores."},
     {"0.122.0", "Molecule Lab: vibrating clouds that follow the nuclei, smooth cloud sampling, non-linear rotation, HCl Herman-Wallis, O2 triplet splitting, linear-light balls; Black Hole Lab: spherical thick-disc shift and clump height; About link fixes",
      "Molecule Lab: vibrating electron clouds now carry each atom's sharp nuclear core with the moving nuclei and blend only the smooth bonding deformation, so no ghost double-peaks appear mid-swing and the electron count stays conserved; "
      "cloud dots are now drawn by trilinear rejection sampling inside each voxel instead of flat box jitter. Rotation now covers all 15 molecules (symmetric and asymmetric tops from NIST CCCBDB and JPL A, B, C constants, including water's pure-rotation lines), "

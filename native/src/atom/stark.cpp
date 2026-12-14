@@ -78,6 +78,27 @@ void jacobi(std::vector<std::vector<double>>& a, std::vector<double>& w, std::ve
     for (std::size_t i = 0; i < n; i++) w[i] = a[i][i];
 }
 
+// 0.123.0: jacobi() without eigenvectors on a flat n x n array (row-major): the same rotations in the same order, so bit for bit the same eigenvalues, without
+// a vector for every row (fineSet: 15 blocks a frame while the Stark field is dragged)
+void jacobiFlat(double* a, std::size_t n, std::vector<double>& w) {
+    for (int sweep = 0; sweep < 100; sweep++) {
+        double off = 0, all = 0;
+        for (std::size_t i = 0; i < n; i++) for (std::size_t j = 0; j < n; j++) { all += a[i * n + j] * a[i * n + j]; if (i != j) off += a[i * n + j] * a[i * n + j]; }
+        if (off <= 1e-34 * all || off == 0) break;
+        for (std::size_t p = 0; p < n; p++)
+            for (std::size_t q = p + 1; q < n; q++) {
+                if (a[p * n + q] == 0) continue;
+                const double th = (a[q * n + q] - a[p * n + p]) / (2 * a[p * n + q]);
+                const double t = (th >= 0 ? 1.0 : -1.0) / (std::fabs(th) + std::sqrt(th * th + 1));
+                const double c = 1 / std::sqrt(t * t + 1), s = t * c;
+                for (std::size_t k = 0; k < n; k++) { const double akp = a[k * n + p], akq = a[k * n + q]; a[k * n + p] = c * akp - s * akq; a[k * n + q] = s * akp + c * akq; }
+                for (std::size_t k = 0; k < n; k++) { const double apk = a[p * n + k], aqk = a[q * n + k]; a[p * n + k] = c * apk - s * aqk; a[q * n + k] = s * apk + c * aqk; }
+            }
+    }
+    w.resize(n);
+    for (std::size_t i = 0; i < n; i++) w[i] = a[i * n + i];
+}
+
 // Gauss-Laguerre nodes and weights for the weight e^{-x} on [0, inf), N points: exact for polynomials of degree 2N - 1. The nodes start from the
 // eigenvalues of the Jacobi matrix (diagonal 2i + 1, off-diagonal i: Golub & Welsch, Math. Comp. 23, 221 (1969)) and are polished by Newton's method on
 // L_N; the weights w = x / ((N + 1)^2 L_{N+1}(x)^2) (DLMF 3.5.27 with 18.9.13).
@@ -326,7 +347,63 @@ std::complex<double> psiPar(const ParSampler& ps, double x, double y, double z) 
     return std::complex<double>(v * std::cos(ph), v * std::sin(ph));
 }
 
+namespace {
+// 0.123.0: a line's components without their shifts (states, polarisation, strengths: none depends on the field), kept per (nu, nl); lineComponents adds the shifts.
+// Until 0.122.0 the Stark card integrated and diagonalised all of this again every frame. Bit for bit the same (tests/test_atom0123.inc).
+std::vector<Component> lineComponentsFree(int nu, int nl) {
+    std::vector<Component> out;
+    std::vector<Block> bu, bl;
+    for (int m = -(nu - 1); m <= nu - 1; m++) bu.push_back(withinN(nu, m));
+    for (int m = -(nl - 1); m <= nl - 1; m++) bl.push_back(withinN(nl, m));
+    // the radial integrals once
+    std::vector<std::vector<double>> R(static_cast<std::size_t>(nu), std::vector<double>(static_cast<std::size_t>(nl), 0.0));
+    for (int l = 0; l < nu; l++) for (int lp = 0; lp < nl; lp++) if (std::abs(l - lp) == 1) R[std::size_t(l)][std::size_t(lp)] = radialR(nu, l, nl, lp);
+    for (const Block& U : bu)
+        for (const Block& D : bl) {
+            const int q = U.m - D.m;
+            if (std::abs(q) > 1) continue;
+            const int au = std::abs(U.m), ad = std::abs(D.m);
+            for (std::size_t i = 0; i < U.z.size(); i++)
+                for (std::size_t j = 0; j < D.z.size(); j++) {
+                    double amp = 0;
+                    for (std::size_t a = 0; a < U.vec[i].size(); a++)
+                        for (std::size_t b = 0; b < D.vec[j].size(); b++) {
+                            const int l = au + int(a), lp = ad + int(b);
+                            if (std::abs(l - lp) != 1) continue;
+                            amp += U.vec[i][a] * D.vec[j][b] * R[std::size_t(l)][std::size_t(lp)] * angC(l, U.m, lp, D.m, q);
+                        }
+                    Component c;
+                    const int ku = U.k[i], kd = D.k[j];
+                    c.up = Par{nu, (nu - au - 1 + ku) / 2, (nu - au - 1 - ku) / 2, U.m};
+                    c.lo = Par{nl, (nl - ad - 1 + kd) / 2, (nl - ad - 1 - kd) / 2, D.m};
+                    c.q = q;
+                    c.strength = amp * amp;
+                    out.push_back(c);
+                }
+        }
+    return out;
+}
+}  // namespace
+
 std::vector<Component> lineComponents(int nu, int nl, double F, double mu) {
+    if (!(nu > nl) || nl < 1) return {};
+    struct Kept { int nu, nl; std::vector<Component> c; };
+    static thread_local std::deque<Kept> kept;
+    const Kept* k = nullptr;
+    for (const Kept& e : kept) if (e.nu == nu && e.nl == nl) { k = &e; break; }
+    if (!k) {
+        if (kept.size() >= 32) kept.pop_front();
+        kept.push_back(Kept{nu, nl, lineComponentsFree(nu, nl)});
+        k = &kept.back();
+    }
+    std::vector<Component> out = k->c;
+    const double e0 = mu * (-1.0 / (2.0 * nu * nu) + 1.0 / (2.0 * nl * nl));
+    for (Component& c : out) c.shiftAu = energyAu(c.up, F, mu) - energyAu(c.lo, F, mu) - e0;
+    std::sort(out.begin(), out.end(), [](const Component& a, const Component& b) { return a.shiftAu < b.shiftAu; });
+    return out;
+}
+// 0.123.0: 0.122.0's lineComponents, unchanged, kept as the reference the faster one above is tested against bit for bit (tests/test_atom0123.inc). Not used by the app.
+std::vector<Component> lineComponentsDirect(int nu, int nl, double F, double mu) {
     std::vector<Component> out;
     if (!(nu > nl) || nl < 1) return out;
     std::vector<Block> bu, bl;
@@ -440,7 +517,94 @@ const Block& blockOf(int n, int m) {
 }
 }  // namespace
 
+namespace {
+// 0.123.0: the parts of fineSet's matrix that do not depend on the field, kept per (n, m_j, N): the fine-structure matrix as summed below, and the factors of the
+// field terms (the radial integral, the angular factor, each second-order term's E2 and eigenvector entries) multiplied with the field in the same order as before.
+// The Stark card asks for 15 blocks a frame while the field slider moves; until 0.122.0 each call integrated the radial functions again (stark.drag: 7.5 ms a frame).
+// The result is bit for bit the same (tests/test_atom0123.inc).
+struct FineTerms {
+    int n = 0, twoMj = 0, N = 0;
+    std::size_t D = 0;
+    std::vector<double> fs;                                        // D x D: the fine structure, summed as fineSet did
+    struct Field { std::size_t a, c; bool z; double R, A; std::vector<double> e2; };   // e2: (secondAu, vec[la], vec[lc]) per term
+    std::vector<Field> field;                                      // the (a, c) with the same m_l and m_s, in fineSet's loop order
+    std::vector<std::pair<double, std::pair<int, int>>> zero;      // the zero-field levels, sorted
+};
+const FineTerms& fineTerms(int n, int twoMj, int N) {
+    static thread_local std::deque<FineTerms> kept;                // (one cache a thread: the card and the tests may ask from different threads)
+    for (const FineTerms& t : kept) if (t.n == n && t.twoMj == twoMj && t.N == N) return t;
+    if (kept.size() >= 64) kept.pop_front();
+    FineTerms t;
+    t.n = n; t.twoMj = twoMj; t.N = N;
+    const FineBasis B = fineBasis(n, twoMj);
+    const std::size_t D = B.l.size();
+    t.D = D;
+    t.fs.assign(D * D, 0.0);
+    // (1) the fine structure: diagonal in |l j m_j>, here through the Clebsch-Gordan coefficients <l m_l 1/2 m_s | j m_j>
+    for (std::size_t a = 0; a < D; a++)
+        for (std::size_t c = 0; c < D; c++) {
+            if (B.l[a] != B.l[c]) continue;
+            const int l = B.l[a];
+            for (int twoJ : {2 * l - 1, 2 * l + 1}) {
+                if (twoJ < 1 || std::abs(twoMj) > twoJ) continue;
+                t.fs[a * D + c] += fineOffsetAu(n, l, twoJ, N) * clebschGordan(2 * l, 2 * B.ml[a], 1, B.ms2[a], twoJ, twoMj) * clebschGordan(2 * l, 2 * B.ml[c], 1, B.ms2[c], twoJ, twoMj);
+            }
+        }
+    // (2) the field inside n, F z (spin a spectator), and (3) the mixing with the other n to second order: diagonal in the parabolic states, E2 F^2 each
+    for (std::size_t a = 0; a < D; a++)
+        for (std::size_t c = 0; c < D; c++) {
+            if (B.ms2[a] != B.ms2[c] || B.ml[a] != B.ml[c]) continue;
+            const int la = B.l[a], lc = B.l[c], m = B.ml[a], am = std::abs(m);
+            FineTerms::Field fd{a, c, std::abs(la - lc) == 1, 0.0, 0.0, {}};
+            if (fd.z) { fd.R = radialR(n, la, n, lc); fd.A = angZ(la, lc, am); }
+            const Block& K = blockOf(n, m);
+            for (std::size_t i = 0; i < K.z.size(); i++) {
+                const int k = K.k[i];
+                Par q; q.n = n; q.m = m; q.n1 = (k + n - am - 1) / 2; q.n2 = q.n1 - k;
+                fd.e2.push_back(secondAu(q)); fd.e2.push_back(K.vec[i][std::size_t(la - am)]); fd.e2.push_back(K.vec[i][std::size_t(lc - am)]);
+            }
+            t.field.push_back(std::move(fd));
+        }
+    for (int l = 0; l < n; l++)
+        for (int twoJ : {2 * l - 1, 2 * l + 1})
+            if (twoJ >= 1 && std::abs(twoMj) <= twoJ) t.zero.push_back({fineOffsetAu(n, l, twoJ, N), {l, twoJ}});
+    std::sort(t.zero.begin(), t.zero.end());
+    kept.push_back(std::move(t));
+    return kept.back();
+}
+}  // namespace
+
 FineSet fineSet(int n, int twoMj, double F, double mu, int N) {
+    FineSet out;
+    if (n < 1 || twoMj % 2 == 0 || std::abs(twoMj) > 2 * n - 1) return out;
+    const FineTerms& T = fineTerms(n, twoMj, N);
+    const std::size_t D = T.D;
+    std::vector<double> H(T.fs);                                   // D x D, row-major, from the fine structure
+    const double f = F / mu, f2 = F * F / (mu * mu * mu);         // the field term (F / mu) z with z in a0; the other n's (F^2 / mu^3) E2 (energyAu's scaling)
+    for (const FineTerms::Field& fd : T.field) {
+        double& h = H[fd.a * D + fd.c];
+        if (fd.z) h += f * fd.R * fd.A;
+        for (std::size_t i = 0; i < fd.e2.size(); i += 3) h += f2 * fd.e2[i] * fd.e2[i + 1] * fd.e2[i + 2];
+    }
+    std::vector<double> w;
+    jacobiFlat(H.data(), D, w);                                    // (0.123.0: the eigenvectors are not used; the eigenvalues do not depend on them)
+    std::vector<std::size_t> order(D);
+    for (std::size_t i = 0; i < D; i++) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t c) { return w[a] < w[c]; });
+    // the zero-field level each one joins: levels of one m_j never cross (they mix), so the k-th lowest joins the k-th lowest (l, j) of the block
+    const auto& zero = T.zero;
+    for (std::size_t r = 0; r < D; r++) {
+        FineLevel L;
+        L.shiftAu = w[order[r]];
+        L.l = zero[r].second.first; L.twoJ = zero[r].second.second;
+        L.paired = (r > 0 && zero[r - 1].first == zero[r].first && zero[r - 1].second.second == L.twoJ) ||
+                   (r + 1 < D && zero[r + 1].first == zero[r].first && zero[r + 1].second.second == L.twoJ);
+        out.level.push_back(L);
+    }
+    return out;
+}
+// 0.123.0: 0.122.0's fineSet, unchanged, kept as the reference the faster fineSet above is tested against bit for bit (tests/test_atom0123.inc). Not used by the app.
+FineSet fineSetDirect(int n, int twoMj, double F, double mu, int N) {
     FineSet out;
     if (n < 1 || twoMj % 2 == 0 || std::abs(twoMj) > 2 * n - 1) return out;
     const FineBasis B = fineBasis(n, twoMj);

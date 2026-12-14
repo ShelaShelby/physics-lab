@@ -2,6 +2,9 @@
 #include "ui/collider_discovery.h"
 
 #include <algorithm>
+#include <utility>
+#include <chrono>
+#include <future>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -78,18 +81,29 @@ collider::ScanInput makeScanInput(const AppState& app) {
 }
 
 // 0.106.0: the Born and ISR peak cross sections of a window (kept: the ISR sum is 2,048 Born evaluations)
-void peakPair(collider::ScanWindow w, collider::Process pr, double& born, double& isr) {
+// 0.123.0: worked out on a worker (the natural mix's ISR sum took 16 ms of the frame on the build machine, response.collider_isr_scan); false until it is ready
+bool peakPair(collider::ScanWindow w, collider::Process pr, double& born, double& isr) {
     static int keyW = -1, keyP = -1;
     static double b = 0, i = 0;
+    static std::future<std::pair<double, double>> job;
+    static bool ready = false;
     if (keyW != static_cast<int>(w) || keyP != static_cast<int>(pr)) {
-        int id = 0;
-        double M = 0, G = 0, e0 = 0, e1 = 0;
-        collider::windowRange(w, id, M, G, e0, e1);
-        b = collider::sigmaProcessNb(pr, M);
-        i = collider::sigmaProcessIsrNb(pr, M);
+        if (job.valid()) job.wait();                                     // (a change while one is under way: rare; its result is dropped)
         keyW = static_cast<int>(w); keyP = static_cast<int>(pr);
+        ready = false;
+        job = std::async(std::launch::async, [w, pr] {
+            int id = 0;
+            double M = 0, G = 0, e0 = 0, e1 = 0;
+            collider::windowRange(w, id, M, G, e0, e1);
+            return std::make_pair(collider::sigmaProcessNb(pr, M), collider::sigmaProcessIsrNb(pr, M));
+        });
+    }
+    if (!ready && job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const std::pair<double, double> v = job.get();
+        b = v.first; i = v.second; ready = true;
     }
     born = b; isr = i;
+    return ready;
 }
 
 void drawPlotBox(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const std::string& xLabel, const std::string& yLabel,
@@ -382,8 +396,8 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                 pStat(p, "Peak energy", fmtNum(s.points[peakI].sqrtS, 5) + " GeV (" + std::to_string(s.points[peakI].counts) + " events)");
                 pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + collider::energyText(s.pdgWidth));   // 0.107.1: keV or MeV for the narrow ones
                 double born = 0, isr = 0;
-                peakPair(s.in.window, s.in.process, born, isr);
-                if (s.in.isr && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" +   // 0.107.3: "higher" when ISR raises it (was "-X % lower")
+                const bool peakReady = peakPair(s.in.window, s.in.process, born, isr);
+                if (s.in.isr && peakReady && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" +   // 0.107.3: "higher" when ISR raises it (was "-X % lower")
                                                      (isr > born ? fmtNum(100.0 * (isr / born - 1.0), 3) + " % higher)" : fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)"));
                 else pStat(p, "Theory curve", "Born (lowest order, no ISR)");
             } else {

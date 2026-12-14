@@ -1046,7 +1046,14 @@ static void starkCard(AppState& app) {
         dl->AddLine(P(x0, yc), P(x1, yc), U32(th.muted, 0.25f), 1);
     }
     const double xnow = x0 + (x1 - x0) * F / top;
+    // 0.123.0: the levels at this field worked out once per (n, m_j) block (the curves of one block are next to each other), not once per curve: 15 blocks
+    // instead of 55 solutions at n = 5 (atom.stark_drag)
+    std::vector<double> now;
+    int nowN = -1, nowMj2 = -1;
+    std::size_t kIn = 0;                                                   // the curve's place in its block
     for (const Curve& c : curves) {
+        if (c.n != nowN || c.mj2 != nowMj2) { nowN = c.n; nowMj2 = c.mj2; now = st::fineLevelsAu(c.n, c.mj2, F, mu, p.N); kIn = 0; }
+        else kIn++;
         const double yc = y0 + band * (N - c.n + 0.5);
         const bool lowest = c.mj2 == 1;
         ImVec2 prev;
@@ -1055,14 +1062,11 @@ static void starkCard(AppState& app) {
             if (i > 0) dl->AddLine(prev, pt, lowest ? U32(th.fg) : U32(th.fg, 0.55f), lowest ? 1.4f * s : 1.0f * s);
             prev = pt;
         }
-        const std::vector<double> now = st::fineLevelsAu(c.n, c.mj2, F, mu, p.N);
-        std::size_t k = 0;
-        for (const Curve& d : curves) { if (&d == &c) break; if (d.n == c.n && d.mj2 == c.mj2) k++; }
-        if (k >= now.size()) continue;
-        const double ynow = yc - (now[k] - c.y.front()) * sc;
+        if (kIn >= now.size()) continue;
+        const double ynow = yc - (now[kIn] - c.y.front()) * sc;
         if (ImGui::IsMouseHoveringRect(P(xnow - 4, ynow - 3), P(xnow + 4, ynow + 3))) {
             std::snprintf(b, sizeof b, "n = %d, m_j = ±%d/2, from %s: shift %+.6g cm⁻¹ at this field from the field-free level (which lies %+.6g cm⁻¹ from the n = %d Bohr level)", c.n, c.mj2,
-                          levelName(c.n, c.at0).c_str(), (now[k] - c.y.front()) * cmPerH, c.y.front() * cmPerH, c.n);
+                          levelName(c.n, c.at0).c_str(), (now[kIn] - c.y.front()) * cmPerH, c.y.front() * cmPerH, c.n);
             hover = b;
         }
     }
@@ -1080,19 +1084,26 @@ static void starkCard(AppState& app) {
         ImGui::TextWrapped("%s", displayable(b).c_str());
         o = ImGui::GetCursorScreenPos();
         struct WCurve { int mj2; std::vector<double> y; };
-        std::vector<WCurve> wc;
-        double lo = 0, hi = 0;
-        for (int mj2 : {1, 3}) {
-            std::vector<std::vector<double>> per;
-            for (int i = 0; i <= kPts; i++) {
-                const std::vector<double> v = st::fineLevelsAu(2, mj2, Fw * i / kPts, mu, p.N);
-                if (per.empty()) per.resize(v.size());
-                for (std::size_t k = 0; k < v.size() && k < per.size(); k++) { per[k].push_back(v[k] * cmPerH); lo = std::min(lo, v[k] * cmPerH); hi = std::max(hi, v[k] * cmPerH); }
+        // 0.123.0: these curves do not depend on the field shown: worked out again only when the reduced mass or the isotope changes (were 98 solutions every frame)
+        static std::vector<WCurve> wc;
+        static double lo = 0, hi = 0, wKeyMu = -1;
+        static int wKeyN = -1;
+        if (wKeyMu != mu || wKeyN != p.N) {
+            wKeyMu = mu; wKeyN = p.N;
+            wc.clear(); lo = 0; hi = 0;
+            for (int mj2 : {1, 3}) {
+                std::vector<std::vector<double>> per;
+                for (int i = 0; i <= kPts; i++) {
+                    const std::vector<double> v = st::fineLevelsAu(2, mj2, Fw * i / kPts, mu, p.N);
+                    if (per.empty()) per.resize(v.size());
+                    for (std::size_t k = 0; k < v.size() && k < per.size(); k++) { per[k].push_back(v[k] * cmPerH); lo = std::min(lo, v[k] * cmPerH); hi = std::max(hi, v[k] * cmPerH); }
+                }
+                for (auto& y : per) wc.push_back(WCurve{mj2, y});
             }
-            for (auto& y : per) wc.push_back(WCurve{mj2, y});
+            const double lin0 = 3 * Fw / mu * cmPerH;
+            lo = std::min(lo, -lin0); hi = std::max(hi, lin0);
         }
         const double lin = 3 * Fw / mu * cmPerH;                          // the no-fine-structure lines: 0 and +-3 F / mu (the second order is far below a pixel here)
-        lo = std::min(lo, -lin); hi = std::max(hi, lin);
         const double wx0 = 44, wx1 = W - 12, wy0 = 10, wy1 = wy0 + hW;
         const auto WY = [&](double cm) { return wy1 - (cm - lo) / (hi - lo) * (wy1 - wy0); };
         const auto WX = [&](int i) { return wx0 + (wx1 - wx0) * i / kPts; };
