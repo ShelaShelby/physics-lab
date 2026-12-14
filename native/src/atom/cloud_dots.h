@@ -73,6 +73,9 @@ inline unsigned char depthBandOf(float v) {
 struct CloudCamera { double cx, cy, pxm, ca, sa, cb, sb, ext; };   // ext: the cloud's radius, m (it sets the depth scale and the mild perspective)
 // Puts every dot on the picture: PX, PY in points, PD the depth over ext (NaN when the dot is off the picture w × h). Fills the three vectors.
 void projectCloud(const float* pts, long cnt, const CloudCamera& cam, double w, double h, std::vector<float>& PX, std::vector<float>& PY, std::vector<float>& PD);
+// 0.128.0: true when at least one dot's centre lands on the picture (the test projectCloud makes: PD not NaN). False: projectCloud's picture has no dot, so the
+// Cloud 3D draws nothing (the CPU reference and the GPU path draw only dots whose centre is on the picture). Stops at the first dot found.
+bool anyDotOnPicture(const float* pts, long cnt, const CloudCamera& cam, double w, double h);
 
 // The order the Classic dots are drawn in: band by band, inside a band group by group, inside a group in dot order (dots with band == kNoBand or a group >= nGroups are left out).
 // The same list in two ways, which must agree: the v0.12 scan (a pass over all dots for each band and group) and a counting sort (two passes).

@@ -2332,6 +2332,14 @@ SkyCacheCheck skyCacheCompare(render::Renderer2D& R) {
     r.pathWait = w0.st.cachePath;
     for (int t = 0; t < 6000 && R.skyCacheState() == 1; t++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     r.pipe = R.skyCacheState();
+    // 0.128.0: the cache is made only at the kSkyCacheSettleFrames-th picture of the same ray (a, w0 and these): until then the sky pass, nothing made
+    r.pathSettle = 0;
+    for (int k = 3; k < render::Renderer2D::kSkyCacheSettleFrames; k++) {
+        yaw += 0.05; T += 1;
+        const Shot sk = draw(lensAt(yaw, T));
+        r.pathSettle = std::max(r.pathSettle, sk.st.cachePath);
+        r.settleFrames++;
+    }
     yaw += 0.7; T += 37;
     const render::Renderer2D::LensSky L1 = lensAt(yaw, T);
     const Shot b = draw(L1);                                        // filled (or read, when the last wait's frame filled it)

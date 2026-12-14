@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.127.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.128.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -709,7 +709,7 @@ if(PL_BUILD_APP)
       set_tests_properties(ui_atom PROPERTIES TIMEOUT 900 COST 249)
       # ui_atom_card: the Atom Lab's card programs against the processor (the Slice's dots, the jump's groups, the Rabi mode's groups, the nucleus' Density look) and their guards
       add_test(NAME ui_atom_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_atom_card
-               check_atom_chip.py:card check_atom_chip.py:carddirac check_atom_chip.py:cardstark check_atom_chip.py:rabi check_6c.py:nucdens check_6c.py:nucdenscard)
+               check_atom_chip.py:card check_atom_chip.py:carddirac check_atom_chip.py:cardstark check_atom_chip.py:rabi check_atom_chip.py:nucleon check_6c.py:nucdens check_6c.py:nucdenscard)
       set_tests_properties(ui_atom_card PROPERTIES TIMEOUT 900 COST 272)
       # ui_atom_classic: the Classic dots on the card against the processor: Cloud 3D and the side view
       add_test(NAME ui_atom_classic COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_atom_classic

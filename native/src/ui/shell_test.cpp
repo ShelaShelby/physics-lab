@@ -117,7 +117,7 @@ std::string atomSettingsLine(const AppState& app) {
     // (stage 5e) what a photon click started (the words of the last photon: emitted / absorbed, and from which level) and what the picture drew for the marks (atom/atom_view.h)
     add("last", L.s.last); add("pending", L.s.photon ? L.s.photon->kind : std::string("none"));
     const atom::MarksDrawn& d = atom::marksDrawn();
-    add("drawnOutline", d.outline); add("drawnOrb", num(d.outlineOrb)); add("drawnMass", num(d.outlineMass)); add("drawnReach", num(d.outlineReach)); add("drawnSegs", num(static_cast<double>(d.outlineSegs)));
+    add("drawnOutline", d.outline); add("drawnOrb", num(d.outlineOrb)); add("drawnMass", num(d.outlineMass)); add("drawnReach", num(d.outlineReach)); add("drawnSegs", num(static_cast<double>(d.outlineSegs))); add("cloudOffView", num(d.cloudOffView)); add("cloudGpuDrawn", num(d.cloudGpu)); add("layer", L.s.layer);   // 0.128.0
     {   // 0.114.0: the Rabi mode's state and how many dots its groups make grey now (the CPU reference)
         add("rabiOn", num(L.rabiOn())); add("rabi22", num(atom::blochRho22(L.s.bloch))); add("rabiPurity", num(atom::blochPurity(L.s.bloch))); add("rabiLaser", num(L.rabiLaserOn()));
         long grey = 0, shown = 0;

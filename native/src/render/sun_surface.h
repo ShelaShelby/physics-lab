@@ -161,19 +161,26 @@ inline double granCell(const double qIn[3], std::uint32_t k) {
     const std::uint32_t hk = pcgHash(k);
     const double q[3] = {qIn[0] + pcgHash(hk + 1u) * (1.0 / 4294967296.0), qIn[1] + pcgHash(hk + 2u) * (1.0 / 4294967296.0), qIn[2] + pcgHash(hk + 3u) * (1.0 / 4294967296.0)};
     const double fx = std::floor(q[0]), fy = std::floor(q[1]), fz = std::floor(q[2]);
-    double f1 = 9, f2 = 9;
-    for (int dz = -1; dz <= 1; dz++)
-        for (int dy = -1; dy <= 1; dy++)
+    // 0.128.0: as the shader, the squared distances are compared and the z and y hashes are made once per row (the same values).
+    double f1 = 81, f2 = 81;
+    const std::int32_t ix = static_cast<std::int32_t>(fx), iy = static_cast<std::int32_t>(fy), iz = static_cast<std::int32_t>(fz);
+    for (int dz = -1; dz <= 1; dz++) {
+        const std::uint32_t hz = pcgHash(static_cast<std::uint32_t>(iz + dz) + hk);
+        for (int dy = -1; dy <= 1; dy++) {
+            const std::uint32_t hy = pcgHash(static_cast<std::uint32_t>(iy + dy) + hz);
             for (int dx = -1; dx <= 1; dx++) {
                 const double cx = fx + dx, cy = fy + dy, cz = fz + dz;
-                const std::uint32_t h = pcgHash(static_cast<std::uint32_t>(static_cast<std::int32_t>(cx)) + pcgHash(static_cast<std::uint32_t>(static_cast<std::int32_t>(cy)) +
-                                                pcgHash(static_cast<std::uint32_t>(static_cast<std::int32_t>(cz)) + hk)));
+                const std::uint32_t h = pcgHash(static_cast<std::uint32_t>(ix + dx) + hy);
                 const std::uint32_t h2 = pcgHash(h), h3 = pcgHash(h2);
                 const double px = cx + h * (1.0 / 4294967296.0), py = cy + h2 * (1.0 / 4294967296.0), pz = cz + h3 * (1.0 / 4294967296.0);
-                const double d = std::sqrt((q[0] - px) * (q[0] - px) + (q[1] - py) * (q[1] - py) + (q[2] - pz) * (q[2] - pz));
-                f2 = std::min(f2, std::max(f1, d));
-                f1 = std::min(f1, d);
+                const double d2 = (q[0] - px) * (q[0] - px) + (q[1] - py) * (q[1] - py) + (q[2] - pz) * (q[2] - pz);
+                f2 = std::min(f2, std::max(f1, d2));
+                f1 = std::min(f1, d2);
             }
+        }
+    }
+    f1 = std::sqrt(f1);
+    f2 = std::sqrt(f2);
     const double t = std::clamp((f2 - f1) / kGranLane, 0.0, 1.0);
     return t * t * (3 - 2 * t);
 }

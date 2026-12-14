@@ -631,6 +631,7 @@ int main(int argc, char** argv) {
     if (const char* v = SDL_getenv("PL_ATOM_LEVEL")) {     // 0.47.3, for checks and pictures: a level atom's level (an index into atom::jumpLevels); "r" after it: the round view
         app.atom.s.lvl = std::atoi(v); if (std::strchr(v, 'r')) app.atom.s.round = true;
     }
+    if (const char* g = SDL_getenv("PL_ATOM_OFFVIEW")) app.atom.skipOffViewCloud = std::string(g) != "draw";   // 0.128.0: "draw": the off-picture cloud at Quarks zoom made as before (checks)
     if (const char* g = SDL_getenv("PL_GPU_CLOUD")) app.atom.gpuCloud = std::string(g) != "off";   // 0.46: for automatic checks: the CPU cloud path, to compare with the GPU one
     const char* atomDo = SDL_getenv("PL_ATOM_DO");
     const int atomDoFrame = SDL_getenv("PL_ATOM_DO_FRAME") ? std::atoi(SDL_getenv("PL_ATOM_DO_FRAME")) : 0;   // PL_ATOM_DO_FRAME=n: press it at frame n (after the cloud has filled), not at the start

@@ -113,6 +113,17 @@ void projectCloud(const float* pts, long cnt, const CloudCamera& cam, double w, 
     }
 }
 
+bool anyDotOnPicture(const float* pts, long cnt, const CloudCamera& cam, double w, double h) {
+    for (long i = 0; i < cnt; i++) {                                        // (the same sums as projectCloud, in the same order)
+        const double x = pts[3 * i], y = pts[3 * i + 1], z = pts[3 * i + 2];
+        const double x1 = x * cam.ca - y * cam.sa, y1 = x * cam.sa + y * cam.ca, dep = y1 * cam.cb - z * cam.sb, up = y1 * cam.sb + z * cam.cb;
+        const double f = 1 / (1 + dep / (4 * cam.ext));
+        const float X = float(cam.cx + x1 * cam.pxm * f), Y = float(cam.cy - up * cam.pxm * f);
+        if (!(X < 0 || X > w || Y < 0 || Y > h)) return true;
+    }
+    return false;
+}
+
 // ---- the order the dots are drawn in ----
 void drawOrderByScan(const unsigned char* band, const unsigned char* grp, long cnt, int nBands, int nGroups, std::vector<int>& out) {
     out.clear();

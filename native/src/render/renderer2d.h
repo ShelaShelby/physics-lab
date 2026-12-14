@@ -94,6 +94,9 @@ public:
     // later; white the screen's white it gives, 0 none yet) and how many sample points it had
     // 0.127.0 (render/vk_blackhole.cpp skyPicture): cachePath, how the last sky picture was made: 0 the sky pass, 1 the cache filled then read, 2 the cache
     // read alone; cachePops, cacheShades: pictures made each way; expRuns, expSkips: exposures made and kept; cacheReleases: the cache freed; cacheMB: its size
+    // 0.128.0: the sky cache is made and filled only once the ray's key has stayed the same for this many pictures in a row (render/vk_blackhole.cpp
+    // skyPicture). 0.127.0 made it at the second: a window being resized (a new size every few frames) made the 448 MB cache again and again.
+    static constexpr int kSkyCacheSettleFrames = 8;
     struct SkyStats { double fullMs = -1, lastMs = -1, scale = 1; long draws = 0, lowDraws = 0; double white = 0, whiteY = 0, logAvg = 0; long whiteReads = 0; int expN = 0; double expMs = -1; long timed = 0;
                       int cachePath = 0; long cachePops = 0, cacheShades = 0, expRuns = 0, expSkips = 0, cacheReleases = 0; double cacheMB = 0; };
     const SkyStats& skyStats() const { return skyStats_; }

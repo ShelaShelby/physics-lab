@@ -182,6 +182,7 @@ private:
     bool cacheValid_ = false, cacheCaps_ = false, expValid_ = false, cacheDenied_ = false;
     int cacheW_ = 0, cacheH_ = 0;
     SkyKey prevTraceKey_, cacheKey_, lastExpKey_;
+    int traceSteady_ = 0;                              // 0.128.0: pictures in a row with this ray key (Renderer2D::kSkyCacheSettleFrames)
     std::string cacheWhy_;
     void readCache(const std::string& dir);
     void writeCache();

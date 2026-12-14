@@ -470,8 +470,11 @@ void dropLastChar(std::string& s) {
 std::string labTabId(int lab) { return std::string("top.tab.") + labKey(lab); }
 std::string labMenuId(int lab) { return std::string("lab.") + labKey(lab); }
 std::string labTabText(int lab) {
+    // 0.128.0: the five tabs in one form (the owner's words). Only the tab's words: the saved name (app/prefs.cpp kLabNames), the ids, the menu and the
+    // benchmark keep "Orbit Lab" .. "Collider Lab", so saved settings, scripts and tests still work.
+    static const char* const kTabs[kLabCount] = {"Orbital", "Atomic", "Molecular", "Black Hole", "Collider"};
     const int i = labIndex(labName(lab));
-    return i == 3 ? std::string("Black Hole") : i == 4 ? std::string("Collider") : std::string(labName(lab));   // (0.104.0: the Collider Lab's tab is "Collider")
+    return std::string(kTabs[i >= 0 && i < kLabCount ? i : 0]);
 }
 
 }  // namespace app::shell

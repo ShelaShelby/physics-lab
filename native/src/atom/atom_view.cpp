@@ -325,7 +325,23 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         // the card programs whether the new dots' groups are enough (0: a jump or a superposition, sent whole each frame)
         static GroupsKept grpKept;
         std::uint64_t grpEpoch = 0;
-        if (!jumpBuf) grpEpoch = keepGroups(grpKept, lab, R.compute(), cnt, cap, grp.data());
+        // 0.128.0: zoomed into one nucleon (Quarks layer) the cloud is about 10^5 times wider than the picture. When no dot's centre lands on the picture
+        // (anyDotOnPicture: the test projectCloud makes), the Cloud 3D draws nothing of it, so its groups (a superposition's 48,000, made again every frame) and its
+        // dot passes are not made. The answer is kept while the dots and the camera stay. A dot on the picture: the cloud is drawn as before.
+        bool offView = false;
+        if (lab.skipOffViewCloud && d3 && !jump && cnt > 0 && lab.nucLook().layer == "Quarks") {
+            static struct { std::uint64_t epoch = 0; long cnt = -1; const float* pts = nullptr; double cam[9] = {}; bool off = false; } ov;
+            const CloudCamera ccam{cx, cy, pxm, ca, sa, cb, sb, lab.cloudExtM()};
+            const double key[9] = {ccam.cx, ccam.cy, ccam.pxm, ccam.ca, ccam.sa, ccam.cb, ccam.sb, ccam.ext, w * 1e6 + h};
+            if (ov.epoch != s.ptsEpoch || ov.cnt != cnt || ov.pts != PTS || !std::equal(key, key + 9, ov.cam)) {
+                ov.epoch = s.ptsEpoch; ov.cnt = cnt; ov.pts = PTS; std::copy(key, key + 9, ov.cam);
+                ov.off = !anyDotOnPicture(PTS, cnt, ccam, w, h);
+            }
+            offView = ov.off;
+        }
+        g_marks.cloudOffView = offView;
+        if (offView) {}
+        else if (!jumpBuf) grpEpoch = keepGroups(grpKept, lab, R.compute(), cnt, cap, grp.data());
         else grpKept = GroupsKept{};
         const bool outlineOn = p.outline == "On" && !lab.superOn() && !lab.manyOn() && !lab.diracCloudOn() && !lab.starkCloudOn() && lab.outlineAlpha() > 0.01;   // (0.107.3: not on a parabolic state: the outline is the field-free orbital's)   // (0.49.3: not on a Dirac cloud: the outline is the non-relativistic shape)   // (0.39.1: not with many electrons: the outline is the one-electron orbital's)         // (the 90 % outline is of one orbital: not drawn for a superposition)
         const int fo = lab.outlineStateId();                                // the state on screen (a complex state's own id), not the real fallback fullOrb()
@@ -441,7 +457,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         } else {                                                           // rotate by yaw (about z), then pitch, then project
             const double ext = lab.cloudExtM();
             static std::vector<float> PX, PY, PD;
-            const bool gpuCloud = glow && lab.gpuCloud && dc.gpu && (!jump || jumpBuf) && R.cloudGpuOk();   // 0.46 (C4): the dots from the GPU buffer, projected and lit there; the same picture
+            const bool gpuCloud = !offView && glow && lab.gpuCloud && dc.gpu && (!jump || jumpBuf) && R.cloudGpuOk();   // 0.46 (C4): the dots from the GPU buffer, projected and lit there; the same picture
             if (gpuCloud) {
                 render::Renderer2D::CloudGpuDraw cd;
                 cd.pts = PTS; cd.cnt = cnt; cd.cap = cap; cd.epoch = s.ptsEpoch; cd.k = s.k; cd.grp = grp.data(); cd.grpEpoch = grpEpoch;
@@ -499,11 +515,11 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 g_marks.cloudGpu = true;
             }
             // 0.64.0: the Classic dots from the card (Vulkan; atom/classic_check.h) once its start-up check passed: projected, banded and put in the processor's order there
-            const bool classicCard = !gpuCloud && !glow && !jump && dc.gpu && lab.gpuCloud &&
+            const bool classicCard = !offView && !gpuCloud && !glow && !jump && dc.gpu && lab.gpuCloud &&
                                      drawClassicOnCard(R, withGroupsEpoch(classicDraw(PTS, cnt, cap, s.ptsEpoch, s.k, grp.data(), CloudCamera{cx, cy, pxm, ca, sa, cb, sb, ext}, w, h, dc, cloudDotWeight(cap)), grpEpoch));
-            if (!gpuCloud && !classicCard)
+            if (!gpuCloud && !classicCard && !offView)
             projectCloud(PTS, cnt, CloudCamera{cx, cy, pxm, ca, sa, cb, sb, ext}, w, h, PX, PY, PD);   // PD: the depth over the cloud's radius; NaN = off the picture
-            if (gpuCloud || classicCard) {
+            if (gpuCloud || classicCard || offView) {
             } else if (glow) {
                 // one pass: every dot the same size and weight (kGlow3DRadius, kGlow3DWeight). Depth shows only through the perspective of the places.
                 // 0.99.4: until 0.99.3 a near dot was 1.5 x as wide and 4 x as heavy as a far one (9 x the flux), so the front lobe of a symmetric orbital looked brighter than the back one.

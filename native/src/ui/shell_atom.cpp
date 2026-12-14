@@ -775,16 +775,12 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
     }
     if (section("photons", "Photons", true)) {
         if (!chart && L.manyOn() && !L.valenceOn() && !L.levelOn()) {     // 0.39.1: the jumps are the one-electron lab's levels; with every electron shown the buttons did nothing (Absorb flew a photon in that never landed)
-            // 0.47.3 (D5): the buttons shown greyed (they do nothing here) with the reason: nothing measured, levels only, not in NIST, or clouds not computed yet
+            // 0.47.3 (D5): the reason there are no jumps here: nothing measured, levels only, not in NIST, or clouds not computed yet.
+            // 0.128.0: the reason alone; the greyed Emit / Absorb buttons are no longer drawn (they did nothing, and the owner took the lookup rows under them for the jump)
             const std::string why = !atom::noJumpText(P.Z).empty() ? atom::noJumpText(P.Z)
                                   : atom::levelJumps(P.Z) && P.mrel == "Non-relativistic" ? "This atom's jumps are drawn in the relativistic model (its clouds are relativistic calculations): set Model to Relativistic."
                                   : atom::cloudsNotComputedText();
             pCaption(p, displayable(why));
-            const float half = (p.w - static_cast<float>(m.s8)) / 2;
-            const ImVec2 o = here(p);
-            disabledButton("atom.emit.off", o, ImVec2(half, static_cast<float>(m.control)), displayable("↓ Emit photon"));
-            disabledButton("atom.absorb.off", ImVec2(o.x + half + m.s8, o.y), ImVec2(half, static_cast<float>(m.control)), displayable("↑ Absorb photon"));
-            p.y += m.control + m.s4;
             if (shellLogOn()) auditNote("nojump " + why);
         } else if (!chart) {                                               // old: no photons on the chart (it shows nuclei, not the electron)
             if (L.manyOn() && L.valenceOn()) placeRow(app, p);               // 0.47: above Emit / Absorb
@@ -804,12 +800,15 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
         if (!chart) spectrumStrip(app, p);                                  // 0.40
         // 0.16 stage 1a: the Dirac levels switch (old: the "Light spectrum" section); the lab's own spectrum picture is on the data sheet's Spectrum tab
         choiceRow(app, p, "dirac", displayable(atom::kDiracLabel), ui::atomChoices("dirac"), P.dirac);
-        // Check a jump (old: the "Lifetimes and jumps (NIST)" card): the same rows, the same result lines (ui::atomJumpCheck, atom/lifetime.h, NIST ASD)
-        choiceRow(app, p, "jfrom", "Look up a jump (NIST): from (the upper shell)", ui::atomChoices("jfrom"), P.jfrom);
-        choiceRow(app, p, "jto", "to (the lower shell)", ui::atomChoices("jto"), P.jto);
-        const std::vector<std::string> lines = ui::atomJumpCheck(P.Z, P.jfrom, P.jto);
-        for (const std::string& line : lines) pCaption(p, displayable(line));
-        if (shellLogOn()) { std::string all = "jumpcheck"; for (const std::string& line : lines) all += " | " + line; auditNote(all); }
+        // Check a jump (old: the "Lifetimes and jumps (NIST)" card): the same rows, the same result lines (ui::atomJumpCheck, atom/lifetime.h, NIST ASD).
+        // 0.128.0: only with Electrons: Hydrogen-like, where its one-electron shells (1s .. 6f) are the atom on screen (with every electron they were taken for the jump's controls)
+        if (!L.manyOn()) {
+            choiceRow(app, p, "jfrom", "Look up a jump (NIST): from (the upper shell)", ui::atomChoices("jfrom"), P.jfrom);
+            choiceRow(app, p, "jto", "to (the lower shell)", ui::atomChoices("jto"), P.jto);
+            const std::vector<std::string> lines = ui::atomJumpCheck(P.Z, P.jfrom, P.jto);
+            for (const std::string& line : lines) pCaption(p, displayable(line));
+            if (shellLogOn()) { std::string all = "jumpcheck"; for (const std::string& line : lines) all += " | " + line; auditNote(all); }
+        }
     }
     if (!chart && section("field", "Magnetic field", false)) fieldSection(app, p);   // 0.54.0 (closed at first: the field is off by default)
     if (!chart && section("efield", "Electric field", false)) starkSection(app, p);   // 0.93.0 (closed at first: the field is off by default)

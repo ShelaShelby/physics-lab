@@ -526,20 +526,30 @@ float granCell(vec3 qIn, uint k) {
     uint hk = pcgHash(k);
     vec3 q = qIn + vec3(float(pcgHash(hk + 1u)), float(pcgHash(hk + 2u)), float(pcgHash(hk + 3u))) * (1.0 / 4294967296.0);   // the pattern's own grid offset
     vec3 fq = floor(q);
-    float f1 = 9.0;
-    float f2 = 9.0;
-    for (int dz = -1; dz <= 1; dz++)
-        for (int dy = -1; dy <= 1; dy++)
+    ivec3 iq = ivec3(fq);
+    // 0.128.0: the squared distances are compared (sqrt is monotonic, so the order is the same) and only F1 and F2 take a sqrt.
+    // The z and y hashes are made once per row (the same chain pcgHash(x + pcgHash(y + pcgHash(z + hk))), bit for bit).
+    float f1 = 81.0;
+    float f2 = 81.0;
+    for (int dz = -1; dz <= 1; dz++) {
+        uint hz = pcgHash(uint(iq.z + dz) + hk);
+        for (int dy = -1; dy <= 1; dy++) {
+            uint hy = pcgHash(uint(iq.y + dy) + hz);
             for (int dx = -1; dx <= 1; dx++) {
                 vec3 c = fq + vec3(float(dx), float(dy), float(dz));
-                uint h = pcgHash(uint(int(c.x)) + pcgHash(uint(int(c.y)) + pcgHash(uint(int(c.z)) + hk)));
+                uint h = pcgHash(uint(iq.x + dx) + hy);
                 uint h2 = pcgHash(h);
                 uint h3 = pcgHash(h2);
                 vec3 p = c + vec3(float(h), float(h2), float(h3)) * (1.0 / 4294967296.0);
-                float d = length(q - p);
-                f2 = min(f2, max(f1, d));
-                f1 = min(f1, d);
+                vec3 e = q - p;
+                float d2 = dot(e, e);
+                f2 = min(f2, max(f1, d2));
+                f1 = min(f1, d2);
             }
+        }
+    }
+    f1 = sqrt(f1);
+    f2 = sqrt(f2);
     return smoothstep(0.0, 0.25, f2 - f1);
 }
 vec3 limbP(float mu) { vec3 p = vec3(0.0); float m = 1.0; for (int n = 0; n < 6; n++) { p += uLimb[n] * m; m *= mu; } return p; }
@@ -664,7 +674,8 @@ void main() {
                 vec3 q = b * uGran.x;
                 uint k = uint(uGranK);
                 float a = 1.5707963 * uGran.y;
-                g = cos(a) * (granCell(q, k) - 0.59977) / 0.39023 + sin(a) * (granCell(q, k + 1u) - 0.59977) / 0.39023;
+                float ca = cos(a), sa = sin(a);   // 0.128.0: a pattern whose weight is exactly 0 is not computed (at f = 0 the second one)
+                g = (ca != 0.0 ? ca * (granCell(q, k) - 0.59977) / 0.39023 : 0.0) + (sa != 0.0 ? sa * (granCell(q, k + 1u) - 0.59977) / 0.39023 : 0.0);
             }
         }
         // 0.119.0: the contrast at this mu, linear between the 19 nodes and held outside (render/sun_surface.h granContrastRgbAt)

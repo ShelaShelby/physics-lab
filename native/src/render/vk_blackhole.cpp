@@ -1160,11 +1160,16 @@ void VkBlackHole::skyPicture(VkCommandBuffer cb, const LensSky& L, int fbW, int 
     // 0.127.0: the cache. A new ray key: the sky pass as before (nothing kept, nothing made). The same key as the last picture's (only the yaw, the gas's
     // clock or the look changed): the cache's fill pipeline is started on a worker (the sky pass meanwhile); once made, the cache is filled once for the
     // key (path 1) and then read alone (path 2) until the key changes. Always at full resolution: path 2 is a few texel reads a pixel.
+    // 0.128.0: the cache is made and filled only once the key has stayed for Renderer2D::kSkyCacheSettleFrames pictures in a row (0.127.0: at the second).
+    // While a window is resized the size changes every few frames: no 448 MB cache is made for a size that is gone a moment later. A cache already
+    // filled for this key and size is read from the second picture, as before (nothing is made).
     int path = 0;
-    if (!killed && !L.eqPaper && prevTraceKey_.set && tk == prevTraceKey_ && cacheCaps_) {
+    const bool same = prevTraceKey_.set && tk == prevTraceKey_;
+    traceSteady_ = same ? std::min(traceSteady_ + 1, 1 << 20) : 1;
+    if (!killed && !L.eqPaper && same && cacheCaps_) {
         if (prog_[pSkyPop].state == 0) startWorker(pSkyPop, nullptr, "the sky cache's fill pipeline");
         if (cacheValid_ && cacheKey_ == tk && cacheW_ == fbW && cacheH_ == fbH) path = 2;
-        else if (prog_[pSkyPop].state == 2 && cacheMake(fbW, fbH)) path = 1;
+        else if (traceSteady_ >= Renderer2D::kSkyCacheSettleFrames && prog_[pSkyPop].state == 2 && cacheMake(fbW, fbH)) path = 1;
     }
     prevTraceKey_ = tk;
     skyStats_.cachePath = path;

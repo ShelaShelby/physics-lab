@@ -90,6 +90,7 @@ static void runSteps(SolarSystem& sys, double tspeed, int steps) {
 #include "test_review085.inc"   // 0.85.0: the outside review of 25 Nov 2026, the Orbit Lab (PLAN_REVIEW.md R1-R4)
 #include "test_sun094.inc"      // 0.94.0: the Sun's surface: dark sunspots, granulation, NASA SDO/HMI's photo of the day
 #include "test_orbit0119.inc"    // 0.119.0: the granulation against mu, the sunspots' differential rotation
+#include "test_sun0128.inc"      // 0.128.0: the granulation's speed-up, bit for bit
 #include "test_orbit0120.inc"    // 0.120.0: Alpha Centauri's limb per channel, the rings' phase laws, Earth's twilight and Robinson 2025, the moons' surge
 #include "test_orbit0121.inc"    // 0.121.0: EIH, the Sun's J2, four asteroids pulling, the Trojans' libration, the belts' measured colours, the comets' dust
 #include "test_persp0993.inc"    // 0.99.3: the balls through the 3D pinhole, the rings' split plane, the maps' albedo before the mips
@@ -2424,6 +2425,7 @@ static void testAudit01072() {
 }
 
 int main() {
+    testSun0128();
     testPlanets0112();
     testOrbit01063();
     testOrbit01062();

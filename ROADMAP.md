@@ -30,6 +30,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Atoms in fields (rest): a broadened synthetic spectrum, a Boltzmann-plot temperature, the cloud of one M sublevel.
 - Data tables: <r>, <1/r>, <r²>, P(r), Q(r) of the DHF orbitals (**source needed**: Desclaux's tables), higher alkali Rydberg levels (new ASD fetch), Q-values (AME2020).
 - Labels drawn in depth order (needs a renderer change).
+- At Quarks zoom only the Cloud 3D skips an off-picture cloud (0.128.0). The Cloud and Slice views still make its groups every frame there.
+- Benchmark: no scene for 0.128.0's case (hydrogen, Superposition On, Cloud 3D, zoomed to one nucleon). Add one to Extended so the owner's PC can measure it.
 - Benchmark: atom.bfield_drag was dropped in 0.83.0. The field slider remakes nothing heavy (only the readout, the spectrum's lines and the Zeeman tables).
 
 - The Atom Lab decay lines' new placement (0.107.1: off the nuclide label) has no automatic check: no decay fires in a headless run (the decay clock did not start for Be-8 or Po-212 in 150 frames). Find why, then add the check to check_atom_chip.py.

@@ -1536,8 +1536,11 @@ static void vkSkyCache0127(render::Renderer2D& R) {
     std::printf("0.127.0 sky cache: exposure kept = fresh %d (fresh runs %ld), made again for a brighter disc %d, freed off the lab %d; validation errors in the part %d\n",
                 c.expSame ? 1 : 0, c.expFreshRuns, c.expRerun ? 1 : 0, c.released ? 1 : 0, vkt::g_errors - e0);
     check("0.127.0: the sky cache's view has the moving gas and crossings 3 and 4 on the disc", c.made && c.gas && c.third > 0 && c.fourth > 0);
+    std::printf("0.128.0 sky cache: %d settle frames before the fill, their worst path %d (settle at %d pictures)\n", c.settleFrames, c.pathSettle, render::Renderer2D::kSkyCacheSettleFrames);
     check("0.127.0: a new view: the sky pass; the same ray: the sky pass while the fill's pipeline is made, then filled, then read alone",
           c.pathNew == 0 && c.pathWait == 0 && c.pipe == 2 && c.pathFill == 1 && c.pathRead == 2 && c.pops == 1 && c.mb > 8.19 && c.mb < 8.20);
+    check("0.128.0: the cache is not made before the ray has stayed for kSkyCacheSettleFrames pictures (the sky pass on those), and is filled at that picture",
+          c.pathSettle == 0 && c.settleFrames == render::Renderer2D::kSkyCacheSettleFrames - 3 && c.pathFill == 1);
     check("0.127.0: PL_VK_CARDFAIL=skycache: the sky pass (no cache)", c.pathFresh == 0);
     check("0.127.0: the filled cache's picture = the sky pass's at the same yaw and gas clock (at most 1 % over 8 levels; aim none)", c.overFill >= 0 && c.overFill * 100 <= c.px);
     check("0.127.0: the cache read alone = the sky pass's at the same yaw and gas clock (at most 1 % over 8 levels; aim none)", c.overRead >= 0 && c.overRead * 100 <= c.px);

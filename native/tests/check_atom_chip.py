@@ -312,6 +312,49 @@ def card_part(binary, work):
 # standard periodic table: (Z, row, column) for a few; lanthanide row 9, actinide row 10 in the app's own numbering
 PLACES = [(1, 1, 1), (2, 1, 18), (5, 2, 13), (6, 2, 14), (11, 3, 1), (26, 4, 8), (36, 4, 18), (57, 9, 3), (58, 9, 4), (71, 9, 17), (89, 10, 3), (91, 10, 5), (103, 10, 17), (118, 7, 18)]   # (Z, row, column); rows 9 and 10: lanthanides La-Lu and actinides Ac-Lr, 15 each, under group 3 to group 17 (column 2 holds the * and ** marks)
 
+def nucleon_part(binary, work):
+    # 0.128.0: hydrogen, Electrons: Hydrogen-like, Superposition: On, Cloud 3D, Glow, Ultra, zoomed to one nucleon (PL_ATOM_DO=nucleon, the Quarks layer).
+    # The cloud (a0 = 52,918 fm wide) has no dot on a picture a few fm wide, so its groups and dots are not made (cloudOffView=1). The picture must be the one the
+    # cloud's full pass gives (PL_ATOM_OFFVIEW=draw): at most 1 % of the pixels over 8 levels. At Atom zoom the cloud is still made and drawn (cloudOffView=0).
+    os.makedirs(work, exist_ok=True)
+    fails = checks = 0
+    def check(ok, what):
+        nonlocal fails, checks
+        checks += 1
+        if not ok:
+            fails += 1
+            print("FAIL", what)
+    def astate(r):
+        v = [ln[9:] for ln in r.out.splitlines() if ln.startswith("PLASTATE ")]
+        return dict(t.split("=", 1) for t in v[-1].split("\t") if "=" in t) if v else {}
+    env = {"PL_NEWUI": "on", "PL_ATOM": "1", "PL_NO_MSAA": "1", "PL_MOTION": "off", "PL_FIXED_DT": "0.016", "PL_SCRIPT": "150:astate", "PL_VK_VALIDATION": "1",
+           "PL_ATOM_SET": "Z=1;N=0;elec=Hydrogen-like;super=On;view=Cloud 3D;cstyle=Glow;cdens=Ultra"}
+    calls = [((binary, work, "nucleon_skip", dict(env, PL_ATOM_DO="nucleon")), dict(frames=160, size="1280x800")),
+             ((binary, work, "nucleon_full", dict(env, PL_ATOM_DO="nucleon", PL_ATOM_OFFVIEW="draw")), dict(frames=160, size="1280x800")),
+             ((binary, work, "nucleon_atom", env), dict(frames=160, size="1280x800"))]
+    prefetch(calls)
+    skip, full, atomz = [run_app(*c, **kw) for c, kw in calls]
+    st = [astate(r) for r in (skip, full, atomz)]
+    check(st[0].get("layer") == "Quarks" and st[0].get("super") == "On" and st[0].get("elec") == "Hydrogen-like", f"nucleon: the Quarks layer with a superposition ({st[0].get('layer')}, {st[0].get('super')}, {st[0].get('elec')})")
+    check(st[0].get("cloudOffView") == "1", f"nucleon: the off-picture cloud is not made ({st[0].get('cloudOffView')})")
+    check(st[1].get("layer") == "Quarks" and st[1].get("cloudOffView") == "0", f"nucleon: PL_ATOM_OFFVIEW=draw makes it as before ({st[1].get('layer')}, {st[1].get('cloudOffView')})")
+    check(st[2].get("layer") == "Atom" and st[2].get("cloudOffView") == "0" and st[2].get("cloudGpuDrawn") == "1", f"nucleon: at Atom zoom the cloud is drawn ({st[2].get('layer')}, {st[2].get('cloudOffView')}, {st[2].get('cloudGpuDrawn')})")
+    for tag, r in (("skip", skip), ("full", full), ("atom", atomz)):
+        check("PLVK validation errors=0 " in r.out, f"nucleon ({tag}): no Vulkan validation errors ({[ln for ln in r.out.splitlines() if ln.startswith('PLVK validation')]})")
+    a, b = Bmp(skip.bmp), Bmp(full.bmp)
+    n = over = lit = 0
+    for y in range(0, a.h, 2):
+        for x in range(0, a.w, 2):
+            n += 1
+            pa, pb = a.px(x, y)[:3], b.px(x, y)[:3]
+            over += max(abs(p - q) for p, q in zip(pa, pb)) > 8
+            lit += max(pa) > 40
+    print(f"nucleon: the nucleon with and without the cloud's pass: {over} of {n} pixels over 8 levels ({lit} lit)")
+    check(lit > 0.01 * n, f"nucleon: the nucleon and its quarks are drawn ({lit} of {n} pixels lit)")
+    check((a.w, a.h) == (b.w, b.h) and n > 0 and over <= 0.01 * n, f"nucleon: the same picture with and without the cloud's pass: {over} of {n} pixels over 8 levels")
+    print(f"{checks} checks, {fails} failed")
+    return 1 if fails else 0
+
 def main():
     binary, work = sys.argv[1], sys.argv[2]
     if len(sys.argv) > 3 and sys.argv[3] == "card":
@@ -322,6 +365,8 @@ def main():
         return stark_part(binary, work)
     if len(sys.argv) > 3 and sys.argv[3] == "rabi":
         return rabi_part(binary, work)
+    if len(sys.argv) > 3 and sys.argv[3] == "nucleon":
+        return nucleon_part(binary, work)
     if len(sys.argv) > 3 and sys.argv[3] in CLASSIC_SCENES:
         return classic_part(binary, work, CLASSIC_SCENES[sys.argv[3]])
     os.makedirs(work, exist_ok=True)

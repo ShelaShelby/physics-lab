@@ -19,6 +19,14 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.128.0", "Faster close-ups of the Sun and of one nucleon; clearer Photons panel; shorter lab tab names",
+     "Zoomed right into the Sun, the granulation pattern is worked out with fewer square roots and fewer random-number steps, and the second pattern of the "
+     "cross-fade is skipped when its weight is exactly zero: the same cells, faster. In the Atom Lab, zoomed into one nucleon with one electron and a superposition, "
+     "the electron's cloud is not worked out any more when none of its dots lands on the screen (the cloud is about 100,000 times wider than the view there); "
+     "as soon as a dot would show, it is drawn as before. The Black Hole Lab's memory for a spinning hole's light paths is now made only once the view has "
+     "stayed the same for 8 frames, so resizing the window no longer asks for it again and again. In the Atom Lab's Photons section, an atom with no jumps to "
+     "show now gives only the reason, without greyed Emit and Absorb buttons, and the NIST jump lookup is shown only with Electrons: Hydrogen-like, where its "
+     "shells are the atom on screen. The lab tabs now read Orbital, Atomic, Molecular, Black Hole and Collider."},
     {"0.127.0", "The Black Hole Lab turns and runs its moving gas faster on a spinning hole",
      "With a spinning hole, the lab now keeps each pixel's light paths in your graphics card's memory (about 450 MB on a 2560 x 1369 window) once the view "
      "only turns around the hole or the gas moves on. Turning the camera around the spin axis and the moving gas then reuse those paths instead of working "

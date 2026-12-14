@@ -4,6 +4,8 @@ A record of the owner's decisions, one or two lines each. Sessions do not have t
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
 ## 14 Dec 2026
+- Atom Lab, Photons: an atom with no jumps shows only the reason, not greyed Emit / Absorb buttons (replaces D5's grey buttons). The NIST jump lookup shows only with Electrons: Hydrogen-like (job 0.128.0).
+- The top bar's lab tabs read Orbital, Atomic, Molecular, Black Hole, Collider. Saved names, ids and scripts keep the old lab names (job 0.128.0).
 - Black Hole Lab: the spinning hole's sky may keep each pixel's crossings in video memory, about 448 MB at 2560 x 1369 (the owner's RX 9060 XT has 15,419 MB). Only when VK_EXT_memory_budget reports at least 3 times that free; freed on a resize and when the lab is left. The cache must stay exact against the sky pass (job 0.127.0).
 
 ## 13 Dec 2026
@@ -103,7 +105,7 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 - The CODATA 2022 constants (4 Oct 2026). The real NIST ASD spectrum is shown as two comparisons, the hydrogen-like ion and the neutral atom, never one list (5 Oct 2026).
 - Quarks (8 Nov 2026; the Simple style removed 13 Dec 2026): the Accurate style only; Accurate draws no colour charge and its quarks are clouds from measured form factors. Nucleus looks Density or Nucleons.
 - Element jumps (9 Nov 2026): D1 a jump is measured only when both its levels are; D2 30-50 levels with a cloud per atom; D3 the clouds may add 10-20 MB;
-  D4 where nobody measured a rate, the app's own GRASP value, marked computed; D5 atoms with no jumps: grey buttons with the reason; D6 the lined-up (M_J = J) shape by default.
+  D4 where nobody measured a rate, the app's own GRASP value, marked computed; D5 atoms with no jumps: grey buttons with the reason (superseded 14 Dec 2026: the reason alone); D6 the lined-up (M_J = J) shape by default.
 - Element jumps are paused after 0.51.3 (14 Nov 2026; replaces D7, "a group of atoms per update"): no further parts are planned; what is done stays.
 
 ## Black Hole Lab (15 Nov 2026; the plan is native/PLAN_BLACKHOLE.md)

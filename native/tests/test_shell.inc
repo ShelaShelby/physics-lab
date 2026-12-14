@@ -858,7 +858,8 @@ void testShellLabLists() {
     checkStr("0.55.0: the old ids stay (the UI checks click them)", labTabId(0) + " " + labTabId(1) + " " + labTabId(2) + " " + labMenuId(0) + " " + labMenuId(1) + " " + labMenuId(2),
              "top.tab.orbit top.tab.atom top.tab.molecule lab.orbit lab.atom lab.molecule");
     checkStr("0.55.0: the fourth lab's ids", labTabId(3) + " " + labMenuId(3), "top.tab.blackhole lab.blackhole");
-    checkStr("0.55.0: the tabs' words", labTabText(0) + "|" + labTabText(1) + "|" + labTabText(2) + "|" + labTabText(3), "Orbit Lab|Atom Lab|Molecule Lab|Black Hole");
+    checkStr("0.128.0: the tabs' words (the owner's: one form for the five)", labTabText(0) + "|" + labTabText(1) + "|" + labTabText(2) + "|" + labTabText(3) + "|" + labTabText(4), "Orbital|Atomic|Molecular|Black Hole|Collider");
+    checkStr("0.128.0: the saved lab names are unchanged (saved settings still load)", std::string(app::labName(0)) + "|" + app::labName(1) + "|" + app::labName(2) + "|" + app::labName(3) + "|" + app::labName(4), "Orbit Lab|Atom Lab|Molecule Lab|Black Hole Lab|Collider Lab");
     checkStr("0.104.0: the fifth lab's ids and tab word", labTabId(4) + " " + labMenuId(4) + " " + labTabText(4), "top.tab.collider lab.collider Collider");
 }
 

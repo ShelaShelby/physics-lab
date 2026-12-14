@@ -83,6 +83,7 @@ std::vector<ExposureCheck> exposureCompare(render::Renderer2D& R);
 // difference; paths: 0 the sky pass, 1 filled, 2 read; the exposure kept, bit for bit, and made again for a brighter disc; the cache freed off the lab)
 struct SkyCacheCheck { bool made = false, gas = false, expSame = false, expRerun = false, released = false; long third = 0, fourth = 0, px = 0, pops = 0, skips = 0, expFreshRuns = 0;
                        int pathNew = -1, pathWait = -1, pathFill = -1, pathRead = -1, pathFresh = -1, pathBright = -1, pipe = 0; double mb = 0;
+                       int pathSettle = -1, settleFrames = 0;   // 0.128.0: the frames before the settle count (all the sky pass: 0)
                        long overFill = -1, anyFill = -1, overRead = -1, anyRead = -1, overBright = -1, anyBright = -1; int maxFill = 0, maxRead = 0, maxBright = 0; };
 SkyCacheCheck skyCacheCompare(render::Renderer2D& R);
 

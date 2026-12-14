@@ -29,6 +29,7 @@ struct MarksDrawn {
     std::size_t outlineSegs = 0;           // how many line pieces were drawn
     int phaseGroups = 0;                   // the cloud's colour groups (Sign: the two signs; Wheel: the phase steps); 0 = no cloud drawn
     bool cloudGpu = false;                 // 0.46 (C4): the Cloud 3D Glow dots were drawn by the GPU path (Renderer2D::cloudGpu)
+    bool cloudOffView = false;             // 0.128.0: Cloud 3D at Quarks zoom with no dot on the picture: the cloud's groups and dots were not made (nothing of it shows)
     bool wheel = false;
     double info[4] = {0, 0, 0, 0};          // the info text's plate at the top left (x, y, w, h in points); w = 0: none
     double centre[2] = {-1, -1};            // 0.15 stage 5h: the picture's drawing centre (points)
