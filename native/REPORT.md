@@ -12,11 +12,12 @@
 - app_tests 202670/0. collider_tests 3806/0. blackhole_tests 1678/0 in 232 s alone (370 s before, same machine). Under check.sh's parallel load, blackhole_physics 343 s.
 - vk_compare_tests with PL_VK_VALIDATION=1 (lavapipe): 990 checks, 0 failed, 0 validation errors. check_shaders.py: 50 shaders, 0 failed.
 - check_shell.py: gpuhelper 9/0, gpuhelper_two 5/0, gpuhelper_bh 7/0. check_blackhole.py, all 20 parts: 349 checks, 0 failed.
-- check.sh job: quick 19/19, ui_smoke passed.
+- check.sh job: quick 19/19, ui_smoke passed. GitHub full tests on the first push: blackhole_physics finished in 519 s (no timeout) but failed the thread check above. Fixed.
 
 ## Not done
 - testStars0125's grid was not cut from 401 x 97 to 100 x 49. It takes 0.2 s, so the cut saves nothing and loses coverage. The time was in testSpinSurface095 (above).
 - Needs the owner's PC (pc_tests.ps1 on this release): bh_glare back near 4.7 ms on bh.kerr_spin_orbit and bh.kerr_horizon_360, idle.collider_still under 15 %, 0 validation errors.
 
 ## References changed on purpose
-- None. vkGlareCompute0125 was removed with the feature it tested.
+- testStars0125's thread check: the thread count is now read inside the jobs and must stay at or below the count before. The old form (equal counts before and after) failed on GitHub when another test's thread ended in between (5 before, 4 after). The new form fails on threads started per call (tried: 1 before, 4 during).
+- vkGlareCompute0125 was removed with the feature it tested.

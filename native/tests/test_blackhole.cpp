@@ -6491,10 +6491,14 @@ static void testStars0125() {
         check(tot.load() == 50L * (4L * 19900L + 200L * 6L), "0.125.0: parallelFor from four threads at once: every job once (" + f(tot.load()) + ")");
 #ifdef __linux__
         const auto threads = [] { long n = 0; if (std::FILE* fp = std::fopen("/proc/self/status", "r")) { char line[256]; while (std::fgets(line, sizeof line, fp)) if (!std::strncmp(line, "Threads:", 8)) n = std::atol(line + 8); std::fclose(fp); } return n; };
+        // 0.126.0: counted from inside the jobs, while each call runs (a thread started per call shows there). Until 0.125.0 the count after the calls
+        // had to equal the count before. On a slow build machine another test's thread ended in between (5 before, 4 after) and failed it.
+        parallelFor(64, [](int) {});                                     // (the pool made first)
         const long before = threads();
-        for (int r = 0; r < 300; r++) parallelFor(64, [](int) {});
-        const long after = threads();
-        check(after == before, "0.125.0: 300 calls of parallelFor start no new threads (" + f(before) + " threads before, " + f(after) + " after)");
+        std::atomic<long> most{0};
+        for (int r = 0; r < 300; r++)
+            parallelFor(64, [&](int k) { if (k % 8 == 0) { const long n = threads(); long m = most.load(); while (n > m && !most.compare_exchange_weak(m, n)) {} } });
+        check(most.load() > 0 && most.load() <= before, "0.125.0: 300 calls of parallelFor start no new threads (" + f(before) + " threads before, at most " + f(most.load()) + " during the calls)");
 #endif
     }
 }
@@ -6527,6 +6531,7 @@ int main() {
         if (!std::strcmp(only, "eqpaper")) testEquationsPaper0101();   // 0.110.0 (by hand)
         if (!std::strcmp(only, "torque")) testReturningTorque0110();   // 0.110.0
         if (!std::strcmp(only, "surfmu")) testSurfaceEmission0110();   // 0.110.0
+        if (!std::strcmp(only, "stars0125")) testStars0125();   // 0.126.0 (by hand)
         if (!std::strcmp(only, "hot")) { testHotModel(); testHotEmissivity(); testHotTransfer(); testHotSpectrum(); testHotColour(); }
         std::printf("%d checks, %d failed\n", g_checks, g_failed);
         return g_failed ? 1 : 0;
