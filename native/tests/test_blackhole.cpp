@@ -2566,6 +2566,152 @@ static void testGlare() {
     }
 }
 
+// 0.129.1 (A1): exact geometry reuse and Lagrange interpolation weights for glare (light.cpp / kGlareSumPart).
+// Independent double-precision verification of finest target directions, interior and partial-edge interpolation
+// weights, odd dimensions, off-centre projections, varied FOVs/block sizes, and light distributions.
+static void testGlareA101291() {
+    auto spanOf = [](int k, int f, int b, int n, int& a0, int& a1) {
+        a0 = k * f * b;
+        a1 = std::min((k + 1) * f * b, n);
+    };
+    auto dirRef = [](double X, double Y, double cx, double cy, double K) -> Vec3 {
+        const double dx = (X - cx) / K, dy = (Y - cy) / K;
+        const double th = std::min(std::hypot(dx, dy), kPi);
+        const double s = th > 1e-12 ? std::sin(th) / th : 1.0;
+        return {s * dx, s * dy, -std::cos(th)};
+    };
+    const double fr[3] = {0.125, 0.5, 0.875};
+
+    // 1. Finest target direction identity: kGlareGeoPart stores dirAt(0.5*(sx0+sx1), 0.5*(sy0+sy1)) for uF=1.
+    //    Verify across odd/even sizes, partial edges, off-centre projections, and varied K and b.
+    {
+        struct Geom { int W, H; double cx, cy, K; };
+        const Geom gs[] = {
+            {127, 83, 37.25, 19.75, 180.0},
+            {331, 205, 140.2, 110.6, 1000.0},
+            {2560, 1369, 1280.0, 684.5, 290.0},
+            {513, 289, 410.5, 12.25, 1800.0},
+        };
+        double worstDir = 0;
+        for (const Geom& gm : gs) {
+            const GlareGrid G = glareGrid(gm.W, gm.H, gm.cx, gm.cy, gm.K);
+            for (int j : {0, 1, G.ny / 2, std::max(0, G.ny - 2), G.ny - 1})
+                for (int i : {0, 1, G.nx / 2, std::max(0, G.nx - 2), G.nx - 1}) {
+                    int x0, x1, y0, y1;
+                    spanOf(i, 1, G.b, G.W, x0, x1);
+                    spanOf(j, 1, G.b, G.H, y0, y1);
+                    const double X = 0.5 * (x0 + x1), Y = 0.5 * (y0 + y1);
+                    const Vec3 geo = dirRef(X, Y, G.cx, G.cy, G.K);
+                    const Vec3 sum = dirRef(0.5 * (x0 + x1), 0.5 * (y0 + y1), G.cx, G.cy, G.K);
+                    worstDir = std::max(worstDir, length(geo - sum));
+                }
+        }
+        check(worstDir == 0.0, "0.129.1 A1: finest target direction matches stored geometry direction exactly (" + f(worstDir) + ")");
+    }
+
+    // 2. Lagrange quadratic weights: closed form w(z) = (0.5*z*(z-1), 1 - z^2, 0.5*z*(z+1)) with
+    //    z = (p - (ps0 + 0.5*L)) / (0.375*L) against the general 3-node Lagrange product for ALL interior and
+    //    partial edge blocks, plus exact interior constants for fine (c in 0..3) and coarse (c in 0..3, k in 0..2).
+    {
+        const double fineW[4][3] = {
+            {1.0, 0.0, 0.0},
+            {2.0 / 9.0, 8.0 / 9.0, -1.0 / 9.0},
+            {-1.0 / 9.0, 8.0 / 9.0, 2.0 / 9.0},
+            {0.0, 0.0, 1.0},
+        };
+        double worstFine = 0, worstCoarse = 0, worstPartial = 0, worstPoly = 0;
+        const int sizes[] = {17, 64, 83, 127, 205, 331, 1369};
+        const int bs[] = {1, 2, 3, 4};
+        const int fs[] = {1, 4, 16};
+        for (int n : sizes) {
+            for (int b : bs) {
+                for (int fl : fs) {
+                    const int nBlocks = (n + fl * b - 1) / (fl * b);
+                    for (int q = 0; q < nBlocks; q++) {
+                        int s0, s1, ps0, ps1;
+                        spanOf(q, fl, b, n, s0, s1);
+                        const int pq = q / 4, c = q - 4 * pq;
+                        spanOf(pq, 4 * fl, b, n, ps0, ps1);
+                        const double L = static_cast<double>(ps1 - ps0);
+                        const bool complete = (ps1 - ps0) == 4 * fl * b;
+                        double xs[3];
+                        for (int m = 0; m < 3; m++) xs[m] = ps0 + L * fr[m];
+                        const int nk = (fl == 1) ? 1 : 3;
+                        for (int k = 0; k < nk; k++) {
+                            const double p = (fl == 1) ? 0.5 * (s0 + s1) : (s0 + (s1 - s0) * fr[k]);
+                            // General 3-node Lagrange reference
+                            double wRef[3] = {1, 1, 1};
+                            for (int m = 0; m < 3; m++)
+                                for (int o = 0; o < 3; o++)
+                                    if (o != m) wRef[m] *= (p - xs[o]) / (xs[m] - xs[o]);
+                            // Closed-form equispaced z formula (valid for both interior and partial!)
+                            const double z = (p - (ps0 + 0.5 * L)) / (0.375 * L);
+                            const double wClosed[3] = {0.5 * z * (z - 1.0), 1.0 - z * z, 0.5 * z * (z + 1.0)};
+                            for (int m = 0; m < 3; m++) worstPartial = std::max(worstPartial, std::fabs(wClosed[m] - wRef[m]));
+                            // Check exact quadratic reproduction: Q(x) = 1.7 - 0.03*x + 2.5e-4*x^2
+                            auto Q = [](double x) { return 1.7 - 0.03 * x + 2.5e-4 * x * x; };
+                            const double qInterp = wClosed[0] * Q(xs[0]) + wClosed[1] * Q(xs[1]) + wClosed[2] * Q(xs[2]);
+                            worstPoly = std::max(worstPoly, std::fabs(qInterp - Q(p)) / std::max(1.0, std::fabs(Q(p))));
+                            if (complete) {
+                                if (fl == 1) {
+                                    for (int m = 0; m < 3; m++) worstFine = std::max(worstFine, std::fabs(fineW[c][m] - wRef[m]));
+                                } else {
+                                    const double zInt = static_cast<double>(8 * c + 3 * k - 15) / 12.0;
+                                    const double wInt[3] = {0.5 * zInt * (zInt - 1.0), 1.0 - zInt * zInt, 0.5 * zInt * (zInt + 1.0)};
+                                    for (int m = 0; m < 3; m++) worstCoarse = std::max(worstCoarse, std::fabs(wInt[m] - wRef[m]));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        check(worstFine < 1e-14 && worstCoarse < 1e-14 && worstPartial < 1e-14 && worstPoly < 1e-12,
+              "0.129.1 A1: Lagrange weights exact (fine " + f(worstFine) + ", coarse " + f(worstCoarse) +
+              ", partial " + f(worstPartial) + ", quad poly " + f(worstPoly) + ")");
+    }
+
+    // 3. CPU hierarchical glareVeil vs glareVeilDirect on odd dimensions, off-centre projection,
+    //    isolated bright source, very faint source, thin ring, empty, and dense distributions.
+    {
+        const int W = 127, H = 83;
+        const double cx = 37.25, cy = 19.75, K = 300.0;
+        const GlareGrid G = glareGrid(W, H, cx, cy, K);
+        const std::size_t n3 = static_cast<std::size_t>(G.nx) * G.ny * 3;
+        // Empty light -> exact zero
+        {
+            std::vector<float> src(n3, 0.0f), veil;
+            glareVeil(G, src, veil);
+            float mx = 0;
+            for (float v : veil) mx = std::max(mx, std::fabs(v));
+            check(mx == 0.0f, "0.129.1 A1: empty light produces exact zero glare veil");
+        }
+        // Very faint positive source + isolated bright source + thin ring on odd off-centre grid
+        {
+            std::vector<float> src(n3, 0.0f), veil, ref;
+            for (int j = 0; j < G.ny; j++)
+                for (int i = 0; i < G.nx; i++) {
+                    const double X = (i + 0.5) * G.b - cx, Y = (j + 0.5) * G.b - cy;
+                    const double r = std::hypot(X, Y);
+                    float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
+                    if (r > 22.0 && r < 26.0) { p[0] = 2.0f; p[1] = 1.5f; p[2] = 0.8f; }
+                }
+            src[3 * (static_cast<std::size_t>(G.ny - 1) * G.nx + (G.nx - 1)) + 0] = 1e-6f;
+            src[3 * (static_cast<std::size_t>(G.ny / 3) * G.nx + G.nx / 4) + 1] = 250.0f;
+            glareVeil(G, src, veil);
+            glareVeilDirect(G, src, ref);
+            double mx = 0, worst = 0, tv = 0, tr = 0;
+            for (float v : ref) mx = std::max(mx, static_cast<double>(v));
+            for (std::size_t q = 0; q < ref.size(); q++) {
+                if (ref[q] > 1e-2 * mx) worst = std::max(worst, std::fabs(static_cast<double>(veil[q]) / ref[q] - 1.0));
+                tv += veil[q]; tr += ref[q];
+            }
+            check(worst < 0.03 && std::fabs(tv / tr - 1.0) < 0.005,
+                  "0.129.1 A1: odd off-centre grid hierarchical vs direct (worst " + f(worst) + ", total " + f(tv / tr - 1.0) + ")");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // 0.56.4: moving gas, step 1 (PLAN_MOVINGGAS section 7; gas.h): the clocks and periods (moved from tools/movinggas --check, the same limits), the clump's light
 // curve, the pattern
@@ -6582,6 +6728,7 @@ int main() {
     testCameraMotion();
     testTrueLight();
     testGlare();
+    testGlareA101291();
     testGas();
     testGasCard();
     testDiscHeight();

@@ -1838,21 +1838,62 @@ float psiSpread(vec3 t, vec3 c, vec4 m1, vec2 m2) {   // light.cpp psiSpread: Ps
 #endif
 void main() {
     ivec2 t = ivec2(gl_FragCoord.xy);
-    ivec2 q = fine ? t : t / 3, k = fine ? ivec2(1) : t - 3 * (t / 3);
-    ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
-    float fr[3] = float[3](0.125, 0.5, 0.875);
-    float px = fine ? 0.5 * float(sx.x + sx.y) : float(sx.x) + float(sx.y - sx.x) * fr[k.x];
-    float py = fine ? 0.5 * float(sy.x + sy.y) : float(sy.x) + float(sy.y - sy.x) * fr[k.y];
-    vec3 d = dirAt(px, py);
+#if GLARE_FINE == 1
+    ivec2 q = t;
+#else
+    ivec2 q = t / 3, k = t - 3 * q;
+#endif
     vec3 S = vec3(0.0);
-    if (uTop == 0) {                                  // the coarser levels' veil: Lagrange's weights on the parent's three nodes each way
+    if (uTop == 0) {                                  // 0.129.1 (A1-B): exact equispaced Lagrange quadratic weights on parent's 3 x 3 nodes
         ivec2 pq = q / 4;
-        ivec2 psx = spanOf(pq.x, 4 * uF, uSize.x), psy = spanOf(pq.y, 4 * uF, uSize.y);
-        float xs[3] = float[3](0.0, 0.0, 0.0), ys[3] = float[3](0.0, 0.0, 0.0), wx[3] = float[3](1.0, 1.0, 1.0), wy[3] = float[3](1.0, 1.0, 1.0);
-        for (int m = 0; m < 3; m++) { xs[m] = float(psx.x) + float(psx.y - psx.x) * fr[m]; ys[m] = float(psy.x) + float(psy.y - psy.x) * fr[m]; }
-        for (int m = 0; m < 3; m++)
-            for (int o = 0; o < 3; o++) if (o != m) { wx[m] *= (px - xs[o]) / (xs[m] - xs[o]); wy[m] *= (py - ys[o]) / (ys[m] - ys[o]); }
-        for (int my = 0; my < 3; my++) for (int mx = 0; mx < 3; mx++) S += wx[mx] * wy[my] * texelFetch(uPS, 3 * pq + ivec2(mx, my), 0).rgb;
+        ivec2 c = q - 4 * pq;
+        int fullP = 4 * uF * uB;
+        float zx = 0.0, zy = 0.0;
+        if ((pq.x + 1) * fullP <= uSize.x) {
+#if GLARE_FINE == 1
+            zx = (float(c.x) - 1.5) * (2.0 / 3.0);
+#else
+            zx = float(8 * c.x + 3 * k.x - 15) * (1.0 / 12.0);
+#endif
+        } else {
+            ivec2 psx = spanOf(pq.x, 4 * uF, uSize.x);
+            ivec2 sx = spanOf(q.x, uF, uSize.x);
+            float lx = float(psx.y - psx.x);
+#if GLARE_FINE == 1
+            float px = 0.5 * float(sx.x + sx.y);
+#else
+            float fr[3] = float[3](0.125, 0.5, 0.875);
+            float px = float(sx.x) + float(sx.y - sx.x) * fr[k.x];
+#endif
+            zx = (px - (float(psx.x) + 0.5 * lx)) / (0.375 * lx);
+        }
+        if ((pq.y + 1) * fullP <= uSize.y) {
+#if GLARE_FINE == 1
+            zy = (float(c.y) - 1.5) * (2.0 / 3.0);
+#else
+            zy = float(8 * c.y + 3 * k.y - 15) * (1.0 / 12.0);
+#endif
+        } else {
+            ivec2 psy = spanOf(pq.y, 4 * uF, uSize.y);
+            ivec2 sy = spanOf(q.y, uF, uSize.y);
+            float ly = float(psy.y - psy.x);
+#if GLARE_FINE == 1
+            float py = 0.5 * float(sy.x + sy.y);
+#else
+            float fr[3] = float[3](0.125, 0.5, 0.875);
+            float py = float(sy.x) + float(sy.y - sy.x) * fr[k.y];
+#endif
+            zy = (py - (float(psy.x) + 0.5 * ly)) / (0.375 * ly);
+        }
+        vec3 wx = vec3(0.5 * zx * (zx - 1.0), 1.0 - zx * zx, 0.5 * zx * (zx + 1.0));
+        vec3 wy = vec3(0.5 * zy * (zy - 1.0), 1.0 - zy * zy, 0.5 * zy * (zy + 1.0));
+        ivec2 pb = 3 * pq;
+        for (int my = 0; my < 3; my++) {
+            vec3 row = wx.x * texelFetch(uPS, pb + ivec2(0, my), 0).rgb
+                     + wx.y * texelFetch(uPS, pb + ivec2(1, my), 0).rgb
+                     + wx.z * texelFetch(uPS, pb + ivec2(2, my), 0).rgb;
+            S += wy[my] * row;
+        }
         S = max(S, vec3(0.0));
     }
     ivec2 a0 = ivec2(0), a1 = uN - 1;                 // the sources: all at the top; else the parent's neighbours' children
@@ -1861,13 +1902,29 @@ void main() {
     // child lit) has 16 dark children, which add nothing: they are skipped as a block. The sum keeps its order (rows, then columns), so the veil is the
     // same to the last bit. At the widest view the finest block is one pixel and most of the 400 sources are dark sky (pc_0.100.3.md)
     int pLit[5] = int[5](0, 0, 0, 0, 0);              // bit (pi - p0.x) of row pj - p0.y: that parent has light
+    int anyLit = uTop;
     ivec2 p0 = a0 / 4;
     if (uTop == 0) {
         ivec2 p1 = a1 / 4;
-        for (int pj = p0.y; pj <= p1.y; pj++)
+        for (int pj = p0.y; pj <= p1.y; pj++) {
+            int row = 0;
             for (int pi = p0.x; pi <= p1.x; pi++)
-                if (texelFetch(uPE, ivec2(pi, pj), 0).a > 0.5) pLit[pj - p0.y] |= 1 << (pi - p0.x);
+                if (texelFetch(uPE, ivec2(pi, pj), 0).a > 0.5) row |= 1 << (pi - p0.x);
+            pLit[pj - p0.y] = row;
+            anyLit |= row;
+        }
     }
+    if (anyLit == 0) { fragColor = vec4(S, 1.0); return; }
+#if GLARE_FINE == 1
+    ivec2 sx = spanOf(q.x, 1, uSize.x), sy = spanOf(q.y, 1, uSize.y);
+    vec3 d = dirAt(0.5 * float(sx.x + sx.y), 0.5 * float(sy.x + sy.y));
+#else
+    ivec2 sx = spanOf(q.x, uF, uSize.x), sy = spanOf(q.y, uF, uSize.y);
+    float fr[3] = float[3](0.125, 0.5, 0.875);
+    float px = float(sx.x) + float(sx.y - sx.x) * fr[k.x];
+    float py = float(sy.x) + float(sy.y - sy.x) * fr[k.y];
+    vec3 d = dirAt(px, py);
+#endif
     vec3 acc = vec3(0.0);
     for (int jj = a0.y; jj <= a1.y; jj++) {
         int rowLit = uTop == 0 ? pLit[jj / 4 - p0.y] : 1;

@@ -507,6 +507,103 @@ static void vkGlareDirect0126(render::VkBlackHole& bh) {
     }
 }
 
+// 0.129.1 (A1): GPU vs CPU glare regression suite covering odd dimensions, partial edge blocks, off-centre
+// projections, varied FOVs and block sizes, isolated/multiple/faint/thin-ring/empty/dense light distributions,
+// projection-change geometry invalidation, and dynamic light updates under unchanged projection.
+static void vkGlareA101291(render::VkBlackHole& bh) {
+    auto compareCase = [&](const std::string& label, int W, int H, double cx, double cy, double K,
+                           const std::vector<float>& src, std::vector<float>* outCard = nullptr) {
+        const blackhole::GlareGrid G = blackhole::glareGrid(W, H, cx, cy, K);
+        std::vector<float> cpu, card;
+        blackhole::glareVeil(G, src, cpu);
+        bh.veilTest(W, H, cx, cy, K, G.b, src, card, vkGlareTables01072, false);
+        double peak = 0, worst = 0, worstRel = 0;
+        long notFinite = 0;
+        for (float v : cpu) peak = std::max(peak, static_cast<double>(v));
+        for (float v : card) if (!std::isfinite(v)) notFinite++;
+        if (card.size() == cpu.size()) {
+            for (std::size_t k = 0; k < cpu.size(); k++) {
+                const double d = std::fabs(static_cast<double>(card[k]) - cpu[k]);
+                worst = std::max(worst, d);
+                if (peak > 0 && cpu[k] > 1e-2 * peak) worstRel = std::max(worstRel, d / cpu[k]);
+            }
+        }
+        std::printf("0.129.1 Vulkan glare A1 (%s): %dx%d grid %dx%d b %d, peak %.4g, diff %.3g, rel %.3g, %ld not finite\n",
+                    label.c_str(), W, H, G.nx, G.ny, G.b, peak, peak > 0 ? worst / peak : worst, worstRel, notFinite);
+        const bool ok = card.size() == cpu.size() && notFinite == 0 &&
+                        (peak == 0 ? worst == 0.0 : (worst <= 1e-4 * peak && worstRel <= 1e-3));
+        check("0.129.1 A1 GPU glare (" + label + ") = light.cpp glareVeil", ok);
+        if (outCard) *outCard = std::move(card);
+    };
+
+    // 1. Odd sizes, partial edge blocks, off-centre projections, varied FOVs (K) and block sizes (b = 1, 2, 3, 4)
+    {
+        struct Case { const char* name; int W, H; double cx, cy, K; int pattern; };
+        const Case cs[] = {
+            {"odd off-centre b1", 129, 85, 37.25, 19.75, 180.0, 0},
+            {"odd partial b2 thin-ring", 127, 83, 91.75, 61.25, 600.0, 1},
+            {"odd partial b4 multi-bright", 333, 207, 70.5, 150.25, 1200.0, 2},
+            {"faint positive b2", 161, 103, 80.5, 51.5, 600.0, 3},
+            {"empty light b2", 161, 103, 80.5, 51.5, 600.0, 4},
+            {"dense uniform b3", 199, 131, 99.5, 65.5, 900.0, 5},
+            {"narrow FOV b5 isolated", 321, 201, 160.5, 100.5, 1800.0, 6},
+        };
+        for (const Case& c : cs) {
+            const blackhole::GlareGrid G = blackhole::glareGrid(c.W, c.H, c.cx, c.cy, c.K);
+            std::vector<float> src(static_cast<std::size_t>(G.nx) * G.ny * 3, 0.0f);
+            if (c.pattern == 0 || c.pattern == 1) {
+                for (int j = 0; j < G.ny; j++)
+                    for (int i = 0; i < G.nx; i++) {
+                        const double X = (i + 0.5) * G.b - c.cx, Y = (j + 0.5) * G.b - c.cy;
+                        const double r = std::hypot(X / 28.0, Y / 16.0);
+                        float* p = &src[3 * (static_cast<std::size_t>(j) * G.nx + i)];
+                        if (r > 0.85 && r < 1.15) { p[0] = 4.0f; p[1] = 2.5f; p[2] = 1.2f; }
+                    }
+                src[3 * (static_cast<std::size_t>(G.ny - 1) * G.nx + (G.nx - 1)) + 2] = 15.0f;  // partial corner block
+            } else if (c.pattern == 2) {
+                const int pts[4][2] = {{0, 0}, {G.nx - 1, G.ny - 1}, {G.nx / 3, G.ny / 2}, {2 * G.nx / 3, G.ny / 4}};
+                for (const auto& q : pts) {
+                    float* p = &src[3 * (static_cast<std::size_t>(q[1]) * G.nx + q[0])];
+                    p[0] = 300.0f; p[1] = 180.0f; p[2] = 90.0f;
+                }
+            } else if (c.pattern == 3) {
+                float* p = &src[3 * (static_cast<std::size_t>(G.ny / 2) * G.nx + G.nx / 2)];
+                p[0] = 1e-6f; p[1] = 2e-6f; p[2] = 5e-7f;
+            } else if (c.pattern == 5) {
+                for (std::size_t k = 0; k < src.size(); k += 3) { src[k] = 1.2f; src[k + 1] = 0.9f; src[k + 2] = 0.6f; }
+            } else if (c.pattern == 6) {
+                float* p = &src[3 * (static_cast<std::size_t>(G.ny / 2) * G.nx + G.nx / 2)];
+                p[0] = 500.0f; p[1] = 400.0f; p[2] = 300.0f;
+            }
+            compareCase(c.name, c.W, c.H, c.cx, c.cy, c.K, src);
+        }
+    }
+
+    // 2. Projection-change cache invalidation and dynamic light update with unchanged projection
+    {
+        const int W = 201, H = 137;
+        const double cx0 = 100.25, cy0 = 68.75, K0 = 600.0;
+        const blackhole::GlareGrid G0 = blackhole::glareGrid(W, H, cx0, cy0, K0);
+        std::vector<float> srcA(static_cast<std::size_t>(G0.nx) * G0.ny * 3, 0.0f);
+        std::vector<float> srcB(static_cast<std::size_t>(G0.nx) * G0.ny * 3, 0.0f);
+        srcA[3 * (static_cast<std::size_t>(G0.ny / 2) * G0.nx + G0.nx / 3) + 0] = 200.0f;
+        srcB[3 * (static_cast<std::size_t>(G0.ny / 3) * G0.nx + 2 * G0.nx / 3) + 1] = 200.0f;
+        std::vector<float> v0, vCx, vDyn;
+        compareCase("inval P0", W, H, cx0, cy0, K0, srcA, &v0);
+        compareCase("inval cx changed", W, H, 35.5, cy0, K0, srcA, &vCx);
+        compareCase("inval cy changed", W, H, cx0, 22.25, K0, srcA);
+        compareCase("inval K changed", W, H, cx0, cy0, 900.0,
+                    std::vector<float>(static_cast<std::size_t>(blackhole::glareGrid(W, H, cx0, cy0, 900.0).nx) *
+                                       blackhole::glareGrid(W, H, cx0, cy0, 900.0).ny * 3, 1.0f));
+        compareCase("inval return P0", W, H, cx0, cy0, K0, srcA);
+        compareCase("dynamic light unchanged proj", W, H, cx0, cy0, K0, srcB, &vDyn);
+        double diffCx = 0, diffDyn = 0;
+        if (v0.size() == vCx.size()) for (std::size_t k = 0; k < v0.size(); k++) diffCx = std::max(diffCx, std::fabs(double(v0[k]) - vCx[k]));
+        if (v0.size() == vDyn.size()) for (std::size_t k = 0; k < v0.size(); k++) diffDyn = std::max(diffDyn, std::fabs(double(v0[k]) - vDyn[k]));
+        check("0.129.1 A1: cx change and dynamic light both change GPU glare output", diffCx > 1e-4 && diffDyn > 1e-3);
+    }
+}
+
 // 0.110.0: the lens picture's whole exposure path at a manual exposure (kExpSumFS, then cardExposure with the card's white and your 2^stops) against the
 // processor's (blackhole_view.cpp exposureCompare: the same samples in double, tone.cpp at the same stops), and the thickest disc's tilted surface (its
 // emission angle, disc.h) on the lens, sky and table passes. The Vulkan picture limit: at most 1 % of the
@@ -581,6 +678,7 @@ static void vkBlackHole(render::VkCards& cards, bool f64) {
         check("Vulkan sky: the start-up check (both probes and the light check) passes (sky_card.h's limits; " + c.why + ")", c.ok);
         vkBlackHole01072(bh);
         vkGlareDirect0126(bh);
+        vkGlareA101291(bh);
     }
     bh.destroy();
 }

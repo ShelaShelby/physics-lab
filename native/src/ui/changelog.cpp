@@ -19,6 +19,8 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.129.1", "Black Hole Lab: faster eye-glare interpolation on the graphics card",
+     "In the Black Hole Lab, the eye's glare now works out its coarse-to-fine interpolation weights in closed form for interior blocks and skips target-direction and dark-neighbourhood work where no surrounding parent block has light. The glare model, resolution, precision and picture stay unchanged."},
     {"0.129.0", "W pairs in the Collider; one momentum fraction and the charge slice of a nucleon; the bonds' charge in molecules; softer bright cores",
      "The Collider Lab makes e+ e- to W+ W- round and above the pair threshold (twice the W mass, about 161 GeV): the cross section at lowest order with the neutrino, photon and Z diagrams, smeared by the W's "
      "width near threshold, and events with two W's decaying into quark jets, a lepton and a neutrino, or two leptons and two neutrinos, by the measured "
