@@ -881,7 +881,7 @@ bool VkBackend::render(ImDrawData* dd, const float clear[4], const float fill[4]
         vkCmdPushConstants(fd.CommandBuffer, d.fillLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 * sizeof(float), fill);
         vkCmdDraw(fd.CommandBuffer, 3, 1, 0, 0);
     }
-    ImGui_ImplVulkan_RenderDrawData(dd, fd.CommandBuffer);
+    if (dd) ImGui_ImplVulkan_RenderDrawData(dd, fd.CommandBuffer);
     vkCmdEndRendering(fd.CommandBuffer);
     vkImageBarrier2(fd.CommandBuffer, fd.Backbuffer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);   // (to the present: the semaphore signalled after it)

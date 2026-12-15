@@ -54,15 +54,6 @@ std::vector<ToolItem> orbitTools(AppState& app) {
         else { openSandbox(app); if (!controlsOpen()) controlsToggle(); }
     };
     v.push_back(go);
-    if (app.set.sandbox) {
-        ToolItem launch;
-        launch.id="tool.launch";
-        launch.icon=Icon::Swap;
-        launch.word=app.view.box.automatic?"Auto-orbit":"Drag to fling";
-        launch.tip="Switch between Drag to fling and Auto-orbit";
-        launch.act=[&app] { app.view.box.automatic=!app.view.box.automatic; };
-        v.push_back(launch);
-    }
     return v;                                             // (stage 5c.1: the Controls panel opens from its handle on the picture's right edge, not from the toolbar)
 }
 

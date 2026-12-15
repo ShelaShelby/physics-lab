@@ -568,7 +568,14 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
         }
         // 0.74.0: Escape with nothing else to close lets go of what the Orbit Lab's camera follows (the view stays where it is; nothing selected)
         if (!escHandled && app.lab == 0 && !app.pane && !app.journey.active && !settingsOpenAtStart && !io.WantTextInput && !S.ui.search && S.ui.open == PanelId::None &&
-            !S.ui.reading && app.view.sel.kind != orbit::Selection::None && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { app.view.letGo(); escHandled = true; }
+            !S.ui.reading && (app.set.sandbox ? app.view.box.world.selected>=0 : app.view.sel.kind != orbit::Selection::None) &&
+            ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            if (app.set.sandbox) {
+                app.view.box.world.selected=-1;
+                app.view.followSandbox(false);
+            } else app.view.letGo();
+            escHandled = true;
+        }
         // 0.82.0: in the Black Hole Lab (nothing to select) Escape stops a coasting turn or an eased step where the camera is, as letGo stops the Orbit Lab's glide
         if (!escHandled && app.lab == blackhole::kLabIndex && !app.pane && !settingsOpenAtStart && !io.WantTextInput && !S.ui.search && S.ui.open == PanelId::None &&
             !S.ui.reading && blackhole::cameraMoving(app.bhCam) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { blackhole::stopMotion(app.bhCam); escHandled = true; }
@@ -590,7 +597,8 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     if (app.lab==0 && app.set.sandbox && app.view.box.inspect) {
         app.view.box.inspect=false;
         if (!controlsOpen()) controlsToggle();
-        if (app.view.box.world.selected>=0) S.revealSection="inspect";
+        if (app.view.box.world.selected>=0)
+            S.revealSection=app.view.box.tool==orbit::sandbox::Select?"inspect":"spawn";
     }
     const bool wantOpen = controlsOpen();
     if (S.slide < 0) S.slide = wantOpen ? 1 : 0;
@@ -822,21 +830,6 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
             // 0.25 (the 0.22 stage 7 bug hunt): an open card with no room left of it (a small window) squeezed the text into a thin column that ran under the toolbar; then
             // the text may go below the card (and below the ring when that sits under the card), as wide as the picture: atom_view.cpp uses it when two rows fit there
             app.atom.infoBelowDown = !collapsedCard && !ringLeft && cardL - 34 < 220 ? (ringShown ? app.atom.ringY + 42 : cardB) + gapPt - (m.topBar / dp + 4) : -1;
-        }
-    }
-
-    if (!pane && app.lab==0 && app.set.sandbox) {
-        auto& box=app.view.box;
-        const double w=std::min(fr.freeW-2*m.s12,37.*m.row/2);
-        const double h=m.row+2*m.s8;
-        Rect rect{(fr.freeW-w)/2,fr.toolbar.y-h-m.s4,w,h};
-        sh::Panel bar;
-        if (sh::beginPanel("##spawn",rect,bar,sh::Shape::Pill,false)) {
-            int tool=int(box.tool);
-            if (sh::segmented("box.tools",ImVec2(bar.origin.x+m.s8,bar.origin.y+m.s8),float(w-2*m.s8),
-                              {"Select","Asteroid","Earth","Jupiter","Star","Black Hole"},&tool,nullptr,true))
-                box.tool=orbit::sandbox::Kind(tool);
-            sh::endPanel(bar);
         }
     }
 

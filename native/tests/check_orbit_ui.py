@@ -245,6 +245,10 @@ def balls(binary, work, tool, cases):
         clip = extra.pop("clip", None)   # (0.99.3: "x0 y0 x1 y1", the part of the window the twin draws: a ball under the panels)
         ring = extra.pop("ring", None)   # (0.112.0: "shown" or "faded", the selection ring's close-up fade: orbit/close_up.h)
         env = {"PL_NEWUI": "on", "PL_SELECT": sel, "PL_ZOOM": zoom, "PL_LOG_PLANET": "1", "PL_LOG_BODYPX": "1", "PL_SKYOFF": "1"}
+        # The subject card covers Europa. The top bar, Legend and card overlap the Moon.
+        # Compare every original sample before compositing ImGui over these two balls.
+        if sel.startswith("moon:"):
+            env["PL_PICTURE_ONLY"] = "1"
         env.update(extra)
         r = run_app(binary, work, "planets_" + tag, env, frames=40)
         rows = r.out.splitlines()
@@ -579,7 +583,7 @@ def part_cardlines(binary, work):
         check((a.w, a.h) == (b.w, b.h) and a.w > 0 and o <= 0.01 * a.w * a.h, f"lines, {sc}: the card's picture is the processor's within the limit ({o} pixels over 8 levels)")
 
 def part_sandbox(binary, work):
-    script = "5:click=box.tools@0.41;10:drag=380,290,460,310;21:click=box.scale@0.5"
+    script = "5:click=box.tools@0.84;10:drag=380,290,460,310;21:click=box.scale@0.5"
     r = run_app(binary, work, "sandbox", preset_env("orbit_sandbox", PL_VK_VALIDATION="1", PL_SCRIPT=script), frames=32)
     if "PLSANDBOX spawned=1 edited=1 stepped=1" not in r.out or "PLSANDBOX compute=1" not in r.out:
         print("\n".join(line for line in r.out.splitlines() if line.startswith(("PLSCRIPT", "PLSANDBOX", "PLTEST"))))
@@ -589,6 +593,29 @@ def part_sandbox(binary, work):
     check("PLSANDBOX compute=1" in r.out and "Vulkan double precision gravity" in r.out, "Vulkan gravity matches its CPU reference")
     img = Bmp(r.bmp)
     check(any(min(img.px(x,y)) > 130 for x in range(img.w//3, 2*img.w//3) for y in range(img.h//3, 2*img.h//3)), "lit bodies on canvas")
+
+    check("pill.##shellTool" in r.rects and "pill.##spawn" not in r.rects
+          and "toolbtn.tool.launch" not in r.rects, "one toolbar without a floating spawn bar")
+    check("seg.box.tools.sel2" in r.rects and "seg.box.launch.sel0" in r.rects, "Earth and fling in Controls")
+
+    # Stop the turning preset, place Earth on the target plane, then pick it with SDL.
+    # After the glide turn towards the lit hemisphere before zooming to the limit.
+    script = ("8:click=box.tools@0.84;14:clickxy=340,325;22:click=box.tools@0.15;"
+              "30:clickxy=340,325;83:view=0,-0.51,1.35;84:move=400,350;85:wheel=80;106:click=box.delete;115:wheel=-2")
+    env = preset_env("orbit_sandbox", shot_frame=100, PL_TEST_PRESET_STOP="4",
+                     PL_LOG_PLANET="1", PL_VK_VALIDATION="1", PL_SCRIPT=script)
+    r = run_app(binary, work, "sandbox_close", env, frames=130)
+    check(r.code == 0 and "PLVK validation errors=0" in r.out and "PLVKVALIDATION missing" not in r.err, "close-up Vulkan validation")
+    check("PLSANDBOX following=1" in r.out and "PLSANDBOX deleted=1" in r.out, "follow Earth and release on deletion")
+    rows = [line.split() for line in r.out.splitlines() if line.startswith("PLPLANET 2 ")]
+    check(bool(rows) and float(rows[-1][4]) > 800 and rows[-1][23] == "1", "Earth fills the view with its atmosphere")
+    if rows:
+        img = Bmp(os.path.join(work, preset_bmp("orbit_sandbox")))
+        x, y = (round(float(v)) for v in rows[-1][2:4])
+        pixels = [img.px(x+i,y+j) for i in range(-300,301,4) for j in range(-250,251,4)
+                  if 0 <= x+i < img.w and 0 <= y+j < img.h]
+        check(len(set(pixels)) > 500 and any(b > g > r and b > 80 for r,g,b in pixels),
+              "textured Earth with blue ocean and cloud detail")
 
 def main():
     binary, work = sys.argv[1], sys.argv[2]

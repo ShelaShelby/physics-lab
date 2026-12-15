@@ -19,6 +19,8 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.130.1", "Fly up to a planet in Gravity Sandbox",
+     "Pick a body to follow it, turn the view in 3D and zoom in to see clouds on Earth or Saturn’s rings. Each planet turns its bright side towards the strongest star. Find the launch tools and size choices in Controls. Click empty space or press Esc to let go."},
     {"0.130.0", "Gravity Sandbox in Orbit Lab",
      "Try five starting scenes, fling a planet into space or put it in orbit with one click. Pause with Space, change a body's mass, radius or speed and watch what happens when bodies meet. Return to the Solar System or Alpha Centauri whenever you like."},
     {"0.129.1", "Black Hole Lab: faster eye-glare interpolation on the graphics card",

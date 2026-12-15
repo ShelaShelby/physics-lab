@@ -51,16 +51,33 @@ static void sandboxInspector(AppState& app,Panel& p) {
     case 3: b.v=b.v*(-1); break;
     case 4: b.v={}; break;
     }
-    if (pCheck(p,"box.follow","Follow",&box.tracking)) app.view.ox=app.view.oy=0;
+    if (pCheck(p,"box.follow","Follow",&box.tracking)) app.view.followSandbox(box.tracking);
     if (pButton(p,"box.delete","Delete "+b.name)) {
         w.note("Deleted "+b.name);
         w.erase(w.selected);
+        app.view.followSandbox(false);
     }
 }
 static void sandboxControls(AppState& app,Panel& p,const SectionFn& section) {
     auto& w=app.view.box.world;
-    if (w.selected<0) app.view.box.tracking=false;
+    auto& box=app.view.box;
+    if (section("spawn","Spawn",true)) {
+        int small=box.tool<=sb::Earth ? int(box.tool) : -1;
+        int large=box.tool>=sb::Jupiter ? int(box.tool)-int(sb::Jupiter) : -1;
+        if (pSegmented(p,"box.tools",{"Select","Asteroid","Earth"},&small)) box.tool=sb::Kind(small);
+        if (pSegmented(p,"box.large",{"Jupiter","Star","Black Hole"},&large)) box.tool=sb::Kind(large+int(sb::Jupiter));
+        int mode=box.automatic?1:0;
+        if (pSegmented(p,"box.launch",{"Drag to fling","Auto-orbit"},&mode)) box.automatic=mode==1;
+        pCaption(p,box.tool==sb::Select?"Click to follow and edit. Click empty space to let go.":
+                   box.automatic?"Click to place a body in orbit.":"Drag from the starting point to set speed and direction.");
+    }
     if (w.selected>=0 && section("inspect","Inspector",true)) sandboxInspector(app,p);
+    if (section("box.view","View",true)) {
+        pHeading(p,"Sizes");
+        int sizes=app.set.trueScale?0:1;
+        if (pSegmented(p,"box.sizes",{"True scale","Easy to see"},&sizes)) app.set.trueScale=sizes==0;
+        if (app.set.view3D) pCheck(p,"box.pan","Drag moves the view",&app.view.panMode);
+    }
     if (section("starters","Starting scene",true)) {
         const char* names[]={"Solar System","Empty space","Binary stars + planet","Three-body dance","Rogue black hole"};
         for (int i=0;i<5;i++) {
@@ -82,7 +99,7 @@ static void sandboxControls(AppState& app,Panel& p,const SectionFn& section) {
             if (pButton(p,"box.big","10× Jupiter")) { b.gm*=10; w.note("Jupiter mass ×10"); }
             break;
         }
-        if (pButton(p,"box.drop","Drop rogue star")) w.incoming(sb::Star);
+        if (pButton(p,"box.drop","Drop rogue star")) { app.view.followSandbox(false); w.incoming(sb::Star); }
     }
     if (section("speed","Time speed",true)) {
         pBody(p,tspeedText(app.set.tspeed));
@@ -95,6 +112,7 @@ static void sandboxControls(AppState& app,Panel& p,const SectionFn& section) {
         pCaption(p,"Inelastic mergers keep mass and momentum. No cratering or lost ejecta. Debris is visual. Black holes leave the sky unchanged. Try Black Hole Lab for lensing.");
         pCaption(p,"The dotted path estimates a light body's flight with the other bodies held still. Auto-orbit uses the strongest pull. Bound or escaping compares just the selected pair.");
         pCaption(p,"Solar System starts at the JPL reference epoch. Earth includes the Moon. Asteroids use Ceres. Small bodies have enlarged markers.");
-        pCaption(p,"Planned for Parts 2 and 3 — live temperatures, freezing and burning surfaces, star ignition and Roche-limit tidal shredding.");
+        pCaption(p,"Each planet is lit by the single strongest star in its sky. Stars have the same surface brightness, so the one that looks largest wins.");
+        pCaption(p,"Part 2 will combine light from several stars and add live surface temperatures, burning, freezing and star ignition. Part 3 will add tidal shredding at the Roche limit.");
     }
 }

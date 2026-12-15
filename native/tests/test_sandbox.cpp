@@ -1,4 +1,6 @@
 #include "orbit/sandbox.h"
+#include "orbit/sandbox_view.h"
+#include <algorithm>
 #include "orbit/nbody.h"
 #include "orbit/units.h"
 #include <cmath>
@@ -45,7 +47,60 @@ static void conserve(World& w, double duration) {
     CHECK(length(b.momentum-a.momentum)<1e-12*a.scale);
     CHECK(length(b.angular-a.angular)<1e-12*length(a.angular));
 }
+static void visuals() {
+    World w;
+    w.reset(Solar);
+    const char* names[]={"Sun","Mercury","Venus","Earth","Mars","Jupiter","Saturn","Uranus","Neptune"};
+    for (int i=0;i<kNBodies;i++) CHECK(w.bodies[i].visual==names[i]);
+    const Vec3 earth=w.bodies[3].x, sun=w.bodies[0].x-earth;
+    CHECK(length(w.lightDirection(earth)-sun*(1/length(sun)))<1e-12);
+    w.add(Star,earth+Vec3{kAU/4,0,0},{});
+    CHECK(w.lightDirection(earth).x>.999999);
+    w.erase(w.selected);
+    w.erase(0);
+    CHECK(length(w.lightDirection(earth))==0);
+    w.reset(Empty);
+    w.add(Earth,{},{});
+    w.add(Jupiter,{},{});
+    w.contacts();
+    CHECK(w.bodies.size()==1 && w.bodies.front().visual=="Jupiter");
+    w.add(Hole,{},{});
+    w.bodies.back().gm=kRealGMEarthAlone;
+    w.contacts();
+    CHECK(w.bodies.size()==1 && w.bodies.front().visual=="Hole" && w.bodies.front().kind==Hole);
+
+    SandboxView box;
+    auto& c=box.cam;
+    c.W=1280; c.H=800; c.fx=-80; c.ox=45; c.oy=31;
+    c.ppx=530; c.ppy=380; c.px=400/kAU; c.cd=.3*kAU;
+    c.bc={kAU,-kAU,.5*kAU};
+    for (bool tilted:{false,true}) {
+        c.d3=tilted;
+        if (tilted) { c.ca=std::cos(.7); c.sa=std::sin(.7); c.cb=std::cos(-1.1); c.sb=std::sin(-1.1); }
+        c.finish();
+        for (double x:{21.,520.,1137.}) {
+            Vec3 p=box.position(x,237);
+            Q q=c.proj(p.x,p.y,p.z);
+            CHECK(std::hypot(q.first-x,q.second-237)<1e-6);
+            CHECK(std::abs(q.dep-c.cd)<1e-4);
+        }
+    }
+    for (Kind k:{Earth,Star,Hole}) {
+        box.world.add(k,{},{});
+        box.tracking=true;
+        const double radius=box.world.bodies.back().radius();
+        for (double width:{1280.,300.}) {
+            const double cap=box.zoomCapFor(width,800);
+            const double px=std::min(width,800.)*std::pow(10.,cap)/(34*kSimLength);
+            CHECK(std::abs(focalFor(800)/px/radius-1.5)<1e-12);
+            // Earth exceeds the old ceiling in portrait. In landscape 5.5 would enter Earth.
+            if (k==Hole || (k==Earth && width==300)) CHECK(cap>kZoomMax);
+        }
+    }
+}
+
 int main() {
+    visuals();
     World w;
     const double speed=std::sqrt(kGMSun/kAU), time=kAU/speed;
     for (double e : {0.,.6}) {

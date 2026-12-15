@@ -110,12 +110,13 @@ void openSandbox(AppState& app, sandbox::Preset preset) {
         app.set.alphaCen=false;
         app.fitStart=0;
         app.set.tspeed=0;
-        app.set.view3D=false;
+        app.set.trueScale=true;
     }
-    app.view.resetView();
     app.view.box=SandboxView{};
     app.view.box.world.reset(preset);
-    setZoom(app,preset==sandbox::Dance?.35:preset==sandbox::Binary?-.18:preset==sandbox::Solar?-.98:0);
+    resetViewAction(app);
+    if (preset==sandbox::Dance) setZoom(app,.35);
+    if (preset==sandbox::Binary) setZoom(app,-.18);
 }
 
 void setSystem(AppState& app, bool on) {

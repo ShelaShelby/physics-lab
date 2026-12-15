@@ -24,6 +24,7 @@ void World::add(Kind k, Vec3 x, Vec3 v) {
     case Hole: b.name="Black Hole"; b.gm=3*kGMSun; break;
     default: return;
     }
+    b.visual=k==Hole?"Hole":b.name;
     selected=int(bodies.size());
     bodies.push_back(b);
 }
@@ -44,6 +45,7 @@ void World::reset(Preset p) {
             Object b;
             b.kind=i==0?Star:i==3?Earth:i==5?Jupiter:Planet;
             b.name=i?kPlanets[i-1].name:"Sun";
+            b.visual=b.name;
             b.size=i?kPlanets[i-1].radiusKm*kKm:kSunRadius;
             b.gm=kRealGM[i]; // Earth includes the Moon, as in the real integrator.
             b.x=s.x[i];
@@ -72,6 +74,20 @@ void World::erase(int i) {
     if (selected==i) selected=-1;
     if (selected>i) --selected;
     bodies.erase(bodies.begin()+i);
+}
+Vec3 World::lightDirection(Vec3 x) const {
+    // All stars use the Sun's surface brightness. Rank their apparent areas by R² / d².
+    double best=0;
+    Vec3 direction{};
+    for (const auto& star:bodies) if (star.kind==Star) {
+        const Vec3 delta=star.x-x;
+        const double d=length(delta);
+        if (d>0 && star.radius()/d>best) {
+            best=star.radius()/d;
+            direction=delta*(1/d);
+        }
+    }
+    return direction;
 }
 Vec3 World::circular(Vec3 x, Vec3 normal) const {
     double strongest=0;

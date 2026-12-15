@@ -87,10 +87,12 @@ void sunColourBytes(int rgb[3]);
 class OrbitView {
 public:
     SandboxView box;
+    void followSandbox(bool on);
+
     std::shared_ptr<OrbitView> originalCamera;
     ViewSettings originalSettings;
     bool originalPause=false;
-    void drawSandbox(render::Renderer2D& r, ImDrawList* dl, double x, double y, double scale, const ViewSettings& set, double w, double h);
+    void drawSandbox(render::Renderer2D& r, ImDrawList* dl, double x, double y, double scale, const SolarSystem& sys, const ViewSettings& set, double w, double h);
     const TailLayer& tailLayer() const { return tailLayer_; }   // 0.78.0: the comets' tails (the benchmark's Path line, tests)
     // Draw one frame. The picture is width × height points, placed at (originX, originY)
     // points in the window (for the text, which Dear ImGui draws). `uiScale` turns points

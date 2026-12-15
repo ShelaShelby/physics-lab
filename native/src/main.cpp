@@ -841,7 +841,10 @@ int main(int argc, char** argv) {
                         if (md.infoFoldable && md.info[2] > 0 && px >= md.info[0] && px <= md.info[0] + md.info[2] && py >= md.info[1] && py <= md.info[1] + md.info[3]) app.atom.infoOpen = !app.atom.infoOpen;
                         else app.atom.click(px, py);
                     }
-                    else if (app.set.sandbox) app.view.box.select(e.button.x/scale,(e.button.y-headerH)/scale);
+                    else if (app.set.sandbox) {
+                        app.view.box.select(e.button.x/scale,(e.button.y-headerH)/scale);
+                        app.view.followSandbox(app.view.box.world.selected>=0);
+                    }
                     else app.view.click(e.button.x / scale, (e.button.y - headerH) / scale);
                 }
                 if (mouseDown && app.lab == 0) app.view.release();   // 0.74.0: a turning drag keeps a little momentum (orbit_view.h)
@@ -1107,7 +1110,9 @@ int main(int argc, char** argv) {
             const bool drawPicture = !pictureOff && !app.pane;   // 0.60.0: the lab's picture (renderer2d on Vulkan; 0.62.0: the Black Hole Lab's too)
             if (drawPicture) renderer.setGrayscale(ui::look().grayscale, {pageBg.r, pageBg.g, pageBg.b, 1});
             ui::benchmarkGpuBegin(app);                 // 0.63.0: the GPU time of this frame on Vulkan (timestamps; only while the benchmark runs)
-            vk.render(ImGui::GetDrawData(), bgc, bgc, 0, headerFbH, canvasFbW, pictureFbH, drawPicture ? &renderer : nullptr);
+            // Picture tests can compare the complete disc before the floating UI covers it.
+            const bool pictureOnly = screenshot && SDL_getenv("PL_PICTURE_ONLY");
+            vk.render(pictureOnly ? nullptr : ImGui::GetDrawData(), bgc, bgc, 0, headerFbH, canvasFbW, pictureFbH, drawPicture ? &renderer : nullptr);
             ui::benchmarkGpuEnd(app);
             ui::testPresetEndFrame(app, &vk);
             if (drawPicture) { app.drawCalls = renderer.lastDrawCalls(); app.drawInstances = renderer.lastInstances(); }

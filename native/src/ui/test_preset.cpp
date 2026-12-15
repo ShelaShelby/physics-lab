@@ -111,6 +111,14 @@ void testPresetEndFrame(AppState& app, render::VkBackend* vk) {
     if (t.name == "atom:og_nucleus_density")             // the still and the turning half apart: the density grids made so far, whether the Density look drew
         std::printf("PLTEST-NUCDENS u=%.3f turning=%d grids=%ld density=%d\n", t.frame * t.dt, t.frame * t.dt > kPresetNucDensStillS ? 1 : 0,
                     app.atomView.densityGridsMade(), app.atom.s.densityDrawn ? 1 : 0);
+    if (t.name=="orbit_sandbox" && (t.frame==100 || t.frame==122)) {
+        const auto& box=app.view.box;
+        const auto& w=box.world;
+        const bool held=app.set.view3D && box.tracking && w.selected==10 && w.bodies.size()==11 &&
+                        w.bodies.back().kind==orbit::sandbox::Earth && !app.view.gliding();
+        if (t.frame==100) std::printf("PLSANDBOX following=%d\n",int(held));
+        else std::printf("PLSANDBOX deleted=%d\n",int(w.selected<0 && !box.tracking && w.bodies.size()==10));
+    }
     if (p != t.lastPath) { t.lastPath = p; std::printf("PLTEST-PATH %s | %s\n", t.name.c_str(), p.c_str()); std::fflush(stdout); }
     if (!t.shot && t.shotFrame >= 0 && t.frame >= t.shotFrame && vk) {
         t.shot = true;

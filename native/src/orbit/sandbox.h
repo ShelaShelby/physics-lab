@@ -13,7 +13,7 @@ constexpr double safety = .004;
 inline const double outer = 1/(2-std::cbrt(2.0));
 struct Object {
     Kind kind = Planet;
-    std::string name;
+    std::string name, visual;
     double gm = 0, size = 0;
     Vec3 x, v;
     std::deque<Vec3> trail;
@@ -38,6 +38,7 @@ struct World {
     void incoming(Kind k);
     void erase(int i);
     void note(const std::string& s);
+    Vec3 lightDirection(Vec3 x) const;
     Vec3 circular(Vec3 x, Vec3 normal) const;
     std::vector<Vec3> predict(Vec3 x, Vec3 v) const;
     void contacts();

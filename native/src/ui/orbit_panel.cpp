@@ -49,7 +49,7 @@ namespace {
 struct ZoomGlide { bool on = false; double from = 0, to = 0, s = 0, secs = kWheelZoomSeconds; };
 ZoomGlide g_zoomGlide;                                    // 0.74.0: the running zoom glide (one picture, one glide)
 // 0.75.0: the top is the view's own cap where a followed body would otherwise have the camera inside it (OrbitView::zoomCapFor: 3D, True scale), for the picture's size
-double zoomTop(const AppState& app) { return std::max(kZoomMin, std::min(kZoomMax, app.view.zoomCapFor(app.sys, app.set, app.canvasW, app.canvasH))); }
+double zoomTop(const AppState& app) { return std::max(kZoomMin, app.view.zoomCapFor(app.sys, app.set, app.canvasW, app.canvasH)); }
 void applyZoom(AppState& app, double zoom) {
     zoom = std::clamp(zoom, kZoomMin, zoomTop(app));
     app.view.zoomChanged(app.set.zoom, zoom);
@@ -78,7 +78,12 @@ void cameraTick(AppState& app, double dt) {
     if (g.s >= 1) g.on = false;
 }
 
-void resetViewAction(AppState& app) { app.view.resetView(); setZoom(app, 0); app.view.ox = app.view.oy = 0; }
+void resetViewAction(AppState& app) {
+    app.view.resetView();
+    const bool overview=app.set.sandbox && app.view.box.world.preset==orbit::sandbox::Solar;
+    if (overview) app.view.pitch=.45;
+    setZoom(app,overview?-.98:0);
+}
 
 // Today: only the date (and the selection, Follow and moved view) go back; the zoom, the four switches and the Time speed are the user's own
 // (orbit/today.h; Defaults puts them back itself).

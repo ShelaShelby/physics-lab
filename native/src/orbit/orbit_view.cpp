@@ -34,6 +34,7 @@
 #include "iau_rotation.h"
 #include "sky.h"
 #include "spin.h"
+#include "solar_data.h"
 #include "sun_facts.h"
 #include "sunspots.h"
 #include "sun_photo.h"
@@ -306,7 +307,14 @@ void OrbitView::zoomChanged(double oldZoom, double newZoom) {   // zoom about th
     ox *= f; oy *= f;
 }
 
+void OrbitView::followSandbox(bool on) {
+    box.tracking=on && box.world.selected>=0;
+    if (box.tracking) pick(Selection{});
+    else { letGo(); held_=false; }
+}
+
 void OrbitView::resetView() {
+    box.tracking=false;
     ox = oy = 0; ux = uy = 0; follow = false; yaw = 0.6; pitch = 1.0; cdep = 0;
     glide_ = glidePending_ = false; spinYaw_ = spinPitch_ = 0;
 }
@@ -343,11 +351,16 @@ namespace { double smooth01(double s) { s = std::clamp(s, 0.0, 1.0); return s * 
 // 0.75.0: the closest zoom on a followed body keeps the camera outside it: d = focal / px >= 1.5 R (3D at True scale; Easy to see draws no true size).
 // px = min(W, H) / 34 x 10^zoom / kSimLength, so 10^zoom <= focal / (1.5 R) x 34 kSimLength / min(W, H).
 double OrbitView::zoomCapFor(const SolarSystem& sys, const ViewSettings& set, double W, double H) const {
+    if (set.sandbox) {
+        if (set.view3D && box.followed()) return box.zoomCapFor(W,H);
+        // Releasing a compact body must not change the current magnification.
+        return std::max(kZoomMax,set.zoom);
+    }
     if (!set.view3D || !follow || W <= 0 || H <= 0) return kZoomMax;
     double R = 0;
     if (set.alphaCen) {                                   // the Alpha Centauri scene: its stars are drawn at their true size
         if (sel.kind == Selection::ACen && (sel.moon == acen::StarA || sel.moon == acen::StarB || sel.moon == acen::Proxima)) R = acen::starFacts(sel.moon - acen::StarA).radius * kSunRadius;
-        return R > 0 ? std::min(kZoomMax, std::log10(focalFor(H) / (1.5 * R) * 34 * kSimLength / std::min(W, H))) : kZoomMax;
+        return R > 0 ? std::min(kZoomMax, closestBodyZoom(W,H,R,kSimLength)) : kZoomMax;
     }
     if (!set.trueScale) return kZoomMax;
     if (sel.kind == Selection::Star) R = kSunRadius;
@@ -358,7 +371,7 @@ double OrbitView::zoomCapFor(const SolarSystem& sys, const ViewSettings& set, do
         if (sel.kind == Selection::Moon) { if (!set.moons || sel.moon < 0 || sel.moon >= static_cast<int>(b->moons.size())) return kZoomMax; R = b->moons[std::size_t(sel.moon)].data->radiusKm * kKm; }
     }
     if (!(R > 0)) return kZoomMax;
-    const double cap = std::log10(focalFor(H) / (1.5 * R) * 34 * kSimLength / std::min(W, H));
+    const double cap = closestBodyZoom(W,H,R,kSimLength);
     return std::min(kZoomMax, cap);
 }
 
@@ -452,9 +465,13 @@ std::uint64_t OrbitView::pictureKey(const SolarSystem& sys, const ViewSettings& 
     k.add(set.orbits); k.add(set.alphaCen); k.add(set.paused); k.add(set.trueLight); k.add(set.overlay.version); k.add(set.overlay.lagrange); k.add(set.overlay.transfer);
     if (set.sandbox) {
         k.add(set.sandbox); k.add(box.world.elapsed); k.add(box.world.selected); k.add(box.tracking);
-        k.add(box.aiming); k.add(box.start); k.add(box.velocity); k.add(box.tool); k.add(reduceMotion);
-        for (auto& b:box.world.bodies) { k.add(b.name); k.add(b.kind); k.add(b.x); k.add(b.v); k.add(b.gm); k.add(b.size); }
-        for (auto& e:box.world.effects) { k.add(e.age); k.add(e.x); }
+        k.add(glide_); k.add(glidePending_); k.add(glideS_); k.add(glideDX_); k.add(glideDY_); k.add(glideDep0_);
+        k.add(box.automatic); k.add(box.aiming); k.add(box.start); k.add(box.velocity); k.add(box.tool); k.add(reduceMotion);
+        for (auto& b:box.world.bodies) {
+            k.add(b.name); k.add(b.visual); k.add(b.kind); k.add(b.x); k.add(b.v); k.add(b.gm); k.add(b.size);
+            k.add(b.trail.size()); if (!b.trail.empty()) { k.add(b.trail.front()); k.add(b.trail.back()); }
+        }
+        for (auto& e:box.world.effects) { k.add(e.age); k.add(e.x); k.add(e.wave); for (auto& p:e.debris) k.add(p.x); }
         for (auto& line:box.world.log) k.add(line);
     }
     part[1] = k.h; k = KeyHash();
@@ -478,10 +495,173 @@ std::uint64_t OrbitView::pictureKey(const SolarSystem& sys, const ViewSettings& 
     return all.h;
 }
 
+namespace {
+ViewCam makeCamera(const OrbitView& view, Vec3 bc, double px, double W, double H, bool d3) {
+    const double yawA = d3 ? view.yaw + kPi : 0, pitchA = d3 ? -view.pitch : 0;   // 3D the right way up: the ecliptic north pole points up the screen
+    const double ca = std::cos(yawA), sa = std::sin(yawA), cb = std::cos(pitchA), sb = std::sin(pitchA);
+    ViewCam cam;                                          // (cd, ox, oy and the principal point are set after the follow below: finish())
+    cam.bc = bc; cam.ca = ca; cam.sa = sa; cam.cb = cb; cam.sb = sb; cam.px = px; cam.W = W; cam.H = H; cam.fx = view.fx; cam.d3 = d3;
+    return cam;
+}
+
+void finishCamera(ViewCam& cam, const OrbitView& view, double depth) {
+    cam.cd=depth; cam.ox=view.ox; cam.oy=view.oy;
+    cam.ppx=cam.W/2+view.fx+view.cx+view.ux;
+    cam.ppy=cam.H/2+view.cy+view.uy;
+    cam.finish();
+}
+
+struct Light3 { double x, y, z; };
+struct SpinCtx { float K[9]; double px, py, pz; Vec3 pole; };   // K: screen -> planet frame; (px, py, pz): the pole on screen; pole: in the ecliptic (0.98.2)
+struct RingSet { double eqKm; std::vector<rings::Band> bands; const char* name = ""; bool profile = false; int phaseLaw = 0; };   // 0.120.0: phaseLaw, giant_rings.h   // profile (0.51.2): Saturn, drawn from Cassini's profile
+
+struct PlanetPainter {
+    render::Renderer2D& R;
+    const ViewCam& cam;
+    const ViewSettings& set;
+    double jdNow, jd0;
+    FarOccluders* farOcc;
+    double W=cam.W, H=cam.H;
+    Vec3 VX=cam.right(), VY=cam.up(), VZ=cam.normal();
+
+    bool spinCtx(const std::string& name, SpinCtx& c) {
+        // too fast to see (over 1.2 turns a second while time runs): held still, turned as on the start date
+        const bool fast = turnsPerSecond(name, set.tspeed) > 1.2 && !set.paused;
+        SpinFrame f;
+        if (!spinFrame(name, fast ? jd0 : jdNow, f)) return false;
+        const Vec3 axes[3] = {f.A, f.B, f.P}, V[3] = {VX, VY, VZ};
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) c.K[3 * i + j] = static_cast<float>(dot(V[j], axes[i]));
+        c.px = dot(f.P, VX); c.py = dot(f.P, VY); c.pz = dot(f.P, VZ);
+        c.pole = f.P;
+        return true;
+    }
+    // The rings of the giant planets (0.26): half behind the ball (back) and half in front, in the planet's equator, tilted with its real axis.
+    // Saturn: NASA's Saturnian Rings Fact Sheet (orbit/saturn_rings.h); Jupiter, Uranus, Neptune: NASA's ring fact sheets (orbit/giant_rings.h).
+    // Each ring stops 1 - exp(-tau / mu) of the light behind it, seen at mu = |sin(elevation)|, and is as bright as its albedo (Saturn's B ring,
+    // 0.5, sends back 0.5 of the light, 0.98.0; the beige tint itself is drawn, not measured). A ring narrower than a pixel is drawn one pixel wide with its
+    // coverage (true width / drawn width) folded into its opacity. Where the planet's shadow falls on a ring (the ray from the ring to the Sun,
+    // the same light direction as the planet's shading, meets the ball) the ring gets no sunlight and is drawn black (it still stops light).
+    RingSet ringSet(const std::string& name) {
+        RingSet rs;
+        if (const BodyShape* sh = bodyShape(name.c_str())) rs.name = sh->name;
+        if (name == "Saturn") {
+            rs.eqKm = rings::kSaturnEqRadiusKm;
+            for (const auto& g : rings::kRings) rs.bands.push_back({g.innerKm, g.outerKm, g.tau, 0.5 * (g.albedoLo + g.albedoHi)});   // 0.106.3: Cassini's mean depth (was the sheet's middle)
+            rs.bands.push_back({rings::kFRingKm, rings::kFRingKm, rings::kFRingTau, rings::kFRingAlbedo});   // the F ring: narrower than 1,000 km, a hairline
+            rs.profile = true;   // 0.51.2: drawn from Cassini's measured profile (orbit/saturn_profile.h); the bands above stay for the cards and the tests
+        } else { const rings::GiantRings g = rings::giantRings(name); rs.eqKm = g.eqRadiusKm; rs.bands = g.bands; rs.phaseLaw = g.phaseLaw; }
+        return rs;
+    }
+    // Brightness (0.26): a ring is a thin layer of particles, so its light is worked out with the single-scattering formulas for a slab of
+    // optical depth tau (Chandrasekhar 1960, Radiative Transfer), seen at mu = |sin(elevation of the viewer)| and lit at mu0 = |sin(elevation of
+    // the real Sun)| above the ring plane: on the sunlit face, mu0 / (mu0 + mu) (1 - exp(-tau (1/mu + 1/mu0))); seen from the dark face, the light
+    // that comes through, mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)). 0.98.0: times the albedo, so an opaque ring seen face-on in full sunlight
+    // sends back its albedo (orbit/ring_light.h; until 0.97 the albedo / 0.5 made an opaque ring of albedo 0.5 the full tint). So the thick B ring is bright from the sunlit side and dark from the other,
+    // where the thin C ring and the Cassini Division glow, and every ring fades when the Sun is in the ring plane (Saturn's equinox, May 2025).
+    // sunElev: sin of the real Sun's elevation above the ring plane (signed: + on the side the pole points to).
+    // 0.75.0: pq, the planet's place (3D: the rings are put on the screen through the pinhole: ring_draw.h RingFrame zr, wn), r its rings' radius unit on the screen
+    void drawRings(const RingSet& rs, const SpinCtx* c, const Q& pq, double r, const Light3& sun, double sunElev, bool back, double bodyLightK) {
+        const double x = pq.first, y = pq.second;
+        if (rs.bands.empty() || r < 1) return;
+        // the pole on the screen (right, up, towards you); without a spin model, a fixed tilt as before
+        const double px0 = c ? c->px : std::sin(-0.22) * 0.94, py0 = c ? c->py : std::cos(-0.22) * 0.94, pz0 = c ? c->pz : 0.34;
+        const double mu0 = std::max(std::fabs(sunElev), 1e-3);
+        // 0.46.7: the real Sun (right, up, towards you), as the ball; 0.27: the planet's real shape (orbit/shapes.h): in its own frame (K) with the pole axis
+        // stretched by eq / polar radius the body is a ball of radius 1. 0.64.0: the geometry and the triangles in orbit/ring_draw.h (shared with the card's check)
+        RingFrame fr = ringFrame(x, y, r, px0, py0, pz0, c ? c->K : nullptr, c ? polarRatio(rs.name) : 1.0, sun.x, -sun.y, sun.z);
+        // 0.75.0: the pinhole (3D): a ring point q is at depth Zc (1 - zr qz), zr = (the radius unit, m) / Zc = r / focal; the near plane over Zc. The rings' light and
+        // opacity are each part's own slant since 0.75.1 (Saturn) and 0.75.2 (the other giants: ringMu per triangle corner).
+        if (cam.d3) { fr.ppx = cam.ppx; fr.ppy = cam.ppy; fr.zr = r / cam.F; fr.wn = cam.zNear / pq.Z; }
+        // 0.75.1: Saturn's rings (from the profile) take each point's own slant ringMu(fr, q) and the face the camera sees (in 3D the camera's side of the plane; the map: pz);
+        // 0.75.2: so do the other ring systems (their bands carry tau and albedo: ring_draw.h RingBand.tauBand)
+        fr.mu0 = mu0; fr.sunlit = ringCameraOnPoleSide(fr) == (sunElev >= 0);
+        if (rs.profile && back) {                           // (the checks, PL_RINGS_LOG=1: this frame's ring plane, camera and Sun, for the ui check's own pinhole arithmetic)
+            static const bool logRings = std::getenv("PL_RINGS_LOG") != nullptr;
+            if (logRings) {
+                std::printf("PLRINGFRAME %.6f %.6f %.6f | %.9f %.9f %.9f | %.9f %.9f %.9f | %.6f %.6f %.9f %.9f | %.9f %.9f %.9f | %.9f %d | %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f | %.9f | %.9f %.9f %.9f\n",
+                            fr.x, fr.y, fr.r, fr.e1[0], fr.e1[1], fr.e1[2], fr.e2[0], fr.e2[1], fr.e2[2], fr.ppx, fr.ppy, fr.zr, fr.wn, fr.pole[0], fr.pole[1], fr.pole[2], fr.mu0, fr.sunlit ? 1 : 0,
+                            fr.K[0], fr.K[1], fr.K[2], fr.K[3], fr.K[4], fr.K[5], fr.K[6], fr.K[7], fr.K[8], fr.sz, fr.Lb[0], fr.Lb[1], fr.Lb[2]);
+                std::fflush(stdout);
+            }
+        }
+        // 0.51.2: Saturn from Cassini's profile (UVIS, beta Cen 2008; orbit/saturn_profile.h): bins of at least a pixel (and at most 700 bins over the whole
+        // profile, for speed), each with the area-averaged blocked share and light of the 10 km measurements in it; neighbours that look the same are merged
+        // (0.64.0: orbit/ring_check.cpp saturnDrawnBands, kept while its inputs stay the same).
+        static std::vector<RingBand> drawnOther;
+        const std::vector<RingBand>* drawnP = &drawnOther;
+        if (rs.profile) drawnP = &saturnDrawnBands(rs.eqKm, r);
+        else {
+            drawnOther = giantDrawnBands(rs.bands, rs.eqKm, r, rs.phaseLaw);   // 0.75.2: orbit/ring_bands.h
+        }
+        const std::vector<RingBand>& drawn = *drawnP;
+        if (back && farOcc) farOcc->rings.push_back({fr, drawn});   // 0.77.0: what dims a far marker behind the rings
+        // 0.64.0: Saturn's rings on the graphics card (Vulkan; render/shaders.h kRingsFS: the same chords, bands and shadow per pixel) once its start-up check passed
+        if (rs.profile && drawRingsOnCard(R, fr, drawn, back, W, H, bodyLightK)) return;
+        // 0.98.0 (28 Nov review): the processor's triangles in linear light as the card's rings (orbit/ring_light.h): each corner's colour is its own light
+        // (premultiplied, linear) and its opacity, drawn between beginLinearLight and endLinearLight (the picture's sRGB view, premultiplied blend), so the
+        // picture is E + (1 - alpha) I_bg in linear light
+        // 0.111.0: while the card's rings are still being checked, or wait for another program's step: ten times fewer bands and chords within half a pixel (the full ones took 0.3 s a frame close up)
+        const bool waiting = rs.profile && R.vulkan() && ringCardState() >= 0;
+        const double sag = waiting ? 0.5 : 0.05;
+        R.beginLinearLight();
+        for (const RingBand& b : waiting ? saturnWaitBands(rs.eqKm, r) : drawn) {
+            // 0.50 (review item 7): ONE drawn tint (0.91, 0.83, 0.66) for every ring system (Saturn's, Jupiter's, Uranus's, Neptune's): not measured. The Cassini VIMS
+            // papers found (Filacchione et al. 2012, arXiv:1203.6230; Hedman et al. 2013, arXiv:1210.4727) only plot the spectra; no table to compute a colour from.
+            // Learn says so; ROADMAP: source needed. 0.98.0: its luminance divided out (ringTintLinear): the light sets the brightness, the tint the hue.
+            const auto colourOf = [&](float alpha, double light, bool lit) {   // 0.85.0: times the sunlight factor
+                const RingLight L = ringLightOf(alpha, light, lit, bodyLightK);
+                return Color{static_cast<float>(L.e[0]), static_cast<float>(L.e[1]), static_cast<float>(L.e[2]), alpha};
+            };
+            if (b.i0 >= 0 || b.tauBand) {   // 0.75.1: a profile band (0.75.2: and a band of the other giants' rings) on the processor's path: its opacity and light worked out at each corner's own slant, blended across the triangle
+                ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double* q0, const double* q1, const double* q2) {
+                    const double* qs[3] = {q0, q1, q2};
+                    Color cc[3];
+                    bool faint = true;
+                    for (int c = 0; c < 3; c++) {
+                        const RingValue v = ringBandValue(fr, b, ringMu(fr, qs[c]), ringPhaseAngle(fr, qs[c]));   // 0.120.0: the phase law
+                        faint = faint && v.faint;
+                        cc[c] = colourOf(v.alpha, v.light, lit);
+                    }
+                    if (!faint) R.triangle(x0, y0, cc[0], x1, y1, cc[1], x2, y2, cc[2]);
+                }, sag);
+                continue;
+            }
+            const Color litC = colourOf(b.alpha, b.light, true), darkC = colourOf(b.alpha, b.light, false);
+            ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double*, const double*, const double*) {
+                const Color& cc = lit ? litC : darkC;
+                R.triangle(x0, y0, cc, x1, y1, cc, x2, y2, cc);
+            });
+        }
+        R.endLinearLight();
+    }
+
+    void planet(const std::string& name, const Q& q, double rad, double physicalRadius, Color ball,
+                Light3 sun, const SpinCtx& sc, const RingSet& ringsHere, double sunElev,
+                double bodyLightK, render::Renderer2D::PlanetLight pl) {
+        float rb[3 * render::Renderer2D::kMaxRingBands]{}; int nb = 0;
+        if (ringsHere.profile)   // 0.51.2: Saturn: 32 bands of Cassini's profile, each with its mean transmission along the Sun's slanted path
+        {   // 0.64.0: kept while the Sun's elevation stays the same (the 32 bands walk the whole profile)
+            static float kept[3 * render::Renderer2D::kMaxRingBands]; static int keptN = 0; static double keptMu0 = -1, keptEq = -1;
+            if (std::fabs(sunElev) != keptMu0 || ringsHere.eqKm != keptEq) { keptN = rings::saturnShadowBands(std::fabs(sunElev), ringsHere.eqKm, render::Renderer2D::kMaxRingBands, kept); keptMu0 = std::fabs(sunElev); keptEq = ringsHere.eqKm; }
+            nb = keptN; std::copy(kept, kept + 3 * keptN, rb);
+        }
+        else
+            for (const auto& bd : ringsHere.bands)
+                if (nb < 8 && bd.tau >= 0.01 && (bd.outerKm - bd.innerKm) / ringsHere.eqKm >= 0.005) { rb[3 * nb] = float(bd.innerKm / ringsHere.eqKm); rb[3 * nb + 1] = float(bd.outerKm / ringsHere.eqKm); rb[3 * nb + 2] = float(bd.tau); nb++; }
+        pl.k = static_cast<float>(bodyLightK);
+        if (cam.d3) {   // 0.99.3: through the pinhole (orbit/camera.h ballPerspective), the radius the rings' zr stands for (Easy to see: the drawn ball's)
+            const BallPersp bp = ballPerspective(cam, q, physicalRadius, rad);
+            if (bp.on) { std::copy(bp.p, bp.p + 4, pl.persp); pl.half = static_cast<float>(bp.half); }
+        }
+        R.planet(q.first, q.second, rad, ball, sun.x, sun.y, sun.z, sc.K, render::mapForBody(name), nb ? rb : nullptr, nb, 1.0, polarRatio(name.c_str()), false, &pl);   // 0.27: its real shape (orbit/shapes.h)
+    }
+};
+} // namespace
+
 void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, double originY, double uiScale,
                      const SolarSystem& sys, const ViewSettings& setIn, double W, double H) {
     acScene = setIn.alphaCen;
-    if (setIn.sandbox) { drawSandbox(R,dl,originX,originY,uiScale,setIn,W,H); return; }
+    if (setIn.sandbox) { drawSandbox(R,dl,originX,originY,uiScale,sys,setIn,W,H); return; }
     if (setIn.alphaCen) { drawAlphaCen(R, dl, originX, originY, uiScale, sys, setIn, W, H); return; }   // 0.73.0: the Alpha Centauri scene (alphacen_view.inc)
     TextPainter T{dl, ImGui::GetFont(), originX, originY, uiScale};
     const CaptionLayout cap = journey && captionAlpha > 0.01 && !caption.empty() ? layoutCaption(T, setIn, caption, W, H) : CaptionLayout{};
@@ -503,10 +683,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     // looking at the target from the distance that shows the zoom's span at the target (zooming in moves the camera closer). Until 0.74.0 the camera sat at
     // max(90, 3 x 34 / zoom) sim lengths with its scale clamped at 0.05 of that distance: three times the span, nearly flat, and nothing loomed.
     const bool d3 = set.view3D;
-    const double yawA = d3 ? yaw + kPi : 0, pitchA = d3 ? -pitch : 0;   // 3D the right way up: the ecliptic north pole points up the screen
-    const double ca = std::cos(yawA), sa = std::sin(yawA), cb = std::cos(pitchA), sb = std::sin(pitchA);
-    ViewCam cam;                                          // (cd, ox, oy and the principal point are set after the follow below: finish())
-    cam.bc = bc; cam.ca = ca; cam.sa = sa; cam.cb = cb; cam.sb = sb; cam.px = px; cam.W = W; cam.H = H; cam.fx = fx; cam.d3 = d3;
+    ViewCam cam = makeCamera(*this,bc,px,W,H,d3);
+    const double ca=cam.ca, sa=cam.sa, cb=cam.cb, sb=cam.sb;
     double cd = cdep;                                     // depth of the look-at plane (the followed thing's)
     const double grow = !TRUE_SCALE && set.zoom > 0 ? std::min(3.2, std::pow(10.0, 0.5 * set.zoom)) : 1;   // Easy to see: a little bigger as you zoom in
     const auto drawnRadius = [&](const Body& b) { return TRUE_SCALE ? b.radius * px : (3 + 1.6 * std::sqrt(b.radius / kEarthRadius)) * grow; };
@@ -574,8 +752,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     }
     // 0.75.0: the camera's axis goes through the held place (the principal point): a followed thing is looked at straight on; in the look-at plane the picture is
     // the 0.74.0 map (ox, oy keep their meaning there: the slide, the glide and the zoom about the middle are unchanged)
-    cam.cd = cd; cam.ox = ox; cam.oy = oy; cam.ppx = W / 2 + fx + cx + ux; cam.ppy = H / 2 + cy + uy;
-    cam.finish();
+    finishCamera(cam,*this,cd);
     const auto proj = [&](double x, double y, double z) { return cam.proj(x, y, z); };
     // 0.68.0: the same camera for the trails, orbits and distance rings on either path (orbit/orbit_lines.h)
     const LineCam& lcam = cam;
@@ -869,11 +1046,10 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
 
     // ---- spin: how each planet is turned right now, seen on this screen ----
     // The screen's right, up and towards-you directions in ecliptic coordinates (the camera above):
-    const Vec3 VX{ca, -sa, 0}, VY{sa * cb, ca * cb, -sb}, VZ{sa * sb, ca * sb, cb};
+    const Vec3 VX=cam.right(), VY=cam.up(), VZ=cam.normal();
     // 0.46.7 (outside review): the real direction of the Sun (at the origin) from a body at p, on the screen: right, down, towards you. The balls, the rings' shadow and
     // their brightness all use it (until 0.46.6 the balls used the screen direction plus a fixed 0.35 towards you: wrong phases in 3D, every planet a little gibbous from above).
     // Seen along the screen's depth axis (VZ) for every body: the view's mild perspective shifts the true line of sight by at most a few degrees.
-    struct Light3 { double x, y, z; };
     const auto sunLight = [&](const Vec3& p) {
         const double n = length(p);
         if (n < 1.0) return Light3{0, 0, 1};
@@ -893,19 +1069,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (set.belts && !sys.belts.empty()) exposureText += beltExposureNote(true, expSun || !expName.empty());
     }
     double bodyLightK = 1;                                // the ball and rings being drawn (set in the bodies' loop)
-    struct SpinCtx { float K[9]; double px, py, pz; Vec3 pole; };   // K: screen -> planet frame; (px, py, pz): the pole on screen; pole: in the ecliptic (0.98.2)
-    const double jdNow = sys.julianDay(), jd0 = sys.epochMs / 86400000.0 + 2440587.5;
-    const auto spinCtx = [&](const std::string& name, SpinCtx& c) {
-        // too fast to see (over 1.2 turns a second while time runs): held still, turned as on the start date
-        const bool fast = turnsPerSecond(name, set.tspeed) > 1.2 && !set.paused;
-        SpinFrame f;
-        if (!spinFrame(name, fast ? jd0 : jdNow, f)) return false;
-        const Vec3 axes[3] = {f.A, f.B, f.P}, V[3] = {VX, VY, VZ};
-        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) c.K[3 * i + j] = static_cast<float>(dot(V[j], axes[i]));
-        c.px = dot(f.P, VX); c.py = dot(f.P, VY); c.pz = dot(f.P, VZ);
-        c.pole = f.P;
-        return true;
-    };
+    PlanetPainter painter{R,cam,set,sys.julianDay(),sys.epochMs / 86400000.0 + 2440587.5,&farOcc};
     // the turning axis as a dashed line through the ball, "+" (0.75.2: was "N") at the end it turns counter-clockwise around (right-hand rule: for Venus and Uranus, which turn backwards, that end is the IAU's SOUTH pole)
     const auto spinAxis = [&](const std::string& name, const SpinCtx& c, double x, double y, double r, bool back) {
         if (r < 9 || bigR(W, H, r)) return;
@@ -919,107 +1083,6 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         if (!back && r >= 13 && !(uz < 0 && L * n < r * 1.02))
             T.text("+", x + ux * L + ux / n * 9, y + uy * L + uy / n * 9 + 4, 11, Color{1, 1, 1, 1});
     };
-    // The rings of the giant planets (0.26): half behind the ball (back) and half in front, in the planet's equator, tilted with its real axis.
-    // Saturn: NASA's Saturnian Rings Fact Sheet (orbit/saturn_rings.h); Jupiter, Uranus, Neptune: NASA's ring fact sheets (orbit/giant_rings.h).
-    // Each ring stops 1 - exp(-tau / mu) of the light behind it, seen at mu = |sin(elevation)|, and is as bright as its albedo (Saturn's B ring,
-    // 0.5, sends back 0.5 of the light, 0.98.0; the beige tint itself is drawn, not measured). A ring narrower than a pixel is drawn one pixel wide with its
-    // coverage (true width / drawn width) folded into its opacity. Where the planet's shadow falls on a ring (the ray from the ring to the Sun,
-    // the same light direction as the planet's shading, meets the ball) the ring gets no sunlight and is drawn black (it still stops light).
-    struct RingSet { double eqKm; std::vector<rings::Band> bands; const char* name = ""; bool profile = false; int phaseLaw = 0; };   // 0.120.0: phaseLaw, giant_rings.h   // profile (0.51.2): Saturn, drawn from Cassini's profile
-    const auto ringSet = [&](const std::string& name) {
-        RingSet rs;
-        if (const BodyShape* sh = bodyShape(name.c_str())) rs.name = sh->name;
-        if (name == "Saturn") {
-            rs.eqKm = rings::kSaturnEqRadiusKm;
-            for (const auto& g : rings::kRings) rs.bands.push_back({g.innerKm, g.outerKm, g.tau, 0.5 * (g.albedoLo + g.albedoHi)});   // 0.106.3: Cassini's mean depth (was the sheet's middle)
-            rs.bands.push_back({rings::kFRingKm, rings::kFRingKm, rings::kFRingTau, rings::kFRingAlbedo});   // the F ring: narrower than 1,000 km, a hairline
-            rs.profile = true;   // 0.51.2: drawn from Cassini's measured profile (orbit/saturn_profile.h); the bands above stay for the cards and the tests
-        } else { const rings::GiantRings g = rings::giantRings(name); rs.eqKm = g.eqRadiusKm; rs.bands = g.bands; rs.phaseLaw = g.phaseLaw; }
-        return rs;
-    };
-    // Brightness (0.26): a ring is a thin layer of particles, so its light is worked out with the single-scattering formulas for a slab of
-    // optical depth tau (Chandrasekhar 1960, Radiative Transfer), seen at mu = |sin(elevation of the viewer)| and lit at mu0 = |sin(elevation of
-    // the real Sun)| above the ring plane: on the sunlit face, mu0 / (mu0 + mu) (1 - exp(-tau (1/mu + 1/mu0))); seen from the dark face, the light
-    // that comes through, mu0 / (mu0 - mu) (exp(-tau/mu0) - exp(-tau/mu)). 0.98.0: times the albedo, so an opaque ring seen face-on in full sunlight
-    // sends back its albedo (orbit/ring_light.h; until 0.97 the albedo / 0.5 made an opaque ring of albedo 0.5 the full tint). So the thick B ring is bright from the sunlit side and dark from the other,
-    // where the thin C ring and the Cassini Division glow, and every ring fades when the Sun is in the ring plane (Saturn's equinox, May 2025).
-    // sunElev: sin of the real Sun's elevation above the ring plane (signed: + on the side the pole points to).
-    // 0.75.0: pq, the planet's place (3D: the rings are put on the screen through the pinhole: ring_draw.h RingFrame zr, wn), r its rings' radius unit on the screen
-    const auto drawRings = [&](const RingSet& rs, const SpinCtx* c, const Q& pq, double r, const Light3& sun, double sunElev, bool back) {
-        const double x = pq.first, y = pq.second;
-        if (rs.bands.empty() || r < 1) return;
-        // the pole on the screen (right, up, towards you); without a spin model, a fixed tilt as before
-        const double px0 = c ? c->px : std::sin(-0.22) * 0.94, py0 = c ? c->py : std::cos(-0.22) * 0.94, pz0 = c ? c->pz : 0.34;
-        const double mu0 = std::max(std::fabs(sunElev), 1e-3);
-        // 0.46.7: the real Sun (right, up, towards you), as the ball; 0.27: the planet's real shape (orbit/shapes.h): in its own frame (K) with the pole axis
-        // stretched by eq / polar radius the body is a ball of radius 1. 0.64.0: the geometry and the triangles in orbit/ring_draw.h (shared with the card's check)
-        RingFrame fr = ringFrame(x, y, r, px0, py0, pz0, c ? c->K : nullptr, c ? polarRatio(rs.name) : 1.0, sun.x, -sun.y, sun.z);
-        // 0.75.0: the pinhole (3D): a ring point q is at depth Zc (1 - zr qz), zr = (the radius unit, m) / Zc = r / focal; the near plane over Zc. The rings' light and
-        // opacity are each part's own slant since 0.75.1 (Saturn) and 0.75.2 (the other giants: ringMu per triangle corner).
-        if (d3) { fr.ppx = cam.ppx; fr.ppy = cam.ppy; fr.zr = r / cam.F; fr.wn = cam.zNear / pq.Z; }
-        // 0.75.1: Saturn's rings (from the profile) take each point's own slant ringMu(fr, q) and the face the camera sees (in 3D the camera's side of the plane; the map: pz);
-        // 0.75.2: so do the other ring systems (their bands carry tau and albedo: ring_draw.h RingBand.tauBand)
-        fr.mu0 = mu0; fr.sunlit = ringCameraOnPoleSide(fr) == (sunElev >= 0);
-        if (rs.profile && back) {                           // (the checks, PL_RINGS_LOG=1: this frame's ring plane, camera and Sun, for the ui check's own pinhole arithmetic)
-            static const bool logRings = std::getenv("PL_RINGS_LOG") != nullptr;
-            if (logRings) {
-                std::printf("PLRINGFRAME %.6f %.6f %.6f | %.9f %.9f %.9f | %.9f %.9f %.9f | %.6f %.6f %.9f %.9f | %.9f %.9f %.9f | %.9f %d | %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f | %.9f | %.9f %.9f %.9f\n",
-                            fr.x, fr.y, fr.r, fr.e1[0], fr.e1[1], fr.e1[2], fr.e2[0], fr.e2[1], fr.e2[2], fr.ppx, fr.ppy, fr.zr, fr.wn, fr.pole[0], fr.pole[1], fr.pole[2], fr.mu0, fr.sunlit ? 1 : 0,
-                            fr.K[0], fr.K[1], fr.K[2], fr.K[3], fr.K[4], fr.K[5], fr.K[6], fr.K[7], fr.K[8], fr.sz, fr.Lb[0], fr.Lb[1], fr.Lb[2]);
-                std::fflush(stdout);
-            }
-        }
-        // 0.51.2: Saturn from Cassini's profile (UVIS, beta Cen 2008; orbit/saturn_profile.h): bins of at least a pixel (and at most 700 bins over the whole
-        // profile, for speed), each with the area-averaged blocked share and light of the 10 km measurements in it; neighbours that look the same are merged
-        // (0.64.0: orbit/ring_check.cpp saturnDrawnBands, kept while its inputs stay the same).
-        static std::vector<RingBand> drawnOther;
-        const std::vector<RingBand>* drawnP = &drawnOther;
-        if (rs.profile) drawnP = &saturnDrawnBands(rs.eqKm, r);
-        else {
-            drawnOther = giantDrawnBands(rs.bands, rs.eqKm, r, rs.phaseLaw);   // 0.75.2: orbit/ring_bands.h
-        }
-        const std::vector<RingBand>& drawn = *drawnP;
-        if (back) farOcc.rings.push_back({fr, drawn});   // 0.77.0: what dims a far marker behind the rings
-        // 0.64.0: Saturn's rings on the graphics card (Vulkan; render/shaders.h kRingsFS: the same chords, bands and shadow per pixel) once its start-up check passed
-        if (rs.profile && drawRingsOnCard(R, fr, drawn, back, W, H, bodyLightK)) return;
-        // 0.98.0 (28 Nov review): the processor's triangles in linear light as the card's rings (orbit/ring_light.h): each corner's colour is its own light
-        // (premultiplied, linear) and its opacity, drawn between beginLinearLight and endLinearLight (the picture's sRGB view, premultiplied blend), so the
-        // picture is E + (1 - alpha) I_bg in linear light
-        // 0.111.0: while the card's rings are still being checked, or wait for another program's step: ten times fewer bands and chords within half a pixel (the full ones took 0.3 s a frame close up)
-        const bool waiting = rs.profile && R.vulkan() && ringCardState() >= 0;
-        const double sag = waiting ? 0.5 : 0.05;
-        R.beginLinearLight();
-        for (const RingBand& b : waiting ? saturnWaitBands(rs.eqKm, r) : drawn) {
-            // 0.50 (review item 7): ONE drawn tint (0.91, 0.83, 0.66) for every ring system (Saturn's, Jupiter's, Uranus's, Neptune's): not measured. The Cassini VIMS
-            // papers found (Filacchione et al. 2012, arXiv:1203.6230; Hedman et al. 2013, arXiv:1210.4727) only plot the spectra; no table to compute a colour from.
-            // Learn says so; ROADMAP: source needed. 0.98.0: its luminance divided out (ringTintLinear): the light sets the brightness, the tint the hue.
-            const auto colourOf = [&](float alpha, double light, bool lit) {   // 0.85.0: times the sunlight factor
-                const RingLight L = ringLightOf(alpha, light, lit, bodyLightK);
-                return Color{static_cast<float>(L.e[0]), static_cast<float>(L.e[1]), static_cast<float>(L.e[2]), alpha};
-            };
-            if (b.i0 >= 0 || b.tauBand) {   // 0.75.1: a profile band (0.75.2: and a band of the other giants' rings) on the processor's path: its opacity and light worked out at each corner's own slant, blended across the triangle
-                ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double* q0, const double* q1, const double* q2) {
-                    const double* qs[3] = {q0, q1, q2};
-                    Color cc[3];
-                    bool faint = true;
-                    for (int c = 0; c < 3; c++) {
-                        const RingValue v = ringBandValue(fr, b, ringMu(fr, qs[c]), ringPhaseAngle(fr, qs[c]));   // 0.120.0: the phase law
-                        faint = faint && v.faint;
-                        cc[c] = colourOf(v.alpha, v.light, lit);
-                    }
-                    if (!faint) R.triangle(x0, y0, cc[0], x1, y1, cc[1], x2, y2, cc[2]);
-                }, sag);
-                continue;
-            }
-            const Color litC = colourOf(b.alpha, b.light, true), darkC = colourOf(b.alpha, b.light, false);
-            ringTriangles(fr, b, back, W, H, [&](double x0, double y0, double x1, double y1, double x2, double y2, bool lit, const double*, const double*, const double*) {
-                const Color& cc = lit ? litC : darkC;
-                R.triangle(x0, y0, cc, x1, y1, cc, x2, y2, cc);
-            });
-        }
-        R.endLinearLight();
-    };
-
     // ---- the Sun ----
     // 0.75.0, 3D: the Sun's outline from the camera (True scale; orbit/camera.h), its drawn size times d / Z (Easy to see); behind the camera: none (0, off the picture)
     const double sr = d3 && !(star.f > 0) ? 0.0
@@ -1027,7 +1090,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
     const bool sunTiny = TRUE_SCALE && sr < 2.5;
     const double srd = TRUE_SCALE ? std::max(sr, 5.0) : sr;
     SpinCtx sunSpin;
-    const bool hasSunSpin = spinCtx("Sun", sunSpin);
+    const bool hasSunSpin = painter.spinCtx("Sun", sunSpin);
     if (hasSunSpin) spinAxis("Sun", sunSpin, star.first, star.second, sr, true);
     // 0.49.4: no glow round the Sun. The real white-light corona is a millionth to a billionth of the disc's brightness (NASA, data/sun/README.txt): it cannot show
     // next to the disc. Until 0.49.3 a yellow glow out to 3 solar radii was drawn here (no source, no label).
@@ -1281,12 +1344,12 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
         double selPole[3] = {0, 0, 1};
         if ((d3 && TRUE_SCALE && q.Z < 3 * b.radius) || (q.first + reach > -12 && q.first - reach < W + 12 && q.second + reach > -12 && q.second - reach < H + 12)) {
             SpinCtx sc;
-            const bool spins = rad > 3 && spinCtx(b.name, sc);     // big enough to see it turn
+            const bool spins = rad > 3 && painter.spinCtx(b.name, sc);     // big enough to see it turn
             if (spins) { oblateSel = true; selPole[0] = sc.K[6]; selPole[1] = sc.K[7]; selPole[2] = sc.K[8]; }
-            const RingSet ringsHere = ringSet(b.name);        // empty for a body without rings
+            const RingSet ringsHere = painter.ringSet(b.name);        // empty for a body without rings
             // 0.98.2: the rings' plane from the planet's real pole at every size they are drawn (from 1 px); until 0.98.1 a fixed pole and elevation 0.34 below
             // 4 px (the ball's spin frame was only made above 3 px), so at Saturn's equinox the zoomed-out rings were tilted and lit
-            const bool ringPole = !ringsHere.bands.empty() && (spins || spinCtx(b.name, sc));
+            const bool ringPole = !ringsHere.bands.empty() && (spins || painter.spinCtx(b.name, sc));
             double sunElev = 0.34;                            // the Sun's elevation above the ring plane (sin): from the real pole and the real direction of the Sun
             if (ringPole) sunElev = ringSunSine(sc.pole, b.pos);
             // 0.50 (review item 2): no blue "edge of air" round Earth any more. It was a ring from 0.96 R to 1.16 R, 50 % blue, all the way round (about 1,100 - 1,300 km thick
@@ -1294,7 +1357,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             // every zoom the app has. Removed as 0.49.4 removed the Sun's glow; a computed limb (Rayleigh scattering, sunlit side only) is a ROADMAP line.
             // 0.75.0: the rings' radius unit on the screen: at true scale in 3D focal R / Z (the ball's outline, rad, is focal tan(asin(R / L)): larger close up)
             const double ringR = d3 && TRUE_SCALE ? cam.F * b.radius / q.Z : rad;
-            drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, true);
+            painter.drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, true, bodyLightK);
             // 0.26: the ball's colour. A planet with a map uses the map (Saturn, Uranus and Neptune have OPAL maps since 0.26, assets/maps/README.md); one without (Venus) its measured colour (render::measuredColour,
             // Mallama et al. 2017); anything else its marker colour.
             int mc[3];
@@ -1302,23 +1365,8 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
             if (spins) {
                 spinAxis(b.name, sc, q.first, q.second, rad, true);
                 {   // 0.26: the rings that are wide and thick enough to cast a visible shadow on the ball (Saturn's main rings)
-                    float rb[3 * render::Renderer2D::kMaxRingBands]; int nb = 0;
-                    if (ringsHere.profile)   // 0.51.2: Saturn: 32 bands of Cassini's profile, each with its mean transmission along the Sun's slanted path
-                    {   // 0.64.0: kept while the Sun's elevation stays the same (the 32 bands walk the whole profile)
-                        static float kept[3 * render::Renderer2D::kMaxRingBands]; static int keptN = 0; static double keptMu0 = -1, keptEq = -1;
-                        if (std::fabs(sunElev) != keptMu0 || ringsHere.eqKm != keptEq) { keptN = rings::saturnShadowBands(std::fabs(sunElev), ringsHere.eqKm, render::Renderer2D::kMaxRingBands, kept); keptMu0 = std::fabs(sunElev); keptEq = ringsHere.eqKm; }
-                        nb = keptN; std::copy(kept, kept + 3 * keptN, rb);
-                    }
-                    else
-                        for (const auto& bd : ringsHere.bands)
-                            if (nb < 8 && bd.tau >= 0.01 && (bd.outerKm - bd.innerKm) / ringsHere.eqKm >= 0.005) { rb[3 * nb] = float(bd.innerKm / ringsHere.eqKm); rb[3 * nb + 1] = float(bd.outerKm / ringsHere.eqKm); rb[3 * nb + 2] = float(bd.tau); nb++; }
-                    render::Renderer2D::PlanetLight pl = planetLight(b);
-                    pl.k = static_cast<float>(bodyLightK);
-                    if (d3) {   // 0.99.3: through the pinhole (orbit/camera.h ballPerspective), the radius the rings' zr stands for (Easy to see: the drawn ball's)
-                        const BallPersp bp = ballPerspective(cam, q, TRUE_SCALE ? b.radius : rad * q.Z / cam.F, rad);
-                        if (bp.on) { std::copy(bp.p, bp.p + 4, pl.persp); pl.half = static_cast<float>(bp.half); }
-                    }
-                    R.planet(q.first, q.second, rad, ball, sun.x, sun.y, sun.z, sc.K, render::mapForBody(b.name), nb ? rb : nullptr, nb, 1.0, polarRatio(b.name.c_str()), false, &pl);   // 0.27: its real shape (orbit/shapes.h)
+                    painter.planet(b.name, q, rad, TRUE_SCALE ? b.radius : rad * q.Z / cam.F,
+                                   ball, sun, sc, ringsHere, sunElev, bodyLightK, planetLight(b));
                     { FarBall fb; fb.x = q.first; fb.y = q.second; fb.r = rad; fb.hasK = true; std::copy(sc.K, sc.K + 9, fb.K); fb.sz = polarRatio(b.name.c_str()); farOcc.balls.push_back(fb); }   // 0.77.0
                 }
                 spinAxis(b.name, sc, q.first, q.second, rad, false);
@@ -1326,7 +1374,7 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
                 R.sphere(q.first, q.second, rad, ball, sun.x, sun.y, sun.z, bodyLightK);   // lit from the Sun
                 if (rad > 1) { FarBall fb; fb.x = q.first; fb.y = q.second; fb.r = rad; farOcc.balls.push_back(fb); }   // 0.77.0: a ball drawn without its spin (a circle)
             }
-            drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, false);
+            painter.drawRings(ringsHere, ringPole ? &sc : nullptr, q, ringR, sun, sunElev, false, bodyLightK);
         }
         if (tiny) {   // 0.52.1: in its measured colour where it has one (render::pointColour), as its ball close up; it was the hand-picked marker colour
             int pc[3]; render::pointColour(b.name, b.color, pc);
