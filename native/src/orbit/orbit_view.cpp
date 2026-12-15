@@ -10,6 +10,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <cstdlib>
 
 #include "format.h"
@@ -449,6 +450,13 @@ std::uint64_t OrbitView::pictureKey(const SolarSystem& sys, const ViewSettings& 
     k.add(set.view3D); k.add(set.zoom); k.add(set.tspeed); k.add(set.trueScale); k.add(set.fullTrails); k.add(set.moons); k.add(set.dwarfs); k.add(set.comets);
     k.add(set.belts); k.add(set.gpuRocks); k.add(set.sky); k.add(set.cons); k.add(set.realPlanets); k.add(set.exaggerateWobble); k.add(set.relativity); k.add(set.far);
     k.add(set.orbits); k.add(set.alphaCen); k.add(set.paused); k.add(set.trueLight); k.add(set.overlay.version); k.add(set.overlay.lagrange); k.add(set.overlay.transfer);
+    if (set.sandbox) {
+        k.add(set.sandbox); k.add(box.world.elapsed); k.add(box.world.selected); k.add(box.tracking);
+        k.add(box.aiming); k.add(box.start); k.add(box.velocity); k.add(box.tool); k.add(reduceMotion);
+        for (auto& b:box.world.bodies) { k.add(b.name); k.add(b.kind); k.add(b.x); k.add(b.v); k.add(b.gm); k.add(b.size); }
+        for (auto& e:box.world.effects) { k.add(e.age); k.add(e.x); }
+        for (auto& line:box.world.log) k.add(line);
+    }
     part[1] = k.h; k = KeyHash();
     k.add(set.lightTheme); k.add(set.theme.id); k.add(set.theme.light); k.add(set.theme.bg); k.add(set.theme.fg); k.add(set.theme.accent);
     k.add(set.textScale); k.add(set.shell); k.add(set.minTextU); k.add(set.minTextPx); k.add(set.reserveBottom); k.add(set.reserveRight); k.add(set.insetTop);
@@ -473,6 +481,7 @@ std::uint64_t OrbitView::pictureKey(const SolarSystem& sys, const ViewSettings& 
 void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, double originY, double uiScale,
                      const SolarSystem& sys, const ViewSettings& setIn, double W, double H) {
     acScene = setIn.alphaCen;
+    if (setIn.sandbox) { drawSandbox(R,dl,originX,originY,uiScale,setIn,W,H); return; }
     if (setIn.alphaCen) { drawAlphaCen(R, dl, originX, originY, uiScale, sys, setIn, W, H); return; }   // 0.73.0: the Alpha Centauri scene (alphacen_view.inc)
     TextPainter T{dl, ImGui::GetFont(), originX, originY, uiScale};
     const CaptionLayout cap = journey && captionAlpha > 0.01 && !caption.empty() ? layoutCaption(T, setIn, caption, W, H) : CaptionLayout{};
@@ -1687,5 +1696,6 @@ void OrbitView::draw(render::Renderer2D& R, ImDrawList* dl, double originX, doub
 }
 
 #include "alphacen_view.inc"
+#include "sandbox_view.inc"
 
 }  // namespace orbit

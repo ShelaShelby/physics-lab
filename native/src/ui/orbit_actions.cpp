@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <utility>
 
 #include "orbit/alphacen.h"
 #include "orbit/format.h"
@@ -96,7 +98,34 @@ void pickItem(AppState& app, const PickItem& it) {
     }
 }
 
+void openSandbox(AppState& app, sandbox::Preset preset) {
+    if (!app.set.sandbox) {
+        if (app.journey.active) journeyStop(app);
+        auto previous=std::make_shared<OrbitView>(std::move(app.view));
+        app.view=OrbitView{};
+        app.view.originalCamera=previous;
+        app.view.originalSettings=app.set;
+        app.view.originalPause=app.paused;
+        app.set.sandbox=true;
+        app.set.alphaCen=false;
+        app.fitStart=0;
+        app.set.tspeed=0;
+        app.set.view3D=false;
+    }
+    app.view.resetView();
+    app.view.box=SandboxView{};
+    app.view.box.world.reset(preset);
+    setZoom(app,preset==sandbox::Dance?.35:preset==sandbox::Binary?-.18:preset==sandbox::Solar?-.98:0);
+}
+
 void setSystem(AppState& app, bool on) {
+    if (app.set.sandbox && app.view.originalCamera) {
+        setZoom(app,app.set.zoom); // Finish any wheel glide in the sandbox.
+        auto previous=app.view.originalCamera;
+        app.set=app.view.originalSettings;
+        app.paused=app.view.originalPause;
+        app.view=*previous;
+    }
     if (app.set.alphaCen == on) return;
     if (app.journey.active) journeyStop(app);
     app.set.alphaCen = on;

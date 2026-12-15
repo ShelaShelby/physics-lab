@@ -822,10 +822,10 @@ static void testBenchJson() {
 static void testBenchRosterV2() {
     // 0.129.0: + collider.ww_4f_240 and atom.nucleon_x_sweep (Core), atom.nucleon_charge_slice and mol.benzene_deformation_rot (Extended), wait.mol_deform_switch
     // (Extended): CLAUDE.md asks a job that adds something drawn to add a benchmark scene (REPORT.md, References changed on purpose)
-    const char* core[22] = {"orbit.solar_real_max", "orbit.earth_twilight_eclipse", "orbit.sun_granulation", "orbit.neptune_star_exposure", "orbit.porkchop_live_drag",
+    const char* core[23] = {"orbit.solar_real_max", "orbit.earth_twilight_eclipse", "orbit.sun_granulation", "orbit.neptune_star_exposure", "orbit.porkchop_live_drag",
                             "atom.og_cloud_glow_3d", "atom.og_slice_cut_drag", "atom.ra_jump_emit_cycle", "atom.h_stark_field_drag", "atom.h_rabi_pulse_sweep", "atom.lr_nucleus_quarks_zoom", "atom.nucleon_x_sweep",
                             "mol.benzene_density_rot", "mol.h2o_vib_lagrangian", "bh.kerr_spin_orbit", "bh.kerr_horizon_360", "bh.kerr_dolly_radii", "bh.kerr_equations_ink",
-                            "collider.z_jets_material", "collider.tau_field_rich", "collider.ww_4f_240", "ui.settings_over_kerr"};
+                            "collider.z_jets_material", "collider.tau_field_rich", "collider.ww_4f_240", "ui.settings_over_kerr", "orbit.sandbox_chaos"};
     const char* ext[7] = {"bh.kerr_all_light", "orbit.comet_pr_drag", "orbit.alphacen_claret_zoom", "ui.window_resize_kerr", "ui.data_plot_nuclides", "atom.nucleon_charge_slice",
                           "mol.benzene_deformation_rot"};
     const char* waits[18] = {"wait.switch_orbit_to_atom", "wait.switch_atom_to_mol", "wait.switch_mol_to_bh", "wait.switch_bh_to_collider", "wait.switch_collider_to_orbit",
@@ -835,11 +835,11 @@ static void testBenchRosterV2() {
     const std::vector<BenchSceneText>& sc = benchSceneTexts();
     const std::vector<BenchWaitText>& wt = benchWaitTexts();
     const std::vector<BenchIdleText>& it = benchIdleTexts();
-    checkTrue("roster: 22 Core and 7 Extended scenes, 15 + 3 waits, 6 rests", kBenchCoreScenes == 22 && kBenchExtendedScenes == 7 && sc.size() == 29 && kBenchCoreWaits == 15 &&
+    checkTrue("roster: 23 Core and 7 Extended scenes, 15 + 3 waits, 6 rests", kBenchCoreScenes == 23 && kBenchExtendedScenes == 7 && sc.size() == 30 && kBenchCoreWaits == 15 &&
               kBenchExtendedWaits == 3 && wt.size() == 18 && kBenchIdleChecks == 6 && it.size() == 6);
-    bool order = sc.size() == 29 && wt.size() == 18 && it.size() == 6;
-    for (int i = 0; order && i < 22; i++) order = sc[std::size_t(i)].id == core[i] && sc[std::size_t(i)].group == BenchGroup::Core;
-    for (int i = 0; order && i < 7; i++) order = sc[std::size_t(22 + i)].id == ext[i] && sc[std::size_t(22 + i)].group == BenchGroup::Extended;
+    bool order = sc.size() == 30 && wt.size() == 18 && it.size() == 6;
+    for (int i = 0; order && i < 23; i++) order = sc[std::size_t(i)].id == core[i] && sc[std::size_t(i)].group == BenchGroup::Core;
+    for (int i = 0; order && i < 7; i++) order = sc[std::size_t(23 + i)].id == ext[i] && sc[std::size_t(23 + i)].group == BenchGroup::Extended;
     for (int i = 0; order && i < 18; i++) order = wt[std::size_t(i)].id == waits[i] && wt[std::size_t(i)].group == (i < 15 ? BenchGroup::Core : BenchGroup::Extended);
     for (int i = 0; order && i < 6; i++) order = it[std::size_t(i)].id == idle[i];
     checkTrue("roster: the ids, in order, in their groups", order);
@@ -850,7 +850,7 @@ static void testBenchRosterV2() {
     for (const BenchSceneText& t : sc) { ids.insert(t.id); named = named && !t.name.empty() && !t.what.empty() && presetForm(t.preset); }
     for (const BenchWaitText& t : wt) { ids.insert(t.id); named = named && !t.name.empty() && !t.what.empty() && t.repeats >= 1; }
     for (const BenchIdleText& t : it) { ids.insert(t.id); named = named && !t.name.empty(); }
-    checkTrue("roster: 53 ids, every one different", ids.size() == 53);
+    checkTrue("roster: 54 ids, every one different", ids.size() == 54);
     checkTrue("roster: every scene names a known lab set-up, a name and what it tests", named);
     const char* oldIds[] = {"orbit.porkchop", "atom.rabi_pulse", "rest.molecule", "rest.blackhole_glare", "blackhole.extreme", "ui.resize_blackhole", "collider.material", "response.sunspot_table"};
     bool noOld = true;
@@ -865,8 +865,8 @@ static void testBenchRosterV2() {
     // the profiles: the same lists every time
     const std::vector<int> q = benchProfileScenes(BenchProfile::Quick), st = benchProfileScenes(BenchProfile::Standard), fu = benchProfileScenes(BenchProfile::Full);
     checkTrue("profiles: Quick 8 scenes, no waits, no rests", q.size() == 8 && kBenchQuickScenes == 8 && benchProfileWaits(BenchProfile::Quick).empty() && benchProfileIdle(BenchProfile::Quick).empty());
-    checkTrue("profiles: Standard the 22 Core scenes, 15 waits, 6 rests", st.size() == 22 && benchProfileWaits(BenchProfile::Standard).size() == 15 && benchProfileIdle(BenchProfile::Standard).size() == 6);
-    checkTrue("profiles: Full 29 scenes, 18 waits, 6 rests", fu.size() == 29 && benchProfileWaits(BenchProfile::Full).size() == 18 && benchProfileIdle(BenchProfile::Full).size() == 6);
+    checkTrue("profiles: Standard the 23 Core scenes, 15 waits, 6 rests", st.size() == 23 && benchProfileWaits(BenchProfile::Standard).size() == 15 && benchProfileIdle(BenchProfile::Standard).size() == 6);
+    checkTrue("profiles: Full 30 scenes, 18 waits, 6 rests", fu.size() == 30 && benchProfileWaits(BenchProfile::Full).size() == 18 && benchProfileIdle(BenchProfile::Full).size() == 6);
     bool quickMarked = true;
     for (int i : q) quickMarked = quickMarked && sc[std::size_t(i)].quick && sc[std::size_t(i)].group == BenchGroup::Core;
     checkTrue("profiles: Quick's scenes are Core scenes marked quick", quickMarked);
@@ -882,8 +882,8 @@ static void testBenchRosterV2() {
     std::printf("benchmark planned: quick %.0f s, standard %.0f s, full %.0f s\n", pq, ps, pf);
     // the job: Quick about 1.2 min, Standard about 3.5 min, Full about 4.5 min (the scenes' own times, the waits' tries and the rests)
     checkTrue("profiles: planned Quick 8 x 7 s = 56 s", near(pq, 8 * (kBenchWarmupS + kBenchMeasureS)));
-    checkTrue("profiles: planned Standard 22 x 7 s, 15 waits, 6 rests", near(ps, 22 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
-    checkTrue("profiles: planned Full 29 x 7 s, 18 waits, 6 rests", near(pf, 29 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3 + 2 + 3) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
+    checkTrue("profiles: planned Standard 23 x 7 s, 15 waits, 6 rests", near(ps, 23 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
+    checkTrue("profiles: planned Full 30 x 7 s, 18 waits, 6 rests", near(pf, 30 * (kBenchWarmupS + kBenchMeasureS) + (12 * 3 + 3 + 2 + 3) * kBenchResponsePlanS + 6 * kBenchIdlePlanS));
     checkTrue("profiles: repeats multiply the scenes", near(benchPlannedS(BenchProfile::Quick, "", 3), 3 * pq));
 }
 

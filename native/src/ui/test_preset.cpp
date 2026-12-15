@@ -11,6 +11,8 @@
 
 #include "render/vk_backend.h"
 #include "ui/lab_presets.h"
+#include "ui/orbit_panel.h"
+#include "orbit/nbody.h"
 
 namespace ui {
 
@@ -89,6 +91,13 @@ void testPresetBeginFrame(AppState& app) {
     if (t.stop > 0 && t.frame == t.stop) app.paused = true;   // still from the stop on: the app paused too, so the picture fills once and stays (a still picture to compare)
     if (t.stop <= 0 || t.frame < t.stop) {
         const double u = t.frame * t.dt;
+        if (t.name=="orbit_sandbox" && t.frame==26) {
+            // The UI test launches Earth and presses the middle mass button through SDL.
+            const auto& w=app.view.box.world;
+            const bool spawned=w.bodies.size()==11 && w.selected==10 && w.bodies.back().kind==orbit::sandbox::Earth;
+            const bool edited=spawned && w.bodies.back().gm==2*orbit::kRealGMEarthAlone;
+            std::printf("PLSANDBOX spawned=%d edited=%d stepped=%d\n",int(spawned),int(edited),int(w.elapsed>0));
+        }
         labPresetFrame(app, t.name, u, t.frame > 0 ? t.dt : 0.0, t.frame, t.frame - t.measureAt);
     }
     if (t.name.rfind("atom:", 0) == 0) app.atom.hold = true;   // the decay clock held after the stop too (the nucleus stays the one the preset names)

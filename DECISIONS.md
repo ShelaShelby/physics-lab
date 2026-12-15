@@ -3,6 +3,10 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## 15 Dec 2026
+- Pause Black Hole Lab performance work on the 255 fps target to focus on interactive features.
+- Build Gravity Sandbox inside Orbit Lab in three parts. Keep the Sandbox switch visible and use the simulated physics to drive the animations.
+
 ## 14 Dec 2026
 - Atom Lab, Photons: an atom with no jumps shows only the reason, not greyed Emit / Absorb buttons (replaces D5's grey buttons). The NIST jump lookup shows only with Electrons: Hydrogen-like (job 0.128.0).
 - The top bar's lab tabs read Orbital, Atomic, Molecular, Black Hole, Collider. Saved names, ids and scripts keep the old lab names (job 0.128.0).

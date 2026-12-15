@@ -19,6 +19,8 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.130.0", "Gravity Sandbox in Orbit Lab",
+     "Try five starting scenes, fling a planet into space or put it in orbit with one click. Pause with Space, change a body's mass, radius or speed and watch what happens when bodies meet. Return to the Solar System or Alpha Centauri whenever you like."},
     {"0.129.1", "Black Hole Lab: faster eye-glare interpolation on the graphics card",
      "In the Black Hole Lab, the eye's glare now works out its coarse-to-fine interpolation weights in closed form for interior blocks and skips target-direction and dark-neighbourhood work where no surrounding parent block has light. The glare model, resolution, precision and picture stay unchanged."},
     {"0.129.0", "W pairs in the Collider; one momentum fraction and the charge slice of a nucleon; the bonds' charge in molecules; softer bright cores",

@@ -417,7 +417,7 @@ std::vector<Crumb> crumbs(const AppState& app, int mode) {
     if (mode <= 1) for (int i = 0; i < app::kLabCount; i++) v.push_back({labTabText(i), 4 + i});
     if (mode == 1) return v;
     if (app.lab == 0) {
-        const char* place = app.set.alphaCen ? "Alpha Centauri" : "Solar System";   // 0.73.0: the System the picture shows
+        const char* place = app.set.sandbox ? "Sandbox" : app.set.alphaCen ? "Alpha Centauri" : "Solar System";   // 0.73.0: the System the picture shows
         if (mode == 0) v.push_back({place, subj.empty() ? 3 : 2});
         if (!subj.empty()) v.push_back({subj, 3});
         else if (mode == 1) v.push_back({place, 3});
@@ -587,6 +587,11 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     const bool paneOpen = app.pane != 0;                  // the Learn page covers the lab: only the top bar stays
     // the Controls panel slides in and out over app::shell::kSlideSeconds (stage 5c.1; at once with Settings → Motion reduced). While it moves or is open, the layout is the open one (the toolbar and
     // the readout stay left of it), so nothing slides under it; the only per-frame work is this step and the panel drawn at its place.
+    if (app.lab==0 && app.set.sandbox && app.view.box.inspect) {
+        app.view.box.inspect=false;
+        if (!controlsOpen()) controlsToggle();
+        if (app.view.box.world.selected>=0) S.revealSection="inspect";
+    }
     const bool wantOpen = controlsOpen();
     if (S.slide < 0) S.slide = wantOpen ? 1 : 0;
     else if (!paneOpen) S.slide = slideStep(S.slide, io.DeltaTime, wantOpen, look().reduced);
@@ -820,6 +825,21 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
         }
     }
 
+    if (!pane && app.lab==0 && app.set.sandbox) {
+        auto& box=app.view.box;
+        const double w=std::min(fr.freeW-2*m.s12,37.*m.row/2);
+        const double h=m.row+2*m.s8;
+        Rect rect{(fr.freeW-w)/2,fr.toolbar.y-h-m.s4,w,h};
+        sh::Panel bar;
+        if (sh::beginPanel("##spawn",rect,bar,sh::Shape::Pill,false)) {
+            int tool=int(box.tool);
+            if (sh::segmented("box.tools",ImVec2(bar.origin.x+m.s8,bar.origin.y+m.s8),float(w-2*m.s8),
+                              {"Select","Asteroid","Earth","Jupiter","Star","Black Hole"},&tool,nullptr,true))
+                box.tool=orbit::sandbox::Kind(tool);
+            sh::endPanel(bar);
+        }
+    }
+
     // ---- the toolbar ----
     if (!pane && hasToolbar) {
         sh::Panel tb;
@@ -936,11 +956,13 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
                 const ImVec2 o = sh::here(cp);
                 sh::text(cp.dl, Type::Title, true, o, sh::cText(), "Controls");
                 // 0.25: the lab's "Most realistic" button, on the title's line (ui/realest.h): it picks every choice closest to reality; the dots mark them
-                const std::string rw = "Most realistic";
-                const float bw = sh::width(Type::Body, false, rw) + 2.0f * m.s12;
-                const std::string rid = std::string(app::labKey(app.lab)) + ".realest";
-                if (sh::button(rid.c_str(), ImVec2(o.x + cp.w - bw, o.y), ImVec2(bw, hb), rw)) real::applyLab(app);
-                if (ImGui::IsItemHovered()) { ui::BeginTooltip(); ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22); ImGui::TextUnformatted(real::buttonCaption()); ImGui::PopTextWrapPos(); ImGui::EndTooltip(); }
+                if (!(app.lab==0 && app.set.sandbox)) {
+                    const std::string rw = "Most realistic";
+                    const float bw = sh::width(Type::Body, false, rw) + 2.0f * m.s12;
+                    const std::string rid = std::string(app::labKey(app.lab)) + ".realest";
+                    if (sh::button(rid.c_str(), ImVec2(o.x + cp.w - bw, o.y), ImVec2(bw, hb), rw)) real::applyLab(app);
+                    if (ImGui::IsItemHovered()) { ui::BeginTooltip(); ImGui::PushTextWrapPos(ImGui::GetFontSize() * 22); ImGui::TextUnformatted(real::buttonCaption()); ImGui::PopTextWrapPos(); ImGui::EndTooltip(); }
+                }
                 cp.y += std::max(sh::lineH(Type::Title), hb) + m.s4;
             }
             std::string shownSections = "ctlsections";          // (for the automatic checks: which sections were drawn, in order)

@@ -1,4 +1,5 @@
 #include "ui/lab_presets.h"
+#include "ui/orbit_actions.h"
 
 #include <SDL3/SDL.h>
 
@@ -213,6 +214,7 @@ bool isOrbitTurning(const std::string& n) {
 }  // namespace
 
 void labCommonSetup(AppState& app) {
+    if (app.set.sandbox) setSystem(app,false);
     app.paused = false;
     app.vsync = false;
     app.pane = 0;
@@ -248,7 +250,7 @@ void labsToRealistic(AppState& app) {
 }
 
 bool labPresetKnown(const std::string& n) {
-    static const char* const names[] = {"orbit_heaviest", "orbit_real_fast", "orbit_saturn", "orbit_earth_eclipse", "orbit_flyby", "orbit_saturn_real_max", "orbit_sun_surface",
+    static const char* const names[] = {"orbit_sandbox", "orbit_heaviest", "orbit_real_fast", "orbit_saturn", "orbit_earth_eclipse", "orbit_flyby", "orbit_saturn_real_max", "orbit_sun_surface",
                                         "orbit_neptune_stars", "orbit_comet_tails", "orbit_alphacen", "orbit_porkchop", "molecule_density", "molecule_vib_density", "molecule_deform",
                                         "collider_material", "collider_tau", "collider_ww"};
     for (const char* k : names) if (n == k) return true;
@@ -259,7 +261,13 @@ bool labPresetKnown(const std::string& n) {
 
 bool labPresetSetup(AppState& app, const std::string& n) {
     if (!labPresetKnown(n)) return false;
-    if (n == "orbit_heaviest") orbitHeaviest(app);
+    if (n=="orbit_sandbox") {
+        labCommonSetup(app);
+        app.lab=0;
+        openSandbox(app,orbit::sandbox::Rogue);
+        app.set.view3D=true;
+        app.set.tspeed=.1;
+    } else if (n == "orbit_heaviest") orbitHeaviest(app);
     else if (n == "orbit_real_fast") { orbitHeaviest(app); app.set.realPlanets = true; app.set.relativity = true; }   // the main loop switches to Real (n-body) from this
     else if (n == "orbit_saturn") orbitClose(app, "Saturn", kSaturnZoom);
     else if (n == "orbit_earth_eclipse") orbitClose(app, "Earth", kEarthZoom);
@@ -306,7 +314,19 @@ bool labPresetSetup(AppState& app, const std::string& n) {
 }
 
 void labPresetFrame(AppState& app, const std::string& n, double u, double dt, int frame, int measureFrame) {
-    if (isOrbitTurning(n)) {                             // turning 0.5 rad a second, tilting with it
+    if (n=="orbit_sandbox") {
+        app.view.yaw=.6+.55*u;
+        app.view.pitch=.65+.35*std::sin(u);
+        auto& world=app.view.box.world;
+        if (world.elapsed>3*units::kSimTime) world.reset(orbit::sandbox::Rogue);
+        if (app.benchRunning && world.elapsed==0) {
+            // Strike a planet while the incoming hole approaches the Sun.
+            auto target=world.bodies[3];
+            world.add(orbit::sandbox::Earth,target.x,target.v+orbit::Vec3{0,std::sqrt(units::kGMSun/units::kAU),0});
+            world.contacts();
+            world.selected=-1;
+        }
+    } else if (isOrbitTurning(n)) {                             // turning 0.5 rad a second, tilting with it
         app.view.yaw = 0.6 + 0.5 * u;
         app.view.pitch = 1.0 + 0.3 * std::sin(0.7 * u);
     } else if (n == "orbit_flyby" || n == "orbit_saturn_real_max") {   // turning, and tilting from 1 to 53 degrees above the ecliptic (through the ring plane)
@@ -356,6 +376,7 @@ void labPresetFrame(AppState& app, const std::string& n, double u, double dt, in
 }
 
 std::string labPresetPath(AppState& app, const std::string& n, bool vk) {
+    if (n=="orbit_sandbox") return app.view.box.gpu?"Vulkan double precision gravity and drawing":"CPU gravity and Vulkan drawing";
     if (n == "orbit_heaviest" || n == "orbit_real_fast")
         return "the belts' rocks: " + std::string(app.rocksOk && app.set.gpuRocks ? "the graphics card (Vulkan rock compute)" : !app.rocksOk ? "the processor (no Vulkan rock compute on this PC)" : "the processor (GPU rocks switched off)") +
                "; " + orbit::linesCardPathText(vk);
@@ -409,6 +430,7 @@ std::string labPresetPath(AppState& app, const std::string& n, bool vk) {
 }
 
 std::string labPresetLine(AppState& app, const std::string& n) {
+    if (n=="orbit_sandbox") return "Gravity Sandbox • Rogue black hole in 3D";
     char z[240];
     if (n.rfind("atom:", 0) == 0) return atom::presetShortText(app.atom);
     if (n.rfind("orbit_", 0) == 0) {

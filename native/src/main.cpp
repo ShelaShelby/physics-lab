@@ -34,6 +34,7 @@
 #include "orbit/units.h"
 #include "render/renderer2d.h"
 #include "render/vk_backend.h"
+#include "render/sandbox_card.h"
 #include "render/vk_card.h"
 #include "ui/changelog.h"
 #include "ui/fonts.h"
@@ -360,6 +361,7 @@ int main(int argc, char** argv) {
     // what is needed and what this PC has, with Try again (the guard's), and the app ends (noVulkan below). PL_VK_FAIL=<step> (checks): that step fails.
     SDL_Window* window = nullptr;
     render::VkBackend vk;
+    render::SandboxCard sandboxCard;
     render::Renderer2D renderer;                        // (0.60.0: before Vulkan's start, whose last steps make the labs' pictures on Vulkan)
     bool useVulkan = false;
     std::string vulkanWhy;
@@ -725,7 +727,10 @@ int main(int argc, char** argv) {
             case SDL_EVENT_KEY_DOWN:
                 if (!app::labInputAllowed(app.benchRunning)) break;      // the benchmark is running: only Cancel and Esc do anything
                 if (e.key.key == SDLK_F11 && !e.key.repeat) SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));   // F11: full screen on / off
-                if (!io.WantCaptureKeyboard && e.key.key == SDLK_SPACE) { ui::shellSpace(app, io.WantTextInput); }
+                if (e.key.key==SDLK_SPACE && app.lab==0 && app.set.sandbox) {
+                    if (!e.key.repeat && !app.pane && !ui::readingShown() && !app.showSettings && !app.showAbout && !app.showHistory)
+                        ui::shellSpace(app,io.WantTextInput);
+                } else if (!io.WantCaptureKeyboard && e.key.key == SDLK_SPACE) { ui::shellSpace(app, io.WantTextInput); }
                 if (!io.WantCaptureKeyboard && !io.WantTextInput && !ui::readingShown() && !app.pane && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) {   // 0.22: 1 2 3 open a lab; + and − zoom; R or Home resets the view
                     const SDL_Keycode k = e.key.key;
                     if (k == SDLK_1 || k == SDLK_2 || k == SDLK_3 || k == SDLK_4 || k == SDLK_5 || k == SDLK_KP_1 || k == SDLK_KP_2 || k == SDLK_KP_3 || k == SDLK_KP_4 || k == SDLK_KP_5) {   // (0.55.0: 4, the Black Hole Lab; 0.104.0: 5, the Collider Lab)
@@ -795,7 +800,10 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (!io.WantCaptureMouse && e.button.x < canvasWinW && e.button.y >= headerH && app.journey.active) { ui::journeyStop(app); break; }
-                if (!io.WantCaptureMouse && e.button.x < canvasWinW && e.button.y >= headerH) { mouseDown = true; dragging = false; rightDrag = e.button.button != SDL_BUTTON_LEFT; downX = lastX = e.button.x; downY = lastY = e.button.y; app.view.grab(); }   // (0.74.0: a press stops a coasting turn)
+                if (!io.WantCaptureMouse && e.button.x < canvasWinW && e.button.y >= headerH) { mouseDown = true; dragging = false; rightDrag = e.button.button != SDL_BUTTON_LEFT; downX = lastX = e.button.x; downY = lastY = e.button.y; app.view.grab();
+                    if (app.lab==0 && app.set.sandbox && !rightDrag)
+                        app.view.box.press(e.button.x/scale,(e.button.y-headerH)/scale);
+                }   // (0.74.0: a press stops a coasting turn)
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if (mouseDown && app::labInputAllowed(app.benchRunning)) {
@@ -809,12 +817,15 @@ int main(int argc, char** argv) {
                         blackhole::dragTurn(app.blackhole, app.bhCam, (e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale);
                     else if (dragging && app.lab == molecule::kLabIndex) app.molecule.drag((e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale, rightDrag || (SDL_GetModState() & SDL_KMOD_SHIFT));   // 0.18: turn; Shift / right / middle: move
                     else if (dragging && app.lab == 1) app.atom.drag((e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale, rightDrag || (SDL_GetModState() & SDL_KMOD_SHIFT));
+                    else if (app.set.sandbox && app.view.box.aiming) app.view.box.aim(e.motion.x/scale,(e.motion.y-headerH)/scale);
                     else if (dragging) app.view.drag((e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale, rotate);
                     lastX = e.motion.x; lastY = e.motion.y;
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                if (mouseDown && !dragging && app::labInputAllowed(app.benchRunning) && e.button.button == SDL_BUTTON_LEFT) {
+                if (mouseDown && app.lab==0 && app.set.sandbox && app.view.box.aiming && e.button.button==SDL_BUTTON_LEFT)
+                    app.view.box.launch(e.button.x/scale,(e.button.y-headerH)/scale);
+                else if (mouseDown && !dragging && app::labInputAllowed(app.benchRunning) && e.button.button == SDL_BUTTON_LEFT) {
                     if (app.lab == collider::kLabIndex) {        // 0.104.0: a track or a deposit (within 8 points), else nothing
                         const double px = e.button.x / scale, py = (e.button.y - headerH) / scale;
                         const collider::Projection& P = app.colliderView.lastProjection();
@@ -830,6 +841,7 @@ int main(int argc, char** argv) {
                         if (md.infoFoldable && md.info[2] > 0 && px >= md.info[0] && px <= md.info[0] + md.info[2] && py >= md.info[1] && py <= md.info[1] + md.info[3]) app.atom.infoOpen = !app.atom.infoOpen;
                         else app.atom.click(px, py);
                     }
+                    else if (app.set.sandbox) app.view.box.select(e.button.x/scale,(e.button.y-headerH)/scale);
                     else app.view.click(e.button.x / scale, (e.button.y - headerH) / scale);
                 }
                 if (mouseDown && app.lab == 0) app.view.release();   // 0.74.0: a turning drag keeps a little momentum (orbit_view.h)
@@ -866,8 +878,8 @@ int main(int argc, char** argv) {
         if (const char* at = SDL_getenv("PL_SAVE_IMAGE")) { static int n = 0; if (++n == std::atoi(at)) app.shot.requested = true; }   // for automatic checks: press 📷 Save image at frame n
         { app::FrameCostSpan step(app::FrameCostKind::BenchStep, false);   // (0.63.1: before the frame's clock)
           ui::benchmarkBeginFrame(app, renderer, fbW, fbH); }   // a benchmark scene is set up here, before the frame
-        app.sys.setRelativity(app.set.relativity);          // Real: General relativity (1PN) on / off (does nothing when it has not changed)
-        app.sys.setRealPlanets(app.set.realPlanets);        // Planet physics: Simple / Real (does nothing when it has not changed)
+        if (!app.set.sandbox) app.sys.setRelativity(app.set.relativity);          // Real: General relativity (1PN) on / off (does nothing when it has not changed)
+        if (!app.set.sandbox) app.sys.setRealPlanets(app.set.realPlanets);        // Planet physics: Simple / Real (does nothing when it has not changed)
         // ---- time and physics ----
         const Uint64 now = SDL_GetPerformanceCounter();   // the frame starts here
         static const double fixedDt = SDL_getenv("PL_FIXED_DT") ? std::atof(SDL_getenv("PL_FIXED_DT")) : 0.0;   // for automatic checks: every frame lasts exactly this many seconds, so two runs draw the same pictures
@@ -901,6 +913,17 @@ int main(int argc, char** argv) {
             }
             app.atom.makeOwedDots();
             app.atom.dotBudgetMs = 0;
+        } else if (app.set.sandbox) {
+            auto& box=app.view.box;
+            app.view.reduceMotion=ui::look().reduced;
+            app.view.tick(dt,app.set);
+            ui::cameraTick(app,dt);
+            box.world.animate(dt);
+            if (!app.paused && !box.aiming && dt>0) {
+                double seconds=dt*units::kSimTime*std::pow(10.,app.set.tspeed);
+                box.gpu=sandboxCard.advance(renderer.sandboxDevice(),box.world,seconds,ui::settingsFolder(),app.vulkanDriver);
+                if (!box.gpu) box.world.advance(seconds);
+            } else box.world.contacts();
         } else {
             app.view.reduceMotion = ui::look().reduced;   // 0.74.0: no glide, no momentum
             app.view.tick(dt, app.set);
@@ -1310,6 +1333,7 @@ int main(int argc, char** argv) {
     app::gpuHelperStop();                               // 0.68.0: no more helpers (a worker waiting for one goes on, and is then stopped)
     app::gpuGuardEndAll();                              //   nor for the guards' turn (a frame guard may hold it while the app ends)
     if (SDL_getenv("PL_VK_VALIDATION")) std::printf("PLVK validation errors=%d warnings=%d\n", vk.validationErrors(), vk.validationWarnings());
+    sandboxCard.shutdown();
     renderer.useVulkan(nullptr);                        // 0.60.0 (its Vulkan objects go with the backend)
     vk.shutdown();                                      // (Dear ImGui's Vulkan backend too)
     ImGui_ImplSDL3_Shutdown();
