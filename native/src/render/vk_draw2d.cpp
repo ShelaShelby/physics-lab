@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "app/gpu_guard.h"
+#include "render/shading.h"
 
 // SPIR-V made at build time from render/shaders.h (CMakeLists.txt PL_VK2D_SHADERS) (0.69.0: render/vk/present.* are gone: the copy is a blit)
 #include "r2d_tri_vert.h"
@@ -17,6 +18,7 @@
 #include "r2d_blob_frag.h"
 #include "r2d_cmp_vert.h"
 #include "r2d_cmp_frag.h"
+#include "r2d_cloudcmp_frag.h"
 #include "r2d_gray_frag.h"
 #include "r2d_planet_frag.h"
 #include "r2d_chart_vert.h"
@@ -361,7 +363,7 @@ bool VkDraw2D::init(const VkDevCtx& c, VkFormat windowFormat, int samples, std::
     const Code code[] = {{k_r2d_tri_vert, sizeof k_r2d_tri_vert}, {k_r2d_tri_frag, sizeof k_r2d_tri_frag}, {k_r2d_planet_frag, sizeof k_r2d_planet_frag},
                          {k_r2d_sq_vert, sizeof k_r2d_sq_vert}, {k_r2d_sq_frag, sizeof k_r2d_sq_frag}, {k_r2d_blob_vert, sizeof k_r2d_blob_vert},
                          {k_r2d_blob_frag, sizeof k_r2d_blob_frag}, {k_r2d_chart_vert, sizeof k_r2d_chart_vert}, {k_r2d_cmp_vert, sizeof k_r2d_cmp_vert},
-                         {k_r2d_cmp_frag, sizeof k_r2d_cmp_frag}, {k_r2d_gray_frag, sizeof k_r2d_gray_frag}};
+                         {k_r2d_cloudcmp_frag, sizeof k_r2d_cloudcmp_frag}, {k_r2d_gray_frag, sizeof k_r2d_gray_frag}};   // (0.129.0: composite.frag is kCloudCompositeFS)
     const char* codeName[] = {"tri.vert", "tri.frag", "planet.frag", "square.vert", "square.frag", "blob.vert", "blob.frag", "chart.vert", "composite.vert", "composite.frag", "grey.frag"};
     constexpr int nCode = 11;
     // program: its vertex and fragment shader (indices into code[])
@@ -764,10 +766,18 @@ void VkDraw2D::endLinear() {
     beginPass(oneSample_ ? kPass8 : kPassMs, oneSample_ ? cur_->pic : cur_->ms, nullptr, cur_->w, cur_->h, false, nullptr);
 }
 
-void VkDraw2D::composite(bool hdr, Blend b) {
+void VkDraw2D::composite(bool hdr, Blend b, bool shoulder) {
     if (!cur_ || failed_ || (hdr ? hdr_ : soft_).img.img == VK_NULL_HANDLE) return;
     layerHdr_ = hdr;
+    toneUniforms(shoulder);
     draw(kComposite, b, 0, 0, 6, 0, 0, 0, -1);
+}
+void VkDraw2D::toneUniforms(bool shoulder) {                                // 0.129.0: kCloudCompositeFS's shoulder (render/shading.h glowShoulder)
+    const int on = shoulder ? 1 : 0;
+    const float a = static_cast<float>(kGlowShoulderA), c = static_cast<float>(kGlowShoulderC);
+    setI(kComposite, "uTone", &on, 1);
+    setF(kComposite, "uToneA", &a, 1);
+    setF(kComposite, "uToneC", &c, 1);
 }
 
 void VkDraw2D::setF(Prog p, const char* name, const float* v, int comps, int count) {

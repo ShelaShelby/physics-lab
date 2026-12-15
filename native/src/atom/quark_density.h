@@ -47,4 +47,31 @@ inline double quarkDensityMeanB2(QdKind k) {
     return s;
 }
 
+// 0.129.0: the nucleon's transverse CHARGE density rho_ch(b), e / fm^2 (Miller, PRL 99, 112001 (2007), Eq. (2) applied to F1), from the per-quark profiles above.
+// The flavour densities are rho_u = 2 rho_p + rho_n and rho_d = rho_p + 2 rho_n (README), so per quark u~ = rho_p + rho_n / 2 and d~ = rho_p + 2 rho_n, and back:
+//   proton  rho_p = (2/3) (2 u~) - (1/3) d~ = (4/3) u~ - (1/3) d~
+//   neutron rho_n = (2/3) d~ - (1/3) (2 u~) = (2/3) (d~ - u~)   (its one u quark has the proton's d profile, its two d quarks the u profile)
+// The table's neutron: negative to 0.37 fm, positive to 1.21 fm, negative to 2.68 fm (beyond, below 1e-5 e/fm^2: the fits' extrapolated tails).
+inline double nucleonChargeDensity(bool proton, double b) {
+    const double u = quarkDensity(QdKind::U, b), d = quarkDensity(QdKind::D, b);
+    return proton ? (4.0 * u - d) / 3.0 : 2.0 * (d - u) / 3.0;
+}
+// the charge inside radius b, e (trapezoid on 2 pi b rho, the table's 0.01 fm steps)
+inline double nucleonChargeInside(bool proton, double b) {
+    double s = 0;
+    for (int i = 0; i + 1 < kQdN && (i + 1) * kQdStep <= b + 1e-12; i++) {
+        const double b0 = i * kQdStep, b1 = b0 + kQdStep;
+        s += 0.5 * kQdStep * 2 * 3.14159265358979323846 * (b0 * nucleonChargeDensity(proton, b0) + b1 * nucleonChargeDensity(proton, b1));
+    }
+    return s;
+}
+
+// 0.129.0: the charge slice's colour scale: -1..1, the sign of rho kept. asinh, so the neutron's tail (-7e-4 e/fm^2 at 1.5 fm, -1.5e-4 at 2 fm) shows beside the
+// proton's centre (1.95): linear below kSliceRho0, logarithmic above; 1 at kSliceRhoMax. Monotonic and odd. A display choice, not physics.
+constexpr double kSliceRho0 = 1e-4, kSliceRhoMax = 2.0;   // e / fm^2
+inline double chargeSliceScale(double rho) {
+    const double v = std::asinh(rho / kSliceRho0) / std::asinh(kSliceRhoMax / kSliceRho0);
+    return std::max(-1.0, std::min(1.0, v));
+}
+
 }  // namespace atom

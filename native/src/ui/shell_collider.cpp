@@ -13,6 +13,7 @@
 #include "collider/ee_sim.h"
 #include "collider/lab.h"
 #include "collider/pdg.h"
+#include "collider/ww.h"
 #include "imgui.h"
 #include "orbit/format.h"
 #include "ui/collider_discovery.h"
@@ -202,6 +203,21 @@ void colliderCard(AppState& app, Panel& p) {
         return;
     }
     pStat(p, "Process", collider::channelName(st.event.channel));
+    if (st.event.channel == collider::Channel::WW && st.event.wMode[0] >= 0 && st.event.wMode[1] >= 0) {   // 0.129.0: the four-fermion event
+        const auto wText = [&](int w) {
+            const int m = st.event.wMode[w];
+            if (m == 3) {
+                static const char* const kQ[6] = {"", "d", "u", "s", "c", "b"};
+                const auto q = [](int id) { const int a = std::abs(id); return std::string(a >= 1 && a <= 5 ? kQ[a] : "?") + (id < 0 ? "\xCC\x84" : ""); };   // (U+0304, as in "q q̄")
+                return q(st.event.wQuarks[w][0]) + " " + q(st.event.wQuarks[w][1]) + " quarks (two jets)";
+            }
+            const int lep = m == 0 ? collider::kElectron : (m == 1 ? collider::kMuon : collider::kTau);
+            return w == 0 ? particleText(-lep) + " + neutrino" : particleText(lep) + " + antineutrino";
+        };
+        pStat(p, "Final state", collider::wwFinalName(static_cast<collider::WMode>(st.event.wMode[0]), static_cast<collider::WMode>(st.event.wMode[1])));
+        pStat(p, "W⁺ decayed to", wText(0) + ", mass " + energyText(st.event.wMass[0]));
+        pStat(p, "W⁻ decayed to", wText(1) + ", mass " + energyText(st.event.wMass[1]));
+    }
     pStat(p, "Visible energy", energyText(r.visibleE) + " of " + energyText(s.sqrtS));
     pStat(p, "Missing pT", r.met > 1e-9 ? energyText(r.met) + " (carried off unseen by neutrinos)" : std::string("none"));
     if (r.pairA >= 0) pStat(p, "Invariant mass", energyText(r.pairMass) + " of the two most energetic visible particles");
@@ -339,6 +355,11 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
             const std::string id = std::string("collider.process.") + std::to_string(i);
             if (pRow(p, id.c_str(), collider::processName(pr), s.process == pr)) collider::setProcess(s, pr);
         }
+        if (s.process == collider::Process::WW)
+            pCaption(p, "e⁺e⁻ → W⁺W⁻ at lowest order: the νₑ exchange and the photon and Z in the s channel. Each alone grows without limit with energy; "
+                        "their sum does not (the gauge cancellation). The W masses follow a Breit-Wigner (the CC03 diagrams), so the cross section starts below 2 M_W. "
+                        "Each W decays by PDG 2025's fractions, its quarks by the CKM matrix, with the V−A angles. Left out: radiation from the beams in the event, "
+                        "single-W and Z-pair diagrams with the same four fermions, and QCD between the two W's jets. Open from 140 to 250 GeV in the lab.");
         if (s.process == collider::Process::PhiKaons) pCaption(p, "At the φ(1020)'s mass. The K⁰S flies a few centimetres before it decays: its two pions start away from the collision point.");
         // the cross sections at this energy (the natural mix picks among them in proportion)
         pHeading(p, "Cross sections here");

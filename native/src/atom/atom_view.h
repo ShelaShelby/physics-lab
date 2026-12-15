@@ -41,6 +41,7 @@ struct MarksDrawn {
     int chainNodes = -1, chainEdges = -1;  // the decay chain drawn on the chart (-1: none)
     double nucleus[3] = {0, 0, 0};          // 0.20: the nucleus disc in the Nucleus, Nucleon and Quarks views (centre x, y and radius, points; radius 0: not one of those views)
     bool infoFoldable = false;              // 0.20: the info text is folded (or unfolded) because it would cover the nucleus: a click on its plate toggles it
+    int chargeSlice = 0;                    // 0.129.0: the 2D charge slice was drawn (the discs drawn, 2: proton and neutron)
     int infoFolded = 0;                     // 0.20: how many of its rows are folded away now
 };
 const MarksDrawn& marksDrawn();

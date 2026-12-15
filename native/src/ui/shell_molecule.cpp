@@ -9,6 +9,7 @@
 #include "molecule/molecule.h"
 #include "molecule/molecule_view.h"
 #include "molecule/rotation.h"
+#include "orbit/format.h"
 #include "ui/fonts.h"
 #include "ui/look.h"
 #include "ui/style_draw.h"
@@ -130,6 +131,21 @@ static void realisticControls(molecule::MoleculeLab& L, Panel& p, const SectionF
         real::markLabels("molecule", "dots", {"20,000", "40,000", "60,000", "100,000"});
         if (pSegmented(p, "molecule.real.dots", {"20,000", "40,000", "60,000", "100,000"}, &di, &dnm)) L.set.realDots = molecule::kRealDots[di];
         pCaption(p, "Each dot is drawn at random from the computed density (a fixed seed: the same cloud every time). Dots show where the electrons are likely to be, not electrons as little balls.");
+        // 0.129.0: the deformation density (dens::sampleDeformDots): the molecule's density minus its free atoms' (the promolecule)
+        pHeading(p, "Cloud shows");
+        int cm = L.set.realDeform ? 1 : 0;
+        const std::vector<std::string> cmn{"molecule.real.total", "molecule.real.deform"};
+        if (pSegmented(p, "molecule.real.cloud", {"Total density", "Deformation (bonds)"}, &cm, &cmn)) L.set.realDeform = cm == 1;
+        if (L.set.realDeform) {
+            const ImVec2 a = here(p);
+            const float sw = 12 * static_cast<float>(ImGui::GetFontSize() / 16);
+            p.dl->AddRectFilled(a, ImVec2(a.x + sw, a.y + sw), IM_COL32(255, 140, 46, 255));
+            p.dl->AddRectFilled(ImVec2(a.x + p.w / 2, a.y), ImVec2(a.x + p.w / 2 + sw, a.y + sw), IM_COL32(77, 158, 255, 255));
+            pGap(p, static_cast<int>(sw + 4));
+            pCaption(p, "Warm: more electrons than in free atoms (charge built up in the bonds and the lone pairs). Cool: fewer electrons than in free atoms (charge pulled away).", false);
+            pCaption(p, "Δρ = ρ(molecule) − ρ(free atoms at the same places). The free atoms are spherical Hartree-Fock atoms; the molecule's density is the B3LYP calculation. "
+                        "Δρ adds up to 0: the bonding only moves charge. Each dot stands for the same amount of |Δρ|; in all it moved " + fmt::fixed(L.real.defAbs / 2, 2) + " e in this molecule (half the integral of |Δρ|, the still molecule).");
+        }
     }
     if (L.set.realShow != 1) {
         pHeading(p, "Surface: density cut-off (e/bohr³)");

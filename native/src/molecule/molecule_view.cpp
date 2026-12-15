@@ -173,7 +173,7 @@ void MoleculeView::drawLabels(ImDrawList* text, double uiScale, const Molecule& 
 
 // ---- 0.21 stage 1: the Realistic style ----
 namespace { std::uint64_t epochs = 0; }   // 0.57.1: the sets of dots made so far (RealCache::activeEpoch)
-bool RealCache::ensure(const std::string& id, int nDots, int isoIdx, const Molecule& m, int vibMode, double vibS) {
+bool RealCache::ensure(const std::string& id, int nDots, int isoIdx, const Molecule& m, int vibMode, double vibS, bool deform) {
     if (!data || data->id != id) {
         data = dens::get(id);
         if (data) {
@@ -222,11 +222,26 @@ bool RealCache::ensure(const std::string& id, int nDots, int isoIdx, const Molec
             meshEpoch = ++epochs;
         }
         const int lv = std::clamp(static_cast<int>(std::lround((std::clamp(vibS, -1.0, 1.0) + 1) / 2 * (kVibLevels - 1))), 0, kVibLevels - 1);
+        if (deform) {   // 0.129.0: Delta rho at the level's moment: the blended density minus the promolecule at the moved nuclei (the Lagrangian blend of the three stored Delta rho)
+            if (vibDefDots.size() != std::size_t(kVibLevels) || defId != id + "#" + std::to_string(vibMode) || defN != nDots) {
+                vibDefDots.assign(kVibLevels, {}); vibDefPos.assign(kVibLevels, 0); vibDefEpoch.assign(kVibLevels, 0); defId = id + "#" + std::to_string(vibMode); defN = nDots;
+            }
+            if (defAbsId != id) { defAbs = dens::deformationAbsIntegral(*data); defAbsId = id; }
+            if (vibDefDots[lv].empty()) { dens::Data at; dens::blendVib(*data, *vm, -1 + 2.0 * lv / (kVibLevels - 1), at); dens::sampleDeformDots(at, nDots, dens::kDotSeed, vibDefDots[lv], cdf, vibDefPos[lv]); vibDefEpoch[lv] = ++epochs; }
+            activeDots = &vibDefDots[lv]; activeEpoch = vibDefEpoch[lv]; activeNPos = vibDefPos[lv];
+            return true;
+        }
         if (vibDots[lv].empty()) { dens::Data at; dens::blendVib(*data, *vm, -1 + 2.0 * lv / (kVibLevels - 1), at); dens::sampleDots(at, nDots, dens::kDotSeed, vibDots[lv], cdf); vibEpoch[lv] = ++epochs; }
-        activeDots = &vibDots[lv]; activeEpoch = vibEpoch[lv];
+        activeDots = &vibDots[lv]; activeEpoch = vibEpoch[lv]; activeNPos = -1;
     } else {
-        if (vibKeyMode >= 0 || meshVib) { vibKeyMode = -1; vibKeyId.clear(); meshId.clear(); meshVib = false; return ensure(id, nDots, isoIdx, m); }   // (a swing just stopped: the still surface again)
-        activeDots = &dots; activeEpoch = dotsEpoch;
+        if (vibKeyMode >= 0 || meshVib) { vibKeyMode = -1; vibKeyId.clear(); meshId.clear(); meshVib = false; return ensure(id, nDots, isoIdx, m, -1, 0, deform); }   // (a swing just stopped: the still surface again)
+        if (deform) {   // 0.129.0: the still molecule's Delta rho
+            if (defId != id || defN != nDots || defDots.empty()) { dens::sampleDeformDots(*data, nDots, dens::kDotSeed, defDots, cdf, defPos); defId = id; defN = nDots; defEpoch = ++epochs; }
+            if (defAbsId != id) { defAbs = dens::deformationAbsIntegral(*data); defAbsId = id; }
+            activeDots = &defDots; activeEpoch = defEpoch; activeNPos = defPos;
+            return true;
+        }
+        activeDots = &dots; activeEpoch = dotsEpoch; activeNPos = -1;
     }
     return true;
 }
@@ -308,7 +323,10 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
         CloudCam cam;                                      // (0.57.1: the per-dot formulas in molecule/mol_cloud.h cloudDot, unchanged, shared with the card's check)
         for (int k = 0; k < 9; k++) cam.R[k] = R[k];
         cam.px = px; cam.py = py; cam.cx = cx; cam.cy = cy; cam.s = s; cam.ext = std::max(0.5, radiusA(m)); cam.w = W; cam.h = H;
-        atom::DotColours dc = atom::makeDotColours(true, false, light, accent, accent);
+        // 0.129.0: the deformation density: warm where electrons gathered (Delta rho > 0), cool where they left (the first activeNPos dots are the positive ones)
+        const bool deform = rc.activeNPos >= 0;
+        const render::Color warm = light ? render::Color{0.80f, 0.33f, 0.05f, 1} : render::Color{1.0f, 0.55f, 0.18f, 1}, cool = light ? render::Color{0.10f, 0.35f, 0.80f, 1} : render::Color{0.30f, 0.62f, 1.0f, 1};
+        atom::DotColours dc = deform ? atom::makeDotColours(true, false, light, warm, cool) : atom::makeDotColours(true, false, light, accent, accent);
         // 0.52.1: under the surface (Show: both) the cores at the nuclei are kept inside the displayable range (atom::glowCapExposure): water's O core was clipped
         // white and glared through the surface, as if on top of it. The cloud alone keeps the brighter exposure, which shows its thin outer parts
         cores_.clear();
@@ -322,6 +340,7 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
             render::MolCloudDraw d;
             d.pts = dots.data(); d.cnt = static_cast<long>(nd); d.epoch = rc.activeEpoch; d.cam = cardCam(cam); d.additive = !light;
             d.colour[0] = dc.c[0].r; d.colour[1] = dc.c[0].g; d.colour[2] = dc.c[0].b; d.colour[3] = dc.c[0].a;
+            if (deform) { d.nPos = rc.activeNPos; d.colour2[0] = dc.c[1].r; d.colour2[1] = dc.c[1].g; d.colour2[2] = dc.c[1].b; d.colour2[3] = dc.c[1].a; }
             d.fenceAfter = card.fenceWanted();
             const long cap = static_cast<long>(nd);
             double* expo = &expo_;
@@ -339,7 +358,7 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
             glow_.reserve(nd);
             for (std::size_t i = 0; i < nd; i++) {
                 atom::GlowDot g{};
-                if (cloudDot(cam, &dots[3 * i], g)) glow_.push_back(g);
+                if (cloudDot(cam, &dots[3 * i], g)) { if (deform && static_cast<long>(i) >= rc.activeNPos) g.g = 1; glow_.push_back(g); }   // (0.129.0: group 1, the cool colour)
             }
             if (atom::glowBlobs(glow_, static_cast<long>(nd), light, dc, true, 1.0, W, H, expo_, blobs_, cores_.empty() ? nullptr : &cores_)) {
                 stats_.dots = static_cast<int>(blobs_.size());
@@ -347,7 +366,7 @@ void MoleculeView::drawRealistic(render::Renderer2D& r, MoleculeLab& L, const ap
                 blobs_.clear();
             }
         }
-        r.endCloudLayer(!light);
+        r.endCloudLayer(!light, true);   // 0.129.0: the glow's shoulder, as the Atom Lab's (render/shading.h glowShoulder)
     }
     // 2. the nuclei: small bright points (CPK tint); the clicked one has an accent ring. 0.98.3: drawn between the surface's back and front faces.
     // 0.102.1: depth-sort far-to-near (smaller depth first; molecule.h: bigger = nearer) so closer nuclei always draw over farther ones.

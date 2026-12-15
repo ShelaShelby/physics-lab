@@ -258,7 +258,69 @@ static void testSampleNaN01062() {
           "0.106.2 the surface shader's samplePot leaves a NaN corner out as dens::Grid::sample");
 }
 
+// 0.129.0: the deformation density Delta rho = rho - rho_pro. Written before the code (deformationIntegral, deformationAt and sampleDeformDots did not exist).
+// References: charge conservation (a neutral molecule's rho and its free atoms' rho_pro both hold the sum of Z electrons, so Delta rho integrates to 0);
+// the textbook picture of a covalent bond (Coppens, X-ray Charge Densities and Chemical Bonding, 1997, ch. 5: Delta rho is positive in the bonds and the
+// lone pairs). The lone pairs of water: tetrahedral directions, the bisector of H-O-H turned away from the H atoms and tilted out of the plane by 54.74 deg
+// (half the tetrahedral angle 109.47 deg).
+static void testDeformation0129() {
+    for (const char* id : {"H2O", "N2", "C6H6"}) {
+        const dens::Data* d = dens::get(id);
+        check(d != nullptr, std::string(id) + ": density data for the deformation test");
+        if (!d) continue;
+        const double D = dens::deformationIntegral(*d), A = dens::deformationAbsIntegral(*d);
+        std::printf("  %-5s integral of Delta rho %+.5f e, of |Delta rho| %.4f e\n", id, D, A);
+        check(std::fabs(D) < 0.005, std::string(id) + ": the deformation density integrates to 0 within 0.005 e (" + f(D) + ")");
+        check(std::fabs(D) < 0.005 * A, std::string(id) + ": that is under 0.5 % of the charge the bonding moved (" + f(A) + " e)");
+        // every bond's midpoint (nuclei closer than 3.2 bohr: the bonds of these molecules, not H...H in water, 2.86 bohr, which is left out by its atoms)
+        int bonds = 0;
+        bool allPos = true;
+        for (std::size_t a = 0; a < d->nuclei.size(); a++)
+            for (std::size_t b = a + 1; b < d->nuclei.size(); b++) {
+                const dens::Nucleus &p = d->nuclei[a], &q = d->nuclei[b];
+                if (p.Z == 1 && q.Z == 1) continue;
+                const double r = std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
+                if (r > 3.2) continue;
+                bonds++;
+                const double v = dens::deformationAt(*d, (p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+                allPos = allPos && v > 0;
+            }
+        const int want = std::string(id) == "H2O" ? 2 : std::string(id) == "N2" ? 1 : 12;
+        check(bonds == want, std::string(id) + ": " + std::to_string(want) + " bonds found (" + std::to_string(bonds) + ")");
+        check(allPos, std::string(id) + ": Delta rho > 0 at every bond's midpoint (charge gathered in the bond)");
+        // the dots: half or so positive (the two signs hold the same charge), positives first
+        std::vector<float> dots; std::vector<double> cdf; long nPos = -1;
+        dens::sampleDeformDots(*d, 20000, dens::kDotSeed, dots, cdf, nPos);
+        check(dots.size() == 60000 && nPos > 8000 && nPos < 12000, std::string(id) + ": 20,000 deformation dots, about half of them positive (" + std::to_string(nPos) + ")");
+        // a dot is put anywhere in its cell, so near a change of sign a few land on the other side: at least 90 % lie where Delta rho has their sign
+        int agree = 0, seen = 0;
+        for (long i = 0; i < 20000; i += 7, seen++) {
+            const double v = dens::deformationAt(*d, dots[3 * std::size_t(i)] / dens::kA0Angstrom, dots[3 * std::size_t(i) + 1] / dens::kA0Angstrom, dots[3 * std::size_t(i) + 2] / dens::kA0Angstrom);
+            if ((v > 0) == (i < nPos)) agree++;
+        }
+        check(agree >= 0.9 * seen, std::string(id) + ": the positive dots first, then the negative ones (" + std::to_string(agree) + " of " + std::to_string(seen) + " on their own side)");
+    }
+    if (const dens::Data* d = dens::get("H2O")) {   // the two lone pairs of oxygen, 0.8 bohr out
+        const dens::Nucleus &O = d->nuclei[0], &H1 = d->nuclei[1], &H2 = d->nuclei[2];
+        double b[3] = {O.x - (H1.x + H2.x) / 2, O.y - (H1.y + H2.y) / 2, O.z - (H1.z + H2.z) / 2};
+        const double n = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+        for (double& c : b) c /= n;
+        // the plane's normal (H1 - O) x (H2 - O)
+        const double u[3] = {H1.x - O.x, H1.y - O.y, H1.z - O.z}, w[3] = {H2.x - O.x, H2.y - O.y, H2.z - O.z};
+        double nz[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+        const double nn = std::sqrt(nz[0] * nz[0] + nz[1] * nz[1] + nz[2] * nz[2]);
+        for (double& c : nz) c /= nn;
+        const double t = 54.74 * kPi / 180, r = 0.8;
+        for (const double sg : {1.0, -1.0}) {
+            const double x = O.x + r * (std::cos(t) * b[0] + sg * std::sin(t) * nz[0]), y = O.y + r * (std::cos(t) * b[1] + sg * std::sin(t) * nz[1]), z = O.z + r * (std::cos(t) * b[2] + sg * std::sin(t) * nz[2]);
+            const double v = dens::deformationAt(*d, x, y, z);
+            check(v > 0, "H2O: Delta rho > 0 at the " + std::string(sg > 0 ? "first" : "second") + " lone pair, 0.8 bohr from O (" + f(v) + " e/bohr^3)");
+        }
+    }
+}
+
 int main() {
+    testDeformation0129();
     testSampleNaN01062();
     testVibDensity();
     testPlainWaste0571();

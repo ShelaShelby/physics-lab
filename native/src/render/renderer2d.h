@@ -234,7 +234,8 @@ public:
     // additive (dark page: the light is added) or premultiplied over (light page). The electron cloud's soft dots are each fainter than an 8-bit picture can hold
     // (the exposure keeps the dense core below white), so drawn straight onto the screen the faint ones rounded to nothing, and more dots made it worse.
     void beginCloudLayer();
-    void endCloudLayer(bool additive);
+    // 0.129.0: shoulder (additive layers only): the composite takes the glow's tone curve (render/shading.h glowShoulder): faint outer shells lifted, no channel clipped
+    void endCloudLayer(bool additive, bool shoulder = false);
     // 0.46 (C4): the electron cloud's Glow dots in Cloud 3D, the game way: the dots' places stay in a GPU buffer (only dots made since the last frame are sent: the cloud replaces a
     // few hundred a frame), the vertex shader projects, sizes and lights each dot from the camera (kCloudVS: the CPU path's formulas), and the exposure's 8 x 8-point grid is summed
     // on the GPU and read back (kCloudGridVS), so no CPU pass over the dots is left but the colour groups. Draw it between beginCloudLayer and endCloudLayer. The picture is the same
@@ -469,7 +470,7 @@ public:
 
 private:
     enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
-    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; int stackFirst = 0, stackN = 0; bool hdr = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
+    struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; int stackFirst = 0, stackN = 0; bool hdr = false; bool shoulder = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;
     std::vector<float> sunSpots_;             // 0.85.0: this frame's sunspot groups (Segment::spotFirst, spotN)

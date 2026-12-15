@@ -69,3 +69,16 @@ Added in native 0.118.0 (read 13 Dec 2026; the originals are in the private repo
       H.-J. Chang et al., Opt. Mater. Express 14, 1253 (2024): one-term Sellmeier fit of liquid C6F14. The database gives 0.4-2.0 um as
       the fit's range; the paper's title says it measured from 0.5 um. The lab uses 400-700 nm.
   No dispersion source for C5F12 gas was found and saved: the lab keeps its one index (1.0017) for every colour and says so.
+
+Added in native 0.129.0 (read 15 Dec 2026; the originals are in the private repo, native/data/SOURCES.md lists each):
+  ww_beenakker1996.extract.txt     https://arxiv.org/pdf/hep-ph/9602351 (Physics at LEP2, CERN 96-01, Vol. 1, p. 79 (1996))
+      Eqs. (9), (11)-(13): the Born amplitude of e+e- -> W+W- (nu_e t channel, gamma and Z s channel); Table 2: its cross sections
+      at 161-205 GeV with M_W = 80.26 GeV; Eqs. (43)-(51): the CC03 convolution with Breit-Wigner W masses. Eq. (49) as printed has
+      an extra factor s (wrong dimension). The lab uses the amplitude itself, which fixes the three coefficients.
+  pdg2025_ckm.extract.txt          https://pdg.lbl.gov/2025/reviews/rpp2025-rev-ckm-matrix.pdf
+      Review 12, Eq. (12.27): the magnitudes of the CKM elements (the quark flavours of hadronic W decays).
+  pdg2025_w_boson.extract.txt      https://pdg.lbl.gov/2025/tables/rpp2025-sum-gauge-higgs-bosons.pdf
+      The W mass, full width and W+ decay fractions.
+  pdg2025_qcd.extract.txt (blocks qcd.rge, qcd.match, qcd.c2): Eq. (9.3) the running of alpha_s with b0, b1, b2; Eq. (9.4) the
+      matching at the b quark with c20 = -11/(72 pi^2); Eq. (9.9a) c2 = 1.9857 - 0.1152 n_f.
+  pdg2025_mass_width.extract.txt (block mc.5): the b quark's MS-bar mass 4.183 GeV, where n_f changes from 4 to 5.

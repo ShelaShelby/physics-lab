@@ -15,6 +15,7 @@
 #include "atom/levels.h"
 #include "atom/zeeman.h"
 #include "atom/stark.h"
+#include "atom/quark_tomo.h"
 #include "orbit/format.h"
 #include "ui/atom_panel.h"
 #include "ui/fonts.h"
@@ -725,6 +726,16 @@ void atomControls(AppState& app, Panel& p, const SectionFn& section) {
         // (0.116.0: no Quark style row: the Accurate cloud of dots is the only quark picture)
         choiceRow(app, p, "detail", "Nucleon detail", ui::atomChoices("detail"), P.detail);
         choiceRow(app, p, "style", "Nucleus look", ui::atomChoices("style"), P.style);
+        // 0.129.0: the nucleon picture at one Bjorken x, and Miller's 2D charge slice (quark_tomo.h, quark_density.h)
+        choiceRow(app, p, "nview", "Nucleon view", ui::atomChoices("nview"), P.nview);
+        if (P.nview == "3D Cloud") {
+            choiceRow(app, p, "bjmode", "Momentum fraction (Bjorken x)", ui::atomChoices("bjmode"), P.bjmode);
+            if (P.bjmode == "One x") {
+                const double x = std::pow(10.0, P.bjlog);
+                numberRow(app, p, "bjlog", "x (log scale)", fmt::fixed(x, x < 0.01 ? 4 : x < 0.1 ? 3 : 2), P.bjlog, std::log10(atom::kBjMin), std::log10(atom::kBjMax), 0.01);
+                pCaption(p, "Each dot carries this share x of the nucleon's momentum. Small x: gluons and sea, spread wide. Large x: valence quarks, near the centre.", true);
+            }
+        } else pCaption(p, "Electric charge per area across a very fast nucleon (Miller 2007, from measured form factors).", true);
         if (P.Z == 1 && P.N == 1) choiceRow(app, p, "dspin", "Deuteron spin", ui::atomChoices("dspin"), P.dspin);   // 0.46.5: only the deuteron (its spin states have different shapes)
         pCaption(p, "These show in the picture when zoomed in close.", true);
     }

@@ -1,4 +1,5 @@
 #include "atom/atom_presets.h"
+#include "atom/quark_tomo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,8 @@ namespace {
 enum : int { kBenchChartScene = 16, kBenchLandscapeScene = 17, kBenchBindingScene = 18, kBenchChainScene = 19, kBenchFirstRisk = 5, kBenchFullZoomScene = 30, kBenchGlowAllScene = 31,
              kBenchAllEnlarged = 33, kBenchAllTrueZoomed = 34, kBenchAllOneOrbital = 35, kBenchAllClassic = 36, kBenchJumpAll = 37, kBenchNucleusDensity = 38, kBenchSliceSuper = 39,
              kBenchSliceAll = 40, kBenchSliceDirac = 41, kBenchSideAll = 42, kBenchSideAllClassic = 43, kBenchSliceGlowUltra = 44, kBenchSliceClassicUltra = 45, kBenchEmitAll = 46,
-             kBenchSliceDense = 47, kBenchStarkDrag = 48, kBenchRabiPulse = 49 };
+             kBenchSliceDense = 47, kBenchStarkDrag = 48, kBenchRabiPulse = 49,
+             kBenchNucleonX = 50, kBenchChargeSlice = 51 };
 struct Named { const char* name; int which; };
 const Named kNamed[] = {
     {"u238_nucleus", 0}, {"u238_cloud_classic", 1}, {"u238_nucleon", 2}, {"og294_nucleus_large", 3}, {"u238_cloud_glow", 4},
@@ -26,7 +28,8 @@ const Named kNamed[] = {
     {"chart_flat", 16}, {"chart_landscape", 17}, {"chart_binding", 18}, {"chart_chain", 19}, {"lr266_max_zoom", 30}, {"u238_glow_all_true", 31},
     {"og_all_enlarged", 33}, {"og_all_true_zoomed", 34}, {"og_all_one_orbital", 35}, {"og_all_classic", 36}, {"ra_jump_all", 37}, {"og_nucleus_density", 38},
     {"md_slice_super", 39}, {"og_slice_all", 40}, {"u238_slice_dirac", 41}, {"og_side_glow", 42}, {"og_side_classic", 43}, {"u238_slice_glow_ultra", 44},
-    {"u238_slice_classic_ultra", 45}, {"ra_emit_all", 46}, {"na_slice_outer", 47}, {"h_stark_drag", 48}, {"h_rabi_pulse", 49}};
+    {"u238_slice_classic_ultra", 45}, {"ra_emit_all", 46}, {"na_slice_outer", 47}, {"h_stark_drag", 48}, {"h_rabi_pulse", 49},
+    {"u238_nucleon_x_sweep", 50}, {"u238_charge_slice", 51}};
 int whichOf(const std::string& name) { for (const Named& n : kNamed) if (name == n.name) return n.which; return -1; }
 void fresh(AtomLab& L, int Z, int N, double w, double h) {
     seedRandom(20260101);                                // the same random numbers every run
@@ -208,6 +211,16 @@ void setupWhich(AtomLab& L, int which, double w, double h) {
         still(L);
         return;
     }
+    if (which == kBenchNucleonX || which == kBenchChargeSlice) {   // 0.129.0: the nucleon zoom of u238_nucleon (+ Sea) at one Bjorken x (swept in frameWhich), or Miller's charge slice
+        fresh(L, 92, 146, w, h);
+        nucleus(L);
+        L.s.focus = 0;
+        L.setParam("zoom", L.zoomForNucleon());
+        if (which == kBenchNucleonX) { L.setParam("bjmode", std::string("One x")); L.setParam("bjlog", -3.0); }
+        else L.setParam("nview", std::string("2D Charge Slice"));
+        still(L);
+        return;
+    }
     if (which == kBenchSliceSuper) {                    // 0.63.0: the owner's view at 5 fps (the Slice of a superposition is the processor's work on both APIs)
         fresh(L, 101, 157, w, h);                        // mendelevium-258
         L.p.cstyle = "Classic"; L.p.cdens = "Ultra";
@@ -308,6 +321,11 @@ void setupWhich(AtomLab& L, int which, double w, double h) {
 }
 
 void frameWhich(AtomLab& L, int which, int sceneFrame, int measureFrame) {
+    if (which == kBenchNucleonX) {                       // 0.129.0: the x slider dragged from 0.001 to 0.8 and back every 240 frames (log scale, as the slider)
+        const double lo = std::log10(kBjMin), hi = std::log10(kBjMax), ph = 0.5 - 0.5 * std::cos(6.283185307179586 * (sceneFrame % 240) / 240.0);
+        L.setParam("bjlog", lo + (hi - lo) * ph);
+        return;
+    }
     if (which == kBenchEmitAll) return;                  // 0.83.0: atom.emit_all presses Emit and Absorb by the scene's clock (ui/benchmark.cpp)
     if (which == kBenchJumpAll) {                        // 0.56.1: a jump between two levels held half way in flight (the emitted photon is not part of it)
         if (L.s.trans) { L.s.trans->t = std::min(L.s.trans->t, 0.5 * L.s.trans->dur); return; }
@@ -395,7 +413,7 @@ void testPresetFrame(AtomLab& L, const std::string& name, int frame, int measure
 }
 bool testPresetTurns(const std::string& name) {
     const int w = whichOf(name);
-    return (w >= kBenchAllEnlarged && w <= kBenchJumpAll) || w == kBenchEmitAll || w == kBenchStarkDrag || w == kBenchRabiPulse;
+    return (w >= kBenchAllEnlarged && w <= kBenchJumpAll) || w == kBenchEmitAll || w == kBenchStarkDrag || w == kBenchRabiPulse || w == kBenchNucleonX;
 }
 
 }  // namespace atom

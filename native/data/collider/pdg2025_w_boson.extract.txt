@@ -1,0 +1,28 @@
+# Extract for the Collider Lab (native 0.129.0): the lines of the original that tests/test_collider.cpp reads, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-sum-gauge-higgs-bosons.txt.gz
+# sha256 of the original: 434f05a8daa1eadb4f236e747d1dc3f8931b2deb66fd31f8733c60cbea5c2195
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Gauge and Higgs Boson Summary Table (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/tables/rpp2025-sum-gauge-higgs-bosons.pdf
+# Date read: 2026-12-15
+# Place in the original: the W boson: the mass, the full width and the W+ decay fractions
+#--- begin w.br
+                  Mass                           [b]
+                      m = 80.3692 ± 0.0133 GeV
+                  W Z mass ratio = 0.88136 ± 0.00015
+                  m Z − m W = 10.818 ± 0.013 GeV
+                  m W + − m W − = −0.029 ± 0.028 GeV
+                  Full width Γ = 2.14 ± 0.05 GeV (S = 1.7)
+                   Nπ ± = 15.70 ± 0.35
+                   NK ± = 2.20 ± 0.19
+                   Np = 0.92 ± 0.14
+                   Ncharged = 19.39 ± 0.08
+          W − modes are charge conjugates of the modes below.
+                                                                                              p
+W + DECAY MODES                                      Fraction (Γi /Γ)       Conﬁdence level (MeV/c)
+
+ℓ+ ν                                           [c]     (10.86± 0.09) %                                     –
+e+ ν                                                   (10.71± 0.16) %                                  40185
+µ+ ν                                                   (10.63± 0.15) %                                  40185
+τ+ ν                                                   (11.38± 0.21) %                                  40165
+hadrons                                                (67.41± 0.27) %                                     –
+#--- end w.br

@@ -43,7 +43,13 @@ struct RealCache {
     double dotsMs = 0, meshMs = 0;           // how long the last rebuilds took (for the report)
     unsigned revision = 0;                   // goes up whenever the mesh is rebuilt
     std::uint64_t meshEpoch = 0;             // 0.68.0: a number no other mesh of this run has had (the card keeps the surface it was last sent by it)
-    bool ensure(const std::string& id, int dotsN, int isoIdx, const Molecule& m, int vibMode = -1, double vibS = 0);   // false: no data for this molecule (or the molecule is not drawn in the stored frame)
+    bool ensure(const std::string& id, int dotsN, int isoIdx, const Molecule& m, int vibMode = -1, double vibS = 0, bool deform = false);
+    // 0.129.0: the deformation density's dots (dens::sampleDeformDots: the positive ones first), still and per swing level; activeNPos: the active set's positives
+    // (-1: the active set is the total density's, one colour)
+    std::string defId; int defN = 0; std::vector<float> defDots; long defPos = 0; std::uint64_t defEpoch = 0;
+    std::vector<std::vector<float>> vibDefDots; std::vector<long> vibDefPos; std::vector<std::uint64_t> vibDefEpoch;
+    long activeNPos = -1;
+    std::string defAbsId; double defAbs = 0;     // the still molecule's integral of |Delta rho| (e), worked out once per molecule for the panel   // false: no data for this molecule (or the molecule is not drawn in the stored frame)
     // 0.24: vibrating (vibMode >= 0 and a vibrating density for it): the surface from the density blended at vibS (dens::blendVib) every time vibS changes, the dots from
     // kVibLevels fixed moments of the swing (made once each, when first needed); the colour scale stays the still surface's
     static constexpr int kVibLevels = 17;
@@ -184,7 +190,7 @@ struct MoleculeLab {
         double vs = 0;                       // the swing's moment in units of the vibrating density's A ("3 times bigger" = the ends; Real size = 1 / A of them)
         const dens::VibDensityMode* vm = vibOn() ? dens::vibDensity(m.id, vibMode) : nullptr;
         if (vm) vs = vibPhase * vib::shownScale(mol(), vib::modes(m.id)[vibMode], vib::nuShown(m.id, vibMode), vibSize == 1) / vm->A;   // (0.106.2: as moveVib; vm's ends are A turningPoints)
-        return real.ensure(m.id, set.realDots, set.realIso, m, vm ? vibMode : -1, vs);
+        return real.ensure(m.id, set.realDots, set.realIso, m, vm ? vibMode : -1, vs, set.realDeform);
     }
     bool realOn() const { return set.style == Style::Realistic; }
     void setStyle(Style st) { set.style = st; if (st == Style::Realistic) set.realUsed = true; }

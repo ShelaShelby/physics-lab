@@ -503,10 +503,10 @@ void Renderer2D::beginCloudLayer() {
     segments_.push_back(sg);
 }
 
-void Renderer2D::endCloudLayer(bool additive) {
+void Renderer2D::endCloudLayer(bool additive, bool shoulder) {
     closeTriangles();
     Segment sg{};
-    sg.kind = Kind::LayerEnd; sg.hdr = true; sg.additive = additive;
+    sg.kind = Kind::LayerEnd; sg.hdr = true; sg.additive = additive; sg.shoulder = shoulder && additive;
     segments_.push_back(sg);
 }
 

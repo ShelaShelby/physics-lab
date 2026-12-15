@@ -19,6 +19,15 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.129.0", "W pairs in the Collider; one momentum fraction and the charge slice of a nucleon; the bonds' charge in molecules; softer bright cores",
+     "The Collider Lab makes e+ e- to W+ W- round and above the pair threshold (twice the W mass, about 161 GeV): the cross section at lowest order with the neutrino, photon and Z diagrams, smeared by the W's "
+     "width near threshold, and events with two W's decaying into quark jets, a lepton and a neutrino, or two leptons and two neutrinos, by the measured "
+     "fractions. The Natural mix includes them, and Discovery's scan shows the W pair threshold. Bhabha scattering now has the Z in both its diagrams, and the "
+     "strong coupling runs with the energy. In the Atom Lab, zoomed into a nucleon, a slider picks one momentum fraction x: small x shows a wide nucleon of "
+     "gluons and sea quarks, large x a small core of valence quarks, with the size and the shares written beside it. A Nucleon view shows the proton's and "
+     "the neutron's charge per area across a very fast nucleon, warm for positive and cool for negative: the neutron's negative centre and positive ring are "
+     "plain to see. In the Molecule Lab's Density style, Cloud shows: Deformation (bonds) draws where the molecule's electrons gathered (warm) or left (cool) "
+     "compared with free atoms. In the Glow clouds of both labs the brightest parts now ease off smoothly instead of hiding faint outer shells."},
     {"0.128.0", "Faster close-ups of the Sun and of one nucleon; clearer Photons panel; shorter lab tab names",
      "Zoomed right into the Sun, the granulation pattern is worked out with fewer square roots and fewer random-number steps, and the second pattern of the "
      "cross-fade is skipped when its weight is exactly zero: the same cells, faster. In the Atom Lab, zoomed into one nucleon with one electron and a superposition, "

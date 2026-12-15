@@ -40,6 +40,11 @@ struct AtomParams {
     double zoom = 0;                     // log10 of the zoom, kZoomMin–7 (5p: it was 0–7; the picture can now be shown at half its old smallest size)
     // (0.116.0: no quark style field. The Accurate tomography cloud is the only quark picture; an old "qstyle" in a script or saved state is accepted and changes nothing.)
     std::string detail = "+ Gluons";     // Valence / + Gluons / + Sea
+    // 0.129.0: the Nucleon zoom's Bjorken x ("All x" integrated, or "One x" at 10^bjlog, kBjMin to kBjMax in quark_tomo.h) and its view ("3D Cloud", or
+    // "2D Charge Slice": Miller's transverse charge density rho_ch(b), quark_density.h nucleonChargeDensity). Not saved: the app opens with All x and 3D Cloud.
+    std::string bjmode = "All x";
+    double bjlog = -1;                   // log10 x (x = 0.1)
+    std::string nview = "3D Cloud";
     std::string dspin = "Unpolarised";  // 0.46.5: the deuteron's spin state: Unpolarised (the three states mixed: round) / M = ±1 (a dumbbell along the spin axis) / M = 0 (a doughnut round it). Not saved.
     std::string style = "Nucleons";      // Density (the app's default via appDefaults(), 0.22: a smooth charge density while the whole nucleus is in view) / Nucleons (0.43: Fuzzy renamed; Hard balls gone)
     int Z = 1, N = 0;                    // protons, neutrons

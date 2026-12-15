@@ -1632,6 +1632,8 @@ public:
         u.f("uSigTheta", &s.sigTheta, 1); u.f("uSigPhi", &s.sigPhi, 1);
         u.f("uSpread", &s.spread, 1); u.f("uWinM", &s.winM, 1); u.f("uWinG", &s.winG, 1);
         u.f("uRhoMax", &s.rhoMax, 1);
+        u.i("uWWOff", &s.wwOff, 1);
+        u.f("uBhabhaMax", &s.bhabhaMax, 1);
         if (!c_.dispatch(k_, {&j.outU32, &j.outF32, &j.inF32}, static_cast<std::uint32_t>((threads + 63) / 64))) { drop(j); return 0; }
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToHost);
         j.ticket = c_.flush(false);
@@ -2005,7 +2007,7 @@ public:
             c_.dropBuffer(out_);
             if (!c_.makeBuffer(VkDeviceSize(d.cnt) * 16u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, out_, "the Density cloud's made dots")) return -1;
         }
-        if (!dispatch(set->buf, out_, d.cnt, d.cam)) return -1;
+        if (!dispatch(set->buf, out_, d.cnt, d.cam, d.nPos)) return -1;
         c_.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VkCards::kToVertex);
         const int gw = static_cast<int>(d.cam.w / 8) + 2, gh = static_cast<int>(d.cam.h / 8) + 2;
         const float g[2] = {static_cast<float>(gw), static_cast<float>(gh)};
@@ -2022,10 +2024,10 @@ private:
         for (std::size_t i = 0; i < jobs_.size(); i++)
             if (jobs_[i].id == id) { c_.dropBuffer(jobs_[i].pts); c_.dropBuffer(jobs_[i].out); jobs_.erase(jobs_.begin() + static_cast<std::ptrdiff_t>(i)); return; }
     }
-    bool dispatch(const VkCards::Buf& pts, const VkCards::Buf& out, long n, const MolCloudCam& c) {
+    bool dispatch(const VkCards::Buf& pts, const VkCards::Buf& out, long n, const MolCloudCam& c, long nPos = -1) {
         const float r0[4] = {c.R[0], c.R[1], c.R[2], c.panX}, r1[4] = {c.R[3], c.R[4], c.R[5], c.panY}, r2[4] = {c.R[6], c.R[7], c.R[8], c.ext}, scr[4] = {c.cx, c.cy, c.s, 0.f}, view[2] = {c.w, c.h};
-        const int nn = static_cast<int>(n);
-        k_.u.f("uR0", r0, 4); k_.u.f("uR1", r1, 4); k_.u.f("uR2", r2, 4); k_.u.f("uScr", scr, 4); k_.u.f("uView", view, 2); k_.u.i("uN", &nn, 1);
+        const int nn = static_cast<int>(n), np = nPos < 0 ? nn : static_cast<int>(std::min(nPos, n));   // (0.129.0: uNPos, the dots of the first colour)
+        k_.u.f("uR0", r0, 4); k_.u.f("uR1", r1, 4); k_.u.f("uR2", r2, 4); k_.u.f("uScr", scr, 4); k_.u.f("uView", view, 2); k_.u.i("uN", &nn, 1); k_.u.i("uNPos", &np, 1);
         return c_.dispatch(k_, {&pts, &out}, static_cast<std::uint32_t>((n + 63) / 64));
     }
     VkCards& c_;

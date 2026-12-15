@@ -15,6 +15,7 @@
 #include "phase_wheel.h"
 #include "quark_light.h"
 #include "quark_tomo.h"
+#include "quark_density.h"
 #include "radii.h"
 #include "render/shading.h"
 
@@ -197,7 +198,7 @@ void drawGlow(render::Renderer2D& R, const std::vector<GlowDot>& D, long cap, bo
     if (!glowBlobs(D, cap, light, dc, darken, base, w, h, expo, B, cores)) return;
     R.beginCloudLayer();                                  // 0.40: the dots' light adds up in a float picture (in 8 bits the faint dots of a big cloud rounded to nothing)
     R.blobsPaletteTake(B, !light, dc.palette());
-    R.endCloudLayer(!light);
+    R.endCloudLayer(!light, true);   // 0.129.0: the glow's shoulder (render/shading.h glowShoulder)
     B.clear();
 }
 
@@ -223,6 +224,64 @@ static double coverOf(const render::Renderer2D::Blob* b, int n, double w, double
     return a;
 }
 static void noteOutline(const char* kind, const Outline& O, int fo, std::size_t segs) { g_marks.outline = kind; g_marks.outlineOrb = fo; g_marks.outlineMass = O.mass; g_marks.outlineReach = O.rmax; g_marks.outlineSegs = segs; }
+
+// 0.129.0: Miller's transverse charge density rho_ch(b) of the proton and the neutron (quark_density.h), side by side on one colour scale, the focused one
+// marked. Warm: positive, cool: negative (asinh scale, chargeSliceScale). Under each disc its radial profile 2 pi b rho(b) (e per fm of radius: its area is the charge).
+// The discs are rings of triangles (the GPU's 2D pass), the colour linear between the 0.025 fm rings.
+static void drawChargeSlice(render::Renderer2D& R, const Text& T, const Theme& css, double x0, double y0, double x1, double y1, bool focusP) {
+    R.rect(x0, y0, x1 - x0, y1 - y0, withA(css.card, 1.0));
+    const Color warm = hexColor("#f07a2a"), cool = hexColor("#3a8ef0");
+    const auto mix = [&](double v) {
+        const Color e = v >= 0 ? warm : cool;
+        const float a = float(std::fabs(v));
+        return Color{css.card.r + (e.r - css.card.r) * a, css.card.g + (e.g - css.card.g) * a, css.card.b + (e.b - css.card.b) * a, 1.0f};
+    };
+    constexpr double kBMax = 2.5;                                          // fm shown from the centre
+    constexpr int kRings = 100, kSeg = 96;
+    // top to bottom: the title (22), the disc's name (22), the disc (2 Rd), the 1 fm bar (40), the profile (plotH + 34), the key (20)
+    const double colW = (x1 - x0) / 2, plotH = std::min(100.0, 0.25 * (y1 - y0));
+    const double Rd = std::max(20.0, std::min(0.42 * colW, 0.5 * (y1 - y0 - plotH - 140)));
+    T.draw("electric charge per area across a very fast nucleon, ρ(b⊥), e/fm²", (x0 + x1) / 2, y0 + 18, 13, css.fg, 0.5);
+    for (int col = 0; col < 2; col++) {
+        const bool P = col == 0;
+        const double cx = x0 + colW * (col + 0.5), cy = y0 + 44 + Rd;
+        Color c[kRings + 1];
+        for (int i = 0; i <= kRings; i++) c[i] = mix(chargeSliceScale(nucleonChargeDensity(P, kBMax * i / kRings)));
+        for (int i = 0; i < kRings; i++) {
+            const double r0 = Rd * i / kRings, r1 = Rd * (i + 1) / kRings;
+            for (int k = 0; k < kSeg; k++) {
+                const double a0 = 6.283185307179586 * k / kSeg, a1 = 6.283185307179586 * (k + 1) / kSeg;
+                const double c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+                R.triangle(cx + r0 * c0, cy + r0 * s0, c[i], cx + r1 * c0, cy + r1 * s0, c[i + 1], cx + r1 * c1, cy + r1 * s1, c[i + 1]);
+                if (i > 0) R.triangle(cx + r0 * c0, cy + r0 * s0, c[i], cx + r1 * c1, cy + r1 * s1, c[i + 1], cx + r0 * c1, cy + r0 * s1, c[i]);
+            }
+        }
+        R.ring(cx, cy, Rd, P == focusP ? 2.0 : 1.0, withA(P == focusP ? css.accent : css.muted, 0.8));
+        T.draw(std::string(P ? "proton" : "neutron") + (P == focusP ? " (this one)" : ""), cx, cy - Rd - 8, 13, P == focusP ? css.accent : css.fg, 0.5, nullptr, P == focusP);
+        // the 1 fm bar under the disc's right half
+        const double fm = Rd / kBMax;
+        R.rect(cx, cy + Rd + 10, fm, 2, css.fg);
+        R.rect(cx, cy + Rd + 6, 1, 10, css.fg); R.rect(cx + fm - 1, cy + Rd + 6, 1, 10, css.fg);
+        T.draw("1 fm", cx + fm / 2, cy + Rd + 30, 11, css.muted, 0.5);
+        // the radial profile 2 pi b rho(b), 0 to kBMax fm, scaled to its own largest size
+        const double px0 = cx - Rd, pw = 2 * Rd, py0 = cy + Rd + 44, pyMid = py0 + plotH / 2;
+        double mx = 0;
+        for (int i = 0; i <= 250; i++) { const double b = kBMax * i / 250; mx = std::max(mx, std::fabs(6.283185307179586 * b * nucleonChargeDensity(P, b))); }
+        R.rect(px0, pyMid, pw, 1, withA(css.muted, 0.6));
+        double lx = px0, ly = pyMid;
+        for (int i = 0; i <= 250; i++) {
+            const double b = kBMax * i / 250, v = 6.283185307179586 * b * nucleonChargeDensity(P, b);
+            const double X = px0 + pw * i / 250, Y = pyMid - (mx > 0 ? v / mx : 0) * plotH / 2;
+            if (i > 0) R.line(lx, ly, X, Y, 1.6, v >= 0 ? warm : cool);
+            lx = X; ly = Y;
+        }
+        for (int t = 0; t <= 2; t++) T.draw(std::to_string(t) + " fm", px0 + pw * t / kBMax, py0 + plotH + 12, 10, css.muted, 0.5);
+        T.draw("2πb ρ(b), e/fm (peak " + fmt::fixed(mx, 3) + ")", px0, py0 - 4, 10, css.muted, 0);
+        T.draw("ρ(0) = " + fmt::fixed(nucleonChargeDensity(P, 0), 3) + " e/fm²", cx + Rd, py0 - 4, 10, css.muted, 1);
+    }
+    T.draw("warm: positive charge  ·  cool: negative  ·  colour on an asinh scale (faint values made visible)", (x0 + x1) / 2, y1 - 22, 11, css.muted, 0.5);
+    T.draw("total charge: proton +1 e, neutron 0  ·  Miller 2007, from measured form factors", (x0 + x1) / 2, y1 - 6, 11, css.muted, 0.5);
+}
 
 void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy, double uiScale, AtomLab& lab, double w, double h, const app::ThemeColors& colours, double textScale) {
     g_marks = MarksDrawn{};
@@ -387,7 +446,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                     DotColours dcb = dc;
                     if (glowBlobs(G, cap, css.light, dcb, !wheel, 3.0, w, h, cloudExpo_, B)) R.blobsPaletteTake(B, !css.light, dcb.palette());   // (drawGlow's, in the layer opened above)
                 }
-                R.endCloudLayer(!css.light);
+                R.endCloudLayer(!css.light, true);
             } else if (!(sliceCard && drawClassicOnCard(R, withGroupsEpoch(sliceDraw(PTS, cnt, cap, s.ptsEpoch, s.k, grp.data(), cx, cy, pxm, w, h, dc, 0.6 * cloudDotWeight(cap), false, hz, off, th), grpEpoch), !atomCardPaths().sliceStarting(lab)))) {
                 sliceDotsCpu();
                 R.blobsPaletteTake(B, false, dc.palette());
@@ -442,7 +501,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                     DotColours dcb = dc;
                     if (glowBlobs(G, cap, css.light, dcb, !wheel, 1.0, w, h, cloudExpo_, B)) R.blobsPaletteTake(B, !css.light, dcb.palette());   // (drawGlow's, in the layer opened above)
                 }
-                R.endCloudLayer(!css.light);
+                R.endCloudLayer(!css.light, true);
             } else if (!(sideCard && drawClassicOnCard(R, withGroupsEpoch(sideDraw(PTS, cnt, cap, s.ptsEpoch, s.k, grp.data(), cx, cy, pxm, w, h, dc, 0.3 * cloudDotWeight(cap), false), grpEpoch)))) {
                 sideDots(PTS, cnt, grp.data(), ng, cx, cy, pxm, w, h, lab.gpuColours, side);
                 sideBlobs(side, dc, 0.3 * cloudDotWeight(cap), B);               // one reserve, no regrowing (0.13 stage 4 part C)
@@ -511,7 +570,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
                 };
                 R.beginCloudLayer();
                 R.cloudGpu(cd);
-                R.endCloudLayer(!css.light);
+                R.endCloudLayer(!css.light, true);
                 g_marks.cloudGpu = true;
             }
             // 0.64.0: the Classic dots from the card (Vulkan; atom/classic_check.h) once its start-up check passed: projected, banded and put in the processor's order there
@@ -845,8 +904,11 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             // the kinds drawn and their shares of the momentum (a proton's; a neutron swaps up and down)
             const Pk* kKinds = pkDrawOrder();
             const int nk = p.detail == "Valence" ? 2 : p.detail == "+ Gluons" ? 3 : 7;
+            // 0.129.0: One x: every dot has the slider's x; the kinds weighted by their momentum at that x (x f(x)), b from <b^2> at that x
+            const bool oneX = p.bjmode == "One x";
+            const double xOne = std::pow(10.0, p.bjlog);
             double cum[7], tot = 0;
-            for (int i = 0; i < nk; i++) cum[i] = (tot += pkShare(kKinds[i]));
+            for (int i = 0; i < nk; i++) cum[i] = (tot += oneX ? pkXfAt(kKinds[i], xOne) : pkShare(kKinds[i]));
             const int qN = int(std::lround(std::min(1200.0, std::max(150.0, 8.0 * pb))));   // dots per nucleon: 1,200 for one nucleon, 360 each for the 45 nearest (about 16,000 at most)
             const double r = std::min(3.0, std::max(1.3, 0.018 * rn)), Af = A * fog;   // a dot marks a place, it is not an object: a few points at any zoom (as the electron dots)
             double cu[3], cd[3], cg[3];
@@ -854,7 +916,7 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             else for (int i = 0; i < 3; i++) { cu[i] = kUp[i]; cd[i] = kDown[i]; cg[i] = kGlue[i]; }
             // 0.67.0: a dot keeps its kind and place for its whole life (its seed sd is the same until its cycle ends, about 2 s): they are kept with the seed
             // they came from and worked out again only for a new seed (a new cycle, another nucleon or detail); the same numbers, about 1 dot in 120 a frame
-            struct DotKept { double sd = -1, tot = -1; int nk = 0, ki = 0; double b = 0, ca = 0, sa = 0; };
+            struct DotKept { double sd = -1, tot = -1; int nk = 0, ki = 0; double b = 0, ca = 0, sa = 0, x = -1; };
             static std::unordered_map<const Nucleon*, std::vector<DotKept>> kept;
             if (kept.size() > 256) kept.clear();
             std::vector<DotKept>& K = kept[&q];
@@ -862,17 +924,17 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             for (int j = 0; j < qN; j++) {
                 const double cc = t * 0.5 + j * 0.6180339887, cyc = std::floor(cc), ph = cc - cyc, env = std::pow(std::sin(kPi * ph), 2), sd = sd0 + j * 3.17 + cyc * 57.3;
                 DotKept& D = K[std::size_t(j)];
-                if (D.sd != sd || D.tot != tot || D.nk != nk) {
+                if (D.sd != sd || D.tot != tot || D.nk != nk || D.x != (oneX ? xOne : -1.0)) {
                     const double u0 = rnd(sd) * tot;
                     int ki = 0;
                     while (ki < nk - 1 && u0 > cum[ki]) ki++;
                     const Pk kind0 = kKinds[ki];
-                    const double x = pkSampleX(kind0, rnd(sd + 1)), wb = pkMeanB2(kind0, x);   // (wb, not w: w is the window's width)
+                    const double x = oneX ? xOne : pkSampleX(kind0, rnd(sd + 1)), wb = pkMeanB2(kind0, x);   // (wb, not w: w is the window's width)
                     // a 2D Gaussian with <b^2> = w, kept inside 2.4 fm: 0.117.0 draws b from the Gaussian truncated there (the inverse of its cumulative on 0 .. 2.4 fm), so no dot
                     // lands on a ring at 2.4 fm (until 0.116.0 the rare tail samples were all set to 2.4 fm)
                     const double cut = 1 - std::exp(-2.4 * 2.4 / wb);
                     const double b = std::sqrt(-wb * std::log(std::max(1e-300, 1 - rnd(sd + 2) * cut))), an = 2 * kPi * rnd(sd + 3);
-                    D.sd = sd; D.tot = tot; D.nk = nk; D.ki = ki; D.b = b; D.ca = std::cos(an); D.sa = std::sin(an);
+                    D.sd = sd; D.tot = tot; D.nk = nk; D.ki = ki; D.b = b; D.ca = std::cos(an); D.sa = std::sin(an); D.x = oneX ? xOne : -1.0;
                 }
                 const Pk kind = kKinds[D.ki];
                 const double b = D.b;
@@ -901,7 +963,9 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
             static const bool oldGlow = std::getenv("PL_NUC_OLDGLOW") != nullptr;   // (the check's reference: tests/check_6c.py nucglow)
             static const bool stackGlow = std::getenv("PL_NUC_STACKGLOW") != nullptr;   // 0.123.0: the glow stacks a quad each, as until 0.122.0 (the hand check's reference)
             static const PkGlow glows[3] = {pkGlow(2), pkGlow(3), pkGlow(7)};
-            const PkGlow& Gl = glows[p.detail == "Valence" ? 0 : p.detail == "+ Gluons" ? 1 : 2];
+            const int glowKinds = p.detail == "Valence" ? 2 : p.detail == "+ Gluons" ? 3 : 7;
+            const PkGlow glowAtX = p.bjmode == "One x" ? pkGlowAt(glowKinds, std::pow(10.0, p.bjlog)) : PkGlow{};   // 0.129.0: the glow at the slider's x
+            const PkGlow& Gl = p.bjmode == "One x" ? glowAtX : glows[p.detail == "Valence" ? 0 : p.detail == "+ Gluons" ? 1 : 2];
             double peak = 0;
             for (int i = 0; i < Gl.n; i++) peak += Gl.weight[i] / Gl.w[i];
             const double kf = rn / kNucleonR;                              // pixels per fm
@@ -1062,7 +1126,11 @@ void AtomView::draw(render::Renderer2D& R, ImDrawList* dl, double ox, double oy,
         flushMain();
     }
     g_nst.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - nucT0).count();
-    if (s.layer == "Quarks" && qa >= 0.5) {                               // mass budget: the quarks' own masses are only about 1% of a nucleon's
+    if ((s.layer == "Nucleon" || s.layer == "Quarks") && p.nview == "2D Charge Slice") {   // 0.129.0: Miller's charge slice over the 3D picture
+        // (left of the subject card, as the info text; above the scale bar and the toolbar)
+        const double right = lab.infoRight > 420 ? lab.infoRight - 8 : w - lab.insetRight - 12, top = std::max(lab.insetTop, 8.0) + 52, bottom = h - std::max(lab.reserveRight, lab.insetBottomLeft) - 70;
+        if (right - 12 > 200 && bottom - top > 200) { drawChargeSlice(R, T, css, 12, top, right, bottom, shownP); g_marks.chargeSlice = 2; }
+    } else if (s.layer == "Quarks" && qa >= 0.5) {                               // mass budget: the quarks' own masses are only about 1% of a nucleon's
         // 0.43: left of the Controls panel and above the shell's readout (until 0.42 at the window's right edge, where the new UI's panel hid it)
         const double xr = w - (lab.insetRight > 0 ? 44 : 12) - lab.insetRight, bw = std::min(230.0, 0.5 * (w - lab.insetRight)), bx = xr - bw, by = h - 62 - std::max(lab.reserveRight, lab.insetBottomLeft);   // (and above the fact line at the bottom left, which can reach across)
         T.draw(nucleonMassBarText(shownP), xr, by - 6, 11, css.muted, 1, &css.card);

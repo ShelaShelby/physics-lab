@@ -17,7 +17,7 @@ namespace atom {
 //   chart_flat, chart_landscape, chart_binding, chart_chain, lr266_max_zoom, u238_glow_all_true,
 //   og_all_enlarged, og_all_true_zoomed, og_all_one_orbital, og_all_classic, ra_jump_all, og_nucleus_density, md_slice_super,
 //   og_slice_all, u238_slice_dirac, og_side_glow, og_side_classic, u238_slice_glow_ultra, u238_slice_classic_ultra,
-//   ra_emit_all, na_slice_outer, h_stark_drag, h_rabi_pulse
+//   ra_emit_all, na_slice_outer, h_stark_drag, h_rabi_pulse, u238_nucleon_x_sweep, u238_charge_slice
 const std::vector<std::string>& testPresetNames();
 bool testPresetKnown(const std::string& name);
 // Sets the lab up as the preset says (width, height: the picture in points). Every preset starts from the lab's defaults. False: no such preset.

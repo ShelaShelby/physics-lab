@@ -1,6 +1,7 @@
 #include "atom_sim.h"
 #include "photon_pattern.h"
 #include "quark_tomo.h"
+#include "quark_density.h"
 #include "radii.h"
 #include "dirac.h"
 #include "dirac_cloud.h"
@@ -52,7 +53,7 @@ AtomLab::AtomLab() {
 
 bool AtomLab::validChoice(const std::string& key, const std::string& v) {
     static const std::map<std::string, std::vector<std::string>> opts = {
-        {"scale", {"Auto", "Fixed"}}, {"blook", {"Across", "Along"}}, {"dspin", {"Unpolarised", "M = ±1", "M = 0"}}, {"qstyle", {"Accurate"}}, {"detail", {"Valence", "+ Gluons", "+ Sea"}},
+        {"scale", {"Auto", "Fixed"}}, {"blook", {"Across", "Along"}}, {"dspin", {"Unpolarised", "M = ±1", "M = 0"}}, {"bjmode", {"All x", "One x"}}, {"nview", {"3D Cloud", "2D Charge Slice"}}, {"qstyle", {"Accurate"}}, {"detail", {"Valence", "+ Gluons", "+ Sea"}},
         {"style", {"Density", "Nucleons"}}, {"view", {"Orbit", "Cloud", "Cloud 3D", "Slice", kChartView}}, {"cheight", {"Half-life", "Binding energy per nucleon"}}, {"ostyle", {"Modern", "Bohr 1913"}},
         {"orb", {"1s", "2s", "2p", "3s", "3p", "3d", "4s", "4p", "4d", "4f", "5s", "5p", "5d", "5f", "6s", "6p", "6d", "6f"}}, {"pAx", {"x", "y", "z", "m+1", "m-1"}}, {"dAx", {"z2", "xz", "yz", "xy", "x2y2", "m+1", "m-1", "m+2", "m-2"}},
         {"fAx", {"z3", "xz2", "yz2", "xyz", "zx2y2", "xx23y2", "y3x2y2", "m+1", "m-1", "m+2", "m-2", "m+3", "m-3"}},
@@ -118,6 +119,7 @@ void AtomLab::setParam(const std::string& key, double v) {
     else if (key == "n") { lo = 1; hi = kLineMaxN; }
     else if (key == "speed") { lo = 1; hi = 30; }
     else if (key == "mix") { lo = 0; hi = 100; }
+    else if (key == "bjlog") { p.bjlog = std::isfinite(v) ? std::max(std::log10(kBjMin), std::min(std::log10(kBjMax), v)) : -1; return; }   // 0.129.0 (no new state)
     else if (key == "bfield") { p.bfield = std::isfinite(v) ? std::max(0.0, std::min(100.0, v)) : 0; return; }   // 0.54.0: nothing else changes (no new state)
     else if (key == "zline") { const int n = static_cast<int>(zeeman::labLines(p.Z, p.N, zeemanKind()).size()); p.zline = v < 0 || n == 0 ? -1 : std::min(n - 1, static_cast<int>(v)); return; }
     // 0.93.0: the electric field and the Stark card's choices: nothing else changes (the parabolic state's cloud does not depend on the field's size)
@@ -150,6 +152,7 @@ void AtomLab::setParam(const std::string& key, const std::string& v) {
     else if (key == "detail") p.detail = v;
     else if (key == "style") p.style = migrateChoice(key, v);
     else if (key == "dspin") { if (validChoice(key, v)) p.dspin = v; }
+    else if (key == "bjmode" || key == "nview") { if (validChoice(key, v)) (key == "bjmode" ? p.bjmode : p.nview) = v; return; }   // 0.129.0 (no new state)
     else if (key == "blook") { if (validChoice(key, v)) p.blook = v; return; }   // 0.54.0
     else if (key == "view") { if (validChoice(key, v)) p.view = v; }   // 0.50.3 (outside review): an unknown view was stored and drawn as Orbit
     else if (key == "ostyle") p.ostyle = v;
@@ -2454,6 +2457,23 @@ void AtomLab::nucleonLines(std::vector<std::string>& lines, std::vector<std::str
         if (p.detail == "+ Sea") more.push_back("the sea's spread is measured by deeply virtual Compton scattering only at small x: 0.64 fm at x ≈ 0.001 (H1 2009), 0.58 fm at x ≈ 0.03 (COMPASS 2019). "
                                                 "Most of the sea's momentum (about 80 %) is at larger x, where the spread is extrapolated: drawn closer to the centre as (1 − x)², a choice. "
                                                 "Sea quarks and their antiquarks are given the same spread (no difference has been measured)");
+    }
+    // 0.129.0: the slider's x (quark_tomo.h pkMeanB2At, pkSharesAt) and Miller's charge slice (quark_density.h)
+    if (p.nview == "2D Charge Slice") {
+        const bool isP = q ? q->isP : true;
+        lines.push_back(std::string(isP ? "proton" : "neutron") + " transverse charge density ρ(b⊥), e/fm²: centre " + fmt::fixed(nucleonChargeDensity(isP, 0), 3) +
+                        "  ·  charge inside 1 fm " + fmt::fixed(nucleonChargeInside(isP, 1.0), 3) + " e, inside 3 fm " + fmt::fixed(nucleonChargeInside(isP, 3.0), 3) + " e");
+        if (!isP) lines.push_back("neutron: negative inside 0.37 fm, positive from 0.37 to 1.21 fm, negative again out to 2.7 fm; the total is 0");
+        more.push_back("the charge slice: Miller, PRL 99, 112001 (2007), from the Dirac form factor F1(Q²) of fits to the measured form factors (Bradford et al. 2006; the neutron's electric form factor from Atac et al. 2021). "
+                       "It is the charge per area seen along the direction of a very fast nucleon's motion, summed along that direction: the only frame-free density. Its far tail is the fits' extrapolation");
+    } else if (p.bjmode == "One x") {
+        const double x = std::pow(10.0, p.bjlog);
+        const int nk = p.detail == "Valence" ? 2 : p.detail == "+ Gluons" ? 3 : 7;
+        PkShares sh = pkSharesAt(x);
+        if (q && !q->isP) std::swap(sh.u, sh.d);
+        lines.push_back("x = " + fmt::fixed(x, x < 0.01 ? 4 : x < 0.1 ? 3 : 2) + "  ·  rms distance from the centre √⟨b²⟩ = " + fmt::fixed(std::sqrt(pkMeanB2At(nk, x)), 3) + " fm (the partons drawn)");
+        lines.push_back("momentum at this x: up valence " + fmt::fixed(100 * sh.u, 0) + " %, down valence " + fmt::fixed(100 * sh.d, 0) + " %, sea " + fmt::fixed(100 * sh.sea, 0) +
+                        " %, gluons " + fmt::fixed(100 * sh.g, 0) + " % (ABM11 at 2 GeV, strange and charm left out)");
     }
     // Quark energy 32(4)(4) % of the proton mass at the physical point: Yang et al. 2018, text (its abstract rounds 33 %); masses: PDG 2024.
     if (p.detail == "+ Sea") more.push_back("sea: more anti-down than anti-up quarks, d̄/ū = 1.3 to 1.6 (SeaQuest 2023, 0.13 < x < 0.45; E866: ∫(d̄ − ū) dx = 0.118 ± 0.012); strange pairs are left out: "

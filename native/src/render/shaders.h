@@ -439,6 +439,31 @@ out vec4 fragColor;
 void main() { fragColor = texture(uTex, vUV); }
 )";
 
+// 0.129.0: the 2D renderer's layer composite (VkDraw2D kComposite). kCompositeFS above stays the plain copy the Black Hole Lab's passes use.
+// uTone 1 (an electron or molecule cloud's float layer on a dark page, Renderer2D::endCloudLayer's shoulder): the glow's shoulder. The brightest channel m
+// goes to T(m) = L / (L + c), L = ln(1 + a m), and all three channels are scaled by T(m) / m, so the colour's ratios (its hue) are kept exactly.
+// T rises from 0, never reaches 1 (no channel clips), and lifts faint light (slope a / c at 0) so an outer shell 1e-4 of the core is seen. A display choice,
+// not physics. The C++ twin: render/shading.h glowShoulder (the constants kGlowShoulderA, kGlowShoulderC come from there as uniforms).
+static const char* const kCloudCompositeFS = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform int uTone;
+uniform float uToneA;
+uniform float uToneC;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uTex, vUV);
+    if (uTone == 1) {
+        float m = max(c.r, max(c.g, c.b));
+        if (m > 0.0) {
+            float L = log(1.0 + uToneA * m);
+            c.rgb *= (L / (L + uToneC)) / m;
+        }
+    }
+    fragColor = c;
+}
+)";
+
 // The grey pass: the picture's colours turned into their brightness. 0.98.3 (28 Nov review): the picture holds sRGB-encoded values (read through its UNORM
 // view), so they are decoded, weighed by IEC 61966-2-1's luminance row in linear light, and encoded again (C++ twin render/shading.h greyOf).
 static const char* const kGrayFS = R"(#version 330 core
@@ -4774,6 +4799,8 @@ uniform float uSpread;             // 0.118.0: mode 3: the beams' spread of sqrt
 uniform float uWinM;               // 0.118.0: mode 3: the window's resonance (its mass and width): the nodes' map (discovery.h spreadNode)
 uniform float uWinG;
 uniform float uRhoMax;             // 0.118.0: ee_sim.h rhoShapeMax
+uniform float uBhabhaMax;          // 0.129.0: collider/ee_sim.h bhabhaBound at uSqrtS (made on the CPU once per burst)
+uniform int uWWOff;                // 0.129.0: where the W-pair table (collider/ww.h wwTable) starts in fIn; < 0: none (the burst: no W pairs)
 
 const float kPi = 3.14159265359;
 const float kAlpha = 7.2973525643e-3;
@@ -4803,10 +4830,15 @@ const float kGups = 5.40e-5;
 const float kBupsEE = 0.0239;
 const float kMZ = 91.1880;
 const float kGZ = 2.4955;
+const float kMW = 80.369;             // 0.129.0: collider/pdg.cpp mc.24
+const float kWWMin = 140.0;           // 0.129.0: collider/ww.h kWWMinSqrtS, kWWStep, kWWTableN
+const float kWWStep = 0.25;
+const int kWWN = 441;
 // 0.118.0 (collider/ee_sim.h, pdg.cpp)
 const float kBmumuJpsi = 0.05961;
 const float kBmumuUps = 0.0248;
 const float kAlphaS = 0.1180;
+const float kMbMSbar = 4.183;        // 0.129.0: collider/ee_sim.h kMbMSbar
 const float kDahadMZ = 0.02760;
 const float kMD0 = 1.86484;
 const float kMBp = 5.27941;
@@ -4934,21 +4966,56 @@ float sigmaVA(float sqrtS, float dZ, float mf, float Qf, float T3f, float Nc, bo
     float fp = bornVA(sqrtS, dZ, 1.0, mf, Qf, T3f, Nc, photon, zOn, vmd, dJpsi, dUps);
     return (fm + 4.0 * f0 + fp) / 3.0;
 }
+// 0.129.0: alpha_s(q2) (collider/ee_sim.cpp alphaS): Eq. (9.3) to three loops, RK4 in ln mu^2 from M_Z (n_f = 5), n_f = 4 below m_b matched by Eq. (9.4)
+float betaQcd(float a, float nf) {
+    float b0 = (33.0 - 2.0 * nf) / (12.0 * kPi), b1 = (153.0 - 19.0 * nf) / (24.0 * kPi * kPi);
+    float b2 = (2857.0 - 5033.0 / 9.0 * nf + 325.0 / 27.0 * nf * nf) / (128.0 * kPi * kPi * kPi);
+    return -(b0 * a * a + b1 * a * a * a + b2 * a * a * a * a);
+}
+float runQcd(float a, float l0, float l1, float nf) {
+    int n = max(1, int(ceil(abs(l1 - l0) / 0.02)));
+    float h = (l1 - l0) / float(n);
+    for (int i = 0; i < n; i++) {
+        float k1 = betaQcd(a, nf), k2 = betaQcd(a + 0.5 * h * k1, nf), k3 = betaQcd(a + 0.5 * h * k2, nf), k4 = betaQcd(a + h * k3, nf);
+        a += h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+    }
+    return a;
+}
+float alphaS(float q2) {
+    q2 = max(1.0, q2);
+    float mb2 = kMbMSbar * kMbMSbar;
+    if (q2 >= mb2) return runQcd(kAlphaS, log(kMZ * kMZ), log(q2), 5.0);
+    float a5 = runQcd(kAlphaS, log(kMZ * kMZ), log(mb2), 5.0), c20 = -11.0 / (72.0 * kPi * kPi);
+    float a4 = a5;
+    for (int it = 0; it < 50; it++) a4 = a5 / (1.0 + c20 * a4 * a4);
+    return runQcd(a4, log(mb2), log(q2), 4.0);
+}
+float qcdFactor(float sqrtS) {
+    float q2 = sqrtS * sqrtS, a = alphaS(q2) / kPi, c2 = 1.9857 - 0.1152 * (q2 >= kMbMSbar * kMbMSbar ? 5.0 : 4.0);
+    return 1.0 + a + c2 * a * a;
+}
 float sigmaQuark(int q, float sqrtS, float dZ) {
     if (sqrtS < kQQMin) return 0.0;
-    return sigmaVA(sqrtS, dZ, quarkM(q), quarkQ(q), (q == 2 || q == 4) ? 0.5 : -0.5, 3.0 * (1.0 + kAlphaS / kPi), true, true, false, 0.0, 0.0);
+    return sigmaVA(sqrtS, dZ, quarkM(q), quarkQ(q), (q == 2 || q == 4) ? 0.5 : -0.5, 3.0 * qcdFactor(sqrtS), true, true, false, 0.0, 0.0);
 }
 float dsdcQuark(int q, float sqrtS, float dZ, float c) {
     return bornVA(sqrtS, dZ, c, quarkM(q), quarkQ(q), (q == 2 || q == 4) ? 0.5 : -0.5, 1.0, true, true, false, 0.0, 0.0);
 }
 // Bhabha (ee_sim.cpp bhabhaDsdc): Actis (61) with alpha(s), alpha(t), plus the Z's s-channel terms
+// 0.129.0: the photon and the Z in the s and t channels (ee_sim.cpp bhabhaFullDsdc), D_Z(s) from the shift dZ
 float bhabhaDsdc(float sqrtS, float dZ, float c) {
     if (abs(c) > kBhabhaCosMax || sqrtS <= 2.0 * kMe) return 0.0;
-    float s = sqrtS * sqrtS;
-    float aS = alphaQED(s), aT = alphaQED(-0.5 * s * (1.0 - c));
-    float qed = 2.0 * kPi / s * (aT * aT * (4.0 + (1.0 + c) * (1.0 + c)) / (2.0 * (1.0 - c) * (1.0 - c)) + aS * aS * (1.0 + c * c) / 4.0 - aT * aS * (1.0 + c) * (1.0 + c) / (2.0 * (1.0 - c)));
-    float zs = bornVA(sqrtS, dZ, c, kMe, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0) - bornVA(sqrtS, dZ, c, kMe, -1.0, -0.5, 1.0, true, false, false, 0.0, 0.0);
-    return qed + zs;
+    float s = sqrtS * sqrtS, t = -0.5 * s * (1.0 - c), u = -0.5 * s * (1.0 + c);
+    float k2 = 8.0 * kGF * kMZ * kMZ / 1.41421356237;
+    float es = 4.0 * kPi * alphaQED(s) / s, et = 4.0 * kPi * alphaQED(t) / t;
+    vec2 invDs = cdiv(vec2(1.0, 0.0), vec2(dZ * (2.0 * kMZ + dZ), sqrtS * kGZ));
+    float invDt = 1.0 / (t - kMZ * kMZ);
+    float g0 = -0.5 + kSin2Eff, g1 = kSin2Eff;
+    vec2 sLL = vec2(es, 0.0) + invDs * (k2 * g0 * g0), sRR = vec2(es, 0.0) + invDs * (k2 * g1 * g1), sLR = vec2(es, 0.0) + invDs * (k2 * g0 * g1);
+    float tLL = et + k2 * g0 * g0 * invDt, tRR = et + k2 * g1 * g1 * invDt, tLR = et + k2 * g0 * g1 * invDt;
+    vec2 aLL = sLL + vec2(tLL, 0.0), aRR = sRR + vec2(tRR, 0.0);
+    float m2 = u * u * (dot(aLL, aLL) + dot(aRR, aRR)) + t * t * 2.0 * dot(sLR, sLR) + s * s * 2.0 * tLR * tLR;
+    return 2.0 * kPi * m2 / (64.0 * kPi * kPi * s);
 }
 float sigmaBhabha(float sqrtS, float dZ) {
     float u0 = 1.0 / (1.0 + kBhabhaCosMax), u1 = 1.0 / (1.0 - kBhabhaCosMax), m = 0.5 * (u0 + u1), h = 0.5 * (u1 - u0);
@@ -4995,15 +5062,25 @@ float sigmaCh(int ch, float sqrtS, float dPhi, float dJpsi, float dUps, float dZ
     if (ch == 12) return 3.0 * sigmaVA(sqrtS, dZ, 0.0, 0.0, 0.5, 1.0, false, true, false, 0.0, 0.0);
     return 0.0;
 }
-bool chAllowed(int c) {                                                // ee_sim.cpp pickChannel / inNaturalMix
+bool chAllowed(int c) {                                                // ee_sim.cpp pickChannel / inNaturalMix (0.129.0: 13 W+W-, process 7)
     return (uProcess == 0 && c != 4 && c != 6) || (uProcess == 1 && c == 0) || (uProcess == 2 && c == 1) || (uProcess == 3 && c == 2) ||
-           (uProcess == 4 && (c == 8 || c == 9)) || (uProcess == 5 && c == 11) || (uProcess == 6 && c == 10);
+           (uProcess == 4 && (c == 8 || c == 9)) || (uProcess == 5 && c == 11) || (uProcess == 6 && c == 10) || (uProcess == 7 && c == 13);
+}
+// 0.129.0: e+e- -> W+W- (collider/ww.h wwTableRead): the CC03 table, linear between its nodes; none without the table
+float sigmaWW(float sqrtS) {
+    if (uWWOff < 0 || !(sqrtS >= kWWMin)) return 0.0;
+    float x = (sqrtS - kWWMin) / kWWStep;
+    int i = min(kWWN - 2, int(x));
+    float f = x - float(i);
+    float a = fIn[uWWOff + i], b = fIn[uWWOff + i + 1];
+    return max(0.0, a + f * (b - a));
 }
 
 // the chosen process's cross section (GeV^-2) at sqrtS with each resonance's shift
 float sigmaProc(float sqrtS, float dPhi, float dJpsi, float dUps, float dZ) {
     float sum = 0.0;
     for (int c = 0; c < 13; c++) if (chAllowed(c)) sum += sigmaCh(c, sqrtS, dPhi, dJpsi, dUps, dZ);
+    if (chAllowed(13)) sum += sigmaWW(sqrtS);
     return sum;
 }
 
@@ -5292,14 +5369,7 @@ float sampleCos(int ch, inout uint rng) {
 }
 // 0.118.0: Bhabha's angle (ee_sim.cpp generate, bhabhaBound): u = 1/(1 - c) uniform, kept with g(u) = dsigma/dcos (1 - c)^2 under the sum of the terms' bounds
 float sampleBhabha(inout uint rng) {
-    float s = uSqrtS * uSqrtS;
-    float aS = alphaQED(s), aT = alphaQED(-0.5 * s * (1.0 + kBhabhaCosMax));
-    float zmax = 0.0;
-    for (int k = -1; k <= 1; k++) {
-        float c = float(k);
-        zmax = max(zmax, abs(bornVA(uSqrtS, uDeltaZ, c, kMe, -1.0, -0.5, 1.0, true, true, false, 0.0, 0.0) - bornVA(uSqrtS, uDeltaZ, c, kMe, -1.0, -0.5, 1.0, true, false, false, 0.0, 0.0)));
-    }
-    float gmax = 2.0 * kPi / s * (4.0 * aT * aT + 2.0 * aS * aS + 16.0 / 27.0 * aT * aS) + 16.0 * zmax;
+    float gmax = uBhabhaMax;                                             // 0.129.0: ee_sim.cpp bhabhaBound (with the t-channel Z's terms)
     float u0 = 1.0 / (1.0 + kBhabhaCosMax), u1 = 1.0 / (1.0 - kBhabhaCosMax);
     float c = 0.0;
     for (int it = 0; it < 4096; it++) {
@@ -5388,7 +5458,7 @@ int fragment(int q, vec3 axis, inout uint rng, inout int fid[kFragMax], inout ve
 
 // the cross section at one energy E (GeV^-2): Born or with initial-state radiation; delta = E - the window's mass, kept exact for the narrow resonances
 float scanSigma(float delta) {
-    float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
+    float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : (uScanRes == 3 ? kMZ : 2.0 * kMW)));
     float E = refM + delta;
     float dPhi = uScanRes == 0 ? delta : (E - kMphi);
     float dJpsi = uScanRes == 1 ? delta : (E - kMjpsi);
@@ -5429,7 +5499,7 @@ void main() {
         float val = 0.0;
         if (int(pt) < uCount / kSpreadNodes) {
             float delta = fIn[pt];
-            float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : kMZ));
+            float refM = uScanRes == 0 ? kMphi : (uScanRes == 1 ? kMjpsi : (uScanRes == 2 ? kMups : (uScanRes == 3 ? kMZ : 2.0 * kMW)));
             float hw = 0.5 * uWinG;
             float dm = delta + (refM - uWinM);                           // E - M, kept as a shift (the narrow resonances)
             float v0 = asinh((dm - kSpreadSigmas * uSpread) / hw), v1 = asinh((dm + kSpreadSigmas * uSpread) / hw);
@@ -5439,6 +5509,12 @@ void main() {
             float z = (off - dm) / uSpread;
             float wk = exp(-0.5 * z * z) / (uSpread * 2.50662827463) * hw * cosh(v) * dv;
             float dk = off + (uWinM - refM);                             // E_k - refM
+            if (uScanRes == 4) {                                         // 0.129.0: the W pair threshold: evenly spaced nodes (discovery.cpp spreadNode, uniform)
+                float dz = 2.0 * kSpreadSigmas / float(kSpreadNodes);
+                z = -kSpreadSigmas + (float(k) + 0.5) * dz;
+                wk = exp(-0.5 * z * z) / 2.50662827463 * dz;
+                dk = delta + uSpread * z;
+            }
             if (refM + dk > 0.0) val = wk * scanSigma(dk);
         }
         sPart[k] = val;
@@ -5652,15 +5728,17 @@ uniform vec4 uR1;                           // R[3] R[4] R[5] panY
 uniform vec4 uScr;                          // cx, cy (points), s (points per angstrom), unused
 uniform vec2 uView;                         // the picture's width and height (points)
 uniform int uN;
+uniform int uNPos;                          // 0.129.0: the first uNPos dots are of the first colour, the rest of the second (Deformation: + then -): their wt is made negative
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= uint(uN)) return;
     float x = pts[3u * i], y = pts[3u * i + 1u], z = pts[3u * i + 2u];
+    float sgn = int(i) < uNPos ? 1.0 : -1.0;
     float vx = uR0.x * x + uR0.y * y + uR0.z * z + uR0.w;
     float vy = uR1.x * x + uR1.y * y + uR1.z * z + uR1.w;
     float X = uScr.x + vx * uScr.z, Y = uScr.y - vy * uScr.z;
     if (X < 0.0 || X > uView.x || Y < 0.0 || Y > uView.y) { dots[i] = vec4(X, Y, 0.0, 0.0); return; }
-    dots[i] = vec4(X, Y, 4.6, 0.75);       // 0.98.1: one radius and one weight for every dot (kCloudDotR, kCloudDotWt): no depth bias in the orthographic view
+    dots[i] = vec4(X, Y, 4.6, 0.75 * sgn); // 0.98.1: one radius and one weight for every dot (kCloudDotR, kCloudDotWt): no depth bias in the orthographic view
 }
 )";
 // 0.57.1: the cloud's soft dots from the dots the compute shader above wrote (one instance a dot, its vec4 as an attribute): what softDot and the blob
@@ -5671,6 +5749,7 @@ layout(location = 1) in vec4 aDot;          // X, Y (points), r (points; 0 = not
 uniform vec2 uSize;
 uniform float uLight;                       // the exposure x 12,000 / dots: the light of a dot of depth weight 1 (cloud_light.h cloudDotLight before its depth weight)
 uniform vec4 uColour;
+uniform vec4 uColour2;                      // 0.129.0: the colour of a dot whose wt is negative (kMolDotsCS uNPos)
 out vec2 vLocal;
 flat out vec4 vPosKind;
 flat out vec4 vFocal;
@@ -5681,11 +5760,12 @@ void main() {
     vFocal = vec4(0.0); vC1 = vec4(0.0); vC2 = vec4(0.0);
     if (!(aDot.z > 0.0)) { vLocal = vec2(0.0); vPosKind = vec4(0.0); vC0 = vec4(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     float r = aDot.z;
-    float a = clamp(min(1.0, uLight * aDot.w), 0.0, 1.0);
+    vec4 col = aDot.w < 0.0 ? uColour2 : uColour;
+    float a = clamp(min(1.0, uLight * abs(aDot.w)), 0.0, 1.0);
     float ext = r + 1.0;
     vec2 p = aDot.xy + aCorner * 2.0 * ext;
     vLocal = aCorner * 2.0 * ext / max(r, 1e-6);
-    vPosKind = vec4(aDot.xy, r, 4.0); vC0 = vec4(uColour.rgb, a * uColour.a);
+    vPosKind = vec4(aDot.xy, r, 4.0); vC0 = vec4(col.rgb, a * col.a);
     gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.0, 1.0);
 }
 )";
@@ -5699,7 +5779,7 @@ void main() {
     vVal = 0.0;
     gl_PointSize = 1.0;
     if (!(aDot.z > 0.0)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    vVal = aDot.w * aDot.z * aDot.z * 0.785;
+    vVal = abs(aDot.w) * aDot.z * aDot.z * 0.785;   // (0.129.0: abs, a dot of the second colour has a negative wt)
     int cx = max(0, min(int(uGrid.x) - 1, int(aDot.x / 8.0))), cy = max(0, min(int(uGrid.y) - 1, int(aDot.y / 8.0)));
     gl_Position = vec4((float(cx) + 0.5) / uGrid.x * 2.0 - 1.0, (float(cy) + 0.5) / uGrid.y * 2.0 - 1.0, 0.0, 1.0);
 }

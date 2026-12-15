@@ -285,14 +285,17 @@ def card(binary, work):
 def cardpics(binary, work, PICS):
     # 0.76.0: the pictures of the card part, in parts of their own (with the card part they took over the 5-minute part limit)
     look = {"PL_MOLECULE_STYLE": "real", "PL_DRAWSTAT": "1"}   # (Vulkan's GPU program and guard records)
-    pics = [((binary, work, f"mc_pic_{m}_{th}_{w}", dict(look, PL_MOLECULE=m, PL_THEME=th, **({"PL_MOL_CARD": "0"} if w == "cpu" else {}))), dict(frames=90, theme=th)) for m, th in PICS for w in ("card", "cpu")]   # (90 frames: the steps take a frame each, the read-backs a few more on a busy PC)
+    # (0.129.0: a third field "deform": the deformation density's two-colour cloud, PL_MOLECULE_REAL rcloud=deform)
+    PICS = [(t[0], t[1], t[2] if len(t) > 2 else "") for t in PICS]
+    pics = [((binary, work, f"mc_pic_{m}_{th}{'_' + dv if dv else ''}_{w}", dict(look, PL_MOLECULE=m, PL_THEME=th, **({"PL_MOLECULE_REAL": "rcloud=deform"} if dv else {}), **({"PL_MOL_CARD": "0"} if w == "cpu" else {}))), dict(frames=90, theme=th))
+            for m, th, dv in PICS for w in ("card", "cpu")]   # (90 frames: the steps take a frame each, the read-backs a few more on a busy PC)
     prefetch(pics)
     # 6. the picture: the card's cloud against the processor's. The dots themselves are checked against their derived limits above; here a sanity bound on
     #    the whole picture (a wrong exposure, a missing or misplaced set of dots or the wrong colour gives tens of levels): every frame drawn by the card
     #    once its check passed, and the mean difference per channel under one level of 255
-    for k, (m, th) in enumerate(PICS):
+    for k, (m, th, dv) in enumerate(PICS):
         rc, rp = run_app(*pics[2 * k][0], **pics[2 * k][1]), run_app(*pics[2 * k + 1][0], **pics[2 * k + 1][1])
-        m = m + " " + th
+        m = m + " " + th + (" " + dv if dv else "")
         sc, sp = stats(rc), stats(rp)
         check(sc and sc[-1].get("card") == "1" and sp and sp[-1].get("card") == "0" and abs(int(sc[-1]["dots"]) - int(sp[-1]["dots"])) <= 5,
               f"card: {m}: the card drew the last frames, the processor the other run, the same dots on the picture ({sc[-1] if sc else None} / {sp[-1] if sp else None})")
@@ -304,6 +307,10 @@ def cardpics(binary, work, PICS):
                 dd = max(abs(a[i] - b[i]) for i in range(3))
                 tot += sum(abs(a[i] - b[i]) for i in range(3)); n += 3; big += dd > 8
         check(n and tot / n < 1.0 and big < 0.001 * n / 3, f"card: {m}: the card's picture is the processor's (mean difference {tot / max(n, 1):.3f} of 255 per channel, {big} pixels more than 8 levels off)")
+        if dv:   # 0.129.0: both colours are on the picture: warm (red well above blue) where charge gathered, cool (blue well above red) where it left
+            warm = sum(1 for y in range(0, A.h, 2) for x in range(0, A.w, 2) if A.px(x, y)[0] > A.px(x, y)[2] + 40)
+            cool = sum(1 for y in range(0, A.h, 2) for x in range(0, A.w, 2) if A.px(x, y)[2] > A.px(x, y)[0] + 40)
+            check(warm > 5000 and cool > 5000, f"card: {m}: the deformation cloud draws both colours (the total density gives about 450 warm, 4,800 cool here) ({warm} warm, {cool} cool pixels of every 4th)")
 
 
 def cardsurface(binary, work):
@@ -388,6 +395,8 @@ if __name__ == "__main__":
         cardpics(binary, work, [("C6H6", "dark")])   # (0.97.3: split from cardpic, which reached the 5-minute part limit on GitHub)
     elif len(sys.argv) > 3 and sys.argv[3] == "cardpiclight":
         cardpics(binary, work, [("H2O", "light")])   # (the light page: the darker dot colour, drawn over instead of added)
+    elif len(sys.argv) > 3 and sys.argv[3] == "cardpicdeform":
+        cardpics(binary, work, [("H2O", "dark", "deform")])   # 0.129.0: the deformation density's two colours (kMolDotsCS uNPos, kMolDotVS uColour2) against the processor's
     elif len(sys.argv) > 3 and sys.argv[3] == "gridlate":
         gridlate(binary, work)
     elif len(sys.argv) > 3 and sys.argv[3] == "cardsurface":

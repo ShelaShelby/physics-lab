@@ -4,7 +4,7 @@
 # Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 9, Quantum Chromodynamics (text of the PDF made with pdftotext -layout, gzip -9 -n)
 # URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-qcd.pdf
 # Date read: 2026-12-13
-# Place in the original: Sec. 9.2.1, Eqs. (9.7)-(9.9a): R = R_EW (1 + delta_QCD), R_EW = N_c sum e_q^2, c1 = 1; Eq. (9.25): the PDG 2025 average alpha_s(m_Z^2)
+# Place in the original: Sec. 9.2.1, Eqs. (9.7)-(9.9a): R = R_EW (1 + delta_QCD), R_EW = N_c sum e_q^2, c1 = 1; Eq. (9.25): the PDG 2025 average alpha_s(m_Z^2). 0.129.0: Eq. (9.3) the RGE with b0, b1, b2; Eq. (9.4) the flavour matching, c20 = -11/(72 pi^2) for the MS-bar mass; Eq. (9.9a) c2
 #--- begin qcd.R
                                            ≡ R(Q) = REW (Q)(1 + δQCD (Q)) ,                      (9.7)
                       σ(e+ e− → µ+ µ− , Q)
@@ -21,3 +21,31 @@ quark-mass corrections) denoted as REW = Nc q e2q , with eq representing the ele
 #--- begin qcd.alphas
                                   αs (m2Z ) = 0.1180 ± 0.0009       (PDG 2025 average) .                    (9.25)
 #--- end qcd.alphas
+#--- begin qcd.rge
+                                dαs
+                          µ2R        = β(αs ) = −(b0 αs2 + b1 αs3 + b2 αs4 + · · · ) ,              (9.3)
+                                dµ2R
+where b0 = (11CA − 4nf TR )/(12π) = (33 − 2nf )/(12π) is referred to as the 1-loop β-function
+                                                2 −n T (10C +6C ))/(24π 2 ) = (153−19n )/(24π 2 ),
+coefficient, the 2-loop coefficient is b1 = (17CA     f R      A     F                        f
+and the 3-loop coefficient is b2 = (2857 − 5033   9  n f + 325 2
+                                                              n
+                                                           27 f  )/(128π 3 ) for the SU(3) values of C
+#--- end qcd.rge
+#--- begin qcd.match
+                                                     ∞ X
+                                                       n
+                                                                                       !
+                   (n +1)        (n )                X           (n )            µ2
+                  αs f (µ2R ) = αs f (µ2R )     1+         cn` [αs f (µ2R )]n ln` R2       ,       (9.4)
+                                                   n=1 `=0
+                                                                                 mh
+                                                                                            1
+where mh is the mass of the (nf +1)th flavor, and the first few cn` coefficients are c11 = 6π , c10 = 0,
+         2            11               11                                                            7
+c22 = c11 , c21 = 24π2 , and c20 = − 72π2 when mh is the MS mass at scale mh , while c20 = 24π         2
+when mh is the pole mass (mass definitions are discussed below in Sec. (9.1.2) and in the review
+#--- end qcd.match
+#--- begin qcd.c2
+                         c1 =1 ,        c2 = 1.9857 − 0.1152nf ,                               (9.9a)
+#--- end qcd.c2

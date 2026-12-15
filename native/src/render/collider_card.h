@@ -36,7 +36,9 @@ struct ColliderJob {
     float spread = 0.0f;                         // 0.118.0: mode 3: the beams' spread of sqrt(s), GeV
     float winM = 0.0f, winG = 1.0f;              // 0.118.0: mode 3: the window's resonance mass and width (collider/discovery.h spreadNode)
     float rhoMax = 1.0f;                         // 0.118.0: collider/ee_sim.h rhoShapeMax
-    std::vector<float> deltas;                   // modes 1, 3: double(E_i - M_res) per energy point
+    std::vector<float> deltas;                   // modes 1, 3: double(E_i - M_res) per energy point (0.129.0: then the W-pair table, from wwOff)
+    float bhabhaMax = 0.0f;                      // 0.129.0: collider/ee_sim.h bhabhaBound at sqrtS (mode 0, 2)
+    int wwOff = -1;                              // 0.129.0: where collider/ww.h wwTable starts in deltas; -1: none
 };
 
 struct ColliderOut {

@@ -1,0 +1,86 @@
+# Extract for the Collider Lab (native 0.129.0): the lines of the original that src/collider/ww.cpp and tests/test_collider0129.inc read, copied exactly.
+# Original: data/collider/ww/beenakker1996_hep-ph9602351.txt.gz
+# sha256 of the original: c82422ebd102f2c714a13a3070194e4246ad35cec85d50e312162c1a6d081dbd
+# Reference: W. Beenakker, F.A. Berends et al., WW cross-sections and distributions, in Physics at LEP2, CERN 96-01, Vol. 1, p. 79 (1996), arXiv:hep-ph/9602351 (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://arxiv.org/pdf/hep-ph/9602351
+# Date read: 2026-12-15
+# Place in the original: Sec. 2.1: Eq. (9) and the input parameters; Sec. 2.2: Eqs. (11)-(13) the Born amplitude (the PDF shows a factor 2 before (M3 - M2) in Eq. (11) that the text layout puts on its own line); Table 2: the Born cross sections with M_W = 80.26 GeV; Sec. 3.2: Eqs. (43)-(51) the CC03 convolution. Eq. (49) as printed carries an extra factor s (REPORT 0.129.0).
+#--- begin ww.eq9
+                                !
+                           dσ             β     X 1
+                                    =       2
+                                                         |M(κ, λ+ , λ− , s, t)|2 .                  (9)
+                           dΩ           64π s κ,λ+ ,λ− 4
+#--- end ww.eq9
+#--- begin ww.inputs
+      α   ≡ α(0) = 1/137.0359895,              Gµ = 1.16639 × 10−5 GeV−2 ,
+      MZ = 91.1884 GeV,                        MH = 300 GeV,
+#--- end ww.inputs
+#--- begin ww.mw
+mass MW =80.26 GeV [2, 5] yield
+#--- end ww.mw
+#--- begin ww.eq11
+                                                                                       
+                                 e2 1 κ          1 cW κ       1
+      MBorn(κ, λ+ , λ− , s, t) = 2    M1 δκ− + e2 −   geeZ      2
+                                                                  2 (Mκ3 − Mκ2 ),                                (11)
+                                2sW t            s sW      s − MZ
+with δκ− = 1 for left-handed electrons and δκ− = 0 for right-handed electrons, and
+      Mκ1 = v̄(p+ ) /ε + (k+ , λ+ ) (k/ + − p/+ ) /ε − (k− , λ− ) ωκ u(p− ),
+                        k/ + − k/ −
+      Mκ2 = v̄(p+ )                 [ε+ (k+ , λ+ ) · ε− (k− , λ− )] ωκ u(p− ),
+                             2
+      Mκ3 = v̄(p+ ) (ε/ + (k+ , λ+ ) [ε− (k− , λ− ) · k+ ] − /ε − (k− , λ− ) [ε+ (k+ , λ+ ) · k− ]) ωκ u(p− ).   (12)
+After inserting the explicit form of the Z-boson–fermion couplings
+                                              κ       sW         1
+                                             geeZ =      − δκ−        ,                                          (13)
+                                                      cW       2sW cW
+#--- end ww.eq11
+#--- begin ww.table2
+                                   √                         −          +
+                                       s [GeV]    σBorn     σBorn     σBorn
+                                        161.0     3.812     7.622     0.002
+                                        175.0    15.959    31.716     0.202
+                                        184.0    17.427    34.567     0.287
+                                        190.0    17.762    35.203     0.321
+                                        205.0    17.609    34.867     0.350
+
+Table 2: Integrated lowest-order cross-section in pb for diﬀerent polarizations of the electrons
+and diﬀerent centre-of-mass energies.
+#--- end ww.table2
+#--- begin ww.eq43
+be emphasized, whereas Monte Carlo methods are treated elsewhere [22]. The starting point is
+                                                   √ √     2
+                              Zs                  ( s−
+                                                     Z s+ )
+                σ CC3 (s) =        ds+ ρW (s+ )                ds− ρW (s− ) σ0CC3 (s; s+ , s− ),          (43)
+                              0                      0
+           2           2
+with s+ = k+ and s− = k− the virtualities of the internal W bosons. The Breit-Wigner densities
+                                           1        MW ΓW
+                              ρW (s± ) =            2
+                                                                  × BR                                    (44)
+#--- end ww.eq43
+#--- begin ww.eq47
+
+          ff                     1 h
+         GCC3 (s; s+ , s− ) =        λ(s, s+ , s− ) + 12 s (s+ + s− ) − 48 s+ s−
+                                 48                                           i
+                                     + 24 s+ s− (s − s+ − s− ) L(s; s+ , s− ) ,                              (47)
+
+          33                     λ(s, s+ , s− ) h                                          i
+         GCC3 (s; s+ , s− ) =                    λ(s, s+ , s− ) + 12 (s s+ + s s− + s+ s− ) ,                (48)
+                                     192
+                                                 h                                             i
+          3f                     1
+         GCC3 (s; s+ , s− ) =       (s − s+ − s− ) λ(s, s+ , s− ) + 12 s (s s+ + s s− + s+ s− )
+                                 48                                                  
+                                           − 24 s+ s− (s s+ + s s− + s+ s− ) L(s; s+ , s− ) ,                (49)
+
+where
+
+                λ(s, s+ , s− ) = s2 + s2+ + s2− − 2 s s+ − 2 s s− − 2 s+ s− ,                                (50)
+                                                                                    q                   
+                                               1                     s − s+ − s− +      λ(s, s+ , s− )
+                L(s; s+ , s− ) = q               log               q               .                       (51)
+#--- end ww.eq47

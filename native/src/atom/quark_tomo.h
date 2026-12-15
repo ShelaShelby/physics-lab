@@ -109,6 +109,48 @@ inline PkGlow pkGlow(int nk, int n = 6) {
     return g;
 }
 
+// ---- 0.129.0: one Bjorken x (the Nucleon controls' x slider) ----
+// The slider spans the x where the widths are measured or fitted: from 1e-3 (H1's smallest, 1.2e-3) to 0.8 (Diehl and Kroll's valence fit; the gluons and the sea
+// above 0.1 and 0.45 are extrapolated as written above). The table itself runs from 1e-5 to 1.
+constexpr double kBjMin = 1e-3, kBjMax = 0.8;
+// x f(x) of this kind at x (the momentum per unit x; at one x the kinds' shares are in this ratio), linear in ln x between the table's points (kTx_*: the same table pkCum integrates)
+inline double pkXfAt(Pk k, double x) {
+    x = std::min(1.0, std::max(kTxMin, x));
+    const double t = (1.0 - std::log(x) / std::log(kTxMin)) * (kTxN - 1);
+    const int i = std::min(kTxN - 2, std::max(0, int(t)));
+    const double f = t - i, *a = pkXf(k);
+    return a[i] + f * (a[i + 1] - a[i]);
+}
+// the first nk kinds (pkDrawOrder) at one x: each a Gaussian of width pkMeanB2(kind, x), weighted by its x f(x) (its share of the momentum at that x)
+inline PkGlow pkGlowAt(int nk, double x) {
+    PkGlow g{};
+    double tot = 0;
+    for (int k = 0; k < nk && k < 7; k++) tot += pkXfAt(pkDrawOrder()[k], x);
+    for (int k = 0; k < nk && k < 7; k++) {
+        const double m = pkXfAt(pkDrawOrder()[k], x);
+        if (!(m > 0) || !(tot > 0)) continue;
+        g.weight[g.n] = m / tot; g.w[g.n] = pkMeanB2(pkDrawOrder()[k], x); g.n++;
+    }
+    return g;
+}
+// <b^2>(x) of the first nk kinds together, fm^2 (momentum weighted at that x)
+inline double pkMeanB2At(int nk, double x) {
+    const PkGlow g = pkGlowAt(nk, x);
+    double s = 0;
+    for (int i = 0; i < g.n; i++) s += g.weight[i] * g.w[i];
+    return s;
+}
+// the shares of the momentum at x: valence u, valence d, the sea (quarks and antiquarks), the gluons (a proton's; a neutron swaps u and d)
+struct PkShares { double u = 0, d = 0, sea = 0, g = 0; };
+inline PkShares pkSharesAt(double x) {
+    PkShares r;
+    r.u = pkXfAt(Pk::Uv, x); r.d = pkXfAt(Pk::Dv, x); r.g = pkXfAt(Pk::G, x);
+    r.sea = pkXfAt(Pk::Usea, x) + pkXfAt(Pk::Ubar, x) + pkXfAt(Pk::Dsea, x) + pkXfAt(Pk::Dbar, x);
+    const double t = r.u + r.d + r.sea + r.g;
+    if (t > 0) { r.u /= t; r.d /= t; r.sea /= t; r.g /= t; }
+    return r;
+}
+
 // the glow's kernel as the shader draws one Gaussian (d = distance / its quad's radius) and that radius, fm, for a Gaussian of width w (fm^2)
 // 0.117.0: the shader cuts a Gaussian exp(-b^2 / w') at 3 sqrt(w') and takes off its pedestal e^-9 there, so it reaches 0 smoothly. Until 0.116.0 it was cut at
 // 2 sqrt(w) (exp(-4 d^2)), which kept only 84 % of <b^2>: the glow looked tighter than the dots. The 3-sigma cut and the pedestal still take 0.5 % off <b^2>

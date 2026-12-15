@@ -373,6 +373,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
         case Kind::Lens:                                                       // 0.62.0: the bent picture laid over (opaque)
             if (vkbh_ && vkbh_->picture()) {
                 V.setExternal(1, vkbh_->picture());
+                V.toneUniforms(false);
                 V.draw(VkDraw2D::kComposite, VkDraw2D::kNoBlend, 0, 0, 6, 0, 0, 0, -4);
             }
             break;
@@ -409,6 +410,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.setF(VkDraw2D::kMolDot, "uSize", size, 2);
             V.setF(VkDraw2D::kMolDot, "uLight", &light, 1);
             V.setF(VkDraw2D::kMolDot, "uColour", d.colour, 4);
+            V.setF(VkDraw2D::kMolDot, "uColour2", d.nPos >= 0 ? d.colour2 : d.colour, 4);   // 0.129.0: the dots with a negative wt (kMolDotsCS uNPos)
             V.setF(VkDraw2D::kMolDot, "uFuzz", fuzzTableVk(), 1, Renderer2D::kFuzzN); V.setI(VkDraw2D::kMolDot, "uSphN", &zero, 1);
             V.setI(VkDraw2D::kMolDot, "uLinOut", &linOut, 1);
             V.drawInst(VkDraw2D::kMolDot, d.additive ? VkDraw2D::kAdditive : VkDraw2D::kNormal, vkMolCloudDots(molCard_), VK_NULL_HANDLE, sg.count);
@@ -426,7 +428,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             inCloudHdr = false;
             if (sg.hdr) {                                                      // 0.102.0 (Bug #19): composite linear float layer through sRGB view (hardware sRGB OETF)
                 V.beginLinear();
-                V.composite(true, sg.additive ? VkDraw2D::kOneOne : VkDraw2D::kPremul);
+                V.composite(true, sg.additive ? VkDraw2D::kOneOne : VkDraw2D::kPremul, sg.additive && sg.shoulder);   // 0.129.0: the glow's shoulder
                 V.endLinear();
             } else {
                 V.composite(false, VkDraw2D::kPremul);

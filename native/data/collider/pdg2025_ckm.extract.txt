@@ -1,0 +1,21 @@
+# Extract for the Collider Lab (native 0.129.0): the lines of the original that src/collider/ww.h and tests/test_collider0129.inc read, copied exactly.
+# Original: data/collider/pdg2025/rpp2025-rev-ckm-matrix.txt.gz
+# sha256 of the original: 6bfe31de8fe3b2de1aa512e6440bebfed1adc79cc89d8e2d120e8e5beaa24777
+# Reference: S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update, Review 12, CKM Quark-Mixing Matrix (text of the PDF made with pdftotext -layout, gzip -9 -n)
+# URL: https://pdg.lbl.gov/2025/reviews/rpp2025-rev-ckm-matrix.pdf
+# Date read: 2026-12-15
+# Place in the original: Sec. 12.3, Eq. (12.27): the magnitudes of the nine CKM elements from the global fit
+#--- begin ckm.fit
+gives λ = 0.22497 ± 0.00070, A = 0.839 ± 0.011, ρ̄ = 0.1581 ± 0.0092, and η̄ = 0.3548 ± 0.0072 [132];
+these results are now very close to one another. The fit results for the magnitudes of all nine CKM
+elements are
+
+                   0.97435 ± 0.00016 0.22501 ± 0.00068 0.003732+0.000090
+                                                                                       
+                                                               −0.000085
+           VCKM = 0.22487 ± 0.00068 0.97349 ± 0.00016 0.04183+0.00079
+                                                               −0.00069  ,                            (12.27)
+                                                                        
+                     0.00858+0.00019
+                            −0.00017   0.04111+0.00077
+#--- end ckm.fit

@@ -76,6 +76,7 @@ const char* scanWindowName(ScanWindow w) {
     case ScanWindow::Jpsi: return "J/ψ";
     case ScanWindow::Upsilon: return "Υ(1S)";
     case ScanWindow::Z: return "Z⁰";
+    case ScanWindow::WW: return "W⁺W⁻ threshold";
     default: return "";
     }
 }
@@ -97,6 +98,7 @@ void windowRange(ScanWindow w, int& pdgId, double& M, double& G, double& eMin, d
     G = P ? P->width : 2.4955;
     eMin = std::max(0.01, M - 4.0 * G);
     eMax = M + 4.0 * G;
+    if (w == ScanWindow::WW) { pdgId = kW; M = 2 * mass(kW); G = find(kW)->width; eMin = kWWScanMin; eMax = kSqrtSMax; }
 }
 
 double sigmaProcessNb(Process p, double sqrtS) {
@@ -108,6 +110,7 @@ double sigmaProcessNb(Process p, double sqrtS) {
     case Process::PhiKaons: sum = sigma(Channel::PhiKK, sqrtS) + sigma(Channel::PhiKSKL, sqrtS); break;
     case Process::Hadrons: sum = sigma(Channel::QQbar, sqrtS); break;
     case Process::Bhabha: sum = sigma(Channel::Bhabha, sqrtS); break;
+    case Process::WW: sum = sigma(Channel::WW, sqrtS); break;
     case Process::Natural:
     default:
         for (int i = 0; i < static_cast<int>(Channel::Count); i++)
@@ -183,7 +186,13 @@ double sigmaProcessIsrNb(Process p, double sqrtS, double alpha, int nodes) {
     return isrConvolve(sqrtS, [p](double e) { return sigmaProcessNb(p, e); }, alpha, nodes);
 }
 
-void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk) {
+void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk, bool uniform) {
+    if (uniform) {
+        const double dz = 2 * kSpreadSigmas / kSpreadNodes, z = -kSpreadSigmas + (k + 0.5) * dz;
+        Ek = E + sigmaE * z;
+        wk = std::exp(-0.5 * z * z) / std::sqrt(2 * kPi) * dz;
+        return;
+    }
     const double hw = 0.5 * G;
     const double v0 = std::asinh((E - kSpreadSigmas * sigmaE - M) / hw), v1 = std::asinh((E + kSpreadSigmas * sigmaE - M) / hw);
     const double dv = (v1 - v0) / kSpreadNodes, v = v0 + (k + 0.5) * dv;
@@ -192,10 +201,10 @@ void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, 
     const double z = (Ek - E) / sigmaE;
     wk = std::exp(-0.5 * z * z) / (sigmaE * std::sqrt(2 * kPi)) * hw * std::cosh(v) * dv;
 }
-double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0) {
+double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0, bool uniform) {
     if (!(sigmaE > 0.0)) return sigma0(E);
     double sum = 0;
-    for (int k = 0; k < kSpreadNodes; k++) { double Ek = 0, wk = 0; spreadNode(E, sigmaE, M, G, k, Ek, wk); if (Ek > 0.0) sum += wk * sigma0(Ek); }
+    for (int k = 0; k < kSpreadNodes; k++) { double Ek = 0, wk = 0; spreadNode(E, sigmaE, M, G, k, Ek, wk, uniform); if (Ek > 0.0) sum += wk * sigma0(Ek); }
     return sum;
 }
 
@@ -285,7 +294,7 @@ BurstResult runBurstCpu(const BurstInput& in) {
     const int n = std::max(0, in.count);
     for (int i = 0; i < n; i++) {
         const std::uint64_t evSeed = in.seed + static_cast<std::uint64_t>(i) * 0x9E3779B97F4A7C15ull + 1ull;
-        const Event ev = generate(in.process, in.sqrtS, evSeed);
+        const Event ev = generate(in.process, in.sqrtS, evSeed, false);   // (0.129.0: no W pairs in the pair-mass histogram)
         if (!ev.ok) continue;
         out.channelCounts[static_cast<int>(ev.channel)]++;
         Rng smearRng(evSeed ^ 0xD1B54A32D192ED03ull);
@@ -348,7 +357,7 @@ ScanResult runScanCpu(const ScanInput& in) {
         const double f = static_cast<double>(i) / static_cast<double>(nPts - 1);
         const double E = eMin + (eMax - eMin) * f;
         const auto born = [&](double e) { return in.isr ? sigmaProcessIsrNb(in.process, e) : sigmaProcessNb(in.process, e); };
-        sigs[static_cast<std::size_t>(i)] = in.beamSpread > 0.0 ? spreadConvolve(E, in.beamSpread, out.pdgMass, out.pdgWidth, born) : born(E);
+        sigs[static_cast<std::size_t>(i)] = in.beamSpread > 0.0 ? spreadConvolve(E, in.beamSpread, out.pdgMass, out.pdgWidth, born, in.window == ScanWindow::WW) : born(E);
     };
     const int threads = (in.isr || in.beamSpread > 0.0) ? std::max(1, std::min(nPts, static_cast<int>(std::thread::hardware_concurrency()))) : 1;
     if (threads <= 1) for (int i = 0; i < nPts; i++) sigAt(i);

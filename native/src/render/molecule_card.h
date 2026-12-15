@@ -28,6 +28,8 @@ struct MolCloudDraw {                             // one frame's cloud (Renderer
     MolCloudCam cam;
     bool additive = true;                         // dark page: the light adds up
     float colour[4] = {1, 1, 1, 1};
+    long nPos = -1;                               // 0.129.0: the first nPos dots in colour, the rest in colour2 (-1: all in colour)
+    float colour2[4] = {1, 1, 1, 1};
     std::function<double(const std::vector<float>&)> exposure;   // the grid's cells in, uLight out (negative: draw nothing); runs inside endVulkan()
     bool fenceAfter = false;                      // a fence after the dots unless one is waiting (the guard's step "the first full use" ends when it has signalled)
 };

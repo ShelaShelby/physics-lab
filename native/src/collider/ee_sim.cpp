@@ -6,6 +6,7 @@
 #include <complex>
 
 #include "collider/pdg.h"
+#include "collider/ww.h"
 
 namespace collider {
 
@@ -29,6 +30,7 @@ Pair pairOf(Channel c) {
     case Channel::Bhabha: return {kElectron, -kElectron, 0, 1, 4};                   // 0.118.0
     case Channel::QQbar: return {0, 0, 0, 1, 5};                                     // 0.118.0: hadrons (fragment)
     case Channel::NuNu: return {kNuMu, -kNuMu, 0, 1, 6};                             // 0.118.0: the kind is picked per event
+    case Channel::WW: return {kW, -kW, 0, 1, 7};                                     // 0.129.0: collider/ww.h
     default: return {kMuon, -kMuon, 0, 1, 0};
     }
 }
@@ -89,7 +91,7 @@ double sigmaBhabha(double sqrtS) {
 // the quarks (PDG numbers 1 d, 2 u, 3 s, 4 c, 5 b): charge, T3
 const double kQq[6] = {0, -1.0 / 3, 2.0 / 3, -1.0 / 3, 2.0 / 3, -1.0 / 3};
 const double kT3q[6] = {0, -0.5, 0.5, -0.5, 0.5, -0.5};
-const double kQcd = 1 + kAlphaS / kPi;
+const double kQcd = 1 + kAlphaS / kPi;   // (the quark loops of alpha's running, hadPert: alpha_s held at its M_Z value there)
 
 // the one-loop F(q^2, m) of deltaAlphaLoop (ee_sim.h); small |q^2| / m^2: its series -q^2 / (5 m^2) (no loss of digits)
 double loopF(double q2, double m) {
@@ -138,7 +140,7 @@ double sigmaVA(double sqrtS, double mf, double Qf, double T3f, double Nc, bool p
 }
 double sigmaQuark(int q, double sqrtS) {
     if (q < 1 || q > kQuarkKinds || sqrtS < kQQMinSqrtS) return 0;
-    return sigmaVA(sqrtS, quarkMass(q), kQq[q], kT3q[q], 3 * kQcd, true, true);
+    return sigmaVA(sqrtS, quarkMass(q), kQq[q], kT3q[q], 3 * qcdFactor(sqrtS), true, true);
 }
 double bhabhaQedDsdc(double sqrtS, double c, double aS, double aT) {
     // Actis et al. (61) at z1 = z2 = 1 (a = 2): dsigma/dOmega = (alpha^2 / s) [ (4 + (1 + c)^2) / (2 (1 - c)^2) |t chan|^2 + (1 + c^2) / 4 |s chan|^2
@@ -146,24 +148,93 @@ double bhabhaQedDsdc(double sqrtS, double c, double aS, double aT) {
     const double s = sqrtS * sqrtS;
     return 2 * kPi / s * (aT * aT * (4 + (1 + c) * (1 + c)) / (2 * (1 - c) * (1 - c)) + aS * aS * (1 + c * c) / 4 - aT * aS * (1 + c) * (1 + c) / (2 * (1 - c)));
 }
+// 0.129.0: massless Bhabha at tree level, the photon and the Z in the s and t channels. With F_ij(q^2) = 4 pi alpha(q^2) / q^2 + k^2 g_i g_j / D_Z(q^2)
+// (i, j the helicities L, R of the two electron lines; g_L = T3 - sin^2 theta_eff Q, g_R = -sin^2 theta_eff Q (Q = -1); k^2 = 8 G_F M_Z^2 / sqrt 2 as in
+// bornVAc; D_Z(s) = s - M_Z^2 + i sqrt(s) Gamma_Z, D_Z(t) = t - M_Z^2), the spin-averaged square is
+//   |M|^2 = u^2 (|F_LL(s) + F_LL(t)|^2 + |F_RR(s) + F_RR(t)|^2) + t^2 (|F_LR(s)|^2 + |F_RL(s)|^2) + s^2 (|F_LR(t)|^2 + |F_RL(t)|^2),
+// dsigma/dOmega = |M|^2 / (64 pi^2 s). With the photon alone it is Actis (61) (2 e^4 [(s^2 + u^2) / t^2 + 2 u^2 / (s t) + (t^2 + u^2) / s^2]); with the
+// s channel alone it is bornVAc's photon and Z in the massless limit (the tests check both). The electron's mass is left out here (m_e^2 / |t| < 1e-8
+// inside kBhabhaCosMax from 1 GeV up). parts: see ee_sim.h.
+double bhabhaFullDsdc(double sqrtS, double c, int parts) {
+    const double s = sqrtS * sqrtS, t = -0.5 * s * (1 - c), u = -0.5 * s * (1 + c);
+    const double M = mass(kZ), G = find(kZ)->width, k2 = 8 * kGF * M * M / std::sqrt(2.0);
+    const double g[2] = {-0.5 + kSin2Eff, kSin2Eff};
+    const std::complex<double> Ds(s - M * M, sqrtS * G), Dt(t - M * M, 0);
+    const double es = (parts & 1) ? 4 * kPi * alphaQED(s) / s : 0.0, et = (parts & 4) ? 4 * kPi * alphaQED(t) / t : 0.0;
+    const double zs = (parts & 2) ? k2 : 0.0, zt = (parts & 8) ? k2 : 0.0;
+    std::complex<double> Fs[2][2], Ft[2][2];
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++) {
+            Fs[i][j] = es + zs * g[i] * g[j] / Ds;
+            Ft[i][j] = et + zt * g[i] * g[j] / Dt;
+        }
+    const double m2 = u * u * (std::norm(Fs[0][0] + Ft[0][0]) + std::norm(Fs[1][1] + Ft[1][1])) + t * t * (std::norm(Fs[0][1]) + std::norm(Fs[1][0])) +
+                      s * s * (std::norm(Ft[0][1]) + std::norm(Ft[1][0]));
+    return 2 * kPi * m2 / (64 * kPi * kPi * s);
+}
 double bhabhaDsdc(double sqrtS, double c) {
     if (std::fabs(c) > kBhabhaCosMax || sqrtS <= 2 * kMe) return 0;
-    const double s = sqrtS * sqrtS, t = -0.5 * s * (1 - c);
-    const double qed = bhabhaQedDsdc(sqrtS, c, alphaQED(s), alphaQED(t));
-    const double zs = bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, true, false) - bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, false, false);   // the Z's s-channel terms
-    return qed + zs;
+    return bhabhaFullDsdc(sqrtS, c);
+}
+double alphaS(double q2) {
+    thread_local double lastQ2 = -1, lastA = kAlphaS;
+    q2 = std::max(1.0, q2);
+    if (q2 == lastQ2) return lastA;
+    const double MZ2 = mass(kZ) * mass(kZ), mb2 = kMbMSbar * kMbMSbar;
+    const auto beta = [](double a, int nf) {
+        const double b0 = (33.0 - 2 * nf) / (12 * kPi), b1 = (153.0 - 19 * nf) / (24 * kPi * kPi);
+        const double b2 = (2857.0 - 5033.0 / 9 * nf + 325.0 / 27 * nf * nf) / (128 * kPi * kPi * kPi);
+        return -(b0 * a * a + b1 * a * a * a + b2 * a * a * a * a);
+    };
+    const auto run = [&](double a, double l0, double l1, int nf) {       // RK4 in l = ln mu^2, steps of at most 0.02
+        const int n = std::max(1, int(std::ceil(std::fabs(l1 - l0) / 0.02)));
+        const double h = (l1 - l0) / n;
+        for (int i = 0; i < n; i++) {
+            const double k1 = beta(a, nf), k2 = beta(a + 0.5 * h * k1, nf), k3 = beta(a + 0.5 * h * k2, nf), k4 = beta(a + h * k3, nf);
+            a += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6;
+        }
+        return a;
+    };
+    double a;
+    if (q2 >= mb2) a = run(kAlphaS, std::log(MZ2), std::log(q2), 5);
+    else {
+        const double a5 = run(kAlphaS, std::log(MZ2), std::log(mb2), 5), c20 = -11.0 / (72 * kPi * kPi);
+        double a4 = a5;
+        for (int it = 0; it < 50; it++) a4 = a5 / (1 + c20 * a4 * a4);   // Eq. (9.4) at mu = m_b, solved for alpha^(4)
+        a = run(a4, std::log(mb2), std::log(q2), 4);
+    }
+    lastQ2 = q2; lastA = a;
+    return a;
+}
+int activeFlavours(double q2) { return q2 >= kMbMSbar * kMbMSbar ? 5 : 4; }
+double qcdFactor(double sqrtS) {
+    const double q2 = sqrtS * sqrtS, a = alphaS(q2) / kPi, c2 = 1.9857 - 0.1152 * activeFlavours(q2);
+    return 1 + a + c2 * a * a;
 }
 // the bound of g(u) = dsigma/dcos (1 - c)^2 on the Bhabha range (u = 1/(1 - c)): each term's largest size added. The t term (4 + (1 + c)^2) alpha(t)^2 / 2
 // <= 4 alpha_t^2 (alpha(t) largest at the largest |t|, c = -cmax); the s term (1 + c^2) / 4 (1 - c)^2 alpha_s^2 <= (1 - c)^2 alpha_s^2 / 2 <= 2 alpha_s^2;
 // the interference (1 + c)^2 (1 - c) / 2 alpha_t alpha_s <= (16/27) alpha_t alpha_s; the Z's terms (a quadratic in c) times (1 - c)^2 <= 4: 4 max|Z|. All
 // times 2 pi / s.
-static double bhabhaBound(double sqrtS) {
+double bhabhaBound(double sqrtS) {
+    thread_local double lastE = -1, lastB = 0;   // (0.129.0: kept per energy: the grid below costs about 0.2 ms)
+    if (sqrtS == lastE) return lastB;
     const double s = sqrtS * sqrtS, cm = kBhabhaCosMax;
     const double aS = alphaQED(s), aT = alphaQED(-0.5 * s * (1 + cm));
     double zmax = 0;
     for (double c : {-1.0, 0.0, 1.0}) zmax = std::max(zmax, std::fabs(bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, true, false) - bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, false, false)));
     // (a quadratic A + Bc + Cc^2 on [-1, 1]: at most |f0| + |B| + |C| <= 2|f0| + |f(-1)| + |f(1)| <= 4 times the largest of the three)
-    return 2 * kPi / s * (4 * aT * aT + 2 * aS * aS + 16.0 / 27 * aT * aS) + 4 * 4 * zmax;
+    const double old = 2 * kPi / s * (4 * aT * aT + 2 * aS * aS + 16.0 / 27 * aT * aS) + 4 * 4 * zmax;
+    // 0.129.0: plus the terms 0.118.0 left out (the t-channel Z, the s-channel Z with the t-channel photon): |g_full - g_0.118| at 401 points across the
+    // range, times 1.25 (a found bound, not a proven one)
+    double dz = 0;
+    for (int i = 0; i <= 400; i++) {
+        const double c = -cm + 2 * cm * i / 400.0, t = -0.5 * s * (1 - c);
+        const double old118 = bhabhaQedDsdc(sqrtS, c, alphaQED(s), alphaQED(t)) + bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, true, false) -
+                              bornVAc(sqrtS, c, kMe, -1, -0.5, 1, true, false, false);
+        dz = std::max(dz, std::fabs(bhabhaFullDsdc(sqrtS, c) - old118) * (1 - c) * (1 - c));
+    }
+    lastE = sqrtS; lastB = old + 1.25 * dz;
+    return lastB;
 }
 
 double phiWidthKK(double s, bool charged) {
@@ -218,8 +289,9 @@ int popFlavour(Rng& r) {
 // The two ends' last flavours close one more meson at rest. Then the whole set is boosted to its rest frame and every momentum scaled by one factor
 // so that the energies add to sqrtS: four-momentum (sqrtS, 0, 0, 0) and charge 0 exactly (a meson's charge is Q(quark) - Q(antiquark)). c and b ends
 // fragment as u and d (the same charge): the lab makes no charm or bottom hadrons.
-bool fragment(int q, double sqrtS, const V3& axis, Rng& r, std::vector<int>& ids, std::vector<P4>& ps) {
-    const int ql = q == 4 ? 2 : q == 5 ? 1 : q;
+bool fragment(int q, double sqrtS, const V3& axis, Rng& r, std::vector<int>& ids, std::vector<P4>& ps) { return fragmentPair(q, q, sqrtS, axis, r, ids, ps); }
+bool fragmentPair(int q, int qb, double sqrtS, const V3& axis, Rng& r, std::vector<int>& ids, std::vector<P4>& ps) {
+    const int ql = q == 4 ? 2 : q == 5 ? 1 : q, qbl = qb == 4 ? 2 : qb == 5 ? 1 : qb;
     V3 e1 = std::fabs(axis.x) < 0.9 ? V3{1, 0, 0} : V3{0, 1, 0};
     {   // e1, e2: perpendicular to the axis
         const double d = e1.dot(axis);
@@ -229,7 +301,7 @@ bool fragment(int q, double sqrtS, const V3& axis, Rng& r, std::vector<int>& ids
     const V3 e2{axis.y * e1.z - axis.z * e1.y, axis.z * e1.x - axis.x * e1.z, axis.x * e1.y - axis.y * e1.x};
     for (int tries = 0; tries < kFragTries; tries++) {
         ids.clear(); ps.clear();
-        int endFl[2] = {ql, ql};                                 // [0] the quark end's flavour (a quark), [1] the antiquark end's (an antiquark)
+        int endFl[2] = {ql, qbl};                                // [0] the quark end's flavour (a quark), [1] the antiquark end's (an antiquark)
         double left[2] = {0.5 * sqrtS, 0.5 * sqrtS};
         bool open[2] = {true, true};
         int made[2] = {0, 0};
@@ -289,6 +361,7 @@ const char* channelName(Channel c) {
     case Channel::Bhabha: return "e⁺e⁻ → e⁺e⁻ (Bhabha)";
     case Channel::QQbar: return "e⁺e⁻ → q q̄ → hadrons";
     case Channel::NuNu: return "e⁺e⁻ → Z → ν ν̄ (unseen)";
+    case Channel::WW: return "e⁺e⁻ → W⁺W⁻ → four fermions";
     default: return "";
     }
 }
@@ -301,6 +374,7 @@ const char* processName(Process p) {
     case Process::PhiKaons: return "Displaced decays: φ → kaons (K⁰S)";
     case Process::Hadrons: return "e⁺e⁻ → q q̄ → hadron jets";
     case Process::Bhabha: return "e⁺e⁻ → e⁺e⁻ (Bhabha)";
+    case Process::WW: return "e⁺e⁻ → W⁺W⁻ (four fermions)";
     default: return "";
     }
 }
@@ -311,8 +385,9 @@ double bwShape(double s, double M, double G) { const double d = s - M * M; retur
 double dsigmaDcos(Channel ch, double sqrtS, double c) {
     const Pair P = pairOf(ch);
     const double s = sqrtS * sqrtS;
-    if (P.shape == 5) { double v = 0; for (int q = 1; q <= kQuarkKinds; q++) if (sqrtS >= kQQMinSqrtS) v += bornVAc(sqrtS, c, quarkMass(q), kQq[q], kT3q[q], 3 * kQcd, true, true, false); return v; }
+    if (P.shape == 5) { double v = 0; for (int q = 1; q <= kQuarkKinds; q++) if (sqrtS >= kQQMinSqrtS) v += bornVAc(sqrtS, c, quarkMass(q), kQq[q], kT3q[q], 3 * qcdFactor(sqrtS), true, true, false); return v; }
     if (P.shape == 6) return 3 * bornVAc(sqrtS, c, 0, 0, 0.5, 1, false, true, false);   // three neutrino kinds, the Z alone
+    if (P.shape == 7) return sqrtS >= kWWMinSqrtS ? wwDsdc(wwPdg(), sqrtS, c, mass(kW) * mass(kW), mass(kW) * mass(kW)) : 0.0;   // 0.129.0: on shell (the angle's shape)
     const double m = mass(P.a);
     if (sqrtS <= m + mass(P.b)) return 0;
     if (P.shape == 3) {                                                 // (51.8): dsigma/dOmega = alpha^2/(2s) (u^2 + t^2)/(t u) = alpha^2/s (1 + c^2)/(1 - c^2); halved: each pair once
@@ -335,6 +410,7 @@ double sigma(Channel ch, double sqrtS) {
     const double s = sqrtS * sqrtS;
     if (P.shape == 5) { double v = 0; for (int q = 1; q <= kQuarkKinds; q++) v += sigmaQuark(q, sqrtS); return v; }
     if (P.shape == 6) return 3 * sigmaVA(sqrtS, 0, 0, 0.5, 1, false, true, false);
+    if (P.shape == 7) return sigmaWW(sqrtS);                            // 0.129.0: CC03 with the W width (ww.h)
     if (sqrtS <= mass(P.a) + mass(P.b)) return 0;
     if (P.shape == 3) { const double cm = kGammaCosMax; return kPi * kAlpha * kAlpha / s * (2 * std::log((1 + cm) / (1 - cm)) - 2 * cm); }
     if (P.shape == 4) return sigmaBhabha(sqrtS);
@@ -370,7 +446,7 @@ const std::array<double, SigmaCache::kN>& SigmaCache::at(double sqrtS) {
 double SigmaCache::total(double sqrtS) { at(sqrtS); return total_; }
 
 
-Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok) {
+Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok, bool withWW) {
     ok = true;
     switch (p) {
     case Process::MuMu: ok = sigma(Channel::MuMu, sqrtS) > 0; return Channel::MuMu;
@@ -378,6 +454,7 @@ Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok) {
     case Process::GammaGamma: return Channel::GammaGamma;
     case Process::Hadrons: ok = sigma(Channel::QQbar, sqrtS) > 0; return Channel::QQbar;
     case Process::Bhabha: return Channel::Bhabha;
+    case Process::WW: ok = withWW && sigmaWW(sqrtS) > 0; return Channel::WW;
     case Process::PhiKaons: {
         const double a = sigma(Channel::PhiKK, sqrtS), b = sigma(Channel::PhiKSKL, sqrtS);
         ok = a + b > 0;
@@ -386,7 +463,7 @@ Channel pickChannel(Process p, double sqrtS, Rng& r, bool& ok) {
     default: break;
     }
     double tot = 0, w[static_cast<int>(Channel::Count)];
-    for (int i = 0; i < static_cast<int>(Channel::Count); i++) { w[i] = inNaturalMix(static_cast<Channel>(i)) ? sigma(static_cast<Channel>(i), sqrtS) : 0.0; tot += w[i]; }
+    for (int i = 0; i < static_cast<int>(Channel::Count); i++) { w[i] = inNaturalMix(static_cast<Channel>(i)) && (withWW || i != static_cast<int>(Channel::WW)) ? sigma(static_cast<Channel>(i), sqrtS) : 0.0; tot += w[i]; }
     if (!(tot > 0)) { ok = false; return Channel::GammaGamma; }
     double u = r.uniform() * tot;
     for (int i = 0; i < static_cast<int>(Channel::Count); i++) { if (u < w[i]) return static_cast<Channel>(i); u -= w[i]; }
@@ -440,6 +517,18 @@ Event generate(Channel ch, double sqrtS, std::uint64_t seed) {
     e.sqrtS = sqrtS; e.channel = ch; e.seed = seed;
     Rng r(seed);
     const Pair P = pairOf(ch);
+    if (P.shape == 7) {                                                  // 0.129.0: W+W- -> four fermions (ww.h): the W's are not kept (they live ~1e-25 s)
+        const WWEvent w = generateWW(sqrtS, r);
+        if (!w.ok) return e;
+        for (int k = 0; k < 2; k++) {
+            e.wMode[k] = static_cast<int>(w.mode[k]); e.wQuarks[k][0] = w.quarks[k][0]; e.wQuarks[k][1] = w.quarks[k][1];
+        }
+        e.wMass[0] = std::sqrt(w.sp); e.wMass[1] = std::sqrt(w.sm);
+        for (std::size_t i = 0; i < w.ids.size(); i++) { GenParticle g; g.id = w.ids[i]; g.p = w.ps[i]; e.parts.push_back(g); }
+        decayAll(e, r);
+        e.ok = true;
+        return e;
+    }
     if (P.shape == 5) {                                                  // 0.118.0: q qbar: the flavour by its cross section, the axis by its dsigma/dcos
         double w[kQuarkKinds + 1] = {0}, tot = 0;
         for (int q = 1; q <= kQuarkKinds; q++) { w[q] = sigmaQuark(q, sqrtS); tot += w[q]; }
@@ -495,10 +584,10 @@ Event generate(Channel ch, double sqrtS, std::uint64_t seed) {
     return e;
 }
 
-Event generate(Process p, double sqrtS, std::uint64_t seed) {
+Event generate(Process p, double sqrtS, std::uint64_t seed, bool withWW) {
     Rng r(seed ^ 0xA5A5A5A55A5A5A5Aull);
     bool ok = false;
-    const Channel ch = pickChannel(p, sqrtS, r, ok);
+    const Channel ch = pickChannel(p, sqrtS, r, ok, withWW);
     if (!ok) { Event e; e.sqrtS = sqrtS; e.seed = seed; e.channel = ch; return e; }
     return generate(ch, sqrtS, seed);
 }

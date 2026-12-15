@@ -12,7 +12,7 @@ Exit codes: 0 all compile, 1 a shader failed, 77 glslang not installed (ctest sh
 import os, re, shutil, subprocess, sys, tempfile
 
 # the pairs renderer2d.cpp links, in init()
-PAIRS = [("kVertexShader", "kFragmentShader"), ("kSquareVS", "kSquareFS"), ("kBlobVS", "kBlobFS"), ("kCompositeVS", "kCompositeFS"),
+PAIRS = [("kVertexShader", "kFragmentShader"), ("kSquareVS", "kSquareFS"), ("kBlobVS", "kBlobFS"), ("kCompositeVS", "kCompositeFS"), ("kCompositeVS", "kCloudCompositeFS"),
          ("kCompositeVS", "kGrayFS"), ("kVertexShader", "kPlanetFS"), ("kChartVS", "kFragmentShader"),
          ("kCloudVS", "kBlobFS"), ("kCloudGridVS", "kCloudGridFS"),   # 0.46: the GPU cloud and its brightness grid
          ("kCompositeVS", "kLensFS"),

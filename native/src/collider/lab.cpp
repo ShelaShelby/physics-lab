@@ -13,7 +13,7 @@
 namespace collider {
 
 namespace {
-const char* const kProcessKeys[static_cast<int>(Process::Count)] = {"natural", "mumu", "tautau", "gammagamma", "phi", "hadrons", "bhabha"};
+const char* const kProcessKeys[static_cast<int>(Process::Count)] = {"natural", "mumu", "tautau", "gammagamma", "phi", "hadrons", "bhabha", "ww"};
 bool number(const std::map<std::string, std::string>& in, const char* key, double& out) {
     const auto it = in.find(key);
     if (it == in.end() || it->second.empty()) return false;

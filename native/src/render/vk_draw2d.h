@@ -107,7 +107,8 @@ public:
     VkDeviceSize put(const void* data, std::size_t bytes);                   // into this frame's buffer; its offset
     void beginLayer(bool hdr, int w, int h);                                // the soft layer (8 bits) or the cloud's float layer, cleared to 0
     void endLayer();                                                        // back to the picture (its pixels kept)
-    void composite(bool hdr, Blend b);                                      // the layer laid over the picture (kComposite)
+    void composite(bool hdr, Blend b, bool shoulder = false);               // the layer laid over the picture (kComposite); 0.129.0: shoulder, the glow's tone curve
+    void toneUniforms(bool shoulder);                                       // kComposite's uTone, uToneA, uToneC (also before its other draws: the bent picture)
     // 0.98.0 (28 Nov review): draws between beginLinear and endLinear go into the picture through its R8G8B8A8_SRGB view (the same image: mutable format with
     // a format list), so the blend decodes the picture, blends in linear light and encodes again; their colours are LINEAR. kTri and kRings, kPremul;
     // 0.99.3: kPlanet and kBlob, kNormal (the balls' and spheres' edges).

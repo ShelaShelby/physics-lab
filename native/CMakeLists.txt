@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.128.0 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.129.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -224,6 +224,7 @@ add_library(collider_core STATIC
   src/collider/pdg.cpp
   src/collider/kinematics.cpp
   src/collider/ee_sim.cpp
+  src/collider/ww.cpp
   src/collider/detector.cpp
   src/collider/discovery.cpp
   src/collider/cherenkov.cpp
@@ -477,7 +478,7 @@ if(PL_BUILD_APP)
   # fragment shader's texture at binding 0 (glslang's own choice); the in/out locations by declaration order (the app checks the bindings, and that the
   # locations match between the stages, from the SPIR-V itself: vk_draw2d.cpp).
   set(PL_VK2D_SHADERS "tri_vert:kVertexShader" "tri_frag:kFragmentShader" "sq_vert:kSquareVS" "sq_frag:kSquareFS" "blob_vert:kBlobVS" "blob_frag:kBlobFS"
-                      "cmp_vert:kCompositeVS" "cmp_frag:kCompositeFS" "gray_frag:kGrayFS" "planet_frag:kPlanetFS" "chart_vert:kChartVS"
+                      "cmp_vert:kCompositeVS" "cmp_frag:kCompositeFS" "cloudcmp_frag:kCloudCompositeFS" "gray_frag:kGrayFS" "planet_frag:kPlanetFS" "chart_vert:kChartVS"
                       # 0.61.0 (Vulkan step 3): the card programs, the same way (compute shaders: their loose uniforms in a block at set 0 binding 7; their
                       # storage buffers keep the bindings of their text)
                       "cloud_vert:kCloudVS" "moldot_vert:kMolDotVS" "cgrid_vert:kCloudGridVS" "mgrid_vert:kMolGridVS" "grid_frag:kCloudGridFS"
@@ -725,7 +726,7 @@ if(PL_BUILD_APP)
       set_tests_properties(ui_molecule PROPERTIES TIMEOUT 900 COST 207)
       # ui_molecule_card: the Molecule Lab's Density cloud and surface on the card against the processor's pictures; 0.90.0: the exposure grid of the frame before
       add_test(NAME ui_molecule_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_molecule_card
-               check_molecule.py:cardpic check_molecule.py:cardpicbenzene check_molecule.py:cardsurface check_molecule.py:gridlate)
+               check_molecule.py:cardpic check_molecule.py:cardpicbenzene check_molecule.py:cardpicdeform check_molecule.py:cardsurface check_molecule.py:gridlate)
       set_tests_properties(ui_molecule_card PROPERTIES TIMEOUT 900 COST 288)
       # ui_blackhole: the Black Hole Lab: its tab, presets, distances against Synge, bending and sky, Most realistic, the Orbit Lab's card, settings, the disc, spin, all light
       add_test(NAME ui_blackhole COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_blackhole

@@ -4666,9 +4666,11 @@ static void testGraspLazyBound01022() {
 #include "test_atom0117.inc"   // 0.117.0: Density look, nucleon focus, glow width, info plate, Stark fine structure, Zeeman diamagnetic term
 #include "test_atom0123.inc"   // 0.123.0: the Stark card's kept terms, bit for bit
 #include "test_atom0128.inc"   // 0.128.0: the off-picture cloud at Quarks zoom
+#include "test_atom0129.inc"   // 0.129.0: the glow shoulder, the nucleon at one Bjorken x, the charge slice
 
 int main() {
     testOffView0128();
+    testAtom0129();
     testStarkCache0123();
     testAtom0117();
     testAtom01062();

@@ -24,8 +24,9 @@
 
 namespace collider {
 
-enum class ScanWindow { Phi, Jpsi, Upsilon, Z, Count };
+enum class ScanWindow { Phi, Jpsi, Upsilon, Z, WW, Count };   // (0.129.0: WW, the W-pair threshold)
 enum class Resolution { Ideal, Measured };
+constexpr double kWWScanMin = 150.0;
 enum class DiscoveryMode { Histogram, EnergyScan };
 
 const char* scanWindowName(ScanWindow w);        // "φ(1020)", "J/ψ", "Υ(1S)", "Z⁰"
@@ -103,6 +104,8 @@ struct ScanResult {
 };
 
 // Resonance window parameters: PDG id, saved PDG mass M and total width G, and [M - 4G, M + 4G] scan bounds (GeV).
+// 0.129.0: WW: the W (id 24), M = 2 M_W (the threshold: the energies are kept as shifts from it and the luminosity is set there), G = Gamma_W,
+// from kWWScanMin to kSqrtSMax (the lab's choice: the threshold's rise and the plateau, as LEP2 ran from 161 to 209 GeV).
 void windowRange(ScanWindow w, int& pdgId, double& M, double& G, double& eMin, double& eMax);
 // Total cross section in nb for the chosen process at sqrt(s) (GeV).
 double sigmaProcessNb(Process p, double sqrtS);
@@ -149,8 +152,10 @@ double pairMassEvent(const Event& e, Resolution res, const ResolutionParams& rp,
 // the Gaussian's. The GPU (kColliderCS job mode 3) takes one node per thread, one workgroup per energy.
 constexpr int kSpreadNodes = 64;
 constexpr double kSpreadSigmas = 6.0;
-void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk);   // node k's energy and weight (sum wk ~ 1)
-double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0);
+// 0.129.0: uniform = true (the W pair threshold, no narrow peak): the nodes evenly spaced over +-kSpreadSigmas sigmaE around E. The arcsinh map lost
+// 1e-4 in float on the GPU at 90 GeV from its centre (E_k - E as a difference of two large numbers); evenly spaced, E_k - E is exact.
+void spreadNode(double E, double sigmaE, double M, double G, int k, double& Ek, double& wk, bool uniform = false);   // node k's energy and weight (sum wk ~ 1)
+double spreadConvolve(double E, double sigmaE, double M, double G, const std::function<double(double)>& sigma0, bool uniform = false);
 
 // CPU double-precision reference implementations (also the fallback when GPU compute is unavailable).
 BurstResult runBurstCpu(const BurstInput& in);

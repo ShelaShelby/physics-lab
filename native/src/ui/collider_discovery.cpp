@@ -324,9 +324,11 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
         // Resonance window (Energy Scan mode)
         if (D.mode == 1) {
             pHeading(p, "Resonance window");
-            static const std::vector<std::string> winLabels = {"φ(1020)", "J/ψ", "Υ(1S)", "Z⁰"};
-            static const std::vector<std::string> winNames = {"collider.disc.win.phi", "collider.disc.win.jpsi", "collider.disc.win.ups", "collider.disc.win.z"};
+            static const std::vector<std::string> winLabels = {"φ(1020)", "J/ψ", "Υ(1S)", "Z⁰", "W⁺W⁻"};
+            static const std::vector<std::string> winNames = {"collider.disc.win.phi", "collider.disc.win.jpsi", "collider.disc.win.ups", "collider.disc.win.z", "collider.disc.win.ww"};
             pSegmented(p, "collider.disc.win", winLabels, &D.windowIdx, &winNames);
+            if (D.windowIdx == static_cast<int>(collider::ScanWindow::WW))   // 0.129.0
+                pCaption(p, "150 to 250 GeV: e⁺e⁻ → W⁺W⁻ opens at twice the W mass. Lowest order (tree level) with the W's width, no Coulomb or other loop corrections.");
             if (pCheck(p, "collider.disc.isr", "Initial-state radiation (ISR)", &D.isr) && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
             if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the peak drops and gains a tail above the mass");
             // 0.118.0: the beams' energy spread: the cross section seen is the true one averaged over a Gaussian spread of sqrt(s)

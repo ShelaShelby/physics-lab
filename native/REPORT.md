@@ -1,25 +1,25 @@
-# Report: native 0.128.0
+# Report: native 0.129.0
 
 ## What changed
-- Sun granulation (shaders.h granCell, C++ twin sun_surface.h): squared distances are compared and only F1 and F2 take a sqrt. The z and y hashes are made once per row. A cross-fade pattern whose weight is exactly 0 is skipped. The C++ twin gives 0.127.0's values bit for bit.
-- Atom Lab, Cloud 3D at Quarks zoom: when no dot's centre lands on the picture (new anyDotOnPicture, the same test projectCloud makes), the cloud's groups (keepGroups, kGroupsCS), cloudGpu and the CPU projection are skipped. The answer is cached on the dots' epoch and the camera. A dot on the picture: drawn as before. PL_ATOM_OFFVIEW=draw turns the skip off (checks).
-- Black Hole sky cache: made and filled only after 8 pictures in a row with the same ray key (Renderer2D::kSkyCacheSettleFrames). A cache already filled for the key and size is read from the second picture, as before.
-- Atom Photons: an atom with no jumps shows only the reason (no greyed Emit / Absorb). "Look up a jump (NIST)" shows only with Electrons: Hydrogen-like.
-- Lab tabs read Orbital, Atomic, Molecular, Black Hole, Collider (app/shell.cpp labTabText). Saved names (prefs.cpp kLabNames), ids, menu and benchmark keep the old names. The job named app_tabs.cpp; the tab words live in app/shell.cpp.
+- Collider: e+e- -> W+W- at Born level, CC03 (Beenakker et al. 1996, hep-ph/9602351), with Breit-Wigner smearing of both W masses (new ww.h/ww.cpp). It is in Natural and can be picked as its own process. Events have four fermions, with decay classes from PDG 2025 W fractions and quark flavours from the CKM fit. Discovery has a W pair window on the CPU and in kColliderCS.
+- Collider: Bhabha has the Z in the s and t channels and their interference. alpha_s runs at 3 loops from PDG 2025 alpha_s(M_Z), with b-quark matching. It sets 1 + a/pi + c2 (a/pi)^2 in q qbar and in hadronic W decays.
+- Glow shoulder tone curve (render/shading.h glowShoulder, kCloudCompositeFS uTone): monotonic, keeps hue, T(1)=0.85. On in Atom Glow clouds and Molecule Show: Cloud, the same on CPU and GPU.
+- Atom Nucleon zoom: a Bjorken-x control ("All x" or "One x" on a log slider from 1e-3 to 0.8) for the dots and the glow (quark_tomo.h pkMeanB2At, pkSharesAt). The readout gives x, rms b and u/d/sea/g shares. A "2D Charge Slice" view draws Miller's rho_ch(b) for the proton and the neutron (asinh colour scale, 1 fm bar, 2 pi b rho profile).
+- Molecule: "Cloud shows: Deformation (bonds)" draws Delta rho = rho_mol - rho_promol as warm (+) and cool (-) dots, still and vibrating, on CPU and GPU (kMolDotsCS uNPos).
+- Benchmark: Core atom.nucleon_x_sweep and collider.ww_4f_240. Extended atom.nucleon_charge_slice, mol.benzene_deformation_rot and wait.mol_deform_switch. About, changelog, ROADMAP and VERSION 0.129.0 updated. New extracts: ww_beenakker1996, pdg2025_w_boson, pdg2025_ckm.
 
 ## Tests run
-- New, written first: atom_tests testOffView0128 (anyDotOnPicture = projectCloud on 4000 random cases; hydrogen superposition on the picture at zoom 0, none at zoomForNucleon). orbit_tests testSun0128 (granCell = 0.127.0's copy, 200,000 points, bit for bit). app_tests tab words and unchanged saved names. vk_compare vkSkyCache0127 now steps 5 settle frames (all path 0) before the fill.
-- atom_tests 12673/0, orbit_tests 3593/0, app_tests 202671/0. vk_compare_tests with PL_VK_VALIDATION=1: 1000 checks, 0 failed, 0 validation errors. Sky cache: fill 0 px over 8 levels, read 0, brighter 0.
-- New UI part check_atom_chip.py:nucleon (ui_atom_card, about 25 s): Quarks layer, cloudOffView=1, picture equal to the full pass (0 of 256,000 px over 8 levels), cloud drawn at Atom zoom, 0 validation errors. 9/0.
-- check_orbit_ui.py sun094: 19/0, GPU vs twin 1015 of 334,800 px over 8 levels (the same count as before the change).
-- check_shaders.py: 52 shaders, 0 failed. check_shell.py gpuhelper 9/0, gpuhelper_two 5/0, gpuhelper_bh 7/0. check.sh job: quick 19/19 (blackhole_physics 360 s), ui_smoke passed.
-- ui.window_resize_kerr on lavapipe (2 fps, 12 sizes): 3 allocations over 1 MB while counted. The cache makes 8 at once, so none of them is the cache.
-- check_blackhole.py, all 20 parts (ui_blackhole, ui_blackhole_disc, ui_blackhole_sky): passed.
+- Written first: test_collider0129.inc (Beenakker Table 2 at 161-205 GeV for 3 polarisations, the gauge cancellation, 0 below 2 M_W on shell, 4-momentum and charge in 4f events, Bhabha Z parts, alpha_s vs PDG Eqs. 9.3/9.4/9.25), test_atom0129.inc (shoulder, He 1s6p outer lobe level 0 -> 56, <b^2>(x), Miller slice signs and integrals), test_density testDeformation0129 (H2O, N2, C6H6).
+- collider_tests 3876/0, atom_tests 12711/0, app_tests 202692/0, density_logic 415/0, molecule_logic 690/0. vk_compare_tests with PL_VK_VALIDATION=1: 1025 checks, 0 failed, 0 validation errors. W pair scan on GPU vs CPU: worst rel. err 1.7e-7. vkShoulder0129 9/0.
+- check_shaders.py 53 shaders, 0 failed. New UI part check_molecule.py:cardpicdeform 3/0. check.sh job: quick 19/19, ui_smoke passed.
+- check_shell.py (ui_shell) and check_blackhole.py (ui_blackhole, _disc, _sky) passed. ui_screens, ui_molecule passed. ui_atom_card and ui_molecule_card passed but for one part each with 3 groups at once: atom_chip card (jump's first use not logged) and molecule gridlate (stopped at 300 s). Alone: card 19/0, gridlate 4/0 in 198 s (274 s already on GitHub in 0.128.0, near its 300 s limit).
 
 ## Not done
-- Needs the owner's PC (pc_tests.ps1 on this release): Sun full-screen fps, Hydrogen-like + Superposition at Nucleon zoom fps (was 170), ui.window_resize_kerr allocations (aim 0), bh.kerr_horizon_360 and idle.bh_live_gas_budget still on the cache, 0 validation errors on AMD.
-- No benchmark scene for the nucleon case (no new drawing). ROADMAP line added. The skip covers Cloud 3D only (ROADMAP line).
+- +/- isosurface lobes of Delta rho (dots only). ROADMAP line.
+- No saved source for LEP2 measured sigma_WW at 189/200 GeV or a Born value at 240 GeV, so the published W values tested are Beenakker Table 2 (161-205 GeV). At 189 and 240 GeV the table is checked against the convolution and in events.
+- Needs the owner's PC (pc_tests.ps1 on this release): fps of the 4 new scenes, 0 validation errors on AMD.
 
 ## References changed on purpose
-- test_shell.inc "the tabs' words": Orbit Lab|Atom Lab|Molecule Lab|Black Hole -> Orbital|Atomic|Molecular|Black Hole|Collider (the owner's new tab names).
-- vkSkyCache0127: the fill is expected after the settle frames, not at the third picture (the owner asked for the delay).
+- test_collider "at 2 GeV": running alpha_s changed sigma(q qbar), so the seeded stream drew an open phi(1020) tail channel. The check is now "only open channels, no tau or W pairs".
+- test_app roster: 22 Core, 7 Extended, 15 + 3 waits, 53 ids (the new scenes).
+- Doubtful values: Beenakker Table 2 at 190 and 205 GeV is 0.5 to 0.8 units of the last digit off our Born (others round exactly). Eq. (49) as printed has an extra factor s. Miller's neutron tail changes sign beyond 2.68 fm (|rho| < 1e-5 e/fm^2). The <b^2>(x) widths are flat below x = 1.2e-3 (the fit's lowest x).

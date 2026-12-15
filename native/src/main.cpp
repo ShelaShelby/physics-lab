@@ -556,7 +556,7 @@ int main(int argc, char** argv) {
         if (const char* st = SDL_getenv("PL_MOLECULE_STYLE")) app.molecule.setStyle(std::string(st) == "fill" ? molecule::Style::SpaceFill : std::string(st) == "real" ? molecule::Style::Realistic : molecule::Style::BallStick);
         if (const char* rs = SDL_getenv("PL_MOLECULE_REAL")) {   // 0.21: the Realistic options as in the settings line, e.g. "rdots=60000 riso=0.002 rcol=pot rshow=surface"
             const molecule::Settings t = molecule::loadSettings(std::string("v1 ") + rs);
-            app.molecule.set.realDots = t.realDots; app.molecule.set.realIso = t.realIso; app.molecule.set.realPot = t.realPot; app.molecule.set.realShow = t.realShow;
+            app.molecule.set.realDots = t.realDots; app.molecule.set.realIso = t.realIso; app.molecule.set.realPot = t.realPot; app.molecule.set.realShow = t.realShow; app.molecule.set.realDeform = t.realDeform;   // (0.129.0: rcloud=deform)
         }
         if (const char* pk = SDL_getenv("PL_MOLECULE_PICK")) std::sscanf(pk, "%d,%d", &app.molecule.sel.atom, &app.molecule.sel.bond);
         app.visited[molecule::kLabIndex] = true;

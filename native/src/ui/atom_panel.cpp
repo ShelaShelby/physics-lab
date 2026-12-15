@@ -180,6 +180,8 @@ const AtomChoices& atomChoices(const std::string& key) {
         {"scale", {{"Auto", "Auto-fit (orbit fills the canvas)"}, {"Fixed", "Fixed (same scale for every atom)"}}},
         // (0.116.0, the owner, 13 Dec 2026: no "qstyle" row. The Accurate cloud of dots is the only quark picture: the Simple style is removed)
         {"detail", {{"Valence", "Valence quarks only"}, {"+ Gluons", "+ Gluons (grey dots)"}, {"+ Sea", "+ Sea (quark-antiquark pairs, rings)"}}},
+        {"bjmode", {{"All x", "All x (integrated)"}, {"One x", "One x (Bjorken x slider)"}}},   // 0.129.0: the quark picture at one momentum fraction x (quark_tomo.h)
+        {"nview", {{"3D Cloud", "3D Cloud"}, {"2D Charge Slice", "2D Charge Slice (b⊥)"}}},          // 0.129.0: Miller's transverse charge density (quark_density.h)
         {"style", {{"Density", "Density · the measured charge density, smooth with a soft edge (what electron scattering sees); nucleons only when you zoom in further"},
                    {"Nucleons", "Nucleons · " + atom::madeUpCaption("style")}}},   // (no note in brackets at the end: splitLabel would take it as the note and the rest as the button) 0.43: Fuzzy renamed, Hard balls gone
         {"dspin", {{"Unpolarised", "Unpolarised · the three spin states mixed, as in ordinary deuterium: round"},

@@ -384,6 +384,117 @@ void dipoleFromGrid(const Data& d, double mu[3]) {
 }
 double rhoAt(const Data& d, double x, double y, double z) { return d.rho.sample(x, y, z); }
 
+// ---- 0.129.0: the deformation density ----
+namespace {
+// sum over the stored cells of value(x, y, z, stored rho) dV: the same split of space as integrate (the grid's cells with weight 1 - sum w, the fine cubes with w)
+template <class V> double integrateValue(const Data& d, V value) {
+    const Grid& g = d.rho;
+    double s = 0;
+    for (int k = 0; k < g.nz; k++)
+        for (int j = 0; j < g.ny; j++)
+            for (int i = 0; i < g.nx; i++) {
+                const double x = g.x(i), y = g.y(j), z = g.z(k);
+                double w = 1;
+                for (const Fine& c : d.fine) {
+                    const Nucleus& u = d.nuclei[static_cast<std::size_t>(c.atom)];
+                    const double dd = std::sqrt((x - u.x) * (x - u.x) + (y - u.y) * (y - u.y) + (z - u.z) * (z - u.z));
+                    if (dd < d.r0) w -= cubeWeight(dd, d.r1, d.r0);
+                }
+                s += value(x, y, z, static_cast<double>(g.at(i, j, k))) * w;
+            }
+    s *= g.h * g.h * g.h;
+    for (const Fine& c : d.fine) {
+        const Nucleus& u = d.nuclei[static_cast<std::size_t>(c.atom)];
+        const int m = c.m, w = 2 * m + 1;
+        double t = 0;
+        for (int k = -m; k <= m; k++)
+            for (int j = -m; j <= m; j++)
+                for (int i = -m; i <= m; i++) {
+                    const double dx = i * c.h, dy = j * c.h, dz = k * c.h, dd = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    if (dd >= d.r0) continue;
+                    t += value(u.x + dx, u.y + dy, u.z + dz, static_cast<double>(c.v[(static_cast<std::size_t>(k + m) * w + (j + m)) * w + (i + m)])) * cubeWeight(dd, d.r1, d.r0);
+                }
+        s += t * c.h * c.h * c.h;
+    }
+    return s;
+}
+}  // namespace
+
+double promolIntegral(const Data& d) { return integrateValue(d, [&](double x, double y, double z, double) { return promolAt(d.nuclei, x, y, z); }); }
+double deformationIntegral(const Data& d) { return integrateValue(d, [&](double x, double y, double z, double r) { return r - promolAt(d.nuclei, x, y, z); }); }
+double deformationAbsIntegral(const Data& d) { return integrateValue(d, [&](double x, double y, double z, double r) { return std::fabs(r - promolAt(d.nuclei, x, y, z)); }); }
+double deformationAt(const Data& d, double x, double y, double z) { return d.rho.sample(x, y, z) - promolAt(d.nuclei, x, y, z); }
+
+void sampleDeformDots(const Data& d, int n, std::uint64_t seed, std::vector<float>& out, std::vector<double>& cdf, long& nPos) {
+    // each stored cell carries |Delta rho| times its share of space (the split of integrateValue) and the sign of Delta rho at its point; a dot is put uniformly in its cell
+    const Grid& g = d.rho;
+    std::size_t total = g.v.size();
+    for (const Fine& c : d.fine) total += c.v.size();
+    cdf.resize(total);
+    std::vector<signed char> sgn(total, 0);
+    double s = 0;
+    const double h3 = g.h * g.h * g.h;
+    std::size_t at = 0;
+    for (int k = 0; k < g.nz; k++)
+        for (int j = 0; j < g.ny; j++)
+            for (int i = 0; i < g.nx; i++, at++) {
+                const double x = g.x(i), y = g.y(j), z = g.z(k);
+                double w = 1;
+                for (const Fine& c : d.fine) {
+                    const Nucleus& u = d.nuclei[static_cast<std::size_t>(c.atom)];
+                    const double dd = std::sqrt((x - u.x) * (x - u.x) + (y - u.y) * (y - u.y) + (z - u.z) * (z - u.z));
+                    if (dd < d.r0) w -= cubeWeight(dd, d.r1, d.r0);
+                }
+                const double v = static_cast<double>(g.v[at]) - promolAt(d.nuclei, x, y, z);
+                sgn[at] = v > 0 ? 1 : -1;
+                s += std::fabs(v) * std::max(0.0, w) * h3;
+                cdf[at] = s;
+            }
+    for (const Fine& c : d.fine) {
+        const Nucleus& u = d.nuclei[static_cast<std::size_t>(c.atom)];
+        const int m = c.m, w = 2 * m + 1;
+        const double hf3 = c.h * c.h * c.h;
+        for (int k = -m; k <= m; k++)
+            for (int j = -m; j <= m; j++)
+                for (int i = -m; i <= m; i++, at++) {
+                    const double dx = i * c.h, dy = j * c.h, dz = k * c.h, dd = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    const double v = static_cast<double>(c.v[(static_cast<std::size_t>(k + m) * w + (j + m)) * w + (i + m)]) - promolAt(d.nuclei, u.x + dx, u.y + dy, u.z + dz);
+                    sgn[at] = v > 0 ? 1 : -1;
+                    s += std::fabs(v) * (dd < d.r0 ? cubeWeight(dd, d.r1, d.r0) : 0.0) * hf3;
+                    cdf[at] = s;
+                }
+    }
+    std::vector<float> pos, neg;
+    pos.reserve(static_cast<std::size_t>(std::max(0, n)) * 3 / 2 + 3); neg.reserve(static_cast<std::size_t>(std::max(0, n)) * 3 / 2 + 3);
+    Rng rng(seed);
+    for (int t = 0; t < n && s > 0; t++) {
+        const double u = rng.uniform() * s;
+        std::size_t idx = std::min<std::size_t>(total - 1, static_cast<std::size_t>(std::upper_bound(cdf.begin(), cdf.end(), u) - cdf.begin()));
+        const bool plus = sgn[idx] > 0;
+        double x, y, z, h;
+        if (idx < g.v.size()) {
+            const int i = static_cast<int>(idx % static_cast<std::size_t>(g.nx)), j = static_cast<int>((idx / static_cast<std::size_t>(g.nx)) % static_cast<std::size_t>(g.ny)),
+                      k = static_cast<int>(idx / (static_cast<std::size_t>(g.nx) * g.ny));
+            x = g.x(i); y = g.y(j); z = g.z(k); h = g.h;
+        } else {
+            idx -= g.v.size();
+            std::size_t ci = 0;
+            while (idx >= d.fine[ci].v.size()) idx -= d.fine[ci++].v.size();
+            const Fine& c = d.fine[ci];
+            const std::size_t w = static_cast<std::size_t>(2 * c.m + 1);
+            const Nucleus& nu = d.nuclei[static_cast<std::size_t>(c.atom)];
+            x = nu.x + c.h * (static_cast<int>(idx % w) - c.m); y = nu.y + c.h * (static_cast<int>((idx / w) % w) - c.m); z = nu.z + c.h * (static_cast<int>(idx / (w * w)) - c.m); h = c.h;
+        }
+        std::vector<float>& o = plus ? pos : neg;
+        o.push_back(static_cast<float>((x + (rng.uniform() - 0.5) * h) * kA0Angstrom));
+        o.push_back(static_cast<float>((y + (rng.uniform() - 0.5) * h) * kA0Angstrom));
+        o.push_back(static_cast<float>((z + (rng.uniform() - 0.5) * h) * kA0Angstrom));
+    }
+    nPos = static_cast<long>(pos.size() / 3);
+    out = std::move(pos);
+    out.insert(out.end(), neg.begin(), neg.end());
+}
+
 // ---- the dots ----
 void sampleDots(const Data& d, int n, std::uint64_t seed, std::vector<float>& out, std::vector<double>& cdf) {
     // the same split as the integrals: a grid point's cell carries rho (1 - sum w) h^3, a fine cube point's cell rho w hf^3, so a nucleus's core electrons land in the

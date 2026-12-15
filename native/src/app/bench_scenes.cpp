@@ -51,6 +51,9 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(C, true, "atom.lr_nucleus_quarks_zoom", "atom", "atom:lr266_max_zoom", "Atom Lab, the nucleus at full zoom, the camera turning",
             "Lawrencium-266, Orbit view, Accurate quarks, + Sea, the largest zoom (x10,000,000): the nucleus's glows in one pass over the picture (kBlobFS kind 12), "
             "the camera turning 0.15 rad every frame as a fast drag does.");
+        add(C, false, "atom.nucleon_x_sweep", "atom", "atom:u238_nucleon_x_sweep", "Atom Lab, a nucleon's partons at one Bjorken x, the x slider dragged",
+            "Uranium-238 zoomed into one nucleon, + Sea, Momentum fraction: One x: the x slider dragged from 0.001 to 0.8 and back every 240 frames (every dot's place and the glow made "
+            "anew at each x), the camera turning 0.8 rad a second.");
         add(C, false, "mol.benzene_density_rot", "molecule", "molecule_density", "Molecule Lab, the Density style on the largest molecule with a density, turning",
             "The molecule with the most atoms among those with a calculated density, Density style (100,000 dots) with the potential surface, zoom x1.6, turning 0.8 rad a second.");
         add(C, false, "mol.h2o_vib_lagrangian", "molecule", "molecule_vib_density", "Molecule Lab, water vibrating in the Density style",
@@ -73,6 +76,9 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(C, false, "collider.tau_field_rich", "collider", "collider_tau", "Collider Lab, tau pairs at 10 GeV, the field swept, each radiator in turn",
             "e+ e- to tau+ tau- at 10 GeV: the field swept from 0.5 to 4 T, a new event every 0.4 s, the Cherenkov radiator changed at each event (the ring drawn "
             "from the radiator's dispersion), the view turning and tilting.");
+        add(C, false, "collider.ww_4f_240", "collider", "collider_ww", "Collider Lab, W pairs at 240 GeV in the detector's material, turned",
+            "e+ e- to W+ W- to four fermions at 240 GeV (up to four quark jets) in the realistic detector, 4 T: a new event every 0.4 s, the whole event drawn, "
+            "the view turning and tilting.");
         add(C, true, "ui.settings_over_kerr", "ui", "bh:kerr_moving_gas", "Panels, Settings over the Black Hole Lab's moving gas, scrolled",
             s("Spin 0.9, the moving gas and the clump at the fastest rate, 10 ") + kGM + ", 60" + kDeg + ", turning, with the Settings page open over it and scrolled down and "
             "up every 2.6 s. The picture keeps drawing behind Settings.");
@@ -90,6 +96,11 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
             "dragged. Each size makes the swapchain and the pictures again. The window is put back after.");
         add(X, false, "ui.data_plot_nuclides", "ui", "atom:og_all_enlarged", "Panels, the Data panel's largest table plotted over the turning Atom Lab",
             "The Data panel open on its largest built-in table, plotted, over oganesson-294 with every electron, Glow, turning 0.8 rad a second.");
+        add(X, false, "atom.nucleon_charge_slice", "atom", "atom:u238_charge_slice", "Atom Lab, the 2D charge slice of the proton and the neutron",
+            "Uranium-238 zoomed into one nucleon, Nucleon view: 2D Charge Slice: both discs (19,200 triangles each) and their radial profiles drawn every frame over the nucleon picture.");
+        add(X, false, "mol.benzene_deformation_rot", "molecule", "molecule_deform", "Molecule Lab, the deformation density on the largest molecule with a density, turning",
+            "The molecule with the most atoms among those with a calculated density, Density style, Cloud shows: Deformation (bonds), 100,000 dots in two colours, with the potential "
+            "surface, zoom x1.6, turning 0.8 rad a second.");
         return v;
     }();
     return v;
@@ -121,6 +132,7 @@ const std::vector<BenchWaitText>& benchWaitTexts() {
         add("wait.collider_spread_scan", "Collider Lab, the beam-energy spread scan", "The beam-energy spread scan: until every point is made and drawn.", 1, C);
         add("wait.orbit_sunspot_load", "Orbit Lab, a date's sunspot table", "The Sun close up, the date moved to another day: until that day's spots are read and drawn.", 1, X);
         add("wait.orbit_sun_photo_cache", "Orbit Lab, NASA's photo of the Sun from the cache", "The Sun close up with the photo on: until the cached photo is read and shown.", 1, X);
+        add("wait.mol_deform_switch", "Molecule Lab, a new molecule with the deformation density", "Density style, Cloud shows: Deformation (bonds): another molecule picked, until its two-colour cloud and surface are drawn.", 3, X);
         return v;
     }();
     return v;

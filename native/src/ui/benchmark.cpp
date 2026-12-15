@@ -346,10 +346,11 @@ void waitPrepare(AppState& app, int w, int t) {
         app.lab = 1;
         L.p = atom::AtomParams::appDefaults(); L.p.elec = "All"; L.p.cdens = "Ultra"; L.p.view = "Cloud 3D";
         L.setParam("Z", 6.0); L.restart(); L.hold = true;
-    } else if (id == "wait.mol_switch_density") {
+    } else if (id == "wait.mol_switch_density" || id == "wait.mol_deform_switch") {
         labsToDefaults(app);
         app.lab = molecule::kLabIndex;
         app.molecule.setStyle(molecule::Style::Realistic); app.molecule.set.realDots = molecule::kRealDots[3]; app.molecule.set.realShow = 0;
+        app.molecule.set.realDeform = id == "wait.mol_deform_switch";   // 0.129.0
         app.molecule.choose(moleculeIndex(mols[t % 3]));
     } else if (id.rfind("wait.bh_", 0) == 0) {
         labsToDefaults(app);
@@ -398,7 +399,7 @@ void waitAct(AppState& app, int w, int t) {
     else if (id == "wait.switch_bh_to_collider") { app.lab = collider::kLabIndex; app.visited[collider::kLabIndex] = true; }
     else if (id == "wait.switch_collider_to_orbit") app.lab = 0;
     else if (id == "wait.atom_c_to_og_ultra") app.atom.setParam("Z", double(atom::heaviestAll()));
-    else if (id == "wait.mol_switch_density") app.molecule.choose(moleculeIndex(mols[t % 3 + 1]));
+    else if (id == "wait.mol_switch_density" || id == "wait.mol_deform_switch") app.molecule.choose(moleculeIndex(mols[t % 3 + 1]));
     else if (id == "wait.bh_spin_distance_jump") { blackhole::setSpin(app.blackhole, 0.8 + 0.05 * t); blackhole::setDistance(app.blackhole, 15 + 3 * t); }
     else if (id == "wait.bh_tilt_sharp") blackhole::turn(app.blackhole, 0.1, 0.1);   // (each try starts from waitPrepare)
     else if (id == "wait.bh_radii_recompute") blackhole::setSpin(app.blackhole, 0.95 - 0.02 * t);   // a new spin each try: new radii and a new table

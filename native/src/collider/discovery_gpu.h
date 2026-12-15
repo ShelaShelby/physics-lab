@@ -9,6 +9,7 @@
 
 #include "collider/discovery.h"
 #include "collider/pdg.h"
+#include "collider/ww.h"
 #include "render/collider_card.h"
 
 namespace collider {
@@ -42,6 +43,7 @@ inline render::ColliderJob gpuBurstJobOf(const BurstInput& in) {
     j.sigTheta = static_cast<float>(in.resParams.sigTheta);
     j.sigPhi = static_cast<float>(in.resParams.sigPhi);
     j.rhoMax = static_cast<float>(rhoShapeMax());
+    j.bhabhaMax = static_cast<float>(bhabhaBound(in.sqrtS));   // 0.129.0
     return j;
 }
 
@@ -112,6 +114,8 @@ inline render::ColliderJob gpuScanJobOf(const ScanInput& in, double& outLumiNbIn
         const double E = eMin + (eMax - eMin) * f;
         j.deltas[static_cast<std::size_t>(i)] = static_cast<float>(E - M);   // double subtraction before float cast: < 5e-7 rel error on Upsilon(1S)
     }
+    j.wwOff = nPts;                                          // 0.129.0: the W-pair table after the energies (the GPU reads it as sigmaWW does)
+    for (const double v : wwTable()) j.deltas.push_back(static_cast<float>(v));
     return j;
 }
 

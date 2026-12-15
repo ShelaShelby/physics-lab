@@ -40,6 +40,7 @@
 #include "orbit/solar_data.h"
 #include "orbit/porkchop_gpu.h"
 #include "collider/discovery_gpu.h"
+#include "render/shading.h"
 #include "orbit/ring_check.h"
 #include "atom/classic_check.h"
 #include "atom/nucdens_check.h"
@@ -1121,7 +1122,7 @@ static void gpuCollider(render::Renderer2D& R) {
         }
         return st == render::JobState::Done;
     };
-    // 1. Energy scans across all 4 PDG 2025 resonances, Born and (0.106.0) with initial-state radiation
+    // 1. Energy scans across all 4 PDG 2025 resonances, Born and (0.106.0) with initial-state radiation. 0.129.0: and the W pair threshold (ScanWindow::WW)
     //    0.118.0, WRITTEN BEFORE the code: the same 4 with the beams' energy spread (discovery.h spreadConvolve; job mode 3), and J/psi with spread and ISR
     const int nW = static_cast<int>(collider::ScanWindow::Count);
     for (int k = 0; k < 3 * nW + 1; k++) {
@@ -1230,6 +1231,8 @@ static void gpuCollider(render::Renderer2D& R) {
                          BC{collider::Process::Hadrons, 10.0, collider::Resolution::Ideal, "q qbar jets at 10 GeV"},
                          BC{collider::Process::Hadrons, collider::mass(collider::kZ), collider::Resolution::Measured, "q qbar jets at the Z0, measured, B = 1 T", 1.0},
                          BC{collider::Process::Bhabha, 10.0, collider::Resolution::Measured, "Bhabha at 10 GeV, measured"},
+                         BC{collider::Process::Bhabha, 189.0, collider::Resolution::Measured, "Bhabha at 189 GeV, measured (0.129.0: the Z in the s and t channels)"},
+                         BC{collider::Process::Hadrons, 189.0, collider::Resolution::Ideal, "q qbar jets at 189 GeV (0.129.0: the running alpha_s)"},
                          BC{collider::Process::MuMu, collider::mass(collider::kZ), collider::Resolution::Measured, "mu pairs at the Z0, measured, B = 1 T", 1.0}}) {
         collider::BurstInput in;
         in.B = bc.B;
@@ -1411,6 +1414,46 @@ static void testVisual102(render::Renderer2D& R) {
         std::printf("Sky map sRGB 0.102: linear luminance ratio (alpha=0.5 / alpha=1.0) = %.4f (want 0.50, UNORM bug ~0.22)\n", ratio);
         check("Bug #18 (sRGB sky map): alpha=0.5 linear luminance is 0.50 of alpha=1.0 (within 0.03)", std::fabs(ratio - 0.5) < 0.03);
     }
+}
+
+// 0.129.0, WRITTEN BEFORE the code: the glow's shoulder (shaders.h kCloudCompositeFS uTone 1, Renderer2D::endCloudLayer(additive, true)) against its C++ twin
+// (render/shading.h glowShoulder): a known light in the float layer, from 1e-4 to 4, white and coloured. The pixel is the twin's value within 2 of 255;
+// the coloured dot keeps its channel ratios (hue); the curve rises with the light and never reaches 255 (no clip); without the shoulder, as before.
+static void vkShoulder0129(render::Renderer2D& R) {
+    const auto enc = [](double l) { l = std::clamp(l, 0.0, 1.0); return l <= 0.0031308 ? 12.92 * l : 1.055 * std::pow(l, 1.0 / 2.4) - 0.055; };
+    const auto dec = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    const double levels[] = {1e-4, 1e-3, 1e-2, 0.05, 0.2, 0.5, 1.0, 2.0, 4.0};
+    const float tint[3] = {1.0f, 0.55f, 0.2f};
+    int worst = 0, prevG = -1;
+    bool rising = true, noClip = true, hue = true;
+    for (const double L : levels) {
+        const int n = int(std::ceil(L));                                   // (a blob's light is at most 1: stacked for more)
+        std::vector<render::Renderer2D::Blob> b(static_cast<std::size_t>(n));
+        for (auto& o : b) { o = {}; o.x = 16.5f; o.y = 16.5f; o.r = 6.0f; o.kind = 4; o.c0 = Color{tint[0], tint[1], tint[2], float(L / n)}; }
+        const Picture p = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] { R.beginCloudLayer(); R.blobs(b.data(), n, true); R.endCloudLayer(true, true); });
+        const std::size_t q = (16 * 32 + 16) * 4;
+        double rgb[3] = {L * dec(tint[0]), L * dec(tint[1]), L * dec(tint[2])};   // (a blob's colour is sRGB-encoded: the layer holds its linear light)
+        render::glowShoulder(rgb);
+        for (int c = 0; c < 3; c++) worst = std::max(worst, std::abs(int(p.px[q + std::size_t(c)]) - int(std::lround(255.0 * enc(rgb[c])))));
+        const int g = p.px[q];
+        rising = rising && g > prevG;
+        prevG = g;
+        noClip = noClip && g < 255;
+        // the ratios kept: the decoded green and blue over red as the tint's (where red is well above the 8-bit steps)
+        if (p.px[q] > 60) hue = hue && std::fabs(dec(p.px[q + 1] / 255.0) / dec(p.px[q] / 255.0) - dec(tint[1])) < 0.03 && std::fabs(dec(p.px[q + 2] / 255.0) / dec(p.px[q] / 255.0) - dec(tint[2])) < 0.03;
+        std::printf("glow shoulder 0.129: light %.0e -> pixel %d %d %d (twin %ld %ld %ld)\n", L, p.px[q], p.px[q + 1], p.px[q + 2], std::lround(255 * enc(rgb[0])), std::lround(255 * enc(rgb[1])), std::lround(255 * enc(rgb[2])));
+    }
+    check("glow shoulder 0.129: the GPU's pixel = the C++ twin's within 2 of 255 at 9 levels (worst " + std::to_string(worst) + ")", worst <= 2);
+    check("glow shoulder 0.129: rises with the light and never clips (1e-4 to 4)", rising && noClip);
+    check("glow shoulder 0.129: the colour's ratios kept (hue)", hue);
+    // 1e-4 of the peak, as He 1s6p's outer shell beside the core: 0 of 255 without the shoulder, seen with it
+    render::Renderer2D::Blob f{};
+    f.x = 16.5f; f.y = 16.5f; f.r = 6.0f; f.kind = 4; f.c0 = Color{1, 1, 1, 1e-4f};
+    const Picture off = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] { R.beginCloudLayer(); R.blobs(&f, 1, true); R.endCloudLayer(true); });
+    const Picture on = draw1(R, 32, 32, Color{0, 0, 0, 1}, [&] { R.beginCloudLayer(); R.blobs(&f, 1, true); R.endCloudLayer(true, true); });
+    const std::size_t q = (16 * 32 + 16) * 4;
+    check("glow shoulder 0.129: light 1e-4 is 0 of 255 without the shoulder (" + std::to_string(off.px[q]) + ") and at least 40 with it (" + std::to_string(on.px[q]) + ")",
+          off.px[q] == 0 && on.px[q] >= 40);
 }
 
 // 0.102.1, WRITTEN BEFORE the code: fuzzTable() trapezoidal quadrature (halved u=0 endpoint) matches x K_1(x) to < 1e-5.
@@ -1700,6 +1743,7 @@ int main(int argc, char** argv) {
     if (want("starDots")) { part("starDots"); starDots(R, dir); }   // 0.86.0
     if (want("starDiscs0120")) { part("starDiscs0120"); starDiscs0120(R); }   // 0.120.0
     if (want("testVisual102")) { part("testVisual102"); testVisual102(R); }   // 0.102.0
+    if (want("vkShoulder0129")) { part("vkShoulder0129"); vkShoulder0129(R); }   // 0.129.0
     if (want("testFuzzTable01021")) { part("testFuzzTable01021"); testFuzzTable01021(); }   // 0.102.1
     if (want("cardFillEarly")) { part("cardFillEarly"); cardFillEarly(); cardFillQueue(); }   // 0.103.0 (0.103.1: and on the card's queues)
     if (want("gpuPorkchop")) { part("gpuPorkchop"); gpuPorkchop(R); }   // 0.92.0

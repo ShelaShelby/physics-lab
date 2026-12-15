@@ -175,7 +175,7 @@ int mostAtomsWithDensity() {
     return best;
 }
 // the Density style (100,000 dots, potential surface): the molecule with the most atoms that has a density, or water vibrating
-void moleculeSetup(AppState& app, bool vib) {
+void moleculeSetup(AppState& app, bool vib, bool deform = false) {
     labCommonSetup(app);
     app.lab = molecule::kLabIndex;
     molecule::MoleculeLab& M = app.molecule;
@@ -185,6 +185,7 @@ void moleculeSetup(AppState& app, bool vib) {
     M.resetView();
     M.setStyle(molecule::Style::Realistic);
     M.set.realDots = molecule::kRealDots[3]; M.set.realShow = 0; M.set.realPot = true;
+    M.set.realDeform = deform;                           // 0.129.0: the deformation density's cloud (molecule_deform)
     if (vib) {
         int mode = 0;
         while (mode < int(molecule::vib::modes(M.mol().id).size()) && !molecule::dens::vibDensity(M.mol().id, mode)) mode++;
@@ -192,13 +193,14 @@ void moleculeSetup(AppState& app, bool vib) {
     }
     M.set.cam.zoom = kDensityZoom;
 }
-void colliderSetup(AppState& app, bool material) {
+void colliderSetup(AppState& app, bool material, bool ww = false) {
     labCommonSetup(app);
     app.lab = collider::kLabIndex;
     app.visited[collider::kLabIndex] = true;
     app.collider = collider::settingsDefaults();
     if (material) {                                      // Z0 -> q qbar, the detector's real material (collider/detector.h), the top field
         app.collider.sqrtS = collider::mass(collider::kZ); app.collider.process = collider::Process::Hadrons; app.collider.realistic = true;
+        if (ww) { app.collider.sqrtS = 240.0; app.collider.process = collider::Process::WW; }   // 0.129.0: W pairs at 240 GeV, up to four jets
     } else {                                             // tau pairs at 10 GeV, the most tracks of the lab's processes
         app.collider.sqrtS = 10.0; app.collider.process = collider::Process::TauTau;
     }
@@ -247,8 +249,8 @@ void labsToRealistic(AppState& app) {
 
 bool labPresetKnown(const std::string& n) {
     static const char* const names[] = {"orbit_heaviest", "orbit_real_fast", "orbit_saturn", "orbit_earth_eclipse", "orbit_flyby", "orbit_saturn_real_max", "orbit_sun_surface",
-                                        "orbit_neptune_stars", "orbit_comet_tails", "orbit_alphacen", "orbit_porkchop", "molecule_density", "molecule_vib_density",
-                                        "collider_material", "collider_tau"};
+                                        "orbit_neptune_stars", "orbit_comet_tails", "orbit_alphacen", "orbit_porkchop", "molecule_density", "molecule_vib_density", "molecule_deform",
+                                        "collider_material", "collider_tau", "collider_ww"};
     for (const char* k : names) if (n == k) return true;
     if (n.rfind("atom:", 0) == 0) return atom::testPresetKnown(n.substr(5));
     if (n.rfind("bh:", 0) == 0) { bool ok = false; blackhole::scenePreset(n.substr(3), ok); return ok; }
@@ -282,8 +284,10 @@ bool labPresetSetup(AppState& app, const std::string& n) {
     }
     else if (n == "molecule_density") moleculeSetup(app, false);
     else if (n == "molecule_vib_density") moleculeSetup(app, true);
+    else if (n == "molecule_deform") moleculeSetup(app, false, true);
     else if (n == "collider_material") colliderSetup(app, true);
     else if (n == "collider_tau") colliderSetup(app, false);
+    else if (n == "collider_ww") colliderSetup(app, true, true);
     else if (n.rfind("atom:", 0) == 0) {
         labCommonSetup(app);
         app.lab = 1;
@@ -327,11 +331,11 @@ void labPresetFrame(AppState& app, const std::string& n, double u, double dt, in
         app.view.pitch = std::acos(std::clamp(nrm.z, -1.0, 1.0)) + 0.1 * std::sin(0.8 * u);
     } else if (n == "orbit_porkchop") {                  // the departure window dragged back and forth, a new grid each frame
         celestialBenchPorkchop(app, 0.35 * u);
-    } else if (n == "molecule_density") {
+    } else if (n == "molecule_density" || n == "molecule_deform") {
         molecule::spin(app.molecule.set.cam, 0.8 * dt);
     } else if (n == "molecule_vib_density") {
         app.molecule.vibPlaying = false; app.molecule.vibT = u;   // the swing by the caller's clock (the lab's own Play skips frames over 0.25 s)
-    } else if (n == "collider_material" || n == "collider_tau") {   // turning and tilting as a drag does, Collide every 0.4 s (the tau scene: the field swept 0.5 to 4 T)
+    } else if (n == "collider_material" || n == "collider_tau" || n == "collider_ww") {   // turning and tilting as a drag does, Collide every 0.4 s (the tau scene: the field swept 0.5 to 4 T)
         collider::Settings& s = app.collider;
         s.yaw = 1.15 + 0.5 * u;
         s.pitch = 0.32 + 0.25 * std::sin(0.7 * u);
@@ -360,11 +364,11 @@ std::string labPresetPath(AppState& app, const std::string& n, bool vk) {
     if (n == "orbit_flyby" || n == "orbit_saturn_real_max") return orbit::ringCardPathText(vk) + "; " + orbit::linesCardPathText(vk);
     if (n == "orbit_alphacen") return "the Alpha Centauri orbits: " + orbit::linesCardPathText(vk);
     if (n == "orbit_comet_tails") return app.view.tailLayer().pathText() + "; " + orbit::linesCardPathText(vk);
-    if (n == "molecule_density" || n == "molecule_vib_density")
+    if (n == "molecule_density" || n == "molecule_vib_density" || n == "molecule_deform")
         return molecule::molCardPaths().pathText(app.moleculeView.gpuCloud, app.computeOk) + "; " + (molecule::surfaceCardState() == 1 || vk ? molecule::surfaceCardPathText(vk) :
                std::string("the surface: the processor (its triangles ") + (n == "molecule_vib_density" ? "made again for each new phase of the swing, and sorted and coloured each frame)" : "sorted again and coloured each frame as the camera turns)"));
     if (n == "collider_tau") return "the detector and tracks: the graphics card (the 2D renderer's lines and triangles); each event's tracking on the processor when it changes";
-    if (n == "collider_material") return "the detector, tracks and shower slices: the graphics card (the 2D renderer's lines and triangles); each event's stepping through the material on the processor when it changes";
+    if (n == "collider_material" || n == "collider_ww") return "the detector, tracks and shower slices: the graphics card (the 2D renderer's lines and triangles); each event's stepping through the material on the processor when it changes";
     if (n.rfind("bh:", 0) == 0) {
         const blackhole::BlackHoleView& v = app.blackholeView;
         if (!v.gpuSky) return "the sky and disc: the processor's table (GPU sky per pixel switched off)";

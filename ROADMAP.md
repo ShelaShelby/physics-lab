@@ -41,7 +41,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 ## Molecule Lab
 - The Density surface: each new level's 60,000 dots are sampled once on the CPU.
 - The Density surface is drawn in two passes since 0.98.3 (far side, then cloud and nuclei, then near side). A fold whose far side lies in front of a nucleus is still drawn behind it: sorting dots, nuclei and triangles together would fix it.
-- **fix**: the Density cloud alone (Show: cloud) clips the nuclei's cores white. **source needed**: Bader et al. 1987 (JACS 109, 7968) for the surface's cut-off.
+- **source needed**: Bader et al. 1987 (JACS 109, 7968) for the surface's cut-off.
 - **source needed**: HCl's reference dipole 1.093 D looks like mu_e (mu_0 is 1.1086 D). Check what CCCBDB means.
 - **source needed**: measured band origins of H2, N2, O2 for Birge-Sponer and levels above the fitted range (O2: Creek & Nicholls 1975).
 - The IR bands of CO2, C2H2, HCN, and Raman lines (pure rotation of non-linear tops, HCl Herman-Wallis, and O2 triplet splitting are in).
@@ -129,7 +129,7 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - The 3D detector view (collider.material) projects, sorts and draws about 20,000 parts on the CPU each frame (about 2.5 ms on the build machine). Drawing the towers and shower slices on the GPU would remove it.
 - Single-event stepping in detector.cpp runs on the CPU (0.118.0 with the material: about 0.6 ms median, 1 ms worst for Z -> q qbar on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
 - The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces; 0.118.0: more with the shower slices) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
-- New processes: W+W- pair production and 4-fermion events, the Z in Bhabha's t channel (now the photon only there), alpha_s running with the energy and its higher orders.
+- W pairs beyond the lowest order: initial-state radiation in the events and the scan's Coulomb term, the other four-fermion diagrams (single W, ZZ: CC11 / CC20), QCD between the four jets. alpha_s terms beyond alpha_s^2 in the hadronic factor.
 - Quark jets: the fragmentation is the lab's own sketch (no tuned parameters, no gluon radiation, no charm or bottom hadrons). A published fragmentation model with its parameters would replace it.
 - ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events.
 - **source needed**: the phi(1020)'s interference with the non-resonant K K continuum (only mu+mu- has the J/psi and Upsilon(1S) interference, 0.118.0).
@@ -166,6 +166,5 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - "Far labels" in the Orbit Lab: the owner describes what is wrong. Photon jumps from a complex state: the owner picks an option.
 - **owner decides**: Most realistic opens the Atom Lab at the Fixed scale (since 0.96.0 every lab opens most realistic), where a small atom's cloud is drawn small. Keep it, or open at Auto.
 - **owner decides**: methanol's torsion is 118 cm^-1 (aug-cc-pVTZ) but 177i (aug-cc-pVDZ) at the measured shape. Calculate at the TZ minimum, or show no value.
-- **owner decides**: a tone curve for the Glow core so a whole atom's outer shells show beside its core.
-- Molecule realism: one fixed charge-colour scale, a deformation-density view. Maybe a fog-style cloud.
+- Molecule realism: one fixed charge-colour scale. Maybe a fog-style cloud. The deformation density as +/- surfaces (0.129.0 draws it as dots only).
 - Files the owner saves (the cloud is refused): Alpha Centauri papers (Damasso et al. 2020, Benedict & McArthur 2020, Dumusque et al. 2012, the IAU WGSN list, the IAU constellation boundaries), the island of stability, halo radii, Bardeen 1973 and Novikov & Thorne 1973, Chandrasekhar 1950 (Radiative Transfer, Table XXIV: the exact electron-scattering limb darkening), the Debrecen Photoheliographic Data (individual spots 1974-2018; the site refused, 2 tries), Shettle & Fenn 1979 (AFGL-TR-79-0214; DTIC refused twice) and OPAC (Hess, Koepke & Schult 1998, BAMS; refused once).

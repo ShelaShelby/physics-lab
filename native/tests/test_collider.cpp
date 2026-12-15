@@ -37,6 +37,7 @@
 #include "collider/kinematics.h"
 #include "collider/lab.h"
 #include "collider/pdg.h"
+#include "collider/ww.h"
 
 using namespace collider;
 
@@ -263,7 +264,13 @@ static void testCrossSections() {
     bool ok = false;
     { bool all = true; for (int i = 0; i < 200; i++) { const Channel c = pickChannel(Process::Natural, 2.0, r, ok); all = all && ok && (c == Channel::MuMu || c == Channel::GammaGamma || c == Channel::Bhabha || c == Channel::QQbar); }
       // 0.118.0 (REPORT, References changed on purpose): Bhabha and q qbar (from kQQMinSqrtS = 2 GeV) are in the mix; still no tau pairs below 2 m_tau
-      check(all, "at 2 GeV: mu pairs, photon pairs, Bhabha or q qbar only"); }
+      // 0.129.0 (REPORT, References changed on purpose): running alpha_s changed sigma(q qbar), so the random stream drew one phi(1020) tail event (sigma > 0 at 2 GeV).
+      // The check is now: every pick is open at 2 GeV, and never tau pairs (below 2 m_tau) or W pairs (below 2 M_W).
+      (void)all;
+      Rng r2(7);
+      bool open = true;
+      for (int i = 0; i < 200; i++) { const Channel c = pickChannel(Process::Natural, 2.0, r2, ok); open = open && ok && sigma(c, 2.0) > 0 && c != Channel::TauTau && c != Channel::WW; }
+      check(open, "at 2 GeV: only open channels, no tau pairs, no W pairs"); }
 }
 
 // ---- events ----
@@ -525,6 +532,14 @@ static void testDiscovery() {
         in.seed = 42 + static_cast<std::uint64_t>(wi);
         const ScanResult r = runScanCpu(in);
         check(r.points.size() == 41, std::string("scan ") + scanWindowName(w) + ": 41 energy points");
+        if (w == ScanWindow::WW) {
+            // 0.129.0: the W pair window is a threshold, not a resonance. Its own checks are in test_collider0129.inc.
+            double expSum = 0.0;
+            for (const ScanPoint& pt : r.points) expSum += pt.sigmaTheoryNb * r.lumiNbInv;
+            check(std::fabs(static_cast<double>(r.totalCounts) - expSum) <= 5.0 * std::sqrt(std::max(1.0, expSum)),
+                  std::string("scan ") + scanWindowName(w) + ": Poisson total matches theory (" + std::to_string(r.totalCounts) + " vs " + f(expSum) + ")");
+            continue;
+        }
         // Peak of theory curve at saved PDG mass
         std::size_t peakI = 0;
         for (std::size_t i = 1; i < r.points.size(); i++)
@@ -1090,6 +1105,7 @@ static void testFlightState0108() {
 }
 
 #include "test_collider0118.inc"
+#include "test_collider0129.inc"
 
 // 0.125.0: the RICH readout's numbers kept between frames (cherenkov.h richReadout, RichCache). Each value against the calls the panel made each frame
 // until 0.124.0 (the same functions in the same order, so the same bits), the 48 photons from the same seed; the cache makes them again exactly when the
@@ -1165,7 +1181,7 @@ static void testSigmaCache0126() {
         }
         if (!(c.total(e) == tot)) totalDiffer++;
     }
-    check(values == 13L * 13L && differ == 0, "0.126.0: SigmaCache = sigma() to the last bit for all 13 channels at 13 energies (" + std::to_string(differ) + " of " +
+    check(values == static_cast<long>(Channel::Count) * 13L && differ == 0, "0.126.0: SigmaCache = sigma() to the last bit for all channels at 13 energies (" + std::to_string(differ) + " of " +
                                                   std::to_string(values) + " differ)");
     check(totalDiffer == 0, "0.126.0: SigmaCache's total = the sum of sigma() in channel order");
     check(c.made() == 10, "0.126.0: SigmaCache is made again only when the energy changes (13 energies, 10 changes: made " + std::to_string(c.made()) + " times)");
@@ -1200,6 +1216,7 @@ int main() {
     test0118();
     testRichCache0125();   // 0.125.0
     testSigmaCache0126();   // 0.126.0
+    test0129();             // 0.129.0
     std::printf("collider_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

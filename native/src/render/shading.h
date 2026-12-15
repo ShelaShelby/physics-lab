@@ -27,6 +27,23 @@ inline double srgbEncode(double l) {
 // + 0.0722 B of the decoded channels (IEC 61966-2-1's luminance row), encoded again. Until 0.98.2 the weights were applied to the encoded values.
 inline double greyOf(double r, double g, double b) { return srgbEncode(0.2126 * srgbDecode(r) + 0.7152 * srgbDecode(g) + 0.0722 * srgbDecode(b)); }
 
+// 0.129.0: the glow's shoulder (the C++ twin of render/shaders.h kCloudCompositeFS, uTone 1): the cloud's float layer on a dark page. The brightest channel m
+// goes to T(m) = L / (L + c), L = ln(1 + a m); the three channels are scaled by T(m) / m (their ratios, the hue, kept exactly). T is 0 at 0, rises
+// monotonically and stays below 1, so no channel clips. Its slope at 0 is a / c: light 1e-4 of the exposed peak (He 1s6p's outer shell beside its 1s core)
+// is lifted to about 0.03 in linear light. c is fixed by T(1) = 0.85: the exposure's peak (atom/cloud_light.h, glowExposure) shows as the old design's 0.85.
+// a = 300 is a display choice (about 4 decades of density on the screen), not physics.
+constexpr double kGlowShoulderA = 300.0;
+constexpr double kGlowShoulderPeakShown = 0.85;
+inline double glowShoulderC() { return std::log(1 + kGlowShoulderA) * (1 - kGlowShoulderPeakShown) / kGlowShoulderPeakShown; }
+const double kGlowShoulderC = glowShoulderC();
+inline double glowShoulderT(double m) { if (!(m > 0)) return 0; const double L = std::log(1 + kGlowShoulderA * m); return L / (L + kGlowShoulderC); }
+inline void glowShoulder(double rgb[3]) {
+    const double m = std::max(rgb[0], std::max(rgb[1], rgb[2]));
+    if (!(m > 0)) return;
+    const double k = glowShoulderT(m) / m;
+    for (int i = 0; i < 3; i++) rgb[i] *= k;
+}
+
 // One channel of a lit surface: its sRGB-encoded colour (0..1) and the light factor (cos i, times the ring shadow's transmission; clamped at 0).
 // space: the sRGB colour of empty space behind the picture (Renderer2D::setSpace, the shaders' uSpace): the screen's "no light" level, so a night side
 // is drawn in the sky's own colour (black space drawn as the picture's dark background). The surface's light is added to it in linear light.

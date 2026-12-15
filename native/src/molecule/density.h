@@ -68,6 +68,17 @@ const float* promolTable(int Z);
 struct VibDeform { std::vector<float> rho0, rhoP, rhoM; };
 const VibDeform& vibDeform(const Data& still, const VibDensityMode& m);
 
+// ---- 0.129.0: the deformation density Delta rho = rho - rho_pro (the bonding: where the molecule's electrons gathered or left, compared with free atoms).
+// rho_pro is the promolecule above: each nucleus's spherical free-atom density (the Hartree-Fock atoms of atom/hf, hydrogen exp(-2r)/pi), at the nuclei of
+// `d` (a vibrating Data from blendVib has them moved: its Delta rho is then the blend of the three stored Delta rho, the Lagrangian scheme of 0.122.0).
+// The same split of space as the integrals (the grid's cells and the fine cubes round the heavy nuclei). ----
+double promolIntegral(const Data& d);             // integral of rho_pro over the stored cells (about the sum of Z inside the box)
+double deformationIntegral(const Data& d);        // integral of Delta rho (0 for a neutral molecule, up to the grid's rounding)
+double deformationAbsIntegral(const Data& d);     // integral of |Delta rho| (the electrons the bonding moved, counted twice)
+double deformationAt(const Data& d, double x, double y, double z);   // Delta rho at a point, bohr in: the grid's trilinear rho minus rho_pro there
+// n dots drawn from |Delta rho| (angstrom, xyz each, as sampleDots): the dots where Delta rho > 0 first, then the others; nPos: how many are positive
+void sampleDeformDots(const Data& d, int n, std::uint64_t seed, std::vector<float>& out, std::vector<double>& cdf, long& nPos);
+
 bool parse(const unsigned char* p, std::size_t n, Data& out, std::string& err);
 const unsigned char* embedded(const std::string& id, std::size_t& size);   // the embedded file (nullptr if none)
 const Data* get(const std::string& id);            // decoded once, on first use (nullptr if missing or damaged)
