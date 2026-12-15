@@ -19,6 +19,8 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.131.0", "Gravity Sandbox removed from the Orbit Lab",
+     "The Orbit Lab goes back to the Solar System and Alpha Centauri. The Sandbox switch, its tools and its two benchmark scenes are gone. Both systems look and behave as before. A settings file saved with the Sandbox on opens in the Solar System."},
     {"0.130.1", "Fly up to a planet in Gravity Sandbox",
      "Pick a body to follow it, turn the view in 3D and zoom in to see clouds on Earth or Saturn’s rings. Each planet turns its bright side towards the strongest star. Find the launch tools and size choices in Controls. Click empty space or press Esc to let go."},
     {"0.130.0", "Gravity Sandbox in Orbit Lab",

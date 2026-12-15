@@ -309,8 +309,6 @@ void drawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float size, ImU32 col) {
 // ---- panels ----
 bool beginPanel(const char* id, const Rect& r, Panel& p, Shape shape, bool scroll, bool solid) {
     const Frame& f = g_f;
-    if (shellLogOn() && shape==Shape::Pill)
-        auditRect(std::string("pill.")+id,float(r.x),float(r.y),float(r.w),float(r.h));
     const float pad = shape == Shape::Panel ? static_cast<float>(app::shell::unitPx(g_lo->pad, f.dpi, f.tf)) : 0.0f;
     const float rounding = shape == Shape::Bar || shape == Shape::Overlay || shape == Shape::Clear ? 0.0f : shape == Shape::Pill ? ui::corner(static_cast<float>(f.m.radiusCtl)) : ui::corner(static_cast<float>(f.m.radiusPanel));
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(r.x), static_cast<float>(r.y)), ImGuiCond_Always);

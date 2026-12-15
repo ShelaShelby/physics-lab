@@ -33,7 +33,7 @@ struct BenchIdleText {
     bool animated = false;   // the picture moves by design (idle.bh_live_gas_budget): only the processor and the worker count
 };
 
-constexpr int kBenchCoreScenes = 24, kBenchExtendedScenes = 7, kBenchQuickScenes = 8;   // (0.129.0: + collider.ww_4f_240, atom.nucleon_x_sweep; + 2 Extended)
+constexpr int kBenchCoreScenes = 22, kBenchExtendedScenes = 7, kBenchQuickScenes = 8;   // (0.129.0: + collider.ww_4f_240, atom.nucleon_x_sweep; + 2 Extended)
 constexpr int kBenchCoreWaits = 15, kBenchExtendedWaits = 3, kBenchIdleChecks = 6;     // (0.129.0: + wait.mol_deform_switch, Extended)
 
 const std::vector<BenchSceneText>& benchSceneTexts();   // the Core scenes in the order they run, then the Extended ones

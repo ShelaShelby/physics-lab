@@ -82,10 +82,6 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(C, true, "ui.settings_over_kerr", "ui", "bh:kerr_moving_gas", "Panels, Settings over the Black Hole Lab's moving gas, scrolled",
             s("Spin 0.9, the moving gas and the clump at the fastest rate, 10 ") + kGM + ", 60" + kDeg + ", turning, with the Settings page open over it and scrolled down and "
             "up every 2.6 s. The picture keeps drawing behind Settings.");
-        add(C, false, "orbit.sandbox_chaos", "orbit", "orbit_sandbox", "Gravity Sandbox, a rogue black hole",
-            "The 3D camera turns around the planets during repeated encounters with trails, debris and merger waves.");
-        add(C, false, "orbit.sandbox_saturn", "orbit", "orbit_sandbox_saturn", "Gravity Sandbox, Saturn close up",
-            "Follow Saturn at the closest 3D zoom while the camera turns through its ring plane.");
         // ---- Extended (the Full profile) ----
         add(X, false, "bh.kerr_all_light", "blackhole", "bh:kerr_all_light", "Black Hole Lab, Light: All light on the spinning hole while the view moves",
             s("Spin 0.9, Light: All light, 20 ") + kGM + ", a 90" + kDeg + " view: the camera turns round the axis and tilts through the disc's plane and back.");

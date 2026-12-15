@@ -11,8 +11,6 @@
 
 #include "render/vk_backend.h"
 #include "ui/lab_presets.h"
-#include "ui/orbit_panel.h"
-#include "orbit/nbody.h"
 
 namespace ui {
 
@@ -91,13 +89,6 @@ void testPresetBeginFrame(AppState& app) {
     if (t.stop > 0 && t.frame == t.stop) app.paused = true;   // still from the stop on: the app paused too, so the picture fills once and stays (a still picture to compare)
     if (t.stop <= 0 || t.frame < t.stop) {
         const double u = t.frame * t.dt;
-        if (t.name=="orbit_sandbox" && t.frame==26) {
-            // The UI test launches Earth and presses the middle mass button through SDL.
-            const auto& w=app.view.box.world;
-            const bool spawned=w.bodies.size()==11 && w.selected==10 && w.bodies.back().kind==orbit::sandbox::Earth;
-            const bool edited=spawned && w.bodies.back().gm==2*orbit::kRealGMEarthAlone;
-            std::printf("PLSANDBOX spawned=%d edited=%d stepped=%d\n",int(spawned),int(edited),int(w.elapsed>0));
-        }
         labPresetFrame(app, t.name, u, t.frame > 0 ? t.dt : 0.0, t.frame, t.frame - t.measureAt);
     }
     if (t.name.rfind("atom:", 0) == 0) app.atom.hold = true;   // the decay clock held after the stop too (the nucleus stays the one the preset names)
@@ -111,14 +102,6 @@ void testPresetEndFrame(AppState& app, render::VkBackend* vk) {
     if (t.name == "atom:og_nucleus_density")             // the still and the turning half apart: the density grids made so far, whether the Density look drew
         std::printf("PLTEST-NUCDENS u=%.3f turning=%d grids=%ld density=%d\n", t.frame * t.dt, t.frame * t.dt > kPresetNucDensStillS ? 1 : 0,
                     app.atomView.densityGridsMade(), app.atom.s.densityDrawn ? 1 : 0);
-    if (t.name=="orbit_sandbox" && (t.frame==100 || t.frame==122)) {
-        const auto& box=app.view.box;
-        const auto& w=box.world;
-        const bool held=app.set.view3D && box.tracking && w.selected==10 && w.bodies.size()==11 &&
-                        w.bodies.back().kind==orbit::sandbox::Earth && !app.view.gliding();
-        if (t.frame==100) std::printf("PLSANDBOX following=%d\n",int(held));
-        else std::printf("PLSANDBOX deleted=%d\n",int(w.selected<0 && !box.tracking && w.bodies.size()==10));
-    }
     if (p != t.lastPath) { t.lastPath = p; std::printf("PLTEST-PATH %s | %s\n", t.name.c_str(), p.c_str()); std::fflush(stdout); }
     if (!t.shot && t.shotFrame >= 0 && t.frame >= t.shotFrame && vk) {
         t.shot = true;

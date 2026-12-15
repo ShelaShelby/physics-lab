@@ -3,9 +3,6 @@
 #include <cmath>
 #include <cstdio>
 #include <set>
-#include <string>
-#include <vector>
-#include "orbit/nbody.h"
 
 #include "atom/atom_core.h"
 #include "atom/atom_tools.h"
@@ -44,16 +41,6 @@ std::vector<ToolItem> orbitTools(AppState& app) {
     ToolItem reset; reset.kind = ToolItem::Button; reset.id = "tool.reset"; reset.tip = "Reset view: turn the picture back and put it in the middle (key R)"; reset.icon = Icon::Reset;
     reset.act = [&app] { resetViewAction(app); };
     v.push_back(reset);
-    ToolItem go;
-    go.id="tool.sandbox";
-    go.icon=Icon::Cube;
-    go.word=app.set.sandbox?"Solar System":"Sandbox";
-    go.tip=app.set.sandbox?"Return to the Solar System":"Open in Sandbox";
-    go.act=[&app] {
-        if (app.set.sandbox) setSystem(app,false);
-        else { openSandbox(app); if (!controlsOpen()) controlsToggle(); }
-    };
-    v.push_back(go);
     return v;                                             // (stage 5c.1: the Controls panel opens from its handle on the picture's right edge, not from the toolbar)
 }
 
@@ -80,12 +67,6 @@ ChipInfo chipInfo(AppState& app) {
         c.tileZ = app.atom.p.Z;                                  // 0.38: the tile shows the symbol, so the words start after "U · "
         const std::size_t dot = c.title.find(" · ");
         if (dot != std::string::npos && dot <= 3) c.title = c.title.substr(dot + 4);
-        return c;
-    }
-    if (app.set.sandbox) {
-        auto& world=app.view.box.world;
-        c.title="Day "+std::to_string(static_cast<long long>(world.elapsed/units::kDay));
-        c.sub=std::to_string(world.bodies.size())+" bodies";
         return c;
     }
     const ChipText t = chipText(app);
@@ -136,11 +117,6 @@ bool cardAction(AppState& app, CardAction& out) {
 
 std::vector<LegendEntry> legendEntries(const AppState& app) {
     std::vector<LegendEntry> v;
-    if (app.set.sandbox) {
-        v.push_back({LegendEntry::Dots,{"#ffbc56"},"Estimated path while aiming"});
-        v.push_back({LegendEntry::Ring,{"#c29bff"},"Black hole"});
-        return v;
-    }
     const auto hex = [](const int c[3]) { char b[8]; std::snprintf(b, sizeof b, "#%02x%02x%02x", c[0], c[1], c[2]); return std::string(b); };
     if (app.set.alphaCen) {                                     // 0.73.0: the Alpha Centauri scene (orbit/alphacen_view.inc)
         v.push_back({LegendEntry::Disc, {"#fff1d8", "#ffd29a", "#ffb07a"}, "The stars A, B and Proxima, each in its own colour (at least a dot; true size when zoomed in)"});
@@ -354,20 +330,14 @@ bool buildOrbitPanel(PanelId id, AppState& app, Panel& p, bool& /*closeAfter*/) 
 }
 
 // ---- the Controls panel (stage 5c): what the Show, Pick, Scale, view and Time speed panels held, same controls, same words, same tooltips, in folding sections ----
-#include "sandbox_controls.inc"
-
 void orbitControls(AppState& app, Panel& p, const SectionFn& section) {
     const Metrics& m = F().m;
     orbit::ViewSettings& set = app.set;
     bool closeAfter = false;                                   // (the Pick list used it to close its dropdown; the docked panel stays open)
     (void)closeAfter;
     if (section("system", "System", true)) {                   // 0.73.0: which system the picture shows (orbit/alphacen.h)
-        int sysPick = set.sandbox ? 2 : set.alphaCen ? 1 : 0;
-        if (pSegmented(p, "system.pick", {"Solar System", "Alpha Centauri", "Sandbox"}, &sysPick)) {
-            if (sysPick==2) openSandbox(app);
-            else setSystem(app,sysPick==1);
-        }
-        if (!set.sandbox && !set.alphaCen && pButton(p,"box.open","Open in Sandbox")) openSandbox(app);
+        int sysPick = set.alphaCen ? 1 : 0;
+        if (pSegmented(p, "system.pick", {"Solar System", "Alpha Centauri"}, &sysPick)) setSystem(app, sysPick == 1);
         if (set.alphaCen) {
             pCaption(p, "Three stars 4.34 light years away: A and B circle each other every 80 years; Proxima circles them both, about 12,000 au out.");
             pHeading(p, "Fit in the picture");
@@ -377,7 +347,6 @@ void orbitControls(AppState& app, Panel& p, const SectionFn& section) {
             pCaption(p, "Shown “now”: no light-travel time. The planets’ tilt is assumed (the star’s equator, 47°); their masses are minimums; their sizes are unknown (the dots are not to scale). Proxima c is disputed; the band round A is an unconfirmed candidate, seen once.");
         }
     }
-    if (set.sandbox) { sandboxControls(app,p,section); return; }
     if (section("speed", "Time speed", true)) {
         pBody(p, tspeedText(set.tspeed));
         float ts = static_cast<float>(set.tspeed);
@@ -527,12 +496,6 @@ void orbitControls(AppState& app, Panel& p, const SectionFn& section) {
 
 // ---- search: everything the Orbit Lab can do ----
 void orbitSearch(AppState& app, const SearchAdd& add) {
-    if (app.set.sandbox) {
-        add("View","Solar System","box.solar",[&app]{setSystem(app,false);});
-        add("View","Alpha Centauri","box.alpha",[&app]{setSystem(app,true);});
-        return;
-    }
-    add("View","Open in Sandbox","box.enter",[&app]{openSandbox(app);});
     for (const PickGroup& g : pickGroups(app))
         for (const PickItem& it : g.items) {
             PickItem copy = it;

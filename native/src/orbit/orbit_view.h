@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,7 +16,6 @@
 #include "card_text.h"
 #include "render/renderer2d.h"
 #include "solar_system.h"
-#include "sandbox_view.h"
 
 struct ImDrawList;
 
@@ -61,7 +59,6 @@ struct ViewSettings {
     bool exaggerateWobble = true;   // Real only: draw the Sun's path round the barycentre kSunWobbleScale times too big (on by default: the real path is under 2.3 Sun radii)
     bool relativity = true;     // Real only: "General relativity (1PN)" for the planets (0.29: on by default; with the accurate step it brings Mercury from 40,962 to 24 km of JPL; no effect in Simple)
     bool far = true;            // Far-away things (nearest stars, Voyagers, galactic centre)
-    bool sandbox = false;
     bool alphaCen = false;      // 0.73.0: System: Solar System (false) / Alpha Centauri (true): the scene of orbit/alphacen.h (not saved)
     bool orbits = true;         // 0.23 stage 2: Orbit paths: each planet's and dwarf planet's whole orbit, a faint line in its colour (orbit/solar_system.h orbitPath)
     bool paused = false;        // time is stopped (a fast spin is only held still while time runs)
@@ -86,13 +83,6 @@ void sunColourBytes(int rgb[3]);
 
 class OrbitView {
 public:
-    SandboxView box;
-    void followSandbox(bool on);
-
-    std::shared_ptr<OrbitView> originalCamera;
-    ViewSettings originalSettings;
-    bool originalPause=false;
-    void drawSandbox(render::Renderer2D& r, ImDrawList* dl, double x, double y, double scale, const SolarSystem& sys, const ViewSettings& set, double w, double h);
     const TailLayer& tailLayer() const { return tailLayer_; }   // 0.78.0: the comets' tails (the benchmark's Path line, tests)
     // Draw one frame. The picture is width × height points, placed at (originX, originY)
     // points in the window (for the text, which Dear ImGui draws). `uiScale` turns points

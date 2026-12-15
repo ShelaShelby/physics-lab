@@ -60,7 +60,6 @@ double stopZoom(const AppState& app, int k) {
 }  // namespace
 
 void journeyStart(AppState& app) {
-    if (app.set.sandbox) setSystem(app,false);
     Journey& J = app.journey;
     const Body* earth = nullptr;
     for (const Body& b : app.sys.bodies) if (b.name == "Earth") earth = &b;
@@ -129,7 +128,6 @@ void journeyTick(AppState& app, double dt) {
 bool parseDateTime(const char* date, const char* time, int64_t& ms) { return orbit::parseDateTime(date, time, ms); }   // orbit/date_text.h, tested
 
 std::string jumpToDate(AppState& app, int64_t ms, bool offFrame) {
-    if (app.set.sandbox) setSystem(app,false);
     journeyStop(app);
     std::string clampNote;
     ms = clampJumpDate(ms, clampNote);        // a date outside 1800-2100 is moved, and says so (orbit/date_text.h, tested)

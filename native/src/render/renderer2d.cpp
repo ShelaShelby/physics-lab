@@ -619,7 +619,7 @@ void Renderer2D::sunBall(double x, double y, double r, const float* K, const flo
     for (int i = 0; i < 9; i++) sg.K[i] = K ? K[i] : I[i];
     sg.spotN = spots ? std::clamp(nSpots, 0, kMaxSunSpots) : 0;
     sg.spotFirst = static_cast<int>(sunSpots_.size());
-    if (sg.spotN>0) sunSpots_.insert(sunSpots_.end(), spots, spots + 4 * sg.spotN);
+    sunSpots_.insert(sunSpots_.end(), spots, spots + 4 * sg.spotN);
     for (int i = 0; i < sg.spotN; i++) {   // 0.94.0: without the surface's numbers a spot is drawn with no umbra and no darkening (its radius 0, factor 1)
         sunSpotsB_.push_back(surf && surf->spotsB ? surf->spotsB[2 * i] : 0.0f);
         sunSpotsB_.push_back(surf && surf->spotsB ? surf->spotsB[2 * i + 1] : 1.0f);

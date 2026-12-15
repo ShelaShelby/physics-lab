@@ -29,11 +29,6 @@ inline double focalFor(double H) { return H / 2 / std::tan(kFieldOfViewDeg / 2 *
 // here over its size at the look-at plane; 0: not drawn: behind the camera or nearer than the near plane; 2D: 1) and the camera-space place (3D; 2D: 0, 0, 1)
 struct Q { double first, second, dep, f; double X = 0, Y = 0, Z = 1; };
 
-// ViewCam's closest approach to a followed sphere. The zoom spans 34 simulation lengths at zero.
-inline double closestBodyZoom(double W,double H,double radius,double simLength) {
-    return std::log10(focalFor(H)/(1.5*radius)*34*simLength/std::min(W,H));
-}
-
 struct ViewCam {
     Vec3 bc;                                             // everything about the barycentre
     double ca = 1, sa = 0, cb = 1, sb = 0;               // the turn: the yaw about z, then the pitch (orbit_view.cpp)
@@ -49,9 +44,6 @@ struct ViewCam {
         F = focalFor(H); d = F / px; zNear = kNearFraction * d;
         lx = (ppx - W / 2 - fx - ox) / px; ly = (H / 2 + oy - ppy) / px;
     }
-    Vec3 right() const { return {ca,-sa,0}; }
-    Vec3 up() const { return {sa*cb,ca*cb,-sb}; }
-    Vec3 normal() const { return {sa*sb,ca*sb,cb}; }
     void turn(double x, double y, double z, double& x1, double& y2, double& dep) const {
         x -= bc.x; y -= bc.y; z -= bc.z;
         x1 = x * ca - y * sa; const double y1 = x * sa + y * ca; y2 = y1 * cb - z * sb; dep = y1 * sb + z * cb;

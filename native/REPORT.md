@@ -1,20 +1,22 @@
 ## What changed
-- Sandbox uses Orbit Lab’s perspective, momentum, follow glide and zoom to 1.5 radii. Launches intersect the target plane.
-- Planets keep their maps through mergers. Shared spin, planet and ring drawing uses the largest apparent star for light.
-- Spawn and Sizes are in Controls. Clickable labels separate the inner planets. Added a moving Saturn close-up benchmark.
-- The Moon and Europa comparisons capture the same pixels before the UI covers them.
+- Gravity Sandbox is removed: its code, compute shader, UI, presets, test presets, settings use, About text, README line and data folder. The private sources repo is untouched.
+- The Orbit Lab offers the Solar System and Alpha Centauri again. Orbit view, camera, shaders and panel code are back to 0.129.1, except the Moon and Europa picture fix.
+- The benchmark lost two Core scenes (orbit.sandbox_chaos, orbit.sandbox_saturn): 22 Core and 7 Extended scenes again. No wait was added by 0.130, so none was removed.
+- Cancelled Parts 2 and 3 are out of ROADMAP.md. DECISIONS.md marks the earlier build decision superseded. VERSION is 0.131.0.
+- A settings file saved by 0.130.x opens in the Solar System. Settings never stored the Sandbox switch (the file keeps the Solar System state).
 
 ## Tests run
-- New Sandbox unit and UI checks failed first on 0.130.0. Its two moon failures reproduced exactly.
-- All 36 planets checks passed. Moon 0/464002 and Europa 0/389594 over eight levels. Six other screenshots matched byte for byte.
-- All 10 Sandbox checks passed on Mesa Vulkan. Earth follow, zoom and delete had zero validation errors. Checked Saturn and the overview.
-- Stopped check.sh job at the 15-minute limit on two CPU cores. Black Hole timed out under load and then passed 1,682 checks.
-- All 20 quick tests passed across the runs, including Orbit, Sandbox, N-body and JPL. ui_smoke passed separately.
+- Before: screenshots of eight Orbit presets on 0.130.1, Alpha Centauri included (PL_PICTURE_ONLY, no MSAA). After: Alpha Centauri, comet tails, Earth eclipse and Sun surface match byte for byte.
+- Flyby, heaviest, Neptune stars and Saturn vary between two 0.130.1 runs by 1 pixel over 8 levels. Flyby, Neptune and Saturn vary by no more over the removal.
+- Heaviest differs from 0.130.1 by 194 pixels: the axes gizmo. Its place follows the toolbar layout, so it is back where 0.129.1 had it. Nothing else changed.
+- check.sh job passed: 19 quick tests and ui_smoke. check_orbit_ui.py planets passed 36 checks, Moon and Europa included.
+- A 0.130.1 settings file, also with a Sandbox key added by hand, starts the app in the Orbit Lab. It draws and exits with code 0.
+- check_sources.py skipped: the private sources checkout is not attached.
 
 ## Not done
-- The owner’s Windows PC is needed for native/tools/pc_tests.ps1, AMD driver checks and refresh-rate measurements.
-- Lighting assumes equal stellar surface brightness. Multiple light sources and surface temperatures are Part 2. Tidal shredding is Part 3.
+- No PC run. The removal needs no hardware check. The benchmark list changes on the owner's PC next run.
+- The word "Sandbox" is still in changelog.cpp history, DECISIONS.md and this report.
 
 ## References changed on purpose
-- Updated the exact benchmark order, totals and durations for one more Core scene.
-- The moon comparisons previously counted the subject cards, top bar and Legend. Kept every sample and the 1% / 8-level limit.
+- test_app.cpp benchmark roster: back to 22 Core scenes, 29 scenes in total and their planned durations.
+- 0.130.1's Moon and Europa comparison (PL_PICTURE_ONLY), its 1 % / 8-level limit and its TESTS.md text are kept.

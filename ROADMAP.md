@@ -51,8 +51,6 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Ortho and para over time (the lab shows only kept or in balance). **source needed**: a measured uncatalysed conversion rate in the gas (Woolley et al. 1948 give only the liquid's, 0.0114 per hour).
 
 ## Orbit Lab
-- Gravity Sandbox Part 2. Compute planet temperatures from all stars. Let people edit temperature, albedo and greenhouse warming, see Earth freeze, boil or melt, and model stellar ignition and the mass–luminosity relation.
-- Gravity Sandbox Part 3. Add Roche-limit tidal disruption streams, GPU rings with 1,000 or more particles and saving and loading of custom systems.
 - In 3D the Sun's ball, the hit areas, the far markers and the moons' backing disc still take the round orthographic outline (the planets and moons are drawn through the pinhole since 0.99.3).
 - Alpha Centauri with True sunlight: the stars use the Solar System's exposure with nothing followed (1 au from the Sun). An exposure set by A's or B's light at the followed body is not made.
 - The belts' rocks on the True sunlight exposure: since 0.99.2 their dots are hidden while a body or the Sun is followed (they are markers). Each real rock's light from its JPL absolute magnitude H (**source needed**: H and slope G per rock, saved from SBDB) and its phase would let the GPU draw them exposed. Following the Sun, the planets keep the 1 au exposure (only the stars take the Sun's).

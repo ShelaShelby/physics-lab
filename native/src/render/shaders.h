@@ -721,11 +721,6 @@ void main() {
     } else {
         c = srgbDecode(vColor.rgb);
     }
-    // Sandbox without a star. A negative factor requests a faint, directionless display tint.
-    if (uLightK < 0.0) {
-        fragColor = outColour(srgbDecode(uSpace) - c * uLightK, vColor.a * edge);
-        return;
-    }
     vec3 L = normalize(vec3(vParam.y, -vParam.z, vParam.w));   // 0.46.7: the real 3D direction of the Sun (was the screen direction plus a fixed 0.35 towards you)
     float lit = max(dot(n, L), 0.0);
     if (uLunar == 1) {   // 0.50: McEwen's lunar function (arXiv:2504.08252 Eq. 23); cos e = n . vh and the phase angle is the angle between L and vh (0.99.3: per pixel)

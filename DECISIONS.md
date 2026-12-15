@@ -5,7 +5,8 @@ A line marked "Superseded" is kept for the record only. Older wording is in git 
 
 ## 15 Dec 2026
 - Pause Black Hole Lab performance work on the 255 fps target to focus on interactive features.
-- Build Gravity Sandbox inside Orbit Lab in three parts. Keep the Sandbox switch visible and use the simulated physics to drive the animations.
+- Superseded by the next line: Build Gravity Sandbox inside Orbit Lab in three parts. Keep the Sandbox switch visible and use the simulated physics to drive the animations.
+- Gravity Sandbox removed from the app. Parts 2 and 3 cancelled. The Orbit Lab keeps the Solar System and Alpha Centauri (job 0.131.0).
 
 ## 14 Dec 2026
 - Atom Lab, Photons: an atom with no jumps shows only the reason, not greyed Emit / Absorb buttons (replaces D5's grey buttons). The NIST jump lookup shows only with Electrons: Hydrogen-like (job 0.128.0).

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PhysicsLabNative VERSION 0.130.1 LANGUAGES C CXX)
+project(PhysicsLabNative VERSION 0.131.0 LANGUAGES C CXX)
 
 # Physics Lab, native Windows version (C++17, SDL3, Vulkan, Dear ImGui).
 # The dependencies are downloaded at fixed versions by FetchContent, so every build
@@ -55,7 +55,6 @@ add_library(orbit_core STATIC
   src/orbit/saturn_profile.cpp
   src/orbit/ring_bands.cpp
   src/orbit/nbody.cpp
-  src/orbit/sandbox.cpp
   src/orbit/lagrange.cpp
   src/orbit/lambert.cpp
   src/orbit/ephem_table.cpp
@@ -337,11 +336,6 @@ if(PL_BUILD_TESTS)
   target_compile_definitions(analysis_tests PRIVATE PL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
   target_compile_options(analysis_tests PRIVATE ${PL_WARNINGS})
   add_test(NAME analysis_logic COMMAND analysis_tests)
-  add_executable(sandbox_tests tests/test_sandbox.cpp)
-  target_link_libraries(sandbox_tests PRIVATE orbit_core)
-  target_compile_options(sandbox_tests PRIVATE ${PL_WARNINGS})
-  target_compile_definitions(sandbox_tests PRIVATE PL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
-  add_test(NAME sandbox_physics COMMAND sandbox_tests)
   add_executable(nbody_tests tests/test_nbody.cpp)
   target_link_libraries(nbody_tests PRIVATE orbit_core)
   target_compile_options(nbody_tests PRIVATE ${PL_WARNINGS})
@@ -465,7 +459,7 @@ if(PL_BUILD_APP)
     COMMENT "Embedding fonts")
 
   # 0.59.0: the Vulkan shaders, GLSL to SPIR-V at build time by glslang (built above), each into a header with a uint32_t array (vk_shaders/<name>_<stage>.h)
-  set(PL_VK_SHADERS src/render/vk/sandbox.comp src/render/vk/fill.vert src/render/vk/fill.frag)   # (0.69.0: present.* gone: the picture's copy is a blit)
+  set(PL_VK_SHADERS src/render/vk/fill.vert src/render/vk/fill.frag)   # (0.69.0: present.* gone: the picture's copy is a blit)
   set(PL_VK_SHADER_HEADERS)
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/vk_shaders)
   foreach(sh ${PL_VK_SHADERS})
@@ -578,7 +572,6 @@ if(PL_BUILD_APP)
     ${CMAKE_BINARY_DIR}/embedded_fonts.cpp
     ${PL_VK_SHADER_HEADERS}
     src/main.cpp
-    src/render/sandbox_card.cpp
     src/render/vk_backend.cpp
     src/render/vk_draw2d.cpp
     src/render/renderer2d_vk.cpp
@@ -705,7 +698,7 @@ if(PL_BUILD_APP)
       # ui_orbit_card: the Orbit Lab on the card against the processor (Saturn's rings, the trails and orbits) and against the formulas (the rings' slant, the air's edge, the night side)
       # 0.121.0: split in two (ui_orbit_card2 below): in 0.120.0 the one group ran 563 s here and passed the 900 s limit on GitHub
       add_test(NAME ui_orbit_card COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit_card
-               check_orbit_ui.py:sandbox check_orbit_ui.py:rings check_orbit_ui.py:ringslant check_orbit_ui.py:airedge check_orbit_ui.py:nightside check_orbit_ui.py:cardlines)
+               check_orbit_ui.py:rings check_orbit_ui.py:ringslant check_orbit_ui.py:airedge check_orbit_ui.py:nightside check_orbit_ui.py:cardlines)
       set_tests_properties(ui_orbit_card PROPERTIES TIMEOUT 900 COST 185)
       # ui_orbit_card2: the Orbit Lab on the card against the processor: the fly-by, the planets with maps, True sunlight, the Sun close up
       add_test(NAME ui_orbit_card2 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_group.py $<TARGET_FILE:PhysicsLab> ${CMAKE_BINARY_DIR}/ui_orbit_card2
@@ -756,7 +749,7 @@ endif()
 # 0.15 stage 4.1: labels and a fast, identical environment for the tests. quick = the unit test programs, glsl and the source scan (about a minute, no app start);
 # pictures = everything that starts the real app (on Mesa's software Vulkan, lavapipe). One thread per app start (so `ctest -j<cores>` uses every core instead of every start fighting for
 # all of them) and a shared Mesa shader cache (a start no longer rebuilds its shaders): the pictures are the same (the picture guards prove it).
-foreach(t sandbox_physics orbit_physics atom_physics blackhole_physics collider_physics movinggas_physics calc_logic analysis_logic molecule_logic vibration_logic rotation_logic density_logic app_settings font_coverage nbody_physics jpl_validation moon_validation moon_real_validation glsl_shaders windows_decorated)
+foreach(t orbit_physics atom_physics blackhole_physics collider_physics movinggas_physics calc_logic analysis_logic molecule_logic vibration_logic rotation_logic density_logic app_settings font_coverage nbody_physics jpl_validation moon_validation moon_real_validation glsl_shaders windows_decorated)
   if(TEST ${t})
     set_tests_properties(${t} PROPERTIES LABELS "quick")
   endif()

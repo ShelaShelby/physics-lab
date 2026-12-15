@@ -117,7 +117,6 @@ public:
     // outline, rocks and the Glow dots at once; the Slice, the jump and the Density cloud by their labs' paths): compute(), outlineCompute(),
     // rockCompute(), cloudGpuOk(), atomCard() and moleculeCard() then give Vulkan's objects. why: a line for each program that could not be made.
     // null: every Vulkan object of the card programs deleted (before the Vulkan device goes)
-    VkCards* sandboxDevice() const { return vkc_; }
     void useVulkanCards(VkCards* c, std::vector<std::string>* why = nullptr);
     // this start has the card's compute programs (Vulkan's) and they are not switched off (PL_NO_COMPUTE): the labs' card paths ask this
     bool computeShaders() const { return vk_ && vkc_ != nullptr && !noCompute_; }

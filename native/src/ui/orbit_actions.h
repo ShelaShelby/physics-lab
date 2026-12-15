@@ -43,7 +43,6 @@ bool slowSpinAvailable(const AppState& app);               // a planet with real
 void slowSpin(AppState& app);                              // Time speed so that one turn takes about 24 seconds, follow, and (True scale) zoom in close enough to see it
 
 // ---- 0.73.0: the Alpha Centauri system (orbit/alphacen.h): the System switch and the Fit buttons ----
-void openSandbox(AppState& app, orbit::sandbox::Preset preset=orbit::sandbox::Solar);
 void setSystem(AppState& app, bool alphaCen);              // switch the scene: the selection and the view start again (Alpha Centauri: the A-B pair fitted)
 enum class AcFit { Pair, System, Planets };
 void acenFit(AppState& app, AcFit f);                      // A and B / the whole system / Proxima's planets: picked, followed and fitted in the picture
