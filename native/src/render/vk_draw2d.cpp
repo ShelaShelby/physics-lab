@@ -967,6 +967,18 @@ void VkDraw2D::drawInst(Prog p, Blend b, VkBuffer inst1, VkBuffer inst2, int ins
 
 // 0.68.0: the Orbit Lab's lines and the Density surface: set 0 as every program's (the vertex and fragment blocks, the white texture), set 1 the storage
 // buffers; the lines' count from the card (kLinesCS step 1 wrote it, before this frame's picture), the surface's from the caller
+void VkDraw2D::clip(const float* rect,const float* size) {
+    if (!inPass_) return;
+    VkRect2D sc{{0,0},{unsigned(passW_),unsigned(passH_)}};
+    if (rect && rect[2]>rect[0]) {
+        auto edge=[](float x,float span,int pixels){ return std::clamp(int(x/span*float(pixels)+0.5f),0,pixels); };
+        const int x=edge(rect[0],size[0],passW_), y=edge(rect[3],size[1],passH_);
+        sc.offset={x,passH_-y};
+        sc.extent={unsigned(edge(rect[2],size[0],passW_)-x),unsigned(y-edge(rect[1],size[1],passH_))};
+    }
+    vkCmdSetScissor(cmd_,0,1,&sc);
+}
+
 void VkDraw2D::drawStorage(Prog p, const VkBuffer b0[4], VkBuffer indirect, std::uint32_t count) {
     if (!inPass_ || failed_ || (!indirect && count == 0) || !linesLayout_ || !b0[0]) return;
     VkBuffer bufs[4];

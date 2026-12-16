@@ -3,6 +3,9 @@
 A record of the owner's decisions, one or two lines each. Sessions do not have to read it: CLAUDE.md holds the rules in force (23 Nov 2026).
 A line marked "Superseded" is kept for the record only. Older wording is in git history.
 
+## Collider Lab 0.132.0
+- Use Split by default where space permits. End-on occupies the left, signed RZ the upper right and perspective 3D the lower right. Each camera keeps its own framing across layout changes. All three inspect one event, clock and selection.
+
 ## 15 Dec 2026
 - Pause Black Hole Lab performance work on the 255 fps target to focus on interactive features.
 - Superseded by the next line: Build Gravity Sandbox inside Orbit Lab in three parts. Keep the Sandbox switch visible and use the simulated physics to drive the animations.

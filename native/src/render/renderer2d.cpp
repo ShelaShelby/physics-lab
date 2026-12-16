@@ -107,6 +107,14 @@ void Renderer2D::maskedDisc(double x, double y, double r, Color c) {
     quad(x, y, half, c, 6, 0, 0, static_cast<float>(half / r));
 }
 
+void Renderer2D::clip(double x,double y,double w,double h) {
+    closeTriangles();
+    Segment sg{};
+    sg.kind=Kind::Clip;
+    sg.K[0]=float(x); sg.K[1]=float(y); sg.K[2]=float(x+w); sg.K[3]=float(y+h);
+    segments_.push_back(sg);
+}
+
 void Renderer2D::closeTriangles() {
     if (verts_.size() > triStart_) {
         Segment sg{};

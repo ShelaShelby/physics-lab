@@ -1189,6 +1189,7 @@ static void testSigmaCache0126() {
     check(c.made() == 11, "0.126.0: SigmaCache: 1000 more frames at the Z make it once more (" + std::to_string(c.made()) + ")");
 }
 
+#include "test_collider0132.inc"
 int main() {
     testAtRest01073();
     testQuotes();
@@ -1201,6 +1202,7 @@ int main() {
     testEvents();
     testSignatures();
     testLab();
+    testDisplay0132();
     testVisibilitySettings();
     testDiscovery();
     testCherenkov();

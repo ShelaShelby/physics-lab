@@ -233,13 +233,28 @@ def _co(r, key):
             return dict(kv.split("=", 1) for kv in n.split()[1:] if "=" in kv)
     return None
 
+def check_ww_threshold(binary, work):
+    # A W pair is available in scans but excluded from the two-particle burst.
+    w = run_app(binary, work, "co_ww", {
+        "PL_COLLIDER":"1", "PL_CO_SET":"process=ww;sqrts=240;view=side",
+        "PL_SCRIPT":"7:click=collider.bar.burst;12:click=collider.disc.mode.scan;16:click=collider.disc.win.ww;"
+                    "21:click=collider.disc.isr;25:click=collider.disc.run"
+    }, frames=64, size="1600x1100")
+    scan = _co(w, "codisc")
+    check(not w.scripted_missing() and scan and scan["win"]=="4" and scan["scanisr"]=="1" and int(scan["scan"])>0
+          and scan["burst"]=="0", "W-pair scan completed with ISR and no pair-mass burst")
+    labels = {line.partition(" t=")[2] for line in w.out.splitlines() if line.startswith("PLSHELL text ")}
+    check({"Maximum count", "Nominal W-pair threshold", "W mass", "W decay width", "ISR at W-pair threshold", "With ISR"} <= labels
+          and "ISR at the peak" not in labels, "W-pair readout separates threshold, W properties, counts and ISR")
+
 def part_collider(binary, work):
+    check_ww_threshold(binary, work)
     sf = os.path.join(work, "co_settings.txt")
     if os.path.exists(sf): os.remove(sf)
     a = run_app(binary, work, "co_open", {"PL_SETTINGS": sf, "PL_SCRIPT": "5:click=top.tab.collider;9:click=collider.process.1;12:click=collider.bar.collide"}, frames=20)
     check(not a.scripted_missing(), f"collider: the tab, the process row and Collide were there to click ({a.scripted_missing()})")
     s, e = _co(a, "collider"), _co(a, "coevent")
-    check(s is not None and s["process"] == "1" and s["seed"] == "2" and s["view"] == "3d", f"collider: the tab opens the lab, mu pairs chosen, Collide made the next event ({s})")
+    check(s is not None and s["process"] == "1" and s["seed"] == "2" and s["view"] == "split", f"collider: the tab opens the lab, mu pairs chosen, Collide made the next event ({s})")
     check(any(n.startswith("top.tab.collider.on") for n in a.rects) and "colliderbar" in a.rects and any(n.startswith("card.collider.card") for n in a.rects), "collider: its tab is lit, its card and bar are on screen")
     check(e is not None and e["ok"] == "1" and e["channel"] == "0" and abs(float(e["pair"]) - 91.188) < 1e-6, f"collider: a mu pair at the Z, its pair mass sqrt s ({e})")
     fl = _co(a, "coflight")                                                # 0.108.0: the checks run with Reduce motion on (PL_MOTION=on): Collide shows the whole event at once
@@ -260,7 +275,7 @@ def part_collider(binary, work):
     # 0.108.0: the flight with motion allowed and the validation layers on: Collide at frame 5 plays it (0.35 s in, 1.2 s out: 97 frames of 0.016 s), the picture
     # is drawn anew each frame while it plays and kept once it ends (no redraws at rest); Replay at frame 120 plays it again (a few frames later: the bunches still
     # coming in, t < 0). The shaded 3D detector, the towers and the depth-sorted parts draw with zero validation errors.
-    f = run_app(binary, work, "co_flight", {"PL_COLLIDER": "1", "PL_CO_SET": "process=tautau;sqrts=10;seed=3;b=2", "PL_MOTION": "off", "PL_VK_VALIDATION": "1",
+    f = run_app(binary, work, "co_flight", {"PL_COLLIDER": "1", "PL_CO_SET": "process=tautau;sqrts=10;seed=3;b=2;view=3d", "PL_MOTION": "off", "PL_VK_VALIDATION": "1",
                                              "PL_SCRIPT": "5:click=collider.bar.collide;120:click=collider.bar.replay"}, frames=136)
     check(not f.scripted_missing() and f.code == 0, f"collider flight: Collide and Replay were there to click, the app ended cleanly ({f.scripted_missing()}, exit {f.code})")
     errs = [l for l in f.err.splitlines() if l.startswith("PLVKVALIDATION error")]
@@ -285,6 +300,29 @@ def part_collider(binary, work):
     check(gl is not None and gl.get("open") == "1" and int(gl.get("sections", "0")) == 7, f"collider: What am I looking at? opens the Collider Lab guide, its seven sections ({gl})")
     rc = _co(d, "corich")
     check(rc is not None and rc.get("rad") == "c5f12" and float(rc.get("n", "0")) == 1.0017, f"collider: the card shows the Cherenkov readout in the default radiator ({rc})")
+    # Same held preset and frame on both paths. Check the canvas and each
+    # pane independently so a small longitudinal view cannot hide a failure.
+    env = dict(PL_TEST_PRESET="collider_split", PL_TEST_PRESET_STOP="1", PL_NO_MSAA="1", PL_PANELS="collider.card=o",
+               PL_SCRIPT="18:clickxy=345,467;22:click=collider.bar.side;26:click=collider.bar.3d;30:click=collider.bar.endon;34:click=collider.bar.split")
+    gpu = run_app(binary, work, "co_split", env, frames=42, size="1600x950")
+    cpu = run_app(binary, work, "co_reference", dict(env, PL_NO_SURFACE_CARD="1"), frames=42, size="1600x950")
+    check(_co(gpu, "codisplay") == {"panes":"3","gpu":"1"} and _co(cpu,"codisplay") == {"panes":"3","gpu":"0"}, "Split used both render paths")
+    check(not gpu.scripted_missing() and _co(gpu,"coevent")["sel"]=="15" and _co(gpu,"collider")["seed"]=="7", "track survived all four layouts on seed 7")
+    ga, ca = Bmp(gpu.bmp), Bmp(cpu.bmp)
+    for name in ("whole", "co.xy", "co.rz", "co.space"):
+        rect = (0,0,ga.w,ga.h) if name=="whole" else gpu.rects.get(name)
+        check(rect and (name=="whole" or cpu.rects.get(name)==rect), f"{name} has matching bounds")
+        if not rect:
+            continue
+        x,y,w,h = map(round,rect)
+        n = sum(max(abs(a-b) for a,b in zip(ga.px(i,j),ca.px(i,j)))>8 for j in range(y,y+h) for i in range(x,x+w))
+        print(f"{name} pixels over eight levels {n}/{w*h}")
+        check(n<=.01*w*h, f"{name} meets the one percent limit")
+    tiny = run_app(binary, work, "co_small", {"PL_COLLIDER":"1","PL_SCALE":"1.25","PL_PANELS":"collider.card=c"},
+                   frames=12, size="880x560",theme="light")
+    check(_co(tiny,"codisplay")["panes"]=="1" and _co(tiny,"collider")["view"]=="split" and "co.xy" in tiny.rects,
+          "minimum scaled light window shows XY and keeps Split")
+
 
 def main():
     binary, work, part = sys.argv[1], sys.argv[2], sys.argv[3]

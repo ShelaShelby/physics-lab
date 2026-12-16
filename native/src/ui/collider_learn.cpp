@@ -32,14 +32,14 @@ std::vector<CoLearnSection> build() {
     v.push_back({"big", "🔎 What am I looking at?",
         p("One collision of an electron and a positron, worked out by the laws of particle physics at lowest order, inside a model detector drawn to scale. "
           "The two beams meet head on in the middle, so their whole energy (√s, set in Controls › Beams) is free to turn into new particles. Each line is one "
-          "particle leaving the collision point; the bars are energy it left in a calorimeter.") +
+          "particle leaving the collision point; the bars show deposits in a calorimeter.") +
         p("The physics numbers are measured: the particles' masses, widths, mean lives and decay fractions from PDG 2025 (the Particle Data Group's Review of "
           "Particle Physics), the radiators' refractive indices from its detector review, and the constants α (CODATA 2022), G_F and sin²θ_eff (PDG 2025). "
           "The rest are the lab's own model choices: the sizes of the detector's layers, the γγ angle cut (|cos θ| < " + num(kGammaCosMax, 2) + "), the ISR cut-off "
           "(the photon takes at most " + num(100 * kIsrXMax, 2) + " % of one beam's energy) and the numbers of Discovery Mode's Measured resolution. "
           "Click a line to read its particle's numbers on the card.")});
     v.push_back({"layers", "◎ How the detector's layers tell particles apart",
-        p("A real detector is built like an onion, and each kind of particle stops in its own layer. The lab's layers are cylinders round the beam:") +
+        p("A real detector is built like an onion, and the layers are cylinders round the beam. These stopping rules describe the ideal detector. Material can cause earlier conversions, scattering and leakage.") +
         p("<b>Tracker</b> (silicon, out to " + m(kTracker.r) + "): charged particles leave a dotted trail of hits, so their paths are seen. Neutral particles leave nothing here.") +
         p("<b>Electromagnetic calorimeter</b> (from " + m(kEcalIn.r) + "): electrons, positrons and photons stop here and give up all their energy. "
           "A photon is an ECAL deposit with no track pointing to it; an electron is a deposit with a track.") +
@@ -48,7 +48,7 @@ std::vector<CoLearnSection> build() {
           "everything and are the only charged particles seen out here.") +
         p("<b>Neutrinos</b> pass through the whole detector untouched. They are found by what is missing: the beams carry no momentum across the beam axis, "
           "so the momenta of everything seen should add up to zero across it. When they do not, the shortfall is the <b>missing pT</b> (the pink arrow), "
-          "carried off by neutrinos. Turn on Invisible neutrino paths to see where they went (a teaching aid: no detector can see them).")});
+          "after accounting for the field’s impulse on decaying parents. Neutrinos can carry momentum away. Turn on Invisible neutrino paths to see where they went (a teaching aid: no detector can see them).")});
     const double mu = mass(kMuon);
     const double pt = 1.0, B = 2.0;
     v.push_back({"curve", "↻ Why the tracks curve",
@@ -76,7 +76,7 @@ std::vector<CoLearnSection> build() {
         p("Limits: the bunches coming in before t = 0 are only a sketch (their place moves at c, their shape is not real). From t = 0 on each step of a path "
           "takes its own time, so a particle that loses energy in the material slows down. With Settings › Motion: Reduce, Collide shows the whole event at once.") +
         p("<b>The camera.</b> The 3D view is a perspective view: near rings look larger than far ones. End-on is a true orthographic view along the beam, "
-          "so circles stay circles and a helix's radius can be read off the picture.")});
+          "so circles stay circles. Side puts z horizontally and radius vertically, negative for y below zero (ROOT TEveRhoZProjection). Azimuth is lost. Paths break at the seam. Split shares the event, clock and selection. Drag to pan, or drag to rotate in 3D and right-drag to pan. Wheel to zoom, double-click to focus. R resets all cameras. Tower height in the ideal detector and slice width in material grow logarithmically with deposited energy.")});
     double isrDrop = 0;
     {
         const double M = mass(kZ);
@@ -87,7 +87,8 @@ std::vector<CoLearnSection> build() {
         p("A short-lived particle such as the Z or the J/ψ lives far too briefly to leave a track. It shows up as a <b>resonance</b>: when the collision "
           "energy matches its mass it is made far more often, so the rate of collisions rises into a peak. Its shape is a <b>Breit-Wigner</b> curve: its "
           "centre is the particle's mass M, its full width at half height is its total width Γ, and Γ = ħ/τ. A wide peak means a short life.") +
-        p("<b>Energy scan</b> steps √s across the peak and counts events at each energy; the counts follow Poisson statistics, so each point has an error "
+        p("The W-pair window spans a production threshold at twice the W mass. Each W has a finite width, so lighter pairs contribute below this energy. The largest observed count depends on the scan range, process and counting fluctuations.") +
+        p("<b>Energy scan</b> steps √s across the chosen window and counts events at each energy; the counts follow Poisson statistics, so each point has an error "
           "bar √N. <b>Invariant-mass histogram</b> does the opposite: it keeps √s fixed and works out the mass of the two most energetic particles seen in "
           "each event, so the decay products of a particle pile up at its mass.") +
         p("<b>Why real detectors broaden narrow peaks.</b> No detector measures energy perfectly. Measured resolution smears every particle's momentum or "
@@ -115,7 +116,7 @@ std::vector<CoLearnSection> build() {
           "radiator can be changed (gas, liquid or fused silica, with the refractive indices given in PDG 2025, Review 35).") + cher});
     v.push_back({"limits", "⚠️ What this model leaves out",
         p("<b>Lowest order.</b> No radiation from the final particles. The coupling α runs (the photon's vacuum polarisation: lepton loops at one loop, "
-          "the hadronic part from PDG 2025 Review 10's input at the Z). W pairs and Higgs bosons are not made. Resonances other than the φ have a fixed width, so far from a peak "
+          "the hadronic part from PDG 2025 Review 10's input at the Z). The W-pair model covers 140 to 250 GeV. Higgs production is omitted. Resonances other than the φ have a fixed width, so far from a peak "
           "(more than " + num(100 * kFarOffPeak, 2) + " % of the mass away) their cross section is not listed.") +
         p("<b>Interference.</b> In μ⁺μ⁻ the J/ψ and Υ(1S) are added to the photon's amplitude (vector-meson dominance, Actis et al. 2010), so the rate dips "
           "just below each peak and is raised just above it. Their e⁺e⁻ peaks and φ(1020) → kaons are still added as separate rates.") +

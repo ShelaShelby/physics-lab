@@ -63,7 +63,7 @@ public:
         last_ = d.view; have_ = true; runs_++;
         return true;
     }
-    bool buffers(VkBuffer b[4]) const { b[0] = frame_.vert.b; b[1] = frame_.tri.b; b[2] = frame_.keys.b; b[3] = VK_NULL_HANDLE; return have_ && b[0] && b[1] && b[2]; }
+    bool buffers(VkBuffer b[4]) const { b[0] = frame_.vert.b; b[1] = frame_.tri.b; b[2] = frame_.keys.b; b[3] = frame_.mesh.b; return have_ && b[0] && b[1] && b[2]; }
     VkBuffer indirect() const { return have_ && frame_.made ? frame_.ind.b : VK_NULL_HANDLE; }
 
     // 0.90.0: the check's and the tests' made surface: the sources, the steps, everything read back
@@ -228,6 +228,8 @@ private:
                 !c_.makeBuffer(VkDeviceSize(capT) * 8u, st, host, b.keys, "the surface's order")) return false;
             b.capV = capV; b.capT = capT;
         }
+        if (m.packed) c_.copyIn(m.packed, std::size_t(m.nv)*32u,b.mesh,0);
+        else {
         std::vector<float> v(8 * std::size_t(m.nv));
         for (int i = 0; i < m.nv; i++) {
             float* o = &v[8 * std::size_t(i)];
@@ -235,6 +237,7 @@ private:
             o[3] = m.value ? m.value[i] : 0.0f; o[7] = 0;
         }
         c_.copyIn(v.data(), v.size() * sizeof(float), b.mesh, 0);
+        }
         c_.copyIn(m.tri, std::size_t(m.nt) * 3 * sizeof(int), b.tri, 0);
         c_.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VkCards::kToCompute | VkCards::kToVertex);
         b.nv = m.nv; b.nt = m.nt; b.P = P; b.rev = m.rev; b.made = false;

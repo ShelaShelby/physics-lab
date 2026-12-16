@@ -133,6 +133,7 @@ public:
     bool keeping() const { return keep_; }
 
     void rect(double x, double y, double w, double h, Color c);
+    void clip(double x=0,double y=0,double w=0,double h=0);
     void line(double x0, double y0, double x1, double y1, double width, Color c);
     void triangle(double x0, double y0, Color c0, double x1, double y1, Color c1, double x2, double y2, Color c2);
     // 0.98.0 (28 Nov review): the triangles between these two are in LINEAR light, premultiplied (rgb: the light itself, a: the share of the background
@@ -469,7 +470,7 @@ public:
     bool glareBusy() const { return vk_ && vkGlareBusy_; }   // (0.62.0: Vulkan's mirrored each frame)   // 0.55.5: an asynchronous glare is under way   // how many times the bent sky was drawn anew (the rest of the frames reused it)
 
 private:
-    enum class Kind { Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
+    enum class Kind { Clip, Triangles, Squares, Planet, Blobs, LayerBegin, LayerEnd, RocksGpu, Mesh, CloudGpu, Lens, MolCloud, Rings, CloudClassic, NucDens, Lines, Surface, LinearBegin, LinearEnd };
     struct Segment { Kind kind; int first, count; float size; Color c; float K[9]; int map; int mode; float r; int nring; float ring[96]; float occ[16]; int nocc; float sunAng; bool air; float shape[2]; bool additive; PhasePalette pal; int slot; bool spheres = false; int glowN = 0; float glow[4 * kMaxGlow]; int stackFirst = 0, stackN = 0; bool hdr = false; bool shoulder = false; bool lunar = false; float surge[2] = {0.0f, 1.0f}; float albedoK = 1.0f; float lightK = 1.0f; float persp[4] = {0, 0, 0, 1}; int giant = 0; float giantP[3] = {1, 1, 1}; int spotFirst = 0, spotN = 0; RockFrame rf; MeshProjection mp; bool grains = false; };   // draw calls, in the order they were added
     void closeTriangles();
     std::vector<Segment> segments_;

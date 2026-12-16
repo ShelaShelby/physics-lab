@@ -82,13 +82,13 @@ collider::ScanInput makeScanInput(const AppState& app) {
 
 // 0.106.0: the Born and ISR peak cross sections of a window (kept: the ISR sum is 2,048 Born evaluations)
 // 0.123.0: worked out on a worker (the natural mix's ISR sum took 16 ms of the frame on the build machine, response.collider_isr_scan); false until it is ready
-bool peakPair(collider::ScanWindow w, collider::Process pr, double& born, double& isr) {
+bool referencePair(collider::ScanWindow w, collider::Process pr, double& born, double& isr) {
     static int keyW = -1, keyP = -1;
     static double b = 0, i = 0;
     static std::future<std::pair<double, double>> job;
     static bool ready = false;
     if (keyW != static_cast<int>(w) || keyP != static_cast<int>(pr)) {
-        if (job.valid()) job.wait();                                     // (a change while one is under way: rare; its result is dropped)
+        if (job.valid() && job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
         keyW = static_cast<int>(w); keyP = static_cast<int>(pr);
         ready = false;
         job = std::async(std::launch::async, [w, pr] {
@@ -211,6 +211,11 @@ void drawScanPlot(Panel& p, const collider::ScanResult& s, bool hasData) {
         const float pw = in1.x - in0.x, ph = in1.y - in0.y;
         const auto toX = [&](double e) { return in0.x + static_cast<float>((e - xMin) / (xMax - xMin)) * pw; };
         const auto toY = [&](double sigNb) { return in1.y - static_cast<float>(std::clamp(sigNb * scale / yMax, 0.0, 1.0)) * ph; };
+        if (s.in.window==collider::ScanWindow::WW) {
+            const float ref=toX(s.pdgMass);
+            p.dl->AddLine({ref,in0.y},{ref,in1.y},cMuted(.75f));
+            text(p.dl,Type::Caption,false,{ref+4,in0.y},cMuted(),"2 M_W");
+        }
         if (D.showTheory) {
             const ImU32 thC = cAccent(0.95f);
             for (std::size_t i = 1; i < s.points.size(); i++) {
@@ -227,7 +232,7 @@ void drawScanPlot(Panel& p, const collider::ScanResult& s, bool hasData) {
             p.dl->AddCircleFilled(ImVec2(x, y), 2.8f, ptC);
         }
     } else {
-        const std::string msg = "Press Run scan to sweep √s across the resonance.";
+        const std::string msg = "Press Run scan to sweep the energy window.";
         const float tw = width(Type::Caption, false, msg);
         text(p.dl, Type::Caption, false, ImVec2((in0.x + in1.x - tw) * 0.5f, (in0.y + in1.y) * 0.5f), cMuted(), msg);
     }
@@ -243,6 +248,7 @@ void colliderDiscoveryToggle() { D.open = !D.open; }
 void colliderDiscoveryFireBurst(AppState& app) {
     D.open = true;
     D.mode = 0;
+    if (app.collider.process==collider::Process::WW) return;
     colliderRunner().startBurst(makeBurstInput(app, kBatchSizes[std::clamp(D.batchIdx, 0, 2)]), true);
 }
 
@@ -289,7 +295,7 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
     const auto logAudit = [&] {
         char b[240];
         std::snprintf(b, sizeof b, "codisc open=%d mode=%d batch=%d win=%d res=%d theory=%d isr=%d scanisr=%d burst=%u scan=%u gpu=%d busy=%d spread=%d",
-                      D.open ? 1 : 0, D.mode, kBatchSizes[D.batchIdx], D.windowIdx, D.resIdx, D.showTheory ? 1 : 0, D.isr ? 1 : 0, R.hasScan() && R.scan().in.isr ? 1 : 0,
+                      D.open ? 1 : 0, D.mode, D.mode ? kScanPeakCounts[D.batchIdx] : kBatchSizes[D.batchIdx], D.windowIdx, D.resIdx, D.showTheory ? 1 : 0, D.isr ? 1 : 0, R.hasScan() && R.scan().in.isr ? 1 : 0,
                       R.hasBurst() ? R.burst().total : 0u, R.hasScan() ? R.scan().totalCounts : 0u,
                       R.lastWasGpu() ? 1 : 0, R.busy() ? 1 : 0, D.spreadIdx);
         auditNote(b);
@@ -316,28 +322,31 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
         pSegmented(p, "collider.disc.mode", modeLabels, &D.mode, &modeNames);
 
         // Batch size
-        pHeading(p, D.mode == 0 ? "Batch size (events)" : "Statistics per scan");
+        pHeading(p, D.mode == 0 ? "Batch size (events)" : "Target events at the Born reference energy");
         static const std::vector<std::string> batchLabels = {"500", "2,000", "10,000"};
         static const std::vector<std::string> batchNames = {"collider.disc.batch.500", "collider.disc.batch.2000", "collider.disc.batch.10000"};
-        pSegmented(p, "collider.disc.batch", batchLabels, &D.batchIdx, &batchNames);
+        static const std::vector<std::string> scanLabels = {"100", "400", "2,000"};
+        pSegmented(p, "collider.disc.batch", D.mode ? scanLabels : batchLabels, &D.batchIdx, &batchNames);
 
         // Resonance window (Energy Scan mode)
         if (D.mode == 1) {
-            pHeading(p, "Resonance window");
+            pHeading(p, "Energy window");
             static const std::vector<std::string> winLabels = {"φ(1020)", "J/ψ", "Υ(1S)", "Z⁰", "W⁺W⁻"};
             static const std::vector<std::string> winNames = {"collider.disc.win.phi", "collider.disc.win.jpsi", "collider.disc.win.ups", "collider.disc.win.z", "collider.disc.win.ww"};
             pSegmented(p, "collider.disc.win", winLabels, &D.windowIdx, &winNames);
+            const auto pr=app.collider.process==collider::Process::PhiKaons && D.windowIdx!=int(collider::ScanWindow::Phi) ? collider::Process::Natural : app.collider.process;
+            pStat(p,"Next scan",collider::processName(pr));
             if (D.windowIdx == static_cast<int>(collider::ScanWindow::WW))   // 0.129.0
-                pCaption(p, "150 to 250 GeV: e⁺e⁻ → W⁺W⁻ opens at twice the W mass. Lowest order (tree level) with the W's width, no Coulomb or other loop corrections.");
-            if (pCheck(p, "collider.disc.isr", "Initial-state radiation (ISR)", &D.isr) && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
-            if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the peak drops and gains a tail above the mass");
+                pCaption(p, "150 to 250 GeV. The nominal W-pair threshold is twice the W mass. Each W has a finite decay width, so lighter pairs can be produced below threshold. Tree level without Coulomb or loop corrections.");
+            if (pCheck(p, "collider.disc.isr", "Initial-state radiation (ISR)", &D.isr) && (R.hasScan() || R.scanning())) R.startScan(makeScanInput(app));   // live: the same scan again
+            if (ImGui::IsItemHovered()) ui::SetTooltip("%s", "The beams' electrons and positrons may first shine off a photon, so they collide with less energy: the effect depends on the selected process and energy");
             // 0.118.0: the beams' energy spread: the cross section seen is the true one averaged over a Gaussian spread of sqrt(s)
             pHeading(p, "Beam energy spread σ(√s)");
             static const std::vector<std::string> spLabels = {"None", "0.5 MeV", "2 MeV", "10 MeV"};
             static const std::vector<std::string> spNames = {"collider.disc.spread.0", "collider.disc.spread.1", "collider.disc.spread.2", "collider.disc.spread.3"};
             const int before = D.spreadIdx;
             pSegmented(p, "collider.disc.spread", spLabels, &D.spreadIdx, &spNames);
-            if (D.spreadIdx != before && R.hasScan()) R.startScan(makeScanInput(app));   // live: the same scan again
+            if (D.spreadIdx != before && (R.hasScan() || R.scanning())) R.startScan(makeScanInput(app));   // live: the same scan again
         }
 
         // Detector resolution toggle. 0.106.1: only for bursts. A scan is a cross section and has no detector in it.
@@ -354,15 +363,20 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
         const float halfW = (p.w - gap) * 0.5f;
         const ImVec2 bp = here(p);
         const char* runLabel = D.mode == 0 ? "Run burst" : "Run scan";
+        const bool unavailable=D.mode==0 && app.collider.process==collider::Process::WW;
+        ImGui::BeginDisabled(unavailable);
         if (button("collider.disc.run", bp, ImVec2(halfW, ch), runLabel, Face::Primary)) {
             if (D.mode == 0) R.startBurst(makeBurstInput(app, kBatchSizes[std::clamp(D.batchIdx, 0, 2)]), true);
             else R.startScan(makeScanInput(app));
         }
+        ImGui::EndDisabled();
         if (button("collider.disc.clear", ImVec2(bp.x + halfW + gap, bp.y), ImVec2(halfW, ch), "Clear sample", Face::Quiet)) {
             if (D.mode == 0) R.clearBurst();
             else R.clearScan();
         }
         p.y += ch + gap;
+
+        if (unavailable) pCaption(p,"Pair-mass bursts exclude W pairs. Use Energy scan for the W-pair threshold. Any sample below is from an earlier burst.");
 
         // Theory curve toggle + Open in Data panel
         pCheck(p, "collider.disc.theory", "Theory curve overlay", &D.showTheory);
@@ -372,6 +386,7 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
 
         // Plot
         if (D.mode == 0) drawHistogramPlot(p, R.burst(), R.hasBurst());
+        else if (R.scanning()) pCaption(p,D.isr ? "Calculating scan with ISR…" : "Calculating Born scan…");
         else drawScanPlot(p, R.scan(), R.hasScan());
 
         // Plain-English readout
@@ -389,19 +404,30 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                 pStat(p, "Events collected", "0");
             }
         } else {
-            if (R.hasScan() && !R.scan().points.empty()) {
+            if (R.scanning()) pStat(p,"Theory",D.isr ? "ISR enabled · pending" : "Born · pending");
+            else if (R.hasScan() && !R.scan().points.empty()) {
                 const collider::ScanResult& s = R.scan();
                 std::size_t peakI = 0;
                 for (std::size_t i = 1; i < s.points.size(); i++)
                     if (s.points[i].counts > s.points[peakI].counts) peakI = i;
                 pStat(p, "Events collected", std::to_string(s.totalCounts) + " across " + std::to_string(s.points.size()) + " energies");
-                pStat(p, "Peak energy", fmtNum(s.points[peakI].sqrtS, 5) + " GeV (" + std::to_string(s.points[peakI].counts) + " events)");
-                pStat(p, "PDG 2025", "M = " + fmtNum(s.pdgMass, 6) + " GeV, Γ = " + collider::energyText(s.pdgWidth));   // 0.107.1: keV or MeV for the narrow ones
-                double born = 0, isr = 0;
-                const bool peakReady = peakPair(s.in.window, s.in.process, born, isr);
-                if (s.in.isr && peakReady && born > 0) pStat(p, "ISR at the peak", fmtNum(isr, 4) + " nb against " + fmtNum(born, 4) + " nb without (" +   // 0.107.3: "higher" when ISR raises it (was "-X % lower")
-                                                     (isr > born ? fmtNum(100.0 * (isr / born - 1.0), 3) + " % higher)" : fmtNum(100.0 * (1.0 - isr / born), 3) + " % lower)"));
-                else pStat(p, "Theory curve", "Born (lowest order, no ISR)");
+                const bool pair=s.in.window==collider::ScanWindow::WW;
+                pStat(p,"Completed window",collider::scanWindowName(s.in.window));
+                pStat(p,"Scanned process",collider::processName(s.in.process));
+                pStat(p,collider::countLabel(s.in.window),std::to_string(s.points[peakI].counts)+" events at "+fmtNum(s.points[peakI].sqrtS,6)+" GeV");
+                if (pair) {
+                    pStat(p,"Nominal W-pair threshold",fmtNum(s.pdgMass,6)+" GeV");
+                    pStat(p,"W mass",fmtNum(collider::mass(collider::kW),6)+" GeV/c²");
+                    pStat(p,"W decay width",collider::energyText(s.pdgWidth));
+                } else pStat(p,"PDG 2025","M = "+fmtNum(s.pdgMass,6)+" GeV/c², Γ = "+collider::energyText(s.pdgWidth));
+                pStat(p,"Theory overlay",D.showTheory ? "Shown" : "Hidden");
+                if (s.in.beamSpread>0) pStat(p,"Scan spread",collider::energyText(s.in.beamSpread));
+                double born=0,isr=0;
+                const auto state=collider::theoryState(s.in.isr,s.in.isr && referencePair(s.in.window,s.in.process,born,isr));
+                pStat(p,"Theory",state==collider::Theory::Born ? "Born (no ISR)" : state==collider::Theory::Pending ? "ISR enabled · comparison pending…" : "With ISR");
+                if (state==collider::Theory::ISR)
+                    pStat(p,pair ? "ISR at W-pair threshold" : "ISR at resonance mass",
+                          fmtNum(isr,4)+" nb with ISR, "+fmtNum(born,4)+" nb without (zero spread)");
             } else {
                 pStat(p, "Events collected", "0");
             }
@@ -418,7 +444,7 @@ Rect colliderDiscoveryDraw(AppState& app, const app::shell::Frame& fr, const Met
                     "A narrow peak is lowered and widened; its area stays the same.");
         pCaption(p, "The J/ψ and Υ(1S) → e⁺e⁻ peaks and φ(1020) → kaons are added to the background without their interference with it.");
         pCaption(p, "Natural mix: the lab's own processes, in proportion to their cross sections: μ, τ and γ pairs, Bhabha scattering (|cos θ| ≤ 0.95), quark jets (u d s c b), "
-                    "invisible ν pairs at the Z, and the resonances. No W pairs, no Higgs. τ decays are unpolarised and τ⁺ and τ⁻ decay independently (no spin correlations).");
+                    "invisible ν pairs at the Z, resonances and W pairs. Pair-mass histograms exclude W pairs. Higgs production is omitted. τ decays are unpolarised and τ⁺ and τ⁻ decay independently (no spin correlations).");
         pCaption(p, "Measured resolution is an illustrative model with the lab's own numbers, not measured data and not a Geant4 detector simulation: σ(p)/p = √((0.0005 pT)² + 0.015²) × (2 T / B), "
                     "photons σ(E)/E = √(0.05²/E + 0.01²), neutral hadrons √(0.5²/E + 0.03²), and the direction σ(θ) = σ(φ) = 1 mrad (pT and E in GeV). "
                     "Real detectors differ: PDG 2025 Review 35 lists each experiment's own resolution.");

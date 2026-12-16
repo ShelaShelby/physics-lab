@@ -235,10 +235,11 @@ std::uint64_t colliderFrameKey(const ui::AppState& app, double scale, bool gray)
     const collider::State& st = app.colliderState;
     const app::ThemeColors& c = ui::look().c;
     for (double v : {s.sqrtS, s.B, double(int(s.process)), double(s.tracker), double(s.ecal), double(s.hcal), double(s.muon), double(s.showNeutrinos), double(s.showMet),
-                     double(s.endOn), s.yaw, s.pitch, s.zoom, double(s.seed), double(st.madeSeed), st.madeB, st.madeSqrtS, double(int(st.madeProcess)), double(st.event.ok),
+                     double(int(s.view)),double(s.realistic),s.xy.zoom,s.xy.x,s.xy.y,s.rz.zoom,s.rz.x,s.rz.y,s.space.x,s.space.y,s.yaw, s.pitch, s.zoom, double(s.seed), double(st.madeSeed), st.madeB, st.madeSqrtS, double(int(st.madeProcess)), double(st.event.ok),
                      double(st.selTrack), double(st.selDeposit), double(st.flying), st.flightWall, st.scrubT, app.canvasW, app.canvasH, app.coFreeX, app.coFreeY, app.coFreeW,
                      app.coFreeH, scale, double(gray), double(c.light), double(st.reco.tracks.size())})
         mixIn(v);
+    k ^= s.seed;
     for (const app::Rgb* q : {&c.bg, &c.fg, &c.muted, &c.line, &c.accent}) { mixIn(q->r); mixIn(q->g); mixIn(q->b); }
     return k;
 }
@@ -513,6 +514,7 @@ int main(int argc, char** argv) {
     bool vsyncOn = true;
     double fps = -1, fpsTime = 0;                      // fps < 0: not measured yet
     int fpsFrames = 0;
+    int coDrag=-1;
     bool mouseDown = false, dragging = false, rightDrag = false;
     float downX = 0, downY = 0, lastX = 0, lastY = 0;
     // For automatic checks (no effect in normal use): PL_EXIT_AFTER_FRAMES=n quits after n frames,
@@ -584,6 +586,7 @@ int main(int argc, char** argv) {
                 if (q != std::string::npos) m[item.substr(0, q)] = item.substr(q + 1);
                 i = e + 1;
             }
+            if (m["view"]=="endon" && list.find("zoom=")!=std::string::npos && list.find("xyzoom=")==std::string::npos) m["xyzoom"]=m["zoom"];
             app.collider = collider::loadSettings(m);
         }
     }
@@ -736,8 +739,11 @@ int main(int argc, char** argv) {
                     const int dz = (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) ? 1 : (k == SDLK_MINUS || k == SDLK_KP_MINUS) ? -1 : 0;
                     const bool reset = (k == SDLK_R || k == SDLK_HOME) && !(app.lab == 1 && app.atom.chartOn() && k == SDLK_HOME);
                     if (app.lab == collider::kLabIndex) {       // 0.104.0: + − zoom about the collision point (25 % a step); R / Home the first view
-                        if (dz) { app.collider.zoom *= std::pow(1.25, dz); collider::clampSettings(app.collider); }
-                        if (reset) { const collider::Settings d; app.collider.yaw = d.yaw; app.collider.pitch = d.pitch; app.collider.zoom = d.zoom; }
+                        const auto& panes=app.colliderView.panes;
+                        const int i=panes.at(io.MousePos.x/scale,(io.MousePos.y-headerH)/scale);
+                        const auto& pane=panes.p[std::max(0,i)];
+                        if (dz) pane.zoomAt(app.collider,pane.x+pane.w/2,pane.y+pane.h/2,std::pow(1.25,dz));
+                        if (reset) collider::resetView(app.collider,collider::View::Split);
                     } else if (app.lab == molecule::kLabIndex) {
                         if (dz) app.molecule.wheel(dz);           // one wheel notch (15 %)
                         if (reset) app.molecule.resetView();
@@ -766,7 +772,11 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (app.lab == collider::kLabIndex) {   // 0.104.0: the wheel zooms about the collision point, 25 % a notch
-                    if (!io.WantCaptureMouse && !ui::readingShown() && e.wheel.mouse_x < canvasWinW && e.wheel.mouse_y >= headerH) { app.collider.zoom *= std::pow(1.25, static_cast<double>(e.wheel.y)); collider::clampSettings(app.collider); }
+                    const double x=e.wheel.mouse_x/scale,y=(e.wheel.mouse_y-headerH)/scale;
+                    const auto& panes=app.colliderView.panes;
+                    const int i=panes.at(x,y);
+                    if (i>=0 && !io.WantCaptureMouse && !ui::readingShown() && !app.pane)
+                        panes.p[i].zoomAt(app.collider,x,y,std::pow(1.25,e.wheel.y));
                     break;
                 }
                 if (app.lab == blackhole::kLabIndex) {  // 0.55.0: the wheel moves the camera closer (up) or farther (down), 15 % of the distance a notch (0.82.0: eased over 0.15 s, as the Orbit Lab's)
@@ -789,6 +799,10 @@ int main(int argc, char** argv) {
                 if (!app::labInputAllowed(app.benchRunning)) break;
                 if (app.lab >= 1) {                     // (Atom and Molecule Lab: a press on the picture starts a drag or a click)
                     if (!io.WantCaptureMouse && e.button.x < canvasWinW && e.button.y >= headerH && e.button.y < headerH + pictureWinH) {
+                        if (app.lab==collider::kLabIndex) {
+                            coDrag=app.colliderView.panes.at(e.button.x/scale,(e.button.y-headerH)/scale);
+                            if (coDrag<0 || ui::readingShown() || app.pane) break;
+                        }
                         mouseDown = true; dragging = false; rightDrag = e.button.button != SDL_BUTTON_LEFT; downX = lastX = e.button.x; downY = lastY = e.button.y;
                         if (app.lab == blackhole::kLabIndex) blackhole::grab(app.bhCam);   // 0.82.0: a press stops a coasting turn (as the Orbit Lab's)
                     }
@@ -803,7 +817,14 @@ int main(int argc, char** argv) {
                     // 3D: dragging turns the view, unless "Drag moves the view" is on, or with the right button or Shift held
                     const bool rotate = app.set.view3D && !app.view.panMode && !rightDrag && !(SDL_GetModState() & SDL_KMOD_SHIFT);
                     if (dragging && app.lab == collider::kLabIndex) {   // 0.104.0: drag turns the detector (3D view); end-on it stays along the beam
-                        if (!app.collider.endOn) { app.collider.yaw -= (e.motion.x - lastX) / scale * 0.008; app.collider.pitch += (e.motion.y - lastY) / scale * 0.008; collider::clampSettings(app.collider); }
+                        if (coDrag>=0 && coDrag<app.colliderView.panes.count) {
+                            const auto& pane=app.colliderView.panes.p[coDrag];
+                            const double dx=(e.motion.x-lastX)/scale,dy=(e.motion.y-lastY)/scale;
+                            if (!rightDrag && pane.view==collider::View::Space) {
+                                app.collider.yaw-=dx*.008; app.collider.pitch+=dy*.008;
+                                collider::clampSettings(app.collider);
+                            } else pane.pan(app.collider,dx,dy);
+                        }
                     }
                     else if (dragging && app.lab == blackhole::kLabIndex)   // 0.82.0: drag circles the camera round the hole as the Orbit Lab's round a planet (any button: nothing to slide here)
                         blackhole::dragTurn(app.blackhole, app.bhCam, (e.motion.x - lastX) / scale, (e.motion.y - lastY) / scale);
@@ -817,10 +838,19 @@ int main(int argc, char** argv) {
                 if (mouseDown && !dragging && app::labInputAllowed(app.benchRunning) && e.button.button == SDL_BUTTON_LEFT) {
                     if (app.lab == collider::kLabIndex) {        // 0.104.0: a track or a deposit (within 8 points), else nothing
                         const double px = e.button.x / scale, py = (e.button.y - headerH) / scale;
-                        const collider::Projection& P = app.colliderView.lastProjection();
-                        collider::State& cs = app.colliderState;
-                        const int d = collider::pickDeposit(cs.reco, P, px, py, 8), t = d >= 0 ? -1 : collider::pickTrack(cs.reco, P, px, py, 8);
-                        cs.selDeposit = d; cs.selTrack = t;
+                        auto& panes=app.colliderView.panes;
+                        if (coDrag>=0 && panes.at(px,py)==coDrag && !io.WantCaptureMouse && !app.pane && !ui::readingShown()) {
+                            const auto& pane=panes.p[coDrag];
+                            auto& cs=app.colliderState;
+                            auto& settings=app.collider;
+                            auto P=pane.camera(settings);
+                            auto hit=collider::pickVisible(cs,settings,P,px,py,8);
+                            cs.selTrack=hit.track; cs.selDeposit=hit.deposit;
+                            if (e.button.clicks>=2 && (hit.track>=0 || hit.deposit>=0)) {
+                                pane.zoomAt(settings,px,py,2.);
+                                pane.pan(settings,pane.x+pane.w/2-px,pane.y+pane.h/2-py);
+                            }
+                        }
                     }
                     else if (app.lab == blackhole::kLabIndex) {}       // 0.55.0: nothing to pick
                     else if (app.lab == molecule::kLabIndex) app.molecule.click(e.button.x / scale, (e.button.y - headerH) / scale);
@@ -965,13 +995,15 @@ int main(int argc, char** argv) {
                 }
             } else notKept = 0;
         } else g_orbitKeep.have = false;
+        bool coGpu=false;
         bool coKept = false;                            // 0.108.0: the Collider Lab at rest keeps its picture (ColliderKeep above)
         if (!pictureOff && !app.pane && app.lab == collider::kLabIndex) {
             static const bool coNoKeep = SDL_getenv("PL_CO_NOKEEP") != nullptr;
             if (ui::look().reduced) collider::endFlight(app.colliderState);   // (a Collide made in this frame's panels: no flight with Reduce motion)
             collider::refresh(app.collider, app.colliderState);
+            coGpu=molecule::surfaceOnCard(renderer);
             const std::uint64_t ck = colliderFrameKey(app, scale, ui::look().grayscale);
-            coKept = !coNoKeep && g_coKeep.key == ck && g_coKeep.frame == frame - 1 && frame > 0 && !ui::colliderRunner().busy();
+            coKept = coGpu==app.colliderView.onCard && !coNoKeep && g_coKeep.key == ck && g_coKeep.frame == frame - 1 && frame > 0 && !ui::colliderRunner().busy();
             g_coKeep.key = ck; g_coKeep.frame = frame;
             (coKept ? g_coKeep.kept : g_coKeep.drawn)++;
             if (!coKept) app.colliderPictures++;
@@ -989,8 +1021,9 @@ int main(int argc, char** argv) {
             app.moleculeView.draw(renderer, text, scale, app.molecule, app.canvasW, app.canvasH, ui::look().c);
             text->PopClipRect();
         } else if (app.lab == collider::kLabIndex) {    // 0.104.0: the collision point in the middle of the free part of the picture
-            const double cx = app.coFreeW > 0 ? app.coFreeX + app.coFreeW / 2 : app.canvasW / 2, cy = app.coFreeH > 0 ? app.coFreeY + app.coFreeH / 2 : app.canvasH / 2;
-            if (!coKept) app.colliderView.draw(renderer, app.collider, app.colliderState, app.canvasW, app.canvasH, cx, cy, ui::look().c);
+            const auto panes=collider::layout(app.collider,app.coFreeX,app.coFreeY,app.coFreeW,app.coFreeH);
+            if (!coKept) app.colliderView.draw(renderer,app.collider,app.colliderState,panes,ui::look().c,coGpu);
+            if (ui::shellLogOn()) ui::auditNote("codisplay panes="+std::to_string(panes.count)+" gpu="+std::to_string(int(app.colliderView.onCard)));
             text->PopClipRect();
         } else if (app.lab == blackhole::kLabIndex) {   // 0.55.0: the hole in the middle of the free part of the picture
             const double cx = app.bhFreeW > 0 ? app.bhFreeX + app.bhFreeW / 2 : app.canvasW / 2, cy = app.bhFreeH > 0 ? app.bhFreeY + app.bhFreeH / 2 : app.canvasH / 2;
@@ -1248,6 +1281,8 @@ int main(int argc, char** argv) {
         // 0.63.1: the frame thread's own work: its waits for the card (the swapchain image's fence, the acquire, batches waited for) counted apart
         const double workMs = std::max(0.0, static_cast<double>(SDL_GetPerformanceCounter() - now) * 1000.0 / SDL_GetPerformanceFrequency() - app::frameCostPeek().waitMs());
         app.stats.add(frameDt * 1000.0, workMs);
+        if (SDL_getenv("PL_TIMESTAT") && app.lab==collider::kLabIndex && !app.pane)
+            std::printf("PLCOFRAME f=%d panes=%d gpu=%d frame=%.3f work=%.3f\n",frame,app.colliderView.panes.count,int(app.colliderView.onCard),frameDt*1000.,workMs);
         static const bool bhMs = SDL_getenv("PL_BH_FRAMETIME") != nullptr;   // 0.62.0 (measuring, both APIs): the frame's time and the sky pass's time on the card
         if (bhMs && app.lab == blackhole::kLabIndex && !app.pane) std::printf("PLBHMS f=%d frame=%.2f sky=%.3f scale=%.3f\n", frame, frameDt * 1000.0, renderer.skyStats().fullMs, renderer.skyStats().scale);
         app.live.frame(isLive, frameDt * 1000.0);

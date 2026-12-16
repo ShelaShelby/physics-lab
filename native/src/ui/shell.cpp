@@ -779,7 +779,7 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
     if (app.lab == blackhole::kLabIndex && !pane)            // 0.55.0: the Black Hole Lab's readout card (top right)
         card("card", "Black hole", Anchor::TopRight, 21, false, [&](sh::Panel& p) { blackholeCard(app, p); });
     if (app.lab == collider::kLabIndex && !pane)             // 0.104.0: the Collider Lab's readout card (top right)
-        card("card", "Event", Anchor::TopRight, 21, false, [&](sh::Panel& p) { colliderCard(app, p); });
+        card("card", "Event", Anchor::TopRight, 21, fr.freeW<m.em(42), [&](sh::Panel& p) { colliderCard(app, p); });
     if (app.lab == molecule::kLabIndex && !pane && app.molecule.rotCard && molecule::rot::hasRotation(app.molecule.mol()))   // 0.53: the Rotation card (opened from the Rotation section)
         card("rotation", "Rotation", Anchor::TopRight, 20, false, [&](sh::Panel& p) { moleculeRotationCard(app, p); });
     if (app.lab == molecule::kLabIndex && !pane && app.molecule.anharmOn())   // 0.53.1: the Bond energy card (with Vibrations › Anharmonic ticked)
@@ -1268,8 +1268,18 @@ void shellFrame(AppState& app, int winW, int winH, double fps, double dt) {
         app.molecule.freeX = fr2.x / dpi; app.molecule.freeY = fr2.y / dpi; app.molecule.freeW = fr2.w / dpi; app.molecule.freeH = fr2.h / dpi;
     }
     if (app.lab == collider::kLabIndex) {                 // 0.104.0: the collision point in the middle of the same free part
-        const Rect fr2{0, fr.topBar.bottom(), fr.freeW > 0 ? fr.freeW : W, H - fr.topBar.bottom()};
-        app.coFreeX = fr2.x / dpi; app.coFreeY = fr2.y / dpi; app.coFreeW = fr2.w / dpi; app.coFreeH = fr2.h / dpi;
+        double left=m.s12,right=(fr.freeW>0?fr.freeW:W)-m.s12;
+        double top=fr.topBar.bottom()+m.s12;
+        for (const Rect& cardRect:cards) {
+            if (cardRect.w>m.em(10)) right=std::min(right,cardRect.x-m.s12);
+            else { top=std::max(top,cardRect.bottom()+m.s4); right=std::min(right,cardRect.right()); }
+        }
+        if (colliderDiscoveryOpen()) left+=std::min(430.,std::max(320.,W*.34))+m.s12;
+        if (right-left<240*dpi) left=m.s12;
+        app.coFreeX=left/dpi; app.coFreeY=top/dpi;
+        app.coFreeW=std::max(1.,(right-left)/dpi);
+        app.coFreeH=std::max(1.,(H-top-m.toolbarH-m.s24-m.s24-m.s8)/dpi);
+        if (!pane && !guideOpen) colliderPanes(app,dpi,m);
     }
     if (app.lab == blackhole::kLabIndex) {                // 0.55.0: the hole stays in the middle of the part of the picture the top bar and the Controls panel leave free (not the card: it folds away)
         const Rect fr2{0, fr.topBar.bottom(), fr.freeW > 0 ? fr.freeW : W, H - fr.topBar.bottom()};

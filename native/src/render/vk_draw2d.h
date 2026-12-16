@@ -129,6 +129,7 @@ public:
     void drawInst(Prog p, Blend b, VkBuffer inst1, VkBuffer inst2, int instances);
     // 0.68.0: the programs whose vertex shader reads storage buffers (a second descriptor set, four buffers; a null one takes the first's place): the
     // Orbit Lab's lines (kLine, its vertex count from the card: indirect) and the Molecule Lab's Density surface (kSurf, count vertices); the normal blend
+    void clip(const float* rect,const float* size);
     void drawStorage(Prog p, const VkBuffer bufs[4], VkBuffer indirect, std::uint32_t count = 0);
     // kCloud and kMolDot are made when their card program is first built (their own guarded steps, render/vk_card.cpp), not at init: false, why says it
     // (0.64.0: kRings too, Saturn's rings per pixel, the normal blend only)

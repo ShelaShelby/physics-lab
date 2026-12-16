@@ -52,6 +52,7 @@ void blackholeRadii(AppState& app, const app::shell::Frame& fr, const app::shell
 // 0.104.0: the Collider Lab (ui/shell_collider.cpp)
 void colliderControls(AppState& app, sh::Panel& p, const SectionFn& section);
 void colliderCard(AppState& app, sh::Panel& p);                                 // the event's readout card
+void colliderPanes(AppState&,double,const app::shell::Metrics&);
 app::shell::Rect colliderBar(AppState& app, const app::shell::Frame& fr, const app::shell::Metrics& m);    // its bottom bar (Collide, 3D / End-on, Reset view)
 bool controlsOpen();
 void controlsToggle();

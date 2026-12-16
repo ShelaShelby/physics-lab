@@ -26,6 +26,9 @@ namespace collider {
 
 enum class ScanWindow { Phi, Jpsi, Upsilon, Z, WW, Count };   // (0.129.0: WW, the W-pair threshold)
 enum class Resolution { Ideal, Measured };
+enum class Theory { Born, Pending, ISR };
+inline Theory theoryState(bool isr,bool ready) { return !isr ? Theory::Born : ready ? Theory::ISR : Theory::Pending; }
+inline const char* countLabel(ScanWindow w) { return w==ScanWindow::WW ? "Maximum count" : "Peak energy"; }
 constexpr double kWWScanMin = 150.0;
 enum class DiscoveryMode { Histogram, EnergyScan };
 

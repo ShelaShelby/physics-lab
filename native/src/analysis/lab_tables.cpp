@@ -784,10 +784,13 @@ Table colliderScanTable(const LabContext& c) {
     Table t;
     t.id = "collider_scan";
     t.title = "Collider: energy scan";
-    t.about = std::string("Simulated e⁺e⁻ energy scan across ") + collider::scanWindowName(src->in.window) +
-              " (PDG 2025: M = " + fmt("%.6g", src->pdgMass) + " GeV, Γ = " + fmt("%.4g", src->pdgWidth) +
-              " GeV). " + (src->in.isr ? "Lowest-order cross section with initial-state radiation (first-order Kuraev-Fadin radiator, the photon taking at most 75 % of a beam's energy): "
-                                           "the peak is lower and has a tail above the mass." : "Lowest-order (Born) cross section, without initial-state radiation.");
+    const bool pair=src->in.window==collider::ScanWindow::WW;
+    t.about=std::string("Simulated e⁺e⁻ energy scan across ")+collider::scanWindowName(src->in.window)+". Process "+collider::processName(src->in.process)+". ";
+    if (pair) t.about+="Nominal W-pair threshold "+fmt("%.6g",src->pdgMass)+" GeV. W mass "+fmt("%.6g",collider::mass(collider::kW))+
+        " GeV/c². W decay width "+fmt("%.4g",src->pdgWidth)+" GeV. The finite width permits production below threshold. ";
+    else t.about+="PDG 2025 M = "+fmt("%.6g",src->pdgMass)+" GeV/c², Γ = "+fmt("%.4g",src->pdgWidth)+" GeV. ";
+    t.about+=src->in.isr ? "With initial-state radiation (first-order Kuraev-Fadin radiator, photon energy up to 75 % of one beam's energy)." : "Born cross section without ISR.";
+    if (src->in.beamSpread>0) t.about+=" Gaussian energy spread "+fmt("%.4g",src->in.beamSpread*1000)+" MeV.";
     t.sources = {"S. Navas et al. (Particle Data Group), Phys. Rev. D 110, 030001 (2024) and 2025 update (Review 51, mass_width_2025.txt; Review 55, Eq. (55.1))",
                  "this app's Discovery Mode simulation (lowest-order e⁺e⁻ cross sections with Poisson counts)"};
     if (src->in.isr) t.sources.push_back("M. Benayoun et al., Mod. Phys. Lett. A 14, 2605 (1999), Eq. (8) (after E. A. Kuraev and V. S. Fadin, Sov. J. Nucl. Phys. 41, 466 (1985))");
@@ -803,6 +806,7 @@ Table colliderScanTable(const LabContext& c) {
         cnt.v.push_back(static_cast<double>(pt.counts));
     }
     t.cols = {e, sm, st, cnt};
+    if (pair || src->in.process==collider::Process::WW) return t;
     Preset p;
     p.label = "Breit-Wigner fit: σ measured against √s";
     p.x = 0; p.y = 1; p.model = Model::Lorentzian; p.useSigma = true;

@@ -193,12 +193,22 @@ std::string colliderSubject(const AppState& app) { return "e⁺e⁻ at " + energ
 void colliderCard(AppState& app, Panel& p) {
     stateUpToDate(app);
     const collider::Settings& s = app.collider;
-    const collider::State& st = app.colliderState;
+    collider::State& st = app.colliderState;
     const collider::Reco& r = st.reco;
+    const double now=collider::shownTime(st,s.showNeutrinos);
+    if (st.selTrack>=0) {
+        const auto& t=r.tracks[std::size_t(st.selTrack)];
+        if (now<t.t0 || (!s.showNeutrinos && collider::kind(t.id)==collider::Kind::Neutrino)) st.selTrack=-1;
+    }
+    if (st.selDeposit>=0) {
+        const auto& d=r.deposits[std::size_t(st.selDeposit)];
+        if (now<d.t || (d.layer==collider::Layer::Ecal?!s.ecal:!s.hcal)) st.selDeposit=-1;
+    }
     pStat(p, "Collision energy √s", energyText(s.sqrtS) + "  ·  each beam " + energyText(s.sqrtS / 2));
     pStat(p, "Magnetic field", sig(s.B, 3) + " T along the beam" + (s.realistic ? " inside the coil, " + sig(collider::yokeField(s.B), 3) + " T in the iron yoke" : std::string()));
     if (!st.event.ok) {
-        pCaption(p, std::string("No event: ") + collider::processName(s.process) + " is closed at this energy (below its threshold, or off the resonance's peak).", false);
+        if (s.process==collider::Process::WW) pCaption(p,"The W-pair model covers 140 to 250 GeV.",false);
+        else pCaption(p, std::string("No event: ") + collider::processName(s.process) + " is closed at this energy (below its threshold, or off the resonance's peak).", false);
         auditNote("coevent ok=0");
         return;
     }
@@ -215,18 +225,22 @@ void colliderCard(AppState& app, Panel& p) {
             return w == 0 ? particleText(-lep) + " + neutrino" : particleText(lep) + " + antineutrino";
         };
         pStat(p, "Final state", collider::wwFinalName(static_cast<collider::WMode>(st.event.wMode[0]), static_cast<collider::WMode>(st.event.wMode[1])));
-        pStat(p, "W⁺ decayed to", wText(0) + ", mass " + energyText(st.event.wMass[0]));
-        pStat(p, "W⁻ decayed to", wText(1) + ", mass " + energyText(st.event.wMass[1]));
+        pStat(p, "W⁺ decayed to", wText(0) + ", mass " + energyText(st.event.wMass[0]) + "/c²");
+        pStat(p, "W⁻ decayed to", wText(1) + ", mass " + energyText(st.event.wMass[1]) + "/c²");
     }
     pStat(p, "Visible energy", energyText(r.visibleE) + " of " + energyText(s.sqrtS));
-    pStat(p, "Missing pT", r.met > 1e-9 ? energyText(r.met) + " (carried off unseen by neutrinos)" : std::string("none"));
-    if (r.pairA >= 0) pStat(p, "Invariant mass", energyText(r.pairMass) + " of the two most energetic visible particles");
+    pStat(p, "Missing pT", r.met > 1e-9 ? energyText(r.met) + "/c (transverse imbalance)" : std::string("none"));
+    if (r.pairA >= 0) pStat(p, "Invariant mass", energyText(r.pairMass) + "/c² of the two most energetic visible particles");
     const int sel = st.selTrack;
     if (sel >= 0 && sel < static_cast<int>(r.tracks.size())) {
         const collider::Track& t = r.tracks[static_cast<std::size_t>(sel)];
         const double m = collider::mass(t.id), pm = t.p0.p();
         pHeading(p, "Clicked particle");
         pStat(p, "Particle", particleText(t.id));
+        const auto swatch=collider::particleColor(t.id,look().c);
+        const auto at=here(p);
+        pStat(p,"Track colour"," ");
+        p.dl->AddCircleFilled({at.x+p.w-px(Type::Body),at.y+px(Type::Body)*.5f},px(Type::Body)*.32f,ImGui::ColorConvertFloat4ToU32({swatch.r,swatch.g,swatch.b,1.f}));
         pStat(p, "Charge", t.charge == 0 ? std::string("0") : (t.charge > 0 ? "+" : "−") + std::to_string(std::abs(t.charge)) + " e");
         pStat(p, "Mass", m > 0 ? energyText(m) + "/c²" : std::string(collider::kind(t.id) == collider::Kind::Neutrino ? "taken as 0 (only upper limits are measured)" : "0"));
         pStat(p, "Energy E", energyText(t.p0.E));
@@ -253,6 +267,7 @@ void colliderCard(AppState& app, Panel& p) {
         pHeading(p, "Clicked deposit");
         pStat(p, "Layer", collider::layerName(d.layer));
         pStat(p, "Energy", energyText(d.E));
+        pCaption(p,d.len>0 ? "Slice width grows logarithmically with deposited energy. Side marks the slice axis." : "Tower height grows logarithmically with deposited energy.");
         if (d.track >= 0) pStat(p, "From", particleText(r.tracks[static_cast<std::size_t>(d.track)].id));
     } else pCaption(p, "Click a track or a deposit to read its numbers.");
     if (sel < 0 || sel >= static_cast<int>(r.tracks.size())) {                // nothing clicked: the ring of the fastest charged track
@@ -267,17 +282,60 @@ void colliderCard(AppState& app, Panel& p) {
     auditNote(b);
 }
 
+void colliderPanes(AppState& app,double dpi,const Metrics& m) {
+    using collider::View;
+    auto& s=app.collider;
+    auto panes=collider::layout(s,app.coFreeX,app.coFreeY,app.coFreeW,app.coFreeH);
+    auto* dl=ImGui::GetBackgroundDrawList();
+    for (int i=0;i<panes.count;++i) {
+        const auto& q=panes.p[i];
+        const auto proj=q.camera(s);
+        const float x=float(q.x*dpi),y=float(q.y*dpi),w=float(q.w*dpi),h=float(q.h*dpi);
+        const bool xy=q.view==View::XY,space=q.view==View::Space;
+        const char* name=xy?"End-on  ·  XY":space?"3D":"Side  ·  RZ";
+        std::string id=xy?"xy":space?"space":"rz";
+        auditRect("co."+id,x,y,w,h);
+        dl->PushClipRect({x,y},{x+w,y+h},true);
+        dl->AddRect({x,y},{x+w,y+h},cMuted(.32f));
+        text(dl,Type::Caption,true,{x+m.s12,y+m.s8},cText(),name);
+        if (!space) {
+            const float ox=float(proj.cx*dpi),oy=float(proj.cy*dpi);
+            dl->AddLine({x,oy},{x+w,oy},cMuted(.22f));
+            dl->AddLine({ox,y},{ox,y+h},cMuted(.22f));
+            text(dl,Type::Caption,false,{x+w-m.s24,oy-m.s24},cMuted(),xy?"x":"z");
+            text(dl,Type::Caption,false,{ox+m.s8,y+m.s8},cMuted(),xy?"y":"±R");
+            const double unit=std::pow(10.,std::floor(std::log10(90./proj.scale)));
+            const double length=unit*(5*unit*proj.scale<=90 ? 5 : 2*unit*proj.scale<=90 ? 2 : 1);
+            const float left=x+m.s12,base=y+h-m.s12,right=left+float(length*proj.scale*dpi);
+            dl->AddLine({left,base},{right,base},cText(),1.5f);
+            for (float tick:{left,right}) dl->AddLine({tick,base-4},{tick,base+2},cText());
+            text(dl,Type::Caption,false,{left,base-m.s24},cText(),lengthText(length));
+        }
+        dl->PopClipRect();
+        const float bw=width(Type::Caption,false,"Reset")+m.s24;
+        Rect box{x+w-bw-m.s4,y+m.s4,bw,double(m.control)};
+        Panel p;
+        if (beginPanel(("##coReset"+id).c_str(),box,p,Shape::Pill,false)) {
+            if (button(("collider.reset."+id).c_str(),p.origin,{bw,float(m.control)},"Reset",Face::Quiet)) collider::resetView(s,q.view);
+            if (ImGui::IsItemHovered()) ui::SetTooltip("%s",space?"Fit 3D. Drag to rotate, right or middle drag to pan. Wheel to zoom.":"Fit this pane. Drag to pan, wheel to zoom, double-click a track to focus.");
+            endPanel(p);
+        }
+    }
+}
+
 Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
     collider::Settings& s = app.collider;
     const double W = fr.window.w, H = fr.window.h;
-    const auto widthOf = [&](const std::string& t) { return sh::width(Type::Body, false, t) + 2.0 * m.s12; };
+    const bool narrow=fr.freeW<m.em(42);
+    const auto widthOf = [&](const std::string& t) { return sh::width(Type::Body, false, t) + 2.0 * (narrow ? m.s4 : m.s12); };
     const char* collideName = "Collide";
     const char* replayName = "Replay";                                   // 0.108.0
     const char* burstName = "Burst";
     const char* discName = "Discovery";
-    const char* endName = "End-on";
-    const char* resetName = "Reset view";
-    const double cw = widthOf(collideName), pw = widthOf(replayName), bw = widthOf(burstName), dw = widthOf(discName), ew = widthOf(endName), rw = widthOf(resetName);
+    const char* labels[]={"Split","XY","RZ","3D"};
+    const char* keys[]={"split","endon","side","3d"};
+    const char* resetName = narrow ? "Fit" : "Reset all";
+    const double cw = widthOf(collideName), pw = widthOf(replayName), bw = widthOf(burstName), dw = widthOf(discName), ew = widthOf("Split")+widthOf("XY")+widthOf("RZ")+widthOf("3D"), rw = widthOf(resetName);
     const double total = 2.0 * m.s8 + cw + m.s8 + pw + m.s8 + bw + m.s8 + dw + m.s12 + ew + m.s8 + rw;
     const double freeW = fr.freeW > 0 ? fr.freeW : W;
     const double x = std::max<double>(m.s12, std::min(freeW / 2 - total / 2, freeW - m.s12 - total));
@@ -296,18 +354,24 @@ Rect colliderBar(AppState& app, const app::shell::Frame& fr, const Metrics& m) {
         if (ImGui::IsItemHovered()) ui::SetTooltip("Fire a batch of collisions into the live Discovery sample");
         bx += static_cast<float>(bw + m.s8);
         if (toolToggle("collider.bar.discovery", ImVec2(bx, by), ImVec2(static_cast<float>(dw), ch), discName, ui::colliderDiscoveryOpen())) ui::colliderDiscoveryToggle();
-        if (ImGui::IsItemHovered()) ui::SetTooltip("Open or close Discovery Mode (invariant-mass histogram and resonance energy scan)");
+        if (ImGui::IsItemHovered()) ui::SetTooltip("Open or close Discovery Mode (invariant-mass histogram and energy scan)");
         bx += static_cast<float>(dw + m.s12);
-        if (toolToggle("collider.bar.endon", ImVec2(bx, by), ImVec2(static_cast<float>(ew), ch), endName, s.endOn)) s.endOn = !s.endOn;
-        if (ImGui::IsItemHovered()) ui::SetTooltip("%s", s.endOn ? "Looking along the beam (on). Click for the 3D view." : "Look along the beam: the field bends the tracks in this plane.");
-        bx += static_cast<float>(ew + m.s8);
-        if (button("collider.bar.reset", ImVec2(bx, by), ImVec2(static_cast<float>(rw), ch), resetName, Face::Quiet)) { const collider::Settings d; s.yaw = d.yaw; s.pitch = d.pitch; s.zoom = d.zoom; }
-        if (ImGui::IsItemHovered()) ui::SetTooltip("Back to the first view: direction and zoom (key R)");
+        for (int j=0;j<4;++j) {
+            const float tw=float(widthOf(labels[j]));
+            if (toolToggle((std::string("collider.bar.")+keys[j]).c_str(),{bx,by},{tw,ch},labels[j],int(s.view)==j)) {
+                s.view=static_cast<collider::View>(j); s.endOn=j==1;
+            }
+            if (ImGui::IsItemHovered()) ui::SetTooltip("%s",j==0?"Restore all three views when space permits":j==1?"Maximize End-on (XY)":j==2?"Maximize Side (signed radius against z)":"Maximize the perspective view");
+            bx+=tw;
+        }
+        bx+=m.s8;
+        if (button("collider.bar.reset", ImVec2(bx, by), ImVec2(static_cast<float>(rw), ch), resetName, Face::Quiet)) collider::resetView(s,collider::View::Split);
+        if (ImGui::IsItemHovered()) ui::SetTooltip("Fit all three cameras (R or Home)");
         endPanel(p);
     }
     char b[340];
     std::snprintf(b, sizeof b, "collider sqrts=%.9g b=%.6g process=%d view=%s yaw=%.6f pitch=%.6f zoom=%.6g seed=%llu tracker=%d ecal=%d hcal=%d muon=%d neutrinos=%d met=%d material=%d", s.sqrtS, s.B, static_cast<int>(s.process),
-                  s.endOn ? "endon" : "3d", s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0,
+                  keys[int(s.view)], s.yaw, s.pitch, s.zoom, static_cast<unsigned long long>(s.seed), s.tracker ? 1 : 0, s.ecal ? 1 : 0, s.hcal ? 1 : 0, s.muon ? 1 : 0, s.showNeutrinos ? 1 : 0, s.showMet ? 1 : 0,
                   s.realistic ? 1 : 0);
     auditNote(b);
     {   const collider::State& st = app.colliderState;                    // 0.108.0: the flight's clock (checks)
@@ -389,7 +453,7 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
         if (pRow(p, "collider.layer.muon", "Muon chambers", s.muon)) s.muon = !s.muon;
         pCaption(p, "Real neutrinos leave no track in a detector; turn on Invisible neutrino paths as a teaching aid. "
                     "Solid lines: charged particles. Dashed: neutral ones. Blocks: energy left in a calorimeter (with the material on: one block per slice of a shower or of a track's path, wider for more). Pink arrow: missing pT.");
-        pCaption(p, "Drag to turn the detector. The wheel or + − zoom in on the collision point. 3D is a perspective view; End-on is orthographic, so radii read true.");
+        pCaption(p, "Split shows one event in three views when space permits. XY looks along the beam. RZ plots radius signed by y against z, losing azimuth. Paths break at the seam. Drag to pan. In 3D drag to turn and right-drag to pan. Wheel or + − zoom. Double-click to focus. R fits all views.");
     }
     if (section("replay", "Collision replay", false)) {                      // 0.108.0: the flight's clock
         collider::State& st = app.colliderState;
@@ -422,7 +486,7 @@ void colliderControls(AppState& app, Panel& p, const SectionFn& section) {
     }
     if (section("limits", "Model limits", false)) {
         pCaption(p, "Lowest order, with the running of α (the photon's vacuum polarisation: leptons at one loop, the hadronic part from PDG 2025 Review 10's input at the Z): "
-                    "no radiation from the products. Radiation from the beams (ISR) only in Discovery Mode's energy scans, when switched on. W pairs and the Higgs are not made.", false);
+                    "no radiation from the products. Radiation from the beams (ISR) only in Discovery Mode's energy scans, when switched on. The W-pair model covers 140 to 250 GeV. Higgs production is omitted.", false);
         pCaption(p, "The Z, the photon and their interference are exact at this order with the fermion's mass in every term (the vector part goes as β(3 − β²)/2, the axial part as β³), "
                     "with PDG 2025's mass and width, G_F and sin²θ_eff (Review 51).", false);
         pCaption(p, "In μ⁺μ⁻ the J/ψ and Υ(1S) are added to the photon's amplitude (vector-meson dominance, Actis et al. 2010): the cross section dips just below each peak and is raised just above it. "
@@ -463,8 +527,10 @@ void colliderSearch(AppState& app, const SearchAdd& add) {
         const collider::Process pr = static_cast<collider::Process>(i);
         add("Process", collider::processName(pr), "coprocess:" + std::to_string(i), [&app, pr] { collider::setProcess(app.collider, pr); });
     }
-    add("View", "View: 3D", "coview:3d", [&app] { app.collider.endOn = false; });
-    add("View", "View: end-on (along the beam)", "coview:endon", [&app] { app.collider.endOn = true; });
+    add("View", "View: 3D", "coview:3d", [&app] { app.collider.view=collider::View::Space; app.collider.endOn=false; });
+    add("View", "View: Split", "coview:split", [&app] { app.collider.view=collider::View::Split; app.collider.endOn=false; });
+    add("View", "View: Side", "coview:side", [&app] { app.collider.view=collider::View::RZ; app.collider.endOn=false; });
+    add("View", "View: end-on (along the beam)", "coview:endon", [&app] { app.collider.endOn = true; app.collider.view=collider::View::XY; });
     add("Field", "Magnetic field: off (straight tracks)", "cofield:0", [&app] { app.collider.B = 0; });
     add("Field", "Magnetic field: 2 T", "cofield:2", [&app] { app.collider.B = 2; });
 }

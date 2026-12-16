@@ -126,9 +126,8 @@ What is planned or worth doing. No dates, no promises beyond this list. Done wor
 - Idea, not planned: a "radio picture" look at 1.3 mm.
 
 ## Collider Lab
-- The 3D detector view (collider.material) projects, sorts and draws about 20,000 parts on the CPU each frame (about 2.5 ms on the build machine). Drawing the towers and shower slices on the GPU would remove it.
+- **fix** Measure Split and the three moving 3D scenes on the owner’s GPU. On software Vulkan the new projection and sort cost more than the previous display. Reduce the cost of replay uploads and avoid sorting geometry hidden in 3D.
 - Single-event stepping in detector.cpp runs on the CPU (0.118.0 with the material: about 0.6 ms median, 1 ms worst for Z -> q qbar on the build machine, only when the event or field changes); Discovery Mode bursts and resonance energy scans run on the GPU (kColliderCS).
-- The 3D picture's projection and far-to-near sort (0.108.0: a few thousand walls, track pieces and tower faces; 0.118.0: more with the shower slices) run on the CPU each frame the view moves or a flight plays. A GPU depth buffer in Renderer2D would take the sort.
 - W pairs beyond the lowest order: initial-state radiation in the events and the scan's Coulomb term, the other four-fermion diagrams (single W, ZZ: CC11 / CC20), QCD between the four jets. alpha_s terms beyond alpha_s^2 in the hadronic factor.
 - Quark jets: the fragmentation is the lab's own sketch (no tuned parameters, no gluon radiation, no charm or bottom hadrons). A published fragmentation model with its parameters would replace it.
 - ISR beyond the first order (Benayoun et al. 1999 Eq. (8)'s beta^2 and delta_2 terms, pair emission), ISR in the histogram's generated events.

@@ -19,6 +19,7 @@ struct Entry { const char* version; const char* title; const char* text; };
 
 // The app's own history. Newest first.
 const Entry kNative[] = {
+    {"0.132.0", "Collider Lab event display", "Inspect the same event end-on, from the side and in perspective. Split shares the clock and selection. Zoom at the pointer or double-click to focus. Discovery now distinguishes the W-pair threshold from a resonance."},
     {"0.131.0", "Gravity Sandbox removed from the Orbit Lab",
      "The Orbit Lab goes back to the Solar System and Alpha Centauri. The Sandbox switch, its tools and its two benchmark scenes are gone. Both systems look and behave as before. A settings file saved with the Sandbox on opens in the Solar System."},
     {"0.130.1", "Fly up to a planet in Gravity Sandbox",

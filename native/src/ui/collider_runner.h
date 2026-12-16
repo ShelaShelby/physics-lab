@@ -31,6 +31,7 @@ public:
     std::string pathText(bool computeOk) const;
 
     bool hasBurst() const { return hasBurst_; }
+    bool scanning() const { return queued_ || cpuScan_.valid() || (gpuJob_ && gpuJobMode_==1); }
     bool hasScan() const { return hasScan_; }
     const collider::BurstResult& burst() const { return burst_; }
     const collider::ScanResult& scan() const { return scan_; }
@@ -56,6 +57,8 @@ private:
     collider::BurstInput checkBurstIn_;
     collider::BurstResult checkBurstRef_;
 
+    bool queued_=false;
+    collider::ScanInput queuedScan_;
     int gpuJob_ = 0;
     int gpuJobMode_ = 0;                                 // 0 burst, 1 scan
     bool gpuAccum_ = true;

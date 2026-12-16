@@ -513,12 +513,25 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             if (!classicOk_[si] || !vkSurfaceBuffers(surfaceCard_, bufs)) break;
             const SurfaceView& sv = surfaceDraws_[std::size_t(sg.slot)].view;
             const float alpha[2] = {sv.aFront, sv.aBack};
-            const int zero = 0, linOut = linearOn() ? 1 : 0;                   // 0.102.0 (Bug #20): blend translucent isosurface in linear light
+            const auto& draw=surfaceDraws_[std::size_t(sg.slot)];
+            const int zero = 0, linOut = !draw.paneCount && linearOn() ? 1 : 0; // 0.102.0 (Bug #20): blend translucent isosurface in linear light
             V.setF(VkDraw2D::kSurf, "uSize", size, 2);
             V.setF(VkDraw2D::kSurf, "uAlpha", alpha, 2);
             V.setI(VkDraw2D::kSurf, "uMaskOn", &zero, 1);
             V.setI(VkDraw2D::kSurf, "uLinOut", &linOut, 1);
             V.setF(VkDraw2D::kSurf, "uSpace", space, 3);
+            if (draw.paneCount) {
+                V.setF(VkDraw2D::kSurf,"uRotation",sv.plain,4);
+                for (int i=0;i<draw.paneCount;++i) {
+                    V.clip(draw.panes[i].clip,size);
+                    V.setF(VkDraw2D::kSurf,"uPane",draw.panes[i].projection,4);
+                    V.drawStorage(VkDraw2D::kSurf,bufs,VK_NULL_HANDLE,static_cast<std::uint32_t>(6*sg.count));
+                }
+                V.clip(nullptr,size);
+                break;
+            }
+            const float none[4]={};
+            V.setF(VkDraw2D::kSurf,"uPane",none,4);
             const VkBuffer ind = vkSurfaceIndirect(surfaceCard_);            // 0.90.0: the surface made on the card: its count from the card
             V.drawStorage(VkDraw2D::kSurf, bufs, ind, ind ? 0u : static_cast<std::uint32_t>(3 * sg.count));
             break;
@@ -621,6 +634,7 @@ void Renderer2D::endVulkan(int fbW, int fbH, const float clear[4], bool forShot)
             V.draw(VkDraw2D::kPlanet, VkDraw2D::kNormal, vb, sg.first, sg.count, 0, 0, 0, tex);
             break;
         }
+        case Kind::Clip: V.clip(sg.K,size); break;
         case Kind::Triangles: {
             const int zero = 0;
             const int origin[2] = {0, 0};

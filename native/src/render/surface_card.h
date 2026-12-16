@@ -22,6 +22,7 @@ struct SurfaceMesh {
     const float* value = nullptr;
     const int* tri = nullptr;
     int nv = 0, nt = 0;
+    const float* packed=nullptr; // interleaved position/style and colour for event primitives
 };
 // the view (molecule_view.cpp's): R the camera's turn (rows), pan (px, py), the picture's centre (cx, cy) and scale s (points per bohr); colours by the
 // potential (pot, over potRange) or plain; the front and back faces' opacities; the picture's size (points)
@@ -55,7 +56,14 @@ struct SurfaceMake {
 // what the card made, read back (the start-up check and the tests): per vertex x, y, z (angstrom), the potential, the normal, 0; the triangles; each
 // vertex's grid edge
 struct SurfaceMade { std::vector<float> verts; std::vector<std::uint32_t> tri; std::vector<long long> keys; long nv = 0, nt = 0; };
-struct SurfaceDraw { SurfaceMesh mesh; SurfaceView view; const SurfaceMake* make = nullptr; };   // (0.90.0 make: the card makes the surface, mesh unused)
+// One shared world mesh, up to three projections. Only perspective needs sorted indices.
+struct EventPane {
+    float projection[4]={}; // origin, scale, view bit
+    float clip[4]={};       // left, top, right, bottom in canvas units
+};
+struct SurfaceDraw { SurfaceMesh mesh; SurfaceView view; const SurfaceMake* make = nullptr;
+    int paneCount=0;
+    EventPane panes[3]; };   // (0.90.0 make: the card makes the surface, mesh unused)
 
 class SurfaceCard {
 public:

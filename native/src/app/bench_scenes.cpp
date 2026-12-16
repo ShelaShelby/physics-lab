@@ -79,6 +79,8 @@ const std::vector<BenchSceneText>& benchSceneTexts() {
         add(C, false, "collider.ww_4f_240", "collider", "collider_ww", "Collider Lab, W pairs at 240 GeV in the detector's material, turned",
             "e+ e- to W+ W- to four fermions at 240 GeV (up to four quark jets) in the realistic detector, 4 T: a new event every 0.4 s, the whole event drawn, "
             "the view turning and tilting.");
+        add(C, false, "collider.split_material", "collider", "collider_split", "Collider Lab, Split with quark jets",
+            "A fixed Z decay into quarks at 4 T in the material. Zoom and pan across the tracks as the perspective camera turns.");
         add(C, true, "ui.settings_over_kerr", "ui", "bh:kerr_moving_gas", "Panels, Settings over the Black Hole Lab's moving gas, scrolled",
             s("Spin 0.9, the moving gas and the clump at the fastest rate, 10 ") + kGM + ", 60" + kDeg + ", turning, with the Settings page open over it and scrolled down and "
             "up every 2.6 s. The picture keeps drawing behind Settings.");

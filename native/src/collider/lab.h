@@ -17,7 +17,11 @@ constexpr int kLabIndex = 4;                    // the fifth lab (app/prefs.h kL
 constexpr double kBMax = 4.0;                    // the field control's range, T (the lab's choice; the largest detector solenoids are about 4 T)
 constexpr double kZoomMin = 1.0, kZoomMax = 2000.0;   // 2000 x: a tau's flight of a tenth of a millimetre is visible
 
+enum class View { Split, XY, RZ, Space };
+struct Camera { double x=0, y=0, zoom=1; }; // pan in metres in the projected plane
 struct Settings {
+    View view = View::Split;
+    Camera xy, rz, space;
     double sqrtS = 91.1880;                      // the collision energy, GeV (default: the Z's mass, PDG 2025 mc.23)
     double B = 2.0;                              // the magnetic field along the beam, T
     Process process = Process::Natural;
@@ -25,8 +29,8 @@ struct Settings {
     bool showNeutrinos = false;                  // 0.105.0: invisible neutrino paths (teaching aid; default off)
     bool showMet = true;                         // 0.105.0: missing transverse momentum arrow (default on)
     int radiator = 0;                            // 0.106.0: the RICH radiator, an index into cherenkov.h radiators() (0: C5F12 gas)
-    bool endOn = false;                          // the view along the beam
-    double yaw = 1.15, pitch = 0.32, zoom = 1.0; // the 3D camera (radians) and the zoom (both views)
+    bool endOn = false;                          // legacy single-view projection and settings
+    double yaw = 0.94, pitch = 0.40, zoom = 1.0; // perspective orientation and magnification
     std::uint64_t seed = 1;                      // the event on screen
     bool realistic = true;                       // 0.118.0: the detector's material (detector.h DetectorModel::Realistic); false: the ideal detector
 };
@@ -49,7 +53,7 @@ struct State {
     double madeSqrtS = -1, madeB = -1;
     int madeModel = -1;                          // 0.118.0: the detector model of reco
     std::uint64_t madeSeed = 0;
-    int selTrack = -1;                           // the clicked track (or the track of a clicked deposit)
+    int selTrack = -1;                           // track and deposit selections are exclusive
     int selDeposit = -1;
     bool flying = false;                         // 0.108.0: the flight is playing
     double flightWall = 0;                       // its wall-clock seconds so far
@@ -80,6 +84,7 @@ struct Projection {
     double cx = 0, cy = 0, scale = 1;            // pixels per metre at the collision point's depth
     double ca = 1, sa = 0, cp = 1, sp = 0;       // cos and sin of yaw and pitch (end-on: 1, 0, 1, 0)
     bool endOn = false;
+    bool side = false;
     double camDist = 0;                          // 0.108.0: the eye's distance, m (0: orthographic, the end-on view)
     void toScreen(const V3& w, double& x, double& y, double& depth) const;
     double scaleAt(double depth) const;          // pixels per metre across the view at this depth
@@ -87,6 +92,24 @@ struct Projection {
     V3 toEye(const V3& w) const;                 // 0.108.0: the direction from w to the eye (unit; -viewDir end-on)
 };
 Projection projection(const Settings& s, double w, double h, double cx, double cy);
+struct Pane {
+    View view=View::XY;
+    double x=0,y=0,w=0,h=0;
+    Projection camera(const Settings&) const;
+    void zoomAt(Settings&, double px,double py,double factor) const;
+    void pan(Settings&,double dx,double dy) const;
+};
+struct Layout {
+    Pane p[3];
+    int count=1;
+    int at(double x,double y) const;
+};
+Layout layout(const Settings&,double x,double y,double w,double h);
+void resetView(Settings&,View);
+double signedRadius(const V3&);
+bool splitSeam(V3 a,V3 b,V3& from,V3& to);
+struct Pick { int track=-1, deposit=-1; };
+Pick pickVisible(const State&,const Settings&,const Projection&,double x,double y,double tol);
 // the track or deposit under a screen point (within tol pixels); -1 if none
 int pickTrack(const Reco& r, const Projection& P, double x, double y, double tol);
 int pickDeposit(const Reco& r, const Projection& P, double x, double y, double tol);   // 0.108.0: on its 3D tower

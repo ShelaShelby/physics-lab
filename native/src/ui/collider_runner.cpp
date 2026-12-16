@@ -204,6 +204,7 @@ void ColliderRunner::startBurst(const collider::BurstInput& in, bool accumulate)
 }
 
 void ColliderRunner::startScan(const collider::ScanInput& in) {
+    if (cpuScan_.valid() || cpuBurst_.valid()) { queuedScan_=in; queued_=true; return; }
     advance();
     if (gpuJob_ && g_renderer) { g_renderer->colliderCard().cancel(gpuJob_); gpuJob_ = 0; }
     if (g_renderer && state_ == 1 && g_renderer->colliderCard().ready() && app::gpuVkColliderGuard().hold()) {
@@ -224,6 +225,7 @@ void ColliderRunner::clearBurst() {
 }
 
 void ColliderRunner::clearScan() {
+    queued_=false;
     scan_ = collider::ScanResult{};
     hasScan_ = false;
     dataGen_++;
@@ -259,7 +261,12 @@ void ColliderRunner::poll(bool labOpen) {
         finishBurst(cpuBurst_.get());
     }
     if (cpuScan_.valid() && cpuScan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        finishScan(cpuScan_.get());
+        auto result=cpuScan_.get();
+        if (!queued_) finishScan(std::move(result));
+    }
+    if (queued_ && !cpuScan_.valid() && !cpuBurst_.valid()) {
+        queued_=false;
+        startScan(queuedScan_);
     }
 }
 

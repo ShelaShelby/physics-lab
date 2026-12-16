@@ -6312,13 +6312,57 @@ layout(std430, set = 1, binding = 1) readonly buffer Tri { uint tri[]; };
 layout(std430, set = 1, binding = 2) readonly buffer Keys { uvec2 keys[]; };
 uniform vec2 uSize;
 uniform vec2 uAlpha;
+uniform vec4 uPane;
+uniform vec4 uRotation;
+layout(std430, set = 1, binding = 3) readonly buffer EventMesh { vec4 world[]; };
 out vec2 vUV;
 out vec4 vColor;
 out vec4 vParam;
 )";
 static const char* const kSurfaceVSMainPart = R"(
+// Event triples contain a segment (positive width), a point (negative
+// radius), or a triangle (zero). The second w selects the projections.
+vec2 projectEvent(vec3 p,int view) {
+    vec2 xy=p.xy;
+    if (view==2) xy=vec2(p.z,floatBitsToInt(p.y)<0 ? -length(p.xy) : length(p.xy));
+    if (view==4) {
+        float z=dot(vec2(-uRotation.y,uRotation.x),p.xz);
+        xy=vec2(dot(uRotation.xy,p.xz),uRotation.z*p.y-uRotation.w*z);
+        xy*=uAlpha.x/max(uAlpha.x-uRotation.w*p.y-uRotation.z*z,uAlpha.y);
+    }
+    return uPane.xy+vec2(xy.x,-xy.y)*uPane.z;
+}
 void main() {
     int v = gl_VertexIndex;
+    int view=int(uPane.w);
+    if (view!=0) {
+        uint i=uint(v/6);
+        uint base=6u*(view==4 ? keys[i].y : i);
+        int j=v%6;
+        vec4 a=world[base], b=world[base+2u];
+        vUV=vec2(0.0); vParam=vec4(0.0); vColor=world[base+1u];
+        gl_Position=vec4(-2.0,-2.0,0.0,1.0);
+        if ((int(b.w)&view)==0) return;
+        vec2 A=projectEvent(a.xyz,view), B=projectEvent(b.xyz,view);
+        vec2 pos=A;
+        bool right=j==1 || j==2 || j==4;
+        bool bottom=j==2 || j>=4;
+        if (a.w<0.0) {
+            vec2 dir=vec2(right?1.0:-1.0,bottom?1.0:-1.0);
+            pos=A+dir*(1.5-a.w);
+            vUV=dir*((1.5-a.w)/(-a.w)); vParam.x=1.0;
+        } else if (a.w>0.0) {
+            vec2 d=B-A;
+            if (length(d)<1e-7) return;
+            pos=(right?B:A)+vec2(-d.y,d.x)*((bottom?-0.5:0.5)*max(1.0,a.w)/length(d));
+            vColor.a*=min(1.0,a.w);
+        } else {
+            if (j>=3) return;
+            pos=j==0?A:j==1?B:projectEvent(world[base+4u].xyz,view);
+        }
+        gl_Position=vec4(pos.x/uSize.x*2.0-1.0,1.0-pos.y/uSize.y*2.0,0.0,1.0);
+        return;
+    }
     int k = v / 3;
     int corner = v - 3 * k;
     uint t = keys[k].y;
