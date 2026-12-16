@@ -83,7 +83,7 @@ struct Mesh {
             }
         }
         constexpr int n=192;
-        auto at=[](int i,double radius,double z) {
+        auto at=[=](int i,double radius,double z) {
             double t=2*kPi*i/n;
             return V3{radius*std::cos(t),radius*std::sin(t),z};
         };
